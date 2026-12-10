@@ -79,7 +79,7 @@ export function ConversationView({
   onSendAgain?: (text: string) => void
   /** What the queued messages offer, under the last of them: they go in together. */
   queued?: QueuedOffer
-  /** The agent is at work: a team group at the end is still going on. */
+  /** The agent is at work: a team group or trailing tool run at the end is still going on. */
   working?: boolean
 }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -180,6 +180,8 @@ export function ConversationView({
       )
     const { row, mark } = entry
     const key = entryKey(entry)
+    const rowIndex = shown.indexOf(row)
+    const activeRow = working && rowIndex === shown.length - 1
     return (
       <div className={entry.group ? `${look.rule.left} ml-2 flex flex-col gap-3 pl-3` : 'flex flex-col gap-3'} data-in-group={entry.group}>
         {mark ? <TimeDivider label={mark.label} day={mark.kind === 'day'} full={() => fullTime(mark.at)} /> : null}
@@ -191,7 +193,14 @@ export function ConversationView({
             onToggle={(open) => setGroupOpen(groupPrefix + key, open)}
           />
         ) : row.kind === 'tools' ? (
-          <ToolRun tools={row.items} source={source} opened={opened.current.has(key)} onToggle={(open) => toggle(key, open)} />
+          <ToolRun
+            tools={row.items}
+            trailingThinking={row.trailingThinking}
+            source={source}
+            active={activeRow}
+            opened={opened.current.has(key)}
+            onToggle={(open) => toggle(key, open)}
+          />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
         ) : (
@@ -214,6 +223,7 @@ export function ConversationView({
                 item={row.item}
                 source={source}
                 focused={row.item.seq === focused}
+                hideThinking={row.hideThinking}
                 opened={opened.current.has(key)}
                 onToggle={(open) => toggle(key, open)}
               />
