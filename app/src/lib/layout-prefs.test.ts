@@ -1,8 +1,26 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { layoutsFor, migrateLayout, shownLayout, useLayoutPrefs, useFullScreen, useLayoutShortcut, type Layout } from './layout-prefs'
+import {
+  LIST_WIDTH_MAX,
+  LIST_WIDTH_MIN,
+  SIDEBAR_WIDTH_MAX,
+  SIDEBAR_WIDTH_MIN,
+  clampPaneWidth,
+  layoutsFor,
+  listDrawerWidthCss,
+  listHeaderCompact,
+  listWidthCss,
+  migrateLayout,
+  shownLayout,
+  sidebarDrawerWidthCss,
+  sidebarWidthCss,
+  useFullScreen,
+  useLayoutPrefs,
+  useLayoutShortcut,
+  type Layout,
+} from './layout-prefs'
 
-afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full' }))
+afterEach(() => useLayoutPrefs.setState({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null }))
 
 const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }))
 
@@ -25,10 +43,49 @@ describe('the saved layout', () => {
   it('loads from version 1 in localStorage, and drops a layout it does not know', async () => {
     localStorage.setItem('muxtower.layout', JSON.stringify({ state: { sidebar: false, list: false }, version: 1 }))
     await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'session', previous: 'full' })
+    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'session', previous: 'full', sidebarWidth: null, listWidth: null })
     localStorage.setItem('muxtower.layout', JSON.stringify({ state: { layout: 'wide', previous: 3 }, version: 2 }))
     await useLayoutPrefs.persist.rehydrate()
-    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'full', previous: 'full' })
+    expect(useLayoutPrefs.getState()).toMatchObject({ layout: 'full', previous: 'full', sidebarWidth: null, listWidth: null })
+    localStorage.clear()
+  })
+
+  it('clamps, persists, resets, and validates saved sidebar and list widths', async () => {
+    expect(clampPaneWidth(100, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(SIDEBAR_WIDTH_MIN)
+    expect(clampPaneWidth(999, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(SIDEBAR_WIDTH_MAX)
+    expect(clampPaneWidth(275.6, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX)).toBe(276)
+    expect(sidebarWidthCss(300)).toContain('300px')
+    expect(sidebarDrawerWidthCss(300)).toContain('88vw')
+    expect(listWidthCss(400)).toContain('400px')
+    expect(listDrawerWidthCss(400)).toContain('92vw')
+
+    useLayoutPrefs.getState().setSidebarWidth(999)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBe(SIDEBAR_WIDTH_MAX)
+    useLayoutPrefs.getState().setSidebarWidth(50)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBe(SIDEBAR_WIDTH_MIN)
+    useLayoutPrefs.getState().setSidebarWidth(null)
+    expect(useLayoutPrefs.getState().sidebarWidth).toBeNull()
+
+    useLayoutPrefs.getState().setListWidth(999)
+    expect(useLayoutPrefs.getState().listWidth).toBe(LIST_WIDTH_MAX)
+    useLayoutPrefs.getState().setListWidth(50)
+    expect(useLayoutPrefs.getState().listWidth).toBe(LIST_WIDTH_MIN)
+    useLayoutPrefs.getState().setListWidth(null)
+    expect(useLayoutPrefs.getState().listWidth).toBeNull()
+
+    localStorage.setItem(
+      'muxtower.layout',
+      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 310, listWidth: 420 }, version: 2 }),
+    )
+    await useLayoutPrefs.persist.rehydrate()
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: 310, listWidth: 420 })
+
+    localStorage.setItem(
+      'muxtower.layout',
+      JSON.stringify({ state: { layout: 'full', previous: 'full', sidebarWidth: 'wide', listWidth: Number.NaN }, version: 2 }),
+    )
+    await useLayoutPrefs.persist.rehydrate()
+    expect(useLayoutPrefs.getState()).toMatchObject({ sidebarWidth: null, listWidth: null })
     localStorage.clear()
   })
 })
@@ -48,6 +105,36 @@ describe('a narrow screen', () => {
     expect(layoutsFor({ dock: true, split: true })).toEqual(['full', 'list', 'session'])
     expect(layoutsFor({ dock: false, split: true })).toEqual(['list', 'session'])
     expect(layoutsFor({ dock: false, split: false })).toEqual([])
+  })
+
+  it('folds list header links and layout switch only when the pane narrows below each mode threshold', () => {
+    // Docked sidebar: the list header has neither HeaderLinks nor PanesSwitch, so never fold.
+    const docked = { sidebarDocked: true, dock: true, split: true, sidebarAlone: false }
+    expect(listHeaderCompact(240, docked)).toEqual({ foldLinks: false, foldLayout: false })
+
+    // Desktop 2-pane (3-segment layout switch + ShowPanes + 4 actions): wide keeps all, narrow folds links, ultra-narrow folds layout too.
+    const desktop2 = { sidebarDocked: false, dock: true, split: true, sidebarAlone: true }
+    expect(listHeaderCompact(null, desktop2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(384, desktop2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(320, desktop2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(284, desktop2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(240, desktop2)).toEqual({ foldLinks: true, foldLayout: true })
+
+    // Tablet 2-pane (2-segment switch): 320px default keeps HeaderLinks directly visible; narrowing folds progressively.
+    const tablet2 = { sidebarDocked: false, dock: false, split: true, sidebarAlone: true }
+    expect(listHeaderCompact(320, tablet2)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(290, tablet2)).toEqual({ foldLinks: true, foldLayout: false })
+    expect(listHeaderCompact(240, tablet2)).toEqual({ foldLinks: true, foldLayout: true })
+
+    // Phone (no layout switch): 360px keeps HeaderLinks; drawer dragged to 240px folds links only.
+    const phone = { sidebarDocked: false, dock: false, split: false, sidebarAlone: true }
+    expect(listHeaderCompact(360, phone)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(240, phone)).toEqual({ foldLinks: true, foldLayout: false })
+
+    // Session-only drawer on md+ (sidebar sits beside the list, so no PanesLead on the list header).
+    const drawerSplit = { sidebarDocked: false, dock: true, split: true, sidebarAlone: false }
+    expect(listHeaderCompact(280, drawerSplit)).toEqual({ foldLinks: false, foldLayout: false })
+    expect(listHeaderCompact(240, drawerSplit)).toEqual({ foldLinks: true, foldLayout: false })
   })
 })
 
