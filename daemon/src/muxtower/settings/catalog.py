@@ -84,6 +84,9 @@ FIELDS: tuple[Field, ...] = (
     Field("launch.codex_mode", "New sessions", "Codex permission mode", "choice", "now",
           "agent: its own config.toml", ("agent", "untrusted", "on-request", "full-auto", "full-access")),
     Field("launch.codex_args", "New sessions", "Codex extra arguments", "args", "now"),
+    Field("launch.antigravity_mode", "New sessions", "Antigravity permission mode", "choice", "now",
+          "agent: its own settings.json", ("agent", "plan", "accept-edits", "auto", "bypass")),
+    Field("launch.antigravity_args", "New sessions", "Antigravity extra arguments", "args", "now"),
     Field("launch.agents_may_escalate", "New sessions", "Agents may start sessions above the default mode", "bool",
           "now", "off: an agent's start_session never asks more than the default, nor bypass or full access"),
     Field("concierge.enabled", "Concierge", "Concierge", "bool", "restart",
@@ -110,7 +113,7 @@ FIELDS: tuple[Field, ...] = (
     Field("usage.cpu_percent", "Usage alerts", "CPU above (% of one core, 1 min)", "number", "now"),
     Field("usage.tick_ms", "Usage alerts", "Screen capture slower than (ms)", "number", "now"),
     Field("usage.rss_mb", "Usage alerts", "Memory above (MB)", "number", "now"),
-    Field("plan_usage.enabled", "Plan usage", "Read Claude and Codex plan usage", "bool", "now",
+    Field("plan_usage.enabled", "Plan usage", "Read Claude, Codex, and Antigravity plan usage", "bool", "now",
           "every machine reads the plans its own CLIs are signed into, every 5 minutes, without ever signing them in "
           "again; off: no machine reads them"),
     Field("updates.check", "Updates", "Tell me when a newer muxtower is out", "bool", "now",

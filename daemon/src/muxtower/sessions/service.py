@@ -110,6 +110,8 @@ class SessionService:
             if raw:
                 live.hook = HookState.load(raw)
                 live.last_message = live.hook.last_message
+                live.hook_transcript = live.hook.transcript_path
+                live.hook_cwd = live.hook.cwd
                 # Last active when its last hook fired, not when this daemon started.
                 live.updated_at = datetime.now(UTC) - timedelta(seconds=time.monotonic() - live.hook.at)
         return live
@@ -273,6 +275,7 @@ class SessionService:
             mcp = None if _brings_mcp(args) else f"{self.config.local_url}/v1/mcp"
             launch = HookLaunch(session_id, hook_token, url, self.hook_files, mcp)
             argv += harnessed.launch_args(launch)
+            env.update(harnessed.launch_env(launch))
             if mcp:
                 env[MCP_TOKEN_ENV] = launch.mcp_token
         # Started again: its name, if it was given one (one taken from its folder is no name).
@@ -280,7 +283,7 @@ class SessionService:
         argv += named(runtime.config, given, args) if hooks else []  # an agent session's, not a login's
         argv += args
         if prompt:
-            argv += ["--", prompt]
+            argv += [*runtime.config.prompt_args, prompt]
 
         if binding is not None:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)
@@ -408,6 +411,8 @@ class SessionService:
         live = self.live_of(session_id)
         if event.transcript_path:
             live.hook_transcript = event.transcript_path
+        if event.cwd:
+            live.hook_cwd = event.cwd
         before = self.effective(record).state
         hooks = harness(runtime.config.hooks) if (runtime := self.runtime_of(record)) else None
         if runtime and runtime.config.submit and event.hook_event_name in runtime.config.submit.hook_events:

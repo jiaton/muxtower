@@ -3814,7 +3814,7 @@ export interface components {
          * Provider
          * @enum {string}
          */
-        Provider: "claude" | "codex";
+        Provider: "claude" | "codex" | "antigravity";
         /** PutPlaybook */
         PutPlaybook: {
             /**
