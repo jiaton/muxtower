@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { usePanes } from '@/lib/layout-prefs'
-import { PanesLead } from './-panes'
+import { ShowPanes } from './-panes'
 import { DaemonCard } from '@/features/daemons/components/daemon-card'
 import { Diagnostics } from '@/features/daemons/components/diagnostics'
 import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
@@ -34,7 +34,7 @@ function DaemonsPage() {
   return (
     <Pane className="flex-1" aria-label="Daemons">
       <PaneHeader
-        leading={sidebarAlone ? <PanesLead list={false} /> : null}
+        leading={sidebarAlone ? <ShowPanes list={false} /> : null}
         title={<h1>Daemons</h1>}
         subtitle="The machines whose agents this device sees"
         actions={

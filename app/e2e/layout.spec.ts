@@ -1,5 +1,5 @@
-// The layout (sidebar, list and session · list and session · session only), its switch always at the top-left
-// of the leftmost pane showing (the sidebar's, the list's or the session's header), the panel-left that opens the one drawer, Alt+F, on the demo's made-up hub.
+// The layout (sidebar, list and session · list and session · session only), its switch the sidebar's alone (docked,
+// or at the top-left of the drawer the panel-left opens), the panel-left that opens the one drawer, Alt+F, on the demo's made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 
@@ -92,15 +92,16 @@ test('desktop 1440: three layouts, panel-left with the needs-you count, one draw
       .then((t) => /\d+/.exec(t)?.[0] ?? 0),
   )
 
-  // List and session: the compact switch and panel-left at the list's top-left, "Show the sidebar", with the count.
+  // List and session: the panel-left alone at the list's top-left, "Show the sidebar", with the count; the switch
+  // is in the drawer it opens, not in the list's header.
   await pick(page, 'List and session')
   const showSidebar = panelLeft(page, 'Show the sidebar')
   await expect(showSidebar).toHaveAccessibleName(needs ? new RegExp(`\\(${needs} needs? you\\)`) : 'Show the sidebar')
   if (needs) await expect(showSidebar).toHaveText(String(needs))
+  await expect(switchOf(page)).toHaveCount(0)
   const list = page.getByRole('region', { name: 'Sessions' }).or(page.locator('section[aria-label="Sessions"]')).first()
-  const [at, button, pane] = [await switchOf(page).boundingBox(), await showSidebar.boundingBox(), await list.boundingBox()]
-  expect(at!.x - pane!.x).toBeLessThan(24) // the switch at the leftmost pane's top-left
-  expect(button!.x - (at!.x + at!.width)).toBeLessThan(12) // and the panel-left right beside it
+  const [button, pane] = [await showSidebar.boundingBox(), await list.boundingBox()]
+  expect(button!.x - pane!.x).toBeLessThan(24) // the panel-left at the leftmost pane's top-left
   await showSidebar.click()
   await expect(drawer(page)).toBeInViewport()
   await expect(drawer(page).getByRole('radiogroup', { name: 'Layout' })).toBeVisible() // the switch, at its top-left
@@ -226,36 +227,46 @@ for (const [width, height, layouts] of [
   [1100, 650, ['Sidebar, list and session', 'List and session', 'Session only']],
   [900, 800, ['List and session', 'Session only']],
 ] as const) {
-  test(`${width}: the switch at the leftmost pane's top-left in every layout, each segment working there`, async ({ browser }) => {
+  test(`${width}: the switch at the sidebar's top-left in every layout (docked, or the drawer's), each segment working there`, async ({
+    browser,
+  }) => {
     test.setTimeout(90_000) // every pair of layouts, each a re-layout of the whole app
     const page = await start(browser, width, height)
-    /** The layout `layout`, the drawer shut: picked in the docked switch, or in the drawer's while the session is alone. */
+    /** The switch on screen: docked, or at the top-left of the drawer the panel-left opens (settled). */
+    const showSwitch = async () => {
+      if ((await page.getByRole('complementary', { name: 'Navigation' }).count()) > 0) return // docked
+      await page
+        .getByRole('button', { name: /^Show (the sidebar|sessions)/ })
+        .first()
+        .click()
+      await expect(drawer(page)).toBeInViewport()
+      await expect(drawer(page)).toHaveCSS('translate', 'none')
+    }
+    /** The layout `layout`, the drawer shut. */
     const reach = async (layout: string) => {
-      const alone = (await switchOf(page).count()) === 0
-      if (alone && layout === 'Session only') return
-      if (alone) await panelLeft(page, 'Show sessions').click()
-      if ((await segment(page, layout).getAttribute('aria-checked')) !== 'true') await pick(page, layout)
+      await showSwitch()
+      if ((await segment(page, layout).getAttribute('aria-checked')) !== 'true') return pick(page, layout)
+      if ((await page.locator('[aria-modal="true"]').count()) > 0) {
+        await page.keyboard.press('Escape')
+        await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+      }
     }
     for (const from of layouts) {
       for (const to of layouts) {
         if (to === from) continue
         await reach(from)
         const header = page.locator(LEFTMOST[from]).first().locator('header').first()
+        let pane = (await page.locator(LEFTMOST[from]).first().boundingBox())!
         if (from !== 'Sidebar, list and session') {
-          // The panel-left at the header's top-left, and the header's controls still all there: the title truncates first.
-          const pane = (await page.locator(LEFTMOST[from]).first().boundingBox())!
+          // The panel-left alone at the header's top-left (no switch beside it), and the header's controls still
+          // all there: the title truncates first.
           await expect(header.getByRole('button', { name: /^Show (the sidebar|sessions)/ })).toBeInViewport()
+          await expect(header.getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0)
           const actions = header.getByRole('button', { name: from === 'Session only' ? 'More actions' : 'New session' }).first()
           await expect(actions).toBeInViewport()
           expect((await actions.boundingBox())!.x + 32).toBeLessThanOrEqual(pane.x + pane.width + 1)
-        }
-        let pane = (await page.locator(LEFTMOST[from]).first().boundingBox())!
-        if (from === 'Session only') {
-          // No switch in the session's header: one click on its panel-left shows the drawer, the switch at its top-left.
-          await expect(header.getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0)
-          await panelLeft(page, 'Show sessions').click()
-          await expect(drawer(page)).toBeInViewport()
-          await expect(drawer(page)).toHaveCSS('translate', 'none') // settled
+          // One click on the panel-left shows the drawer, the switch at its top-left.
+          await showSwitch()
           pane = (await drawer(page).boundingBox())!
         }
         await expect(switchOf(page)).toHaveCount(1)
@@ -264,12 +275,12 @@ for (const [width, height, layouts] of [
         await expect(segment(page, from)).toHaveAttribute('aria-checked', 'true')
         await expect(segment(page, from)).toHaveAttribute('title', from)
         const at = (await switchOf(page).boundingBox())!
-        expect(at.x - pane.x).toBeLessThan(24) // the top-left of the leftmost pane (or the drawer)
+        expect(at.x - pane.x).toBeLessThan(24) // the top-left of the sidebar (or the drawer)
         expect(at.y - pane.y).toBeLessThan(32)
         await pick(page, to)
         await expect(page.getByRole('complementary', { name: 'Navigation' })).toHaveCount(to === 'Sidebar, list and session' ? 1 : 0)
-        if (to !== 'Session only') await expect(segment(page, to)).toHaveAttribute('aria-checked', 'true')
-        else await expect(switchOf(page)).toHaveCount(0)
+        if (to === 'Sidebar, list and session') await expect(segment(page, to)).toHaveAttribute('aria-checked', 'true')
+        else await expect(switchOf(page)).toHaveCount(0) // in the drawer, shut
       }
     }
   })

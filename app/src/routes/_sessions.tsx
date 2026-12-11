@@ -1,7 +1,7 @@
 import { Link, Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
 import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX, Server } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
-import { Button } from '@/components/ui/button'
+import { HeaderButton } from '@/components/ui/header-link'
 import { Drawer } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
@@ -40,8 +40,9 @@ import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { cn } from '@/lib/cn'
 import { useUnpairedDaemons } from '@/lib/daemons/store'
 import { usePanes } from '@/lib/layout-prefs'
+import { useControlSize } from '@/lib/use-control-size'
 import { ink, look } from '@/components/ui/intents'
-import { HeaderLinks, PanesLead, ShowSidebarOver } from './-panes'
+import { HeaderLinks, ShowPanes, ShowSidebarOver } from './-panes'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 
 export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSearch, component: SessionsLayout })
@@ -72,6 +73,7 @@ function SessionsLayout() {
     select: (m) => ({ params: m.params }),
   })
   const panes = usePanes(Boolean(open))
+  const controlSize = useControlSize()
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const listPane = useRef<HTMLElement>(null)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
@@ -140,7 +142,9 @@ function SessionsLayout() {
           data-component="session list"
         >
           <PaneHeader
-            leading={panes.sidebarAlone ? <PanesLead list={false} daemons={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
+            // One panel-left, never the layout switch (the sidebar it opens has that at its top-left): the row's
+            // icon buttons are all one `HeaderButton` of the pointer's size, one gap apart.
+            leading={panes.sidebarAlone ? <ShowPanes list={false} daemons={false} /> : sidebarOver ? <ShowSidebarOver /> : null}
             title={
               <h1 className="truncate" title={title}>
                 {query.folder ? folderName(title) : title}
@@ -159,15 +163,10 @@ function SessionsLayout() {
                   unread={visible.filter((e) => e.session.unread)}
                   agents={facets.agents.length > 0}
                   accounts={facets.accounts.length > 0}
+                  size={controlSize}
                 />
                 {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
-                <NewSessionDialog
-                  trigger={
-                    <Button variant="ghost" size="icon-sm" aria-label="New session" title="New session">
-                      <Plus />
-                    </Button>
-                  }
-                />
+                <NewSessionDialog trigger={<HeaderButton icon={<Plus />} label="New session" size={controlSize} />} />
               </>
             }
           >

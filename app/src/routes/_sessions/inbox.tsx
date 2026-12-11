@@ -4,10 +4,8 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
-import { useInboxItems } from '@/features/inbox/api/use-inbox'
 import { InboxView } from '@/features/inbox/components/inbox-view'
 import { QuickAddForm } from '@/features/inbox/components/quick-add'
-import { openCount } from '@/features/inbox/model/item'
 import { useQuickAdd } from '@/features/inbox/store'
 import { withKeys } from '@/lib/shortcuts'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -59,8 +57,7 @@ function InboxPage() {
   const navigate = useNavigate()
   const directory = useInboxDirectory()
   const { item } = Route.useSearch()
-  const open = openCount(useInboxItems())
-  const subtitle = `Across projects · ${open} open`
+  const subtitle = 'Across projects'
   if (phone)
     return (
       <Dialog open onOpenChange={(o) => o || void navigate({ to: '/' })}>

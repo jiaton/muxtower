@@ -24,7 +24,8 @@ const menuOf = async (page: Page, text: string) => {
 
 test('desktop: Alt+N adds an item, its due date is set, it is handed to a role, and items are reordered', async ({ browser }) => {
   const page = await start(browser, 1440, 1000)
-  await expect(page.getByRole('link', { name: /^Inbox/ })).toContainText('8')
+  // The sidebar's Inbox has no count: it is the owner's notes, not a queue.
+  await expect(page.getByRole('link', { name: /^Inbox/ })).toHaveText('Inbox')
 
   // Alt+N, from anywhere.
   await page.getByRole('searchbox', { name: 'Search sessions' }).click()
@@ -35,7 +36,7 @@ test('desktop: Alt+N adds an item, its due date is set, it is handed to a role, 
   await add.getByRole('textbox', { name: 'What to add' }).press('Enter')
   await expect(add).toBeHidden()
   await expect(rowOf(page, 'Write the onboarding email')).toContainText('acme/web-app')
-  await expect(page.getByRole('link', { name: /^Inbox/ })).toContainText('9')
+  await expect(page.getByRole('link', { name: /^Inbox/ })).toHaveText('Inbox') // and none after an item is added
 
   // A due date: in a week, so it goes to Due soon.
   await (await menuOf(page, 'Write the onboarding email')).getByRole('menuitem', { name: 'Set due date' }).click()

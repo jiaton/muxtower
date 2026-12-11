@@ -1,7 +1,8 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CheckCheck, Rows3, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
+import type { ControlSize } from '@/components/ui/button'
+import { HeaderButton } from '@/components/ui/header-link'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,12 +56,15 @@ export function ListMenu({
   unread,
   agents,
   accounts,
+  size,
 }: {
   query: SessionQuery
   unread: SessionEntry[]
   /** There is more than one agent, or account, to group by. */
   agents: boolean
   accounts: boolean
+  /** The header's control size (`useControlSize`), as its other icon buttons. */
+  size: ControlSize
 }) {
   const navigate = useNavigate()
   const setGroup = useListPrefs((s) => s.setGroup)
@@ -68,9 +72,7 @@ export function ListMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="List options" title="Group by, mark read">
-          <Rows3 />
-        </Button>
+        <HeaderButton icon={<Rows3 />} label="List options" title="Group by, mark read" size={size} />
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuLabel>Group by</DropdownMenuLabel>

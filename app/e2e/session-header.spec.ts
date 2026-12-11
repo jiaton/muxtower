@@ -148,7 +148,12 @@ async function controls(page: Page) {
 for (const only of [false, true]) {
   test(`touch 880${only ? ', session only' : ''}: the header's controls are 40 px, apart, nothing overflows`, async ({ browser }) => {
     const page = await start(browser, 880, 844, true, '', 'bill-lead') // it has a reply to read aloud
-    if (only) await page.getByRole('radio', { name: 'Session only', exact: true }).click()
+    if (only) {
+      // The switch is the sidebar's: in the drawer the list's panel-left opens.
+      await page.getByRole('button', { name: /^Show the sidebar/ }).click()
+      await page.getByRole('radio', { name: 'Session only', exact: true }).click()
+      await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+    }
     await expect(zone(page)).toHaveCount(only ? 1 : 0)
     const all = await controls(page)
     expect(all.length).toBeGreaterThanOrEqual(only ? 5 : 4) // the switch's two, read aloud, ⋯ (and the toggle)

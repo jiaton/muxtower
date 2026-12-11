@@ -2,10 +2,8 @@ import { Link, Outlet, createRootRoute, useMatch } from '@tanstack/react-router'
 import { Inbox } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { NavCount, navItemClass } from '@/components/ui/nav'
-import { useInboxItems } from '@/features/inbox/api/use-inbox'
+import { navItemClass } from '@/components/ui/nav'
 import { QuickAddHost } from '@/features/inbox/components/quick-add'
-import { openCount } from '@/features/inbox/model/item'
 import { useInboxDirectory } from './-inbox-directory'
 import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner'
 import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
@@ -67,14 +65,13 @@ function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
 }
 
 /** The Inbox, first in the sidebar on a line of its own: it is no scope of the session list (every entry under
- *  it is). Its count is what is still open (a handed item is its taker's now). */
+ *  it is). No count: it is the owner's notes and to-dos, not a queue (a due reminder comes as a push, and
+ *  shows as due inside it). */
 function InboxEntry({ replace }: { replace: boolean }) {
-  const open = openCount(useInboxItems())
   return (
     <Link to="/inbox" replace={replace} className={navItemClass}>
       <Inbox aria-hidden />
       <span className="truncate">Inbox</span>
-      <NavCount count={open} />
     </Link>
   )
 }

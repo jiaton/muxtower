@@ -1,8 +1,10 @@
-// The list header's Inbox and Daemons links, on the demo's made-up hub: where the sidebar is not docked (a
-// phone, a tablet) they are one tap away, touch-sized, with the Inbox's open count; docked, the sidebar has
-// them and the header does not. At 360 px the header still fits, its title cut first.
+// The list header's first row, on the demo's made-up hub: where the sidebar is not docked (a phone, a tablet)
+// the panel-left, the title, then Inbox and Daemons one tap away, List options and New session, every icon
+// control one size (the pointer's), one gap apart, the Inbox with no count; docked, the sidebar has the links
+// and the header does not. At 360 px the header still fits, only a long title cut.
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { DEMO } from './demo'
+import { settled } from './settled'
 
 async function start(browser: Browser, width: number, height: number, touch = false, path = '#/') {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
@@ -16,42 +18,96 @@ const header = (page: Page) => page.locator('[data-component="session list"]').f
 const inbox = (page: Page) => header(page).getByRole('link', { name: /^Inbox/ })
 const daemons = (page: Page) => header(page).getByRole('link', { name: /^Daemons/ })
 
-/** The sidebar's Inbox count, the one the header's badge repeats. */
-async function sidebarInboxCount(page: Page) {
-  await page.getByRole('button', { name: /^Show the sidebar/ }).click()
-  const entry = page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: /^Inbox/ })
-  await expect(entry).toBeInViewport()
-  const count = Number((await entry.textContent())!.replace(/\D/g, '') || 0)
-  await page.keyboard.press('Escape')
-  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-  return count
+/** The header's first row: its icon controls (`HeaderButton`), left to right. */
+const controls = (page: Page) => header(page).locator('> :first-child [data-header-control]')
+
+for (const width of [360, 390, 430]) {
+  test(`phone ${width}: one row of equal 40 px icon controls, equal gaps, "All sessions" and its count in full`, async ({ browser }) => {
+    const page = await start(browser, width, 800, true)
+    await settled(page)
+    const names = await controls(page).evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+    expect(names.map((n) => n?.replace(/ \(.*\)$/, ''))).toEqual(['Show the sidebar', 'Inbox', 'Daemons', 'List options', 'New session'])
+    await expect(header(page).getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0) // the switch is the sidebar's
+    const boxes = await controls(page).evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect()
+        const glyph = el.querySelector('svg')!.getBoundingClientRect()
+        return { x: r.x, y: r.y, w: r.width, h: r.height, glyph: [glyph.width, glyph.height] }
+      }),
+    )
+    for (const b of boxes) {
+      expect(b.w).toBe(40)
+      expect(b.h).toBe(40)
+      expect(b.glyph).toEqual([20, 20])
+      expect(b.y).toBe(boxes[0].y) // one row
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.w).toBeLessThanOrEqual(width)
+    }
+    // The actions (all but the panel-left, which the title follows) one gap apart.
+    const gaps = boxes.slice(2).map((b, i) => Math.round((b.x - (boxes[i + 1].x + boxes[i + 1].w)) * 10) / 10)
+    expect(new Set(gaps).size).toBe(1)
+    // The title and the count in full, between the panel-left and the Inbox.
+    const h1 = header(page).getByRole('heading', { level: 1 })
+    await expect(h1).toHaveText('All sessions')
+    expect(await h1.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const subtitle = h1.locator('xpath=../following-sibling::div[1]')
+    await expect(subtitle).toHaveText(/^\d+ sessions?$/)
+    expect(await subtitle.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const title = (await h1.boundingBox())!
+    expect(title.x).toBeGreaterThanOrEqual(boxes[0].x + boxes[0].w)
+    expect(title.x + title.width).toBeLessThanOrEqual(boxes[1].x)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
 }
 
-test('phone 390: Inbox and Daemons in the list header, touch-sized, the Inbox counting what the sidebar does', async ({ browser }) => {
+test('mouse 600: the same row at 32 px, a 16 px glyph', async ({ browser }) => {
+  const page = await start(browser, 600, 800)
+  await settled(page)
+  const boxes = await controls(page).evaluateAll((els) =>
+    els.map((el) => [
+      el.getBoundingClientRect().width,
+      el.getBoundingClientRect().height,
+      el.querySelector('svg')!.getBoundingClientRect().width,
+    ]),
+  )
+  expect(boxes).toHaveLength(5)
+  for (const b of boxes) expect(b).toEqual([32, 32, 16])
+})
+
+test('phone 390: Inbox and Daemons in the list header, the Inbox with no count here or in the sidebar', async ({ browser }) => {
   const page = await start(browser, 390, 844, true)
   await expect(inbox(page)).toBeVisible()
   await expect(daemons(page)).toBeVisible()
-  for (const link of [inbox(page), daemons(page)]) {
-    const box = (await link.boundingBox())!
-    expect(box.width).toBeGreaterThanOrEqual(40)
-    expect(box.height).toBeGreaterThanOrEqual(40)
-  }
-  // Between the title and New session.
-  const title = (await header(page).getByRole('heading').boundingBox())!
-  const add = (await header(page).getByRole('button', { name: 'New session' }).boundingBox())!
-  const inboxBox = (await inbox(page).boundingBox())!
-  const daemonsBox = (await daemons(page).boundingBox())!
-  expect(inboxBox.x).toBeGreaterThanOrEqual(title.x + title.width)
-  expect(daemonsBox.x).toBeGreaterThan(inboxBox.x)
-  expect(add.x).toBeGreaterThan(daemonsBox.x)
-
-  const open = await sidebarInboxCount(page)
-  expect(open).toBeGreaterThan(0) // the demo has open items
-  await expect(inbox(page)).toHaveAccessibleName(`Inbox, ${open} open`)
-  await expect(inbox(page).locator('[data-component="corner mark"]')).toHaveText(String(open))
-  await expect(inbox(page).locator('[data-component="corner mark"]')).toHaveAttribute('data-tone', 'neutral') // a tally, not an alert
+  await expect(inbox(page)).toHaveAccessibleName('Inbox') // the demo has open items: still no count
+  await expect(inbox(page).locator('[data-component="corner mark"]')).toHaveCount(0)
   await expect(daemons(page)).toHaveAccessibleName('Daemons') // the demo's daemons are well: no dot
   await expect(daemons(page).locator('[data-component="corner mark"]')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Show the sidebar/ }).click()
+  const entry = page.getByRole('dialog', { name: 'Navigation' }).getByRole('link', { name: /^Inbox/ })
+  await expect(entry).toBeInViewport()
+  await expect(entry).toHaveText('Inbox')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+
+  await inbox(page).click()
+  const sheet = page.getByRole('dialog', { name: 'Inbox' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByText('Across projects', { exact: true })).toBeVisible() // its own subtitle has no count either
+})
+
+test('tablet 900: no layout switch in the list header; the sidebar the panel-left opens has it', async ({ browser }) => {
+  const page = await start(browser, 900, 800, true)
+  await expect(header(page).getByRole('radiogroup', { name: 'Layout' })).toHaveCount(0)
+  await header(page)
+    .getByRole('button', { name: /^Show the sidebar/ })
+    .click()
+  const drawer = page.getByRole('dialog', { name: 'Navigation' })
+  await expect(drawer).toBeInViewport()
+  const layouts = drawer.getByRole('radiogroup', { name: 'Layout' })
+  await expect(layouts).toBeVisible()
+  await expect(layouts.getByRole('radio')).toHaveCount(2)
+  await expect(layouts.getByRole('radio', { name: 'List and session', exact: true })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('phone 390: the links go to the Inbox and the Daemons page', async ({ browser }) => {
