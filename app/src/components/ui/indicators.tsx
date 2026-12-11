@@ -71,8 +71,9 @@ export function StateDot({ state, className }: { state: AgentState; className?: 
  *  sessions that need them) or, with none, a dot (`alert`: a daemon wanting a look); ringed in the header's
  *  ground so it reads as the button's, not as the state of what is beside it. Nothing when there is neither.
  *  The button is `relative` and square, its glyph half its size (`HeaderButton`), so one rule places either
- *  mark at every size: centred on the glyph's top-right corner, a quarter of the button in from its own. Its
- *  meaning is in the button's name. */
+ *  mark at every size: centred on the glyph's top-right corner, a quarter of the button in from its own. A
+ *  count badge is centred there only as wide as one digit: a wider one ("12", "99+") keeps its right edge
+ *  and grows leftward from the corner, over the glyph. Its meaning is in the button's name. */
 export function CornerMark({ count = 0, alert = false }: { count?: number; alert?: boolean }) {
   if (count > 0)
     return (

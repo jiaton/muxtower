@@ -2,7 +2,7 @@
 // the panel-left, the title, then Inbox and Daemons one tap away, List options and New session, every icon
 // control one size (the pointer's), one gap apart, the Inbox with no count; docked, the sidebar has the links
 // and the header does not. At 360 px the header still fits, only a long title cut.
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { DEMO } from './demo'
 import { settled } from './settled'
 
@@ -158,3 +158,66 @@ test('phone 360: the header fits, nothing overflows, a long title is cut', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   expect(await header(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
 })
+
+/** A corner dot's centre and its glyph's top-right corner, on `control`. */
+const dotAndCorner = (control: Locator) =>
+  control.evaluate((el) => {
+    const dot = el.querySelector('[data-component="corner mark"]')!.getBoundingClientRect()
+    const glyph = el.querySelector('svg')!.getBoundingClientRect()
+    return { dot: [dot.x + dot.width / 2, dot.y + dot.height / 2], corner: [glyph.right, glyph.top] }
+  })
+
+// The dot sits centred on the glyph's top-right corner, on every icon at both sizes (one CornerMark rule),
+// within half a pixel (the rule before, 4 px in from the button's corner, was a pixel off either way):
+// `?look=update` (a node with an update waiting) gives Daemons its dot; with nothing needing the owner
+// (`?clip`, the story held, every session calmed) the panel-left carries the dot too.
+for (const [width, touch] of [
+  [390, true],
+  [1280, false],
+] as const) {
+  test(`${touch ? 'phone' : 'mouse'} ${width}: the alert dot is centred on the glyph's corner, on Daemons and the panel-left`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: touch, isMobile: touch })
+    const page = await context.newPage()
+    await page.goto(`${DEMO}?look=update&clip#/`)
+    await expect(page.getByPlaceholder('Search sessions').first()).toBeVisible({ timeout: 20_000 })
+    await page.evaluate(() => {
+      const clip = (
+        window as unknown as {
+          muxtowerClip: {
+            hold(): void
+            sessions(): { id: string; needs_you?: boolean }[]
+            mark(id: string, p: object): void
+            remove(id: string): void
+          }
+        }
+      ).muxtowerClip
+      clip.hold() // the story's own steps would bring back what needs the owner
+      for (const s of clip.sessions()) clip.mark(s.id, { state: 'idle', pending: null }) // needing the owner follows the state
+      for (const s of clip.sessions()) if (s.needs_you) clip.remove(s.id) // one that asks otherwise (a trigger's approval)
+    })
+    // At 1280, the layout that leaves the sidebar out (list and session), so the header has its links.
+    if (!touch) await page.getByRole('radio', { name: 'List and session', exact: true }).click()
+    const size = touch ? 40 : 32
+    await expect(daemons(page)).toHaveAccessibleName(/^Daemons \(.*update is waiting\)$/)
+    await expect(daemons(page)).toHaveAttribute('data-badge', 'dot')
+    await settled(page)
+    expect((await daemons(page).boundingBox())!.width).toBe(size)
+    const atDaemons = await dotAndCorner(daemons(page))
+    expect(Math.abs(atDaemons.dot[0] - atDaemons.corner[0])).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(atDaemons.dot[1] - atDaemons.corner[1])).toBeLessThanOrEqual(0.5)
+
+    // The Daemons page: its panel-left has the dot (no Daemons link beside it there).
+    await daemons(page).click()
+    await expect(page.getByRole('heading', { name: 'Daemons', level: 1 })).toBeVisible()
+    const panelLeft = page.getByRole('button', { name: /^Show the sidebar \(.*update is waiting\)$/ })
+    await expect(panelLeft).toHaveAttribute('data-badge', 'dot')
+    await settled(page)
+    expect((await panelLeft.boundingBox())!.width).toBe(size)
+    const { dot, corner } = await dotAndCorner(panelLeft)
+    expect(Math.abs(dot[0] - corner[0])).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(dot[1] - corner[1])).toBeLessThanOrEqual(0.5)
+    await context.close()
+  })
+}

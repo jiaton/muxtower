@@ -325,7 +325,9 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'GET /v1/sessions': (world) => json(world.sessions()),
   'POST /v1/sessions': start,
   'GET /v1/runtimes': () => json(RUNTIMES),
-  'GET /v1/nodes': () => json(NODES),
+  // `?look=update`: the laptop runs an older version than the hub, so the Daemons page wants a look (its dot, e2e).
+  'GET /v1/nodes': () =>
+    json(new URLSearchParams(location.search).get('look') === 'update' ? NODES.map((n) => ({ ...n, update: '9.9.9' })) : NODES),
   'GET /v1/devices': () => json([{ name: 'This browser', created_at: new Date().toISOString(), last_used_at: null, current: true }]),
   'GET /v1/usage': () => json(USAGE()),
   'GET /v1/settings': (_, __, url) => json(SETTINGS.list(url.searchParams.get('node') || DEMO_DAEMON.name)),
