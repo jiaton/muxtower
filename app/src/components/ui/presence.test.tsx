@@ -246,3 +246,103 @@ it('a chip follows what it holds without redoing its presence on every render', 
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset)
   }
 })
+
+/** `document.fonts` as a page loading a web font has it: `status`, `ready`, and its `loadingdone` event. */
+function fontsLoading(status: 'loading' | 'loaded') {
+  const fonts = Object.assign(new EventTarget(), { status, ready: Promise.resolve() })
+  const own = Object.getOwnPropertyDescriptor(document, 'fonts')
+  Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+  vi.stubGlobal('requestAnimationFrame', (then: FrameRequestCallback) => (then(0), 1))
+  const loaded = () => act(() => void fonts.dispatchEvent(new Event('loadingdone')))
+  const restore = () => {
+    if (own) Object.defineProperty(document, 'fonts', own)
+    else Reflect.deleteProperty(document, 'fonts')
+  }
+  return { loaded, restore }
+}
+
+it('a chip measured in the fallback font is measured again once the web font has loaded', async () => {
+  motion(false)
+  let perLetter = 10 // the fallback: narrower than the web font
+  const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      return (this.textContent ?? '').length * perLetter
+    },
+  })
+  const fonts = fontsLoading('loading')
+  try {
+    const { unmount } = render(<ToolbarChip>Live</ToolbarChip>)
+    expect(chip().style.width).toBe('40px')
+    perLetter = 11 // the web font in: no words or controls changed, only their width
+    fonts.loaded()
+    expect(chip().style.width).toBe('44px') // not "Li…" in a box still the fallback's width
+    await act(async () => {}) // `ready` resolving: measured again, the same
+    expect(chip().style.width).toBe('44px')
+    const kept = chip()
+    unmount()
+    perLetter = 12
+    fonts.loaded() // gone: no longer listened to
+    expect(kept.style.width).toBe('44px')
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', offset)
+    fonts.restore()
+  }
+})
+
+it('its words decide again once the web font has loaded: the whole text where it now fits', () => {
+  motion(false)
+  const restore = widthsOf(() => 50) // its own box and its row's slack: 100 in all
+  const fonts = fontsLoading('loaded')
+  const sizer = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!
+  let whole = 120 // the fallback: wider than the web font
+  Object.defineProperty(Element.prototype, 'scrollWidth', {
+    configurable: true,
+    get(this: Element) {
+      const which = this.getAttribute('data-sizer')
+      return which === 'whole' ? whole : which === 'short' ? 70 : 0
+    },
+  })
+  try {
+    render(<InBox />)
+    expect(words()).toBe('Commands')
+    whole = 95
+    fonts.loaded()
+    expect(words()).toBe('Commands only')
+  } finally {
+    Object.defineProperty(Element.prototype, 'scrollWidth', sizer)
+    restore()
+    fonts.restore()
+  }
+})
+
+it('its row is summed by layout widths: a sibling scaling in (0.96, here 0.5) leaves no more room than it will', () => {
+  motion(false)
+  const restore = widthsOf(function (this: Element) {
+    return this.hasAttribute('data-row') ? 200 : 50 // the row 200 wide; its own box 50
+  })
+  try {
+    // Shown (jsdom draws nothing), and drawn at `drawn` px wide.
+    const shown = (n: HTMLElement, drawn: number) => {
+      n.getClientRects = () => [{}] as unknown as DOMRectList
+      n.getBoundingClientRect = () => ({ width: drawn }) as DOMRect
+    }
+    function Row() {
+      const [box, setBox] = useState<HTMLDivElement | null>(null)
+      return (
+        <div data-row="">
+          <div style={{ width: '100px' }} ref={(n) => void (n && shown(n, 50))} />
+          <div style={{ width: '50px' }} ref={(n) => void (n && shown(n, 50), setBox(n))}>
+            <CrossFadeText text="Commands only" short="Commands" within={box} />
+          </div>
+        </div>
+      )
+    }
+    render(<Row />)
+    // 200 − 100 − 50 = 50 free, and its own 50: 100, short of the whole 120. Scaled, it would have seemed 150.
+    expect(words()).toBe('Commands')
+  } finally {
+    restore()
+  }
+})

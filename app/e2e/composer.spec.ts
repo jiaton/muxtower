@@ -256,9 +256,9 @@ for (const [label, options] of [
 
 // Live paused (commands only): the whole label where the pill has room for it; its first word where it would be
 // cut; none where even that would be (the ear and the chip's name say it then). Never an ellipsis. Measured in the
-// page, never by a width breakpoint: a finger's 40 px controls leave less room than a mouse's 34 px ones.
+// page, never by a width breakpoint: a finger's 40 px controls leave less room than a mouse's 34 px ones. (The
+// whole label, at 1280 and 1440: below.)
 for (const [width, touch, words] of [
-  [1280, false, 'Commands only'],
   [390, false, 'Commands'],
   [390, true, ''],
 ] as const)
@@ -270,3 +270,81 @@ for (const [width, touch, words] of [
     await expect(label).toHaveText(words)
     await expect.poll(() => label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // not cut
   })
+
+const liveChip = (page: Page) => page.locator('[data-component="live chip"]')
+const liveLabel = (page: Page) => liveChip(page).locator('[data-words]')
+const setLive = (page: Page, state: object) =>
+  page.evaluate((s) => (window as unknown as { muxtowerClip: { live: (s: object) => void } }).muxtowerClip.live(s), state)
+const LIVE_STATES = [
+  ['on', { phase: 'listening', commands: { state: 'ready' } }, 'Live'],
+  ['paused', { phase: 'paused' }, 'Commands only'],
+] as const
+
+// A wide screen has room for the whole label, Live on or paused: never "Li…".
+for (const width of [1280, 1440])
+  for (const [state, live, words] of LIVE_STATES)
+    test(`${width} px mouse, Live ${state}: the label reads "${words}", whole`, async ({ browser }) => {
+      const page = await open(browser, width, false, { queued: false })
+      await setLive(page, live)
+      await settled(page)
+      await expect(liveLabel(page)).toHaveText(words)
+      await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    })
+
+// The web font late (a slow link): the chip is first laid out in the fallback, here one much narrower than Inter
+// (as a desktop's own sans can be), then the font comes. Its words change width, nothing else does: the chip
+// still ends as wide as they are.
+for (const [state, live, words] of LIVE_STATES)
+  test(`1440 px mouse, Live ${state}, the web font late: the label ends "${words}", whole`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 844 } })
+    const page = await context.newPage()
+    let release = () => {}
+    const held = new Promise<void>((go) => (release = go))
+    await page.route(/InterVariable[^/]*\.woff2/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.addInitScript(() =>
+      document.addEventListener('DOMContentLoaded', () => {
+        const style = document.createElement('style')
+        style.textContent = `@font-face { font-family: 'Narrow fallback'; src: url('/src/assets/fonts/JetBrainsMono-Regular.woff2'); size-adjust: 50% }
+          html:root { --font-sans: 'Inter', 'Narrow fallback', sans-serif }`
+        document.head.append(style)
+      }),
+    )
+    await page.goto(`${DEMO}?clip#/d/demo/s/web-app`)
+    await expect(text(page)).toBeVisible({ timeout: 20_000 })
+    await page.evaluate(() => document.fonts.load("14px 'Narrow fallback'"))
+    await setLive(page, LIVE_STATES[0][1])
+    if (state === 'paused') await setLive(page, live)
+    await settled(page)
+    await expect(liveLabel(page)).toHaveText(words)
+    expect(await page.evaluate(() => document.fonts.check('14px Inter'))).toBe(false) // still the fallback
+    const before = await liveChip(page).evaluate((el) => el.offsetWidth)
+    release()
+    await page.evaluate(() => document.fonts.load('14px Inter'))
+    await expect.poll(() => liveChip(page).evaluate((el) => el.offsetWidth)).toBeGreaterThan(before) // Inter: wider
+    await settled(page)
+    await expect(liveLabel(page)).toHaveText(words)
+    await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await context.close()
+  })
+
+// Measured while the toolbar's controls are scaled (0.96 while one comes in; 0.5 here, so a sum of drawn widths
+// would be plainly wrong): the room is their laid-out widths, so a narrow toolbar still gets the short words, never
+// an ellipsis.
+test('390 px mouse, Live paused, measured with the chips scaled: "Commands", whole', async ({ browser }) => {
+  const page = await open(browser, 390, false, { queued: false })
+  await setLive(page, { phase: 'paused' })
+  await settled(page)
+  await expect(liveLabel(page)).toHaveText('Commands')
+  await liveChip(page).evaluate((chip) => {
+    for (const el of chip.parentElement!.children as HTMLCollectionOf<HTMLElement>) {
+      el.style.transition = 'none'
+      el.style.scale = '0.5'
+    }
+  })
+  await page.setViewportSize({ width: 391, height: 844 }) // the row resized: measured again, scaled
+  await expect(liveLabel(page)).toHaveText('Commands')
+  await expect.poll(() => liveLabel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})

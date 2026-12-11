@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/cn'
 import { ink } from './intents'
-import { PRESENCE_MS } from './presence'
+import { onFontsLoaded, PRESENCE_MS } from './presence'
 
 // The old words mostly gone before the new ones show: never two words legible over each other.
 const IN_MS = 200
@@ -54,7 +54,8 @@ export function CrossFadeText({
   const ids = useRef(0)
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
 
-  // Whether the whole text fits, checked when the box or the text changes, after the chip's width has settled.
+  // Whether the whole text fits, checked when the box, the row or the text changes, or a web font arrives, after
+  // the chip's width has settled. Widths are layout widths: a chip scaling in (0.96) is measured at its own size.
   useLayoutEffect(() => {
     const el = box.current
     const whole = sizer.current
@@ -94,7 +95,7 @@ export function CrossFadeText({
       if (row) {
         const shown = [...row.children].filter((c) => c.getClientRects().length)
         const gap = parseFloat(getComputedStyle(row).columnGap) || 0
-        free = row.clientWidth - shown.reduce((sum, c) => sum + c.getBoundingClientRect().width, 0) - gap * (shown.length - 1)
+        free = row.clientWidth - shown.reduce((sum, c) => sum + layoutWidth(c), 0) - gap * (shown.length - 1)
       }
       const space = el.clientWidth + Math.max(0, free)
       const fits = (copy: HTMLElement) => copy.scrollWidth <= space + 0.5
@@ -111,10 +112,16 @@ export function CrossFadeText({
     watch?.observe(el)
     const row = container?.parentElement
     if (row) watch?.observe(row) // the row's own width changing (a phone turned)
+    // The web font arriving: the words' own widths change (first measured in the fallback), not the boxes'.
+    const stopFonts = onFontsLoaded(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    })
     return () => {
       cancelAnimationFrame(frame)
       watch?.disconnect()
       stopWaiting()
+      stopFonts()
     }
   }, [text, short, within, around])
 
@@ -167,6 +174,13 @@ export function CrossFadeText({
       ))}
     </span>
   )
+}
+
+/** A box's width as laid out, before any transform or `scale` (a chip at 0.96 while it comes in): its used
+ *  width, unrounded; `offsetWidth` where none is computed. */
+function layoutWidth(el: Element) {
+  const width = parseFloat(getComputedStyle(el).width)
+  return Number.isFinite(width) ? width : el instanceof HTMLElement ? el.offsetWidth : 0
 }
 
 /** Old words fading out from the opacity they had, once laid out. */

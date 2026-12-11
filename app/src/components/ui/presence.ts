@@ -3,6 +3,21 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 /** How long a toolbar control takes to come, go or change its width (`--ease-settle`). */
 export const PRESENCE_MS = 280
 
+/** Calls `then` whenever web fonts finish loading (and once they are ready, if some are still loading now),
+ *  until the returned function is called: text measured in a fallback font is measured again in its own. */
+export function onFontsLoaded(then: () => void): () => void {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts
+  if (!fonts?.addEventListener) return () => {}
+  let live = true
+  const call = () => void (live && then())
+  fonts.addEventListener('loadingdone', call)
+  if (fonts.status === 'loading') void fonts.ready.then(call)
+  return () => {
+    live = false
+    fonts.removeEventListener('loadingdone', call)
+  }
+}
+
 const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 /**
@@ -96,10 +111,17 @@ export function usePresenceWidth(
             resize(box, `${measure()}px`)
           })
     changes?.observe(content, { childList: true, subtree: true, characterData: true })
+    // A web font arriving (the first measure was in the fallback): the words widen inside a box whose width is
+    // fixed, so no child resizes and the observer above never hears of it. Measured again once it has.
+    const stop = onFontsLoaded(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => resize(box, `${measure()}px`))
+    })
     return () => {
       cancelAnimationFrame(frame)
       sizes?.disconnect()
       changes?.disconnect()
+      stop()
     }
   }, [present, appear, outer, inner])
   /** A new width, eased to; meanwhile the box says so (`data-easing`): its words clip rather than show an
