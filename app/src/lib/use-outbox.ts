@@ -10,6 +10,7 @@ import {
   stateOf,
   useOutbox,
   type Outgoing,
+  type OutgoingAttachments,
   type ShownOutgoing,
 } from './outbox'
 
@@ -18,7 +19,10 @@ const NO_PREFIXES: readonly string[] = []
 
 /** What a message box sends, told to the outbox: `sent` once its request went through, `failed` (and why)
  *  if it did not: it stays at the conversation's end, said not sent, with Retry. */
-export type Track = (text: string) => { sent: (result?: { held: boolean }) => void; failed: (error: Error) => void }
+export type Track = (
+  text: string,
+  attached?: OutgoingAttachments,
+) => { sent: (result?: { held: boolean }) => void; failed: (error: Error) => void }
 
 /** Why a message was not sent, as said under it: the daemon's reason, or that nothing answered. */
 export const whyNotSent = (error: Error) => (error instanceof TypeError ? 'No answer from the daemon' : error.message)
@@ -93,8 +97,8 @@ export function useOutgoing(
 
   const pending: ShownOutgoing[] = open.map((m) => ({ ...m, state: stateOf(m, now, idleSince, atPrompt) }))
   const track = useCallback<Track>(
-    (text) => {
-      const id = add(key, text, newestSeq(items), busy.current, submitChecked && isUnechoed(text, shellPrefixes))
+    (text, attached) => {
+      const id = add(key, text, newestSeq(items), busy.current, submitChecked && isUnechoed(text, shellPrefixes), attached)
       return { sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)), failed: (error) => fail(key, id, whyNotSent(error)) }
     },
     [add, key, items, fail, remove, settle, shellPrefixes, submitChecked],
