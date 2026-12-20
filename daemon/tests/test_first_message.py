@@ -369,17 +369,19 @@ def _to_node(first_images: bool, images: list[ImageInput]) -> dict[str, Any]:
     record = NodeRecord("laptop", "a-hash", datetime.now(UTC), runtimes=[told.model_dump(mode="json")])
     node = Node(record)
     source = NodeSource.__new__(NodeSource)
-    source.nodes = SimpleNamespace(node=lambda _name: node)  # type: ignore[assignment]
+    source.nodes = SimpleNamespace(  # type: ignore[assignment]
+        node=lambda _name: node, link_of=lambda _name: SimpleNamespace(launch_prefs=True, accounts=None)
+    )
     asked: list[dict[str, Any]] = []
 
     class Asked(Exception):
         pass
 
-    def call(_name: str, _method: str, params: dict[str, Any], *_: object) -> None:
+    def call(_link: object, _method: str, params: dict[str, Any], *_: object) -> None:
         asked.append(params["request"])
         raise Asked
 
-    source.call = call  # type: ignore[method-assign, assignment]
+    source._call_link = call  # type: ignore[method-assign, assignment]
     with pytest.raises(Asked):
         source.create("laptop", CreateSession(runtime="made-up", images=images))
     return asked[0]

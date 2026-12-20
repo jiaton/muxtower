@@ -62,6 +62,13 @@ option_values = [
   "-c", "--config", "-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval", "-p", "--profile",
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
 ]
+model_args = ["--model", "{model}"]
+model_options = ["-m", "--model"]
+model_discovery = "app-server-rpc"
+models_command = ["app-server"]
+effort_args = ["-c", "model_reasoning_effort={effort}"]
+effort_options = ["model_reasoning_effort"]
+default_effort = "high"
 # Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)'
 prompt_last_lines = 4
@@ -235,6 +242,40 @@ id = "full-access"
 label = "Full access, no sandbox"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
+
+[[effort_levels]]
+id = "low"
+label = "Low"
+
+[[effort_levels]]
+id = "medium"
+label = "Medium"
+
+[[effort_levels]]
+id = "high"
+label = "High"
+
+[[effort_levels]]
+id = "xhigh"
+label = "XHigh"
+
+[[effort_levels]]
+id = "max"
+label = "Max"
+
+[[effort_levels]]
+id = "ultra"
+label = "Ultra"
+
+[[effort_levels]]
+id = "persistent"
+label = "Persistent"
+
+[launch_defaults]
+file = "config.toml"
+format = "toml"
+model_key = "model"
+effort_key = "model_reasoning_effort"
 
 [submit]
 # `box`: only for the dialog rules, which tell a draft from a dialog by it; what is typed is read by `layout.typed`.

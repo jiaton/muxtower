@@ -418,23 +418,34 @@ class NodeSource(PaneInputSource):
         if len(json.dumps(body)) > MAX_FRAME_BYTES - FRAME_ROOM:
             raise TooLarge(f"the pictures are too large together to send to {name}: attach fewer or smaller ones")
 
-    def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
-        excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+    def create(
+        self,
+        name: str,
+        request: CreateSession,
+        *,
+        continuation_source: str | None = None,
+        remember_prefs: bool = False,
+    ) -> Session:
+        link = self.nodes.link_of(name)
+        supports_launch_prefs = link.launch_prefs
+        excluded = {field for field in ("account_id", "resume", "model", "effort") if getattr(request, field) is None}
+        if not supports_launch_prefs:
+            excluded.update({"model", "effort"})
         if not request.images:
             excluded.add("images")  # a node that does not know the field refuses the whole request
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if request.images:
             self._check_images(name, request, body)
+        params: dict[str, Any] = {"request": body}
+        if remember_prefs and supports_launch_prefs:
+            params["remember_prefs"] = True
         if continuation_source:
-            link = self.nodes.link_of(name)
-            params: dict[str, Any] = {"request": body}
             if link.accounts is not None:
                 params["continuation_source"] = continuation_source
             raw = self._call_link(link, "create", params, CREATE_SECONDS)
         elif request.account_id is None and request.resume is None:
-            raw = self.call(name, "create", {"request": body}, CREATE_SECONDS)
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
         else:
-            link = self.nodes.link_of(name)
             if request.account_id is None and request.resume is not None and link.accounts is None:
                 flags = self.resume_flags(request.runtime)
                 if not flags:
@@ -451,10 +462,12 @@ class NodeSource(PaneInputSource):
                     f"Available IDs: {choices or 'none'}.",
                     code=ConflictCode.ACCOUNT_UNAVAILABLE,
                 )
-            raw = self._call_link(link, "create", {"request": body}, CREATE_SECONDS)
+            raw = self._call_link(link, "create", params, CREATE_SECONDS)
         result = Session.model_validate(raw)
         node = self.nodes.node(name)
         self.nodes.remember(node, result)
+        if remember_prefs and (request.model is not None or request.effort is not None):
+            self.nodes.remember_launch_prefs(name, result.runtime, model=request.model, effort=request.effort)
         return self.view(node, result)
 
     # --- screens (from the stream, on the event loop: never waits) ----------------------------

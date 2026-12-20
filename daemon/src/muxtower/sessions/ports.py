@@ -210,7 +210,7 @@ class HeadlessStarter(Protocol):
     headless: bool
     takes_images: bool  # its messages can carry pictures
 
-    def start(self, cwd: str, name: str | None) -> Session: ...
+    def start(self, cwd: str, name: str | None, *, model: str | None = None, effort: str | None = None) -> Session: ...
 
 
 class SessionSourcePort(Protocol):
