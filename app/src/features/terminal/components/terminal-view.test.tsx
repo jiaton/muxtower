@@ -320,4 +320,102 @@ describe('Fit width, offered by a view that fits', () => {
     pass(5000)
     expect(offer()).toBeNull()
   })
+
+  describe('scrolled up, with lines pushed off the top kept', () => {
+    const wideLine = (n: number) => `wide ${n}`
+    const text = (from: number, to: number, line: (n: number) => string) =>
+      Array.from({ length: to - from }, (_, i) => line(from + i)).join('\n')
+    const draw = (ansi: string, onFit: () => void) => <TerminalView ansi={ansi} fontSize={13} onFit={onFit} onFitRequest={() => {}} />
+    beforeEach(() => {
+      // As wide as its widest line: the wide pane's are 1300, the others fit.
+      Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.textContent?.includes('wide') ? 1300 : boxWidth
+        },
+      })
+    })
+    /** Fitted, the pane then made wide, the reader scrolled up as five lines go off the top. */
+    const readingWide = (onFit: () => void) => {
+      const { rerender } = render(draw(output(0, 50), onFit))
+      pass(5000)
+      rerender(draw(text(0, 50, wideLine), onFit))
+      const log = screen.getByRole('log')
+      log.scrollTop = 200
+      fireEvent.scroll(log)
+      rerender(draw(text(5, 55, wideLine), onFit))
+      expect(shownLines()).toHaveLength(55)
+      return { rerender, log }
+    }
+
+    it('a tap takes them away, with the reader’s place, and the offer stays away', () => {
+      const onFit = vi.fn()
+      const { rerender, log } = readingWide(onFit)
+      fireEvent.click(offer()!)
+      pass(300)
+      expect(onFit).toHaveBeenCalledTimes(2)
+      expect(shownLines()[0]).toBe('wide 5')
+      expect(log.scrollTop).toBe(200 - 5 * LINE_PX)
+      rerender(draw(text(8, 58, wideLine), onFit)) // more of the wide pane's, before the pane has its size: not kept
+      expect(shownLines()[0]).toBe('wide 8')
+      rerender(draw(output(0, 50), onFit))
+      pass(5000)
+      expect(shownLines()).toHaveLength(50)
+      expect(offer()).toBeNull()
+    })
+
+    it('a tap on a pane that has this size already, and so draws nothing', () => {
+      const onFit = vi.fn()
+      const { rerender } = readingWide(onFit)
+      rerender(
+        draw(
+          text(8, 58, (n) => (n < 10 ? wideLine(n) : `line ${n}`)),
+          onFit,
+        ),
+      )
+      rerender(
+        draw(
+          text(10, 60, (n) => `line ${n}`),
+          onFit,
+        ),
+      ) // narrow again, but for the lines kept above
+      pass(5000)
+      if (offer()) fireEvent.click(offer()!)
+      pass(5000)
+      expect(shownLines().filter((l) => l?.includes('wide'))).toEqual([])
+      expect(offer()).toBeNull()
+    })
+
+    it('go when the view is rotated, with no other screen', () => {
+      const onFit = vi.fn()
+      const { rerender } = readingWide(onFit)
+      boxWidth = 400
+      act(() => resized!())
+      pass(300)
+      rerender(draw(output(0, 50), onFit))
+      pass(5000)
+      expect(shownLines().filter((l) => l?.includes('wide'))).toEqual([])
+      expect(offer()).toBeNull()
+    })
+
+    it('stay for a fit of the height alone, and are kept again once a fit has settled', () => {
+      const onFit = vi.fn()
+      const { rerender } = render(draw(output(0, 50), onFit))
+      pass(5000)
+      const log = screen.getByRole('log')
+      log.scrollTop = 200
+      fireEvent.scroll(log)
+      rerender(draw(output(5, 55), onFit))
+      const tall = window.innerHeight
+      Object.defineProperty(window, 'innerHeight', { value: tall - 10 * LINE_PX, configurable: true })
+      boxHeight -= 10 * LINE_PX
+      act(() => resized!())
+      pass(300)
+      Object.defineProperty(window, 'innerHeight', { value: tall, configurable: true })
+      expect(onFit).toHaveBeenCalledTimes(2)
+      expect(shownLines()[0]).toBe('line 0')
+      rerender(draw(output(6, 56), onFit))
+      expect(shownLines()[0]).toBe('line 0')
+    })
+  })
 })

@@ -59,6 +59,9 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
   const emojiProbe = useRef<HTMLDivElement>(null)
   const shown = useRef<string[]>([])
   const above = useRef(0) // lines pushed off the top, still shown above `shown` while the reader is scrolled up
+  /** This view gave the pane other columns (or was asked to fit it again): what was drawn for the old ones goes. */
+  const refitted = useRef(false)
+  const fittedCols = useRef(0) // the columns it last gave
   const atBottom = useRef(true)
   const [behind, setBehind] = useState(false)
   const [tooWide, setTooWide] = useState(false)
@@ -74,6 +77,16 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     settling.current = setTimeout(() => setSettled(true), FIT_SETTLES_MS)
   }
   const refit = useRef<() => void>(undefined)
+  /** Takes the first `count` lines away; the height gone (negative), for the scroll position. */
+  const removeTopLines = (count: number) => {
+    const el = body.current
+    let delta = 0
+    for (let i = 0; i < count && el?.firstElementChild; i++) {
+      delta -= (el.firstElementChild as HTMLElement).offsetHeight
+      el.firstElementChild.remove()
+    }
+    return delta
+  }
   const drawing = useRef(0) // when the screen now drawn arrived (`lib/diagnostics`: how long drawing takes)
   const [viewRows, setViewRows] = useState<number | undefined>(undefined) // measured while fitting
   const screens = useTerminalPrefs((s) => s.screens) // a fitted pane is this many views tall
@@ -95,13 +108,12 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     // Lines pushed off the top: gone at once at the bottom. Scrolled up, they stay where they are, so the
     // reader's place does not move and nothing writes the scroll position mid-gesture (which stops a
     // trackpad's or a phone's momentum); they go once the reader is back at the bottom.
-    const keep = !atBottom.current && insertTop === 0 && above.current + removeTop <= KEPT_ABOVE
+    // None are kept while a fit to other columns settles: they are the old ones' lines, which the pane never draws again.
+    if (settled && !fitting) refitted.current = false
+    const keep = !atBottom.current && insertTop === 0 && above.current + removeTop <= KEPT_ABOVE && !refitted.current
     if (keep) above.current += removeTop
     else {
-      for (let i = 0; i < above.current + removeTop && el.firstElementChild; i++) {
-        delta -= (el.firstElementChild as HTMLElement).offsetHeight
-        el.firstElementChild.remove()
-      }
+      delta += removeTopLines(above.current + removeTop)
       above.current = 0
     }
     const top = above.current // children before the lines of `lines`
@@ -161,6 +173,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     const touch = window.matchMedia?.(TOUCH_QUERY).matches ?? false
     let change: FrameChange | undefined // a deliberate frame change since the last fit (`watchFrame`)
     let measured = -1 // the width last measured
+    let asked = false // the reader asked for the next fit
     let epoch = 0 // full screens entered and left: a new frame for StableHeight
     const measure = () => {
       // At the bottom, it stays there through the change at once (not a moment later, its last lines hidden).
@@ -185,6 +198,16 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
         change = undefined
         if (!guard.allow({ cols, rows }, Date.now(), cause)) return
         console.info('[terminal]', fitLine({ cols, rows }, cause, why))
+        if (asked || cols !== fittedCols.current) {
+          // At once, not at the next draw: a pane that has this size already draws nothing.
+          refitted.current = true
+          const delta = removeTopLines(above.current)
+          above.current = 0
+          if (delta) scrollBox.scrollTop += delta
+          checkWide()
+        }
+        asked = false
+        fittedCols.current = cols
         setViewRows(rows)
         unsettle()
         onFit({ cols, rows })
@@ -205,6 +228,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     })
     refit.current = () => {
       guard = new FitGuard() // asked for: this size is sent though it was before
+      asked = true
       unsettle()
       measure()
     }
