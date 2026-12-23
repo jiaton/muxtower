@@ -1018,7 +1018,8 @@ class Runtime:
         # A footer under the box is a dialog's, so that is no box; not for a runtime whose dialogs show under it.
         self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
         self._footer_guard_logged = False
-        self._unknown_logged: set[str] = set()
+        self._unknown_logged: set[str] = set()  # rules
+        self._lines_logged: set[str] = set()  # the lines they were logged for, as logged: one a rule at most
         self._hints_logged: set[str] = set()
 
     @property
@@ -1197,12 +1198,16 @@ class Runtime:
             took = time.perf_counter() - started
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
+            if here is not None and here is not place and here.whole and (not found or here.menu is None):
+                self._log_lost(rule.name, here)  # its own by its title, whatever the screen is then read as
             if found:
                 # Choices only for a rule that asks something: an error, idle or busy screen carries none.
                 reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
                 menu = None
                 if reads_menu and here is not None:
                     menu = here.menu
+                    if menu is None:
+                        self._log_lost(rule.name, here)
                 elif reads_menu:
                     if self.config.menu.rule_only:
                         rows = found.groupdict().get("choices")
@@ -1400,7 +1405,22 @@ class Runtime:
         line, own = unknown
         if rule in self._unknown_logged or not any(pattern.search("\n".join(words)) for words in own):
             return
+        self._warn_unknown(rule, line)
+
+    def _log_lost(self, rule: str, here: Place) -> None:
+        """Once per rule, for a rule whose dialog is not told by `own_words`: the line under its list that took its
+        choices, or the dialog itself, away. Not one another rule logged: a screen is tried by several."""
+        line = here.unknown[0] if here.unknown is not None else None
+        if line is None and here.menu is not None:  # read as the end of a wrapped footer
+            last = next((i for i in range(len(here.shown) - 1, here.menu.end, -1) if here.shown[i].strip()), None)
+            if last is not None and not self.interaction.is_footer(here.shown[last]):
+                line = None if self.interaction.is_chrome(here.shown[last]) else here.shown[last].strip()
+        if line is not None and rule not in self._unknown_logged and _shape(line) not in self._lines_logged:
+            self._warn_unknown(rule, line)
+
+    def _warn_unknown(self, rule: str, line: str) -> None:
         self._unknown_logged.add(rule)
+        self._lines_logged.add(_shape(line))
         logger.warning("runtime %s: rule %s: no choices, for a line under them: %s", self.name, rule, _shape(line))
 
     @staticmethod
