@@ -2,6 +2,7 @@
 message over Remote Control, refused where a session takes none."""
 
 import base64
+import os
 import stat
 import threading
 from pathlib import Path
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from muxtower.attachments.routes import FILENAME_HEADER
 from muxtower.sources.remote_control.adapter import AnthropicRemoteControl
 from muxtower.terminal import service as terminal_service
+from muxtower.terminal.images import KEEP_SECONDS, ImageDrop
 from muxtower.terminal.models import ImageInput
 from tests.fakes import FakeTmux
 
@@ -120,3 +122,45 @@ def test_image_only_fallback_text_for_runtimes_that_detach_pasted_images(
     )
     assert res.status_code == 204
     assert [k for k, _ in codex_pane.sent] == ["paste", "key"]
+
+
+def test_a_picture_sent_again_is_never_written_over_while_it_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drop, image = ImageDrop(tmp_path / "images"), ImageInput.model_validate(IMAGE)
+    path = drop.save(image)
+    with path.open("rb") as reading:  # as an agent does, while the same picture is sent once more
+        assert drop.save(image) == path
+        assert os.fstat(reading.fileno()).st_ino != path.stat().st_ino  # another file took its name, whole
+        assert reading.read() == PNG
+    assert path.read_bytes() == PNG and stat.S_IMODE(path.stat().st_mode) == 0o600
+
+    def full(_: object, __: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", full)
+    with pytest.raises(OSError):  # a save that fails leaves the one there as it was, and nothing half-written
+        drop.save(image)
+    assert [p.name for p in drop.directory.iterdir()] == [path.name] and path.read_bytes() == PNG
+
+
+def test_pruning_passes_over_a_picture_another_send_just_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drop = ImageDrop(tmp_path)
+    old = [tmp_path / f"{n}.png" for n in range(3)]
+    for path in old:
+        path.write_bytes(PNG)
+        os.utime(path, (0, path.stat().st_mtime - KEEP_SECONDS - 60))
+    is_file, gone = Path.is_file, []
+
+    def pruned_meanwhile(path: Path) -> bool:
+        found = is_file(path)
+        if found and not gone:  # the first one looked at goes between two looks at it
+            gone.append(path)
+            path.unlink()
+        return found
+
+    monkeypatch.setattr(Path, "is_file", pruned_meanwhile)
+    saved = drop.save(ImageInput.model_validate(IMAGE))
+    assert len(gone) == 1 and list(tmp_path.iterdir()) == [saved]  # the other old ones went too
