@@ -178,7 +178,7 @@ def test_a_broken_pattern_leaves_out_its_file_only(tmp_path: Path) -> None:
 
 
 def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_reading(tmp_path: Path) -> None:
-    """A codex.toml copied before 0.1.260 has no hold_dialog_input: its Codex messages are not held, as
+    """A codex.toml copied before 0.1.260 has no hold_dialog_input: its Codex messages are held, as
     shipped. Replacing (`replace = true`), its rules stay its own (none here), never mixed with the shipped ones."""
     (tmp_path / "codex.toml").write_text('replace = true\nname = "codex"\nbinary = "codex"\n')
     (tmp_path / "claude-code.toml").write_text(
@@ -186,7 +186,7 @@ def test_an_older_override_copy_keeps_what_the_agent_is_but_its_own_screen_readi
     )
     runtimes = load_runtimes(tmp_path)
     codex, claude = runtimes["codex"].config, runtimes["claude-code"].config
-    assert codex.hold_dialog_input is False and codex.linked_thread and codex.login_check == "codex"
+    assert codex.hold_dialog_input is True and codex.linked_thread and codex.login_check == "codex"
     assert codex.rules == [] and codex.prompt is None
     assert not claude.bang_commands  # what the copy says wins
     assert claude.left_backgrounds and claude.lookup_continued_transcript and claude.rename_command == "/rename"
@@ -222,5 +222,5 @@ def test_shipped_runtimes_say_what_differs_between_them() -> None:
     said = {name: tuple(getattr(shipped[name].config, f) for f in fields) for name in ("claude-code", "codex")}
     assert said == {
         "claude-code": (True, True, False, True, True, "/rename"),
-        "codex": (False, False, True, False, False, None),
+        "codex": (False, False, True, False, True, None),
     }

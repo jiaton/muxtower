@@ -292,7 +292,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if remote.name and title and remote.name != title:  # named on Remote Control's side, by someone
                 title, origin = remote.name, AgentName("user")
             ours = record is not None and chosen(record, title, origin)[1]
-            return merged(local, remote, named=ours)
+            one = merged(local, remote, named=ours)
+            if one.capabilities.holds_dialog_input and (runtime := self.local.runtimes.get(one.runtime)):
+                one.capabilities.holds_dialog_input = self._holds(one, runtime, one.matched_rule)
+            return one
         except NotFound:
             return local
 
@@ -779,9 +782,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return runtime
         return None
 
+    def _holds(self, session: Session, runtime: Runtime, rule: str | None) -> bool:
+        """Text sent while the dialog `rule` matched shows waits. A message to a pane that is a thread of its agent's
+        shared server goes to that thread (`send_input`), so no Enter of it can answer the dialog."""
+        source = self.source_of(session.remote_id) if session.remote_id else None
+        return runtime.holds_input(rule, typed=source is None or not session.capabilities.linked_thread)
+
     def _at_prompt(self, session: Session) -> bool:
         runtime = self._dialog_runtime(session)
-        return bool(runtime and runtime.holds_input(session.matched_rule) and at_prompt(session))
+        return bool(runtime and self._holds(session, runtime, session.matched_rule) and at_prompt(session))
 
     def typed_mark(self) -> int:
         """Before a send whose sender must know it went: `sent_after` then looks at that message only."""
@@ -982,7 +991,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     raise Conflict(NO_PICTURES)  # now, not once it was held: nobody would see that refusal
                 runtime = self._dialog_runtime(session)
                 first = self._first_waiting(session_id) is not None  # in every runtime, what follows it waits behind it
-                if first or (runtime and runtime.holds_input(shown.rule if shown else session.matched_rule)):
+                if first or (runtime and self._holds(session, runtime, shown.rule if shown else session.matched_rule)):
                     cached_prompt = self._at_prompt(session)
                     dialog = shown_is_dialog(shown) or cached_prompt
                     automatic = not dialog or bool(shown and shown.deliver_after)

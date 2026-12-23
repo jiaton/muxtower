@@ -13,7 +13,9 @@ summarizer = "codex-exec"
 processes = "codex"
 # Its transcripts: rollout files (sessions/transcript_formats.py)
 transcript = "codex-rollout"
-hold_dialog_input = false # the composer sends to Codex as usual
+# Enter picks a dialog's highlighted choice ("Yes, proceed"): what is sent waits. It goes in by itself after a permission
+# (`deliver_after`), and stays for the owner after a question, a plan or trust.
+hold_dialog_input = true
 side_fork = "codex-exec" # ephemeral side questions with a verified CLI version
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
@@ -144,34 +146,40 @@ pattern = '(?m)Implement\s+this\s+plan\?(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Ye
 # A permission, here and below: its title, and its own first choice (0.177.3's) in the last list on the screen.
 name = "command-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
 name = "edit-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+proceed\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
 # Extra permissions for a turn or the session (a sandbox widening the agent asks for).
 name = "permissions-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+grant\s+these\s+permissions\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
 # A tool of an MCP server or an app, run only after the owner allows it.
 name = "tool-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Approve\s+app\s+tool\s+call\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
 # The same as 0.177.3 asks it: "Field 1/1", its question, "› 1. Allow   Run the tool and continue".
 name = "mcp-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Allow\s+Run\s+the\s+tool\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:enter\s+to\s+submit\s*\|?\s*esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 name = "network-approval"
 state = "needs_permission"
+deliver_after = true
 pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]

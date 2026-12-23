@@ -198,7 +198,7 @@ def test_a_source_that_takes_no_pictures_refuses_them_at_once_with_nothing_sent(
 ) -> None:
     joined = Pane(tmp_path, thread=TUI, screen=screens.CODEX_COMMAND if held else "", source=TextOnly)
     if held:  # a dialog that holds messages: refused now, not once it closes
-        monkeypatch.setattr(Runtime, "holds_input", lambda self, rule: True)
+        monkeypatch.setattr(Runtime, "holds_input", lambda self, rule, **_: True)
     assert joined.view()["capabilities"]["images"] is False  # so the app offers none
     for text in ("what is this?", ""):
         res = joined.send(text=text, images=[IMAGE])

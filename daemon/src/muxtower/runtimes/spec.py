@@ -148,7 +148,7 @@ class RuleConfig(BaseModel):
     # somewhere else (Codex's folder trust: back to a screen of its own), never to a refusal.
     deny: Annotated[list[Step] | None, ATOMIC] = None
     # The owner's text waits while it shows, even where the runtime sends text into its dialogs
-    # (`hold_dialog_input = false`): one whose Enter would answer it (Codex's folder trust: Enter trusts).
+    # (`hold_dialog_input = false`): one whose Enter would answer it.
     hold_input: StrictBool = False
     # The agent's workspace-trust dialog, which muxtower may answer for a folder of the team's own repository
     # (`teamtrust/`): a `needs_trust` dialog whose `detail` is the folder it asks about, never one that asks to
@@ -1898,9 +1898,12 @@ class Runtime:
                 return True
         return False
 
-    def holds_input(self, rule: str | None) -> bool:
-        """Whether text sent while the dialog `rule` matched shows waits for it to close."""
-        return self.config.hold_dialog_input or any(r.hold_input for r in self.config.rules if r.name == rule)
+    def holds_input(self, rule: str | None, *, typed: bool = True) -> bool:
+        """Whether text sent while the dialog `rule` matched shows waits for it to close. Not `typed` (it goes to the
+        agent's own server, never into the dialog): only where the rule itself says so."""
+        return (typed and self.config.hold_dialog_input) or any(
+            r.hold_input for r in self.config.rules if r.name == rule
+        )
 
     def has_own_deny(self, rule: str | None) -> bool:
         return any(r.deny is not None for r in self.config.rules if r.name == rule)

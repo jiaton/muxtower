@@ -210,7 +210,8 @@ def test_a_codex_pane_that_is_a_shared_thread_is_listed_once_with_what_the_threa
     assert mine["state"] == "needs_permission" and mine["state_source"] == "screen"
     assert mine["pending"]["detail"] == "make"  # the pane's dialog has only its choices; the thread heard the command
     assert [o["key"] for o in mine["pending"]["options"]] == ["1", "2", "3"]  # approved with the pane's keys
-    # a message goes through the app-server, structured; keys stay with the terminal
+    # a message goes through the app-server, structured, so it answers no dialog; keys stay with the terminal
+    assert mine["capabilities"]["holds_dialog_input"] is False
     client.post(f"/v1/sessions/{mine['id']}/input", headers=auth, json={"text": "go on", "enter": True})
     assert server.calls[-1] == ("turn/start", {"threadId": TUI, "input": [{"type": "text", "text": "go on"}]})
     assert pane.sent == []

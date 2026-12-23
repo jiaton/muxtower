@@ -141,7 +141,7 @@ def test_a_first_prompt_waits_while_it_is_up(make_app: Callable[..., FastAPI], t
     assert not any("Plan the launch" in value for _, value in pane.sent), pane.sent
 
 
-def test_its_other_dialogs_still_take_text_and_say_so(
+def test_its_other_dialogs_hold_text_and_say_so(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
 ) -> None:
     session, pane = _adopt(app, client, auth, tmux, codex_trust(120))
@@ -149,10 +149,10 @@ def test_its_other_dialogs_still_take_text_and_say_so(
     pane.screen = screens.CODEX_PERMISSIONS
     app.state.monitor.tick()
     asks = client.get(f"/v1/sessions/{session['id']}", headers=auth).json()
-    assert asks["state"] == "needs_permission" and asks["capabilities"]["holds_dialog_input"] is False
+    assert asks["state"] == "needs_permission" and asks["capabilities"]["holds_dialog_input"] is True
     sent = client.post(f"/v1/sessions/{session['id']}/input", json={"text": "Use the staging bucket", "enter": True},
                        headers=auth)  # fmt: skip
-    assert sent.status_code == 204 and ("text", "Use the staging bucket") in pane.sent  # as before
+    assert sent.status_code == 202 and pane.sent == []
 
 
 def test_auto_approve_never_trusts_its_folder(
