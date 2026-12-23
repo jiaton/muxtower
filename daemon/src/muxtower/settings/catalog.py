@@ -45,7 +45,7 @@ class Field:
 
 
 RESTARTS = "Applies at once: the concierge starts again."
-HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.")
+HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", "updates.", "fresh_start.", "approval.")
 
 FIELDS: tuple[Field, ...] = (
     Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
@@ -56,6 +56,10 @@ FIELDS: tuple[Field, ...] = (
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
           "ask: listed to start again; auto: started again at once; off: let go", ("ask", "auto", "off"),
           group="sessions.restart"),
+    Field("approval.plan", "Plans", "Plan approval", "choice", "now",
+          "The choice Approve picks when an agent's plan waits for you. Where the plan does not offer it: the one that "
+          "approves edits manually, else none. A computer on an older muxtower keeps its own pick until it updates",
+          ("auto", "manual"), ("Auto mode", "Approve edits manually"), group="sessions.plans"),
     Field("archive.hide_after_days", "Archive", "List archived sessions for (days)", "number", "now",
           "Older ones are kept, just not listed; 0: always listed", group="sessions.archive"),
     Field("search.full_text", "Search", "Search inside conversations (Cmd+K)", "choice", "now",

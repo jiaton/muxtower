@@ -22,6 +22,7 @@ from muxtower.agents.home import agent_home, shipped_spec
 from muxtower.agents.plugins import process_plugins
 from muxtower.agents.processes import AgentProcesses
 from muxtower.approval.auto import AutoApprover
+from muxtower.approval.plans import wire_plan_approval
 from muxtower.approval.service import ApprovalService
 from muxtower.asr.dictionary import DictionaryStore
 from muxtower.attachments.store import AttachmentStore
@@ -402,6 +403,7 @@ def create_app(
     plan_reader, plan_book = wire_plan_usage(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs
     )
+    wire_plan_approval(settings, hub, nodes, feature_settings, sessions, bus.publish)
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
     restarter = Restarter()
     hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)

@@ -10,6 +10,7 @@ const GROUPS: [string, string, Partial<GroupView>?][] = [
   ['notifications.agent_started', 'Sessions an agent starts'],
   ['notifications.updates', 'Updates'],
   ['sessions.new', 'New sessions', { mixed: true }],
+  ['sessions.plans', 'Plans'],
   ['sessions.restart', 'After a restart'],
   ['sessions.archive', 'Archive'],
   ['sessions.search', 'Search', { panels: ['search-status'] }],

@@ -8,6 +8,50 @@ import { PendingActionCard } from './pending-action-card'
 import { QuickApproval } from './quick-approval'
 import { promptArmed } from '@/test/prompt-armed'
 
+it.each([
+  ['1', 'Yes, and use auto mode'],
+  ['2', 'Yes, manually approve edits'],
+])('a plan: the choice the daemon recommends (%s) stands out in the card, and is what the list row approves', async (key, label) => {
+  const picked: unknown[] = []
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions/s1/approve`, async ({ request }) => {
+      picked.push(await request.json())
+      return HttpResponse.json({ session_id: 's1', state: 'plan_review', option: key })
+    }),
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+  )
+  const plan: PendingAction = {
+    state: 'plan_review',
+    tool_name: null,
+    detail: null,
+    recommended: key,
+    questions: [],
+    options: [
+      { key: '1', label: 'Yes, and use auto mode' },
+      { key: '2', label: 'Yes, manually approve edits' },
+      { key: '3', label: 'Tell Claude what to change' },
+    ],
+  }
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  const card = render(
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={plan} />
+    </Wrapper>,
+  )
+  const choices = screen.getAllByRole('button').filter((b) => /Yes|Tell Claude/.test(b.textContent ?? ''))
+  expect(choices).toHaveLength(3)
+  expect(choices.filter((b) => b.className.includes('bg-success')).map((b) => b.textContent)).toEqual([expect.stringContaining(label)])
+  card.unmount()
+  render(
+    <Wrapper>
+      <QuickApproval daemonId={id} sessionId="s1" pending={plan} />
+    </Wrapper>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: label }))
+  await waitFor(() => expect(picked).toEqual([expect.objectContaining({ option: key })]))
+})
+
 const held: PendingAction = {
   state: 'needs_permission',
   kind: 'peer_message',

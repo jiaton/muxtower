@@ -190,7 +190,7 @@ class ApprovalService:
             raise Conflict("cannot read the choices on screen; answer from the terminal view")
         if option is not None and option not in {o.key for o in menu.options}:
             raise Invalid(f"no option {option!r} on screen")
-        chosen = option or runtime.choose_option(state, menu.options)
+        chosen = option or runtime.choose_option(state, menu.options, self.sessions.plan_pick())
         if chosen is None:
             raise Conflict("no approving choice on screen; pick an option")
         self._send(record, runtime.select_steps(menu, chosen))

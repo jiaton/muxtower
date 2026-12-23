@@ -16,7 +16,7 @@ from datetime import datetime
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StrictBool, field_validator, model_validator
 
@@ -255,10 +255,23 @@ class MenuConfig(BaseModel):
         return [_anchored(p) for p in patterns]
 
 
+PlanPick = Literal["auto", "manual"]
+
+
+class PlanChoicesConfig(BaseModel):
+    """What a plan's approving choices mean, by label: patterns tried in order. `auto`: go on without asking about each
+    edit; `manual`: go on, each edit approved by the owner. The setting `approval.plan` says which Approve picks."""
+
+    auto: Annotated[list[str], ATOMIC] = Field(default_factory=list)
+    manual: Annotated[list[str], ATOMIC] = Field(default_factory=list)
+
+
 class ApproveConfig(BaseModel):
     # Per state: label patterns tried in order; the first matching option is chosen. An empty list means
     # "never pick for me": approving that state needs an explicit option.
     prefer: Annotated[dict[AgentState, list[str]], MERGE_TABLE] = Field(default_factory=dict)
+    # Of a plan (`plan_review`), unless `prefer` lists that state. Unset: a plan is picked like any other state.
+    plan: Annotated[PlanChoicesConfig | None, MERGE_TABLE] = None
     # Fallback for every state when no preferred label is on screen.
     default: Annotated[list[str], ATOMIC] = Field(default_factory=lambda: [r"^Yes\b"])
     up_key: str = "Up"
@@ -964,6 +977,12 @@ class Runtime:
         self.panel_rule = maybe("panel_rule", config.panel_rule)
         self.prefer = {state: each(f"approve.prefer.{state}", ps) for state, ps in config.approve.prefer.items()}
         self.default = each("approve.default", config.approve.default)
+        plan = config.approve.plan
+        self.plan_choices: dict[PlanPick, list[ScreenPattern]] | None = (
+            {"auto": each("approve.plan.auto", plan.auto), "manual": each("approve.plan.manual", plan.manual)}
+            if plan
+            else None
+        )
         said = config.suggestion
         self.suggestion_line = one("suggestion.prompt_line", said.prompt_line) if said else None
         self.suggestion_style = one("suggestion.style", said.style) if said else None
@@ -1959,13 +1978,20 @@ class Runtime:
         found = scope.search(text)
         return found is TIMED_OUT or found is not None
 
-    def choose_option(self, state: AgentState, options: list[Option]) -> str | None:
+    def choose_option(self, state: AgentState, options: list[Option], plan: PlanPick = "auto") -> str | None:
         """A state listed under [approve.prefer] uses only its own patterns (an empty list means a
         person always decides); other states fall back to [approve].default, but a trust prompt never: unless
-        a runtime lists choices for it, trusting is never recommended or picked (the owner's own decision)."""
+        a runtime lists choices for it, trusting is never recommended or picked (the owner's own decision).
+        A plan whose choices the runtime tells apart (`[approve.plan]`): the kind `plan` asks for, else the manual
+        one, else none."""
         if state not in self.prefer and state == AgentState.NEEDS_TRUST:
             return None
-        patterns = self.prefer[state] if state in self.prefer else self.default
+        if state in self.prefer:
+            patterns = self.prefer[state]
+        elif state == AgentState.PLAN_REVIEW and self.plan_choices is not None:
+            patterns = [*(self.plan_choices["auto"] if plan == "auto" else []), *self.plan_choices["manual"]]
+        else:
+            patterns = self.default
         for pattern in patterns:
             for option in options:
                 if pattern.search(option.label):

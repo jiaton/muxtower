@@ -29,7 +29,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     live = svc.live_of(record.id)
     eff = svc.effective(record)
     if eff.pending is not None and runtime is not None and eff.pending.options:
-        eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options)
+        eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options, svc.plan_pick())
     pending = eff.pending
     if pending is not None and live.shared:
         pending = pending.model_copy(update={"note": note_of(live)})

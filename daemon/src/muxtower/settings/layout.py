@@ -51,6 +51,7 @@ GROUPS: tuple[Group, ...] = (
     Group("notifications.agent_started", "Sessions an agent starts"),
     Group("notifications.updates", "Updates"),
     Group("sessions.new", "New sessions", mixed=True),
+    Group("sessions.plans", "Plans"),
     Group("sessions.restart", "After a restart"),
     Group("sessions.archive", "Archive"),
     Group("sessions.search", "Search", panels=("search-status",)),

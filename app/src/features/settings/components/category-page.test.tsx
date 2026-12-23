@@ -21,6 +21,7 @@ const LISTED: MachineSettings = {
   machine: 'build-box',
   layout: APP_LAYOUT,
   settings: [
+    view('approval.plan', { label: 'Plan approval', group: 'sessions.plans', choices: ['auto', 'manual'], choice_labels: ['Auto mode', 'Approve edits manually'], value: 'auto', default: 'auto', hub_only: true }),
     view('recovery.mode', { label: 'Interrupted sessions', group: 'sessions.restart', choices: ['ask', 'auto', 'off'], value: 'ask', default: 'ask' }),
     view('summaries.provider', { label: 'Summarize with', group: 'voice.read_aloud', choices: ['off', 'codex'], value: 'codex', source: 'config_file' }),
     view('summaries.min_chars', { label: 'Longer than', group: 'voice.read_aloud', kind: 'number', value: 800, default: 400, source: 'app', applies: 'restart', pending: true }),
@@ -53,6 +54,15 @@ it('sends a change as it is made', async () => {
   await open('sessions')
   fireEvent.click(await screen.findByRole('radio', { name: 'auto' }))
   await waitFor(() => expect(hub.settings).toEqual([{ 'recovery.mode': 'auto' }]))
+})
+
+it('a plan is approved into auto mode unless the owner picks the manual choice', async () => {
+  const hub = hubWith()
+  await open('sessions')
+  const row = await screen.findByRole('radiogroup', { name: 'Plan approval' })
+  expect(within(row).getByRole('radio', { name: 'Auto mode' })).toBeChecked()
+  fireEvent.click(within(row).getByRole('radio', { name: 'Approve edits manually' }))
+  await waitFor(() => expect(hub.settings).toEqual([{ 'approval.plan': 'manual' }]))
 })
 
 it("the file's setting is shown locked, a restart is waited for, and ↺ sends null", async () => {

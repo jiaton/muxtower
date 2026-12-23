@@ -367,6 +367,13 @@ class UsageSettings(BaseModel):
     rss_mb: float = 500.0
 
 
+class ApprovalSettings(BaseModel):
+    """`[approval]`: `plan`, which choice of a plan Approve picks (`approval/plans.py`), on the hub for every machine.
+    auto: the one that lets the agent go on by itself; manual: the one that keeps each edit the owner's to approve."""
+
+    plan: Literal["auto", "manual"] = "auto"
+
+
 class PlanUsageSettings(BaseModel):
     """The hub switches plan usage for all machines. Native CLI readers also require a local opt-in."""
 
@@ -477,6 +484,7 @@ class Settings(BaseModel):
     asr: AsrSettings = Field(default_factory=AsrSettings)
     concierge: ConciergeSettings = Field(default_factory=ConciergeSettings)
     usage: UsageSettings = Field(default_factory=UsageSettings)
+    approval: ApprovalSettings = Field(default_factory=ApprovalSettings)
     plan_usage: PlanUsageSettings = Field(default_factory=PlanUsageSettings)
     updates: UpdatesSettings = Field(default_factory=UpdatesSettings)
     notify: NotifySettings = Field(default_factory=NotifySettings)
@@ -539,6 +547,7 @@ _ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MUXTOWER_TTS_API_KEY": ("tts", "api_key"),
     "MUXTOWER_CONCIERGE_ENABLED": ("concierge", "enabled"),
     "MUXTOWER_UPDATES_CHECK": ("updates", "check"),
+    "MUXTOWER_APPROVAL_PLAN": ("approval", "plan"),
     "MUXTOWER_NOTIFY_AGENT_STARTED": ("notify", "agent_started"),
 }
 

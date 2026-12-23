@@ -35,7 +35,7 @@ from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
-from muxtower.runtimes.spec import Runtime, RuntimeConfig, StopConfig
+from muxtower.runtimes.spec import PlanPick, Runtime, RuntimeConfig, StopConfig
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
 from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
@@ -153,6 +153,8 @@ class SessionService:
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         self.launch_prefs: LaunchPrefsStore | None = None
+        # Which kind of a plan's choices Approve picks (`approval/plans.py`, read each time), set by the app.
+        self.plan_pick: Callable[[], PlanPick] = lambda: "auto"
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
         self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)

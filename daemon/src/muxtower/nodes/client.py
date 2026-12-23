@@ -14,7 +14,7 @@ import random
 import time
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
@@ -30,6 +30,7 @@ from muxtower.nodes.models import HubStatus, NodeClaimResult
 from muxtower.nodes.session import LinkSession
 from muxtower.nodes.store import HubStore, Joined
 from muxtower.nodes.update import Updater
+from muxtower.runtimes.spec import PlanPick
 from muxtower.sessions.monitor import Monitor
 
 logger = logging.getLogger("muxtower.hub")
@@ -77,6 +78,9 @@ class HubClient:
         # older hub), so none are read. Kept over a dropped link: the next one says it again.
         self.plan_usage: bool | None = None
         self.plan_usage_told: list[Callable[[], None]] = []
+        # Which choice of a plan Approve picks (`approval/plans.py`), as the hub last said; None: it never said.
+        self.plan_approval: PlanPick | None = None
+        self.plan_approval_told: list[Callable[[], None]] = []
         self.started = time.monotonic()
         self._connected_at: float | None = None
         self.down_since: datetime | None = datetime.now().astimezone()  # since when it has had no link
@@ -123,7 +127,8 @@ class HubClient:
             raise Conflict("this daemon has not joined a hub")
         self.store.clear()
         self.plan_usage = None  # its own setting again
-        for told in self.plan_usage_told:
+        self.plan_approval = None
+        for told in (*self.plan_usage_told, *self.plan_approval_told):
             told()
         self._poke()
 
@@ -236,6 +241,11 @@ class HubClient:
             if data["enabled"] != self.plan_usage:
                 self.plan_usage = data["enabled"]
                 for told in self.plan_usage_told:
+                    told()
+        if kind == "plan_approval" and isinstance(data, dict) and data.get("pick") in get_args(PlanPick):
+            if data["pick"] != self.plan_approval:
+                self.plan_approval = data["pick"]
+                for told in self.plan_approval_told:
                     told()
         following = self._following is not None and not self._following.done()
         if kind == "hub" and (target := self.updater.heard(data)) and not following:

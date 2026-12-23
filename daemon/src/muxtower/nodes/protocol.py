@@ -14,7 +14,8 @@ per-account fields and `logins` came later, as additions an older hub ignores) a
 incidents, `security/`: a list of `IncidentSummary`, whole each time; the hub tells the owner) and `offers`
 (every way it answers, `offers/`: `Offers`, whole, on every link and when they change); a peer ignores
 events it does not know. The hub tells it `plan_usage` too (`PlanUsageSetting`: whether to read them
-at all; a node whose hub never said reads none, so an older hub is never sent what it cannot keep).
+at all; a node whose hub never said reads none, so an older hub is never sent what it cannot keep), and
+`plan_approval` (which choice of a plan Approve picks, `approval/plans.py`).
 The hub asks the node to act on its sessions with requests named like the daemon's own API (`METHODS`), and
 tells it first which version it runs (`hub`: `update.py`). Errors travel as HTTP statuses and come out on
 the other side as the same exception, so a 409 from a node is a 409 from the hub. Since protocol 2 the node
