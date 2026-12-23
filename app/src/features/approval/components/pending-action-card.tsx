@@ -24,7 +24,9 @@ import { ink, look } from '@/components/ui/intents'
  *  tap answers, it is the last row, as wide as the options, but in another tone and without a number. */
 /** `agent`: its runtime's label (`runtimeLabel`), which names whose dialog it is. `headed`: a line above it
  *  already says what is asked (`PromptSheet`'s), so it does not say it again. `byNumber`: the digits 1–9 pick
- *  its options from the page (it is the prompt in front). Each option is numbered either way. */
+ *  its options from the page (it is the prompt in front). Each option is numbered either way. `drawn`: the terminal
+ *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
+ *  terminal is short with the choices up). */
 export function PendingActionCard({
   daemonId,
   sessionId,
@@ -32,6 +34,7 @@ export function PendingActionCard({
   agent,
   headed = false,
   byNumber = false,
+  drawn = false,
 }: {
   daemonId: string
   sessionId: string
@@ -39,6 +42,7 @@ export function PendingActionCard({
   agent?: string
   headed?: boolean
   byNumber?: boolean
+  drawn?: boolean
 }) {
   const size = useControlSize()
   const approve = useApprove(daemonId, sessionId, pending.request_id)
@@ -79,7 +83,11 @@ export function PendingActionCard({
 
   return (
     <div className="flex flex-col gap-3">
-      {dialog ? (
+      {drawn ? (
+        pending.state === 'needs_trust' && pending.detail ? (
+          <p className={`${ink.codeBody} break-all`}>{pending.detail}</p>
+        ) : null
+      ) : dialog ? (
         <div className="flex flex-col gap-1">
           {headed ? null : <p className={ink.eyebrow}>{dialogReason(agent)}</p>}
           {pending.detail ? <p className={ink.body}>{pending.detail}</p> : null}
@@ -121,7 +129,7 @@ export function PendingActionCard({
                 size={size}
                 className={cn('h-auto justify-start py-2 text-left whitespace-normal', size === 'md' ? 'min-h-10' : 'min-h-8')}
                 disabled={busy}
-                aria-keyshortcuts={n < 9 ? String(n + 1) : undefined}
+                aria-keyshortcuts={byNumber && n < 9 ? String(n + 1) : undefined}
                 onClick={() => approve.mutate(option.key)}
               >
                 <OptionNumber n={n + 1} filled={usual} />

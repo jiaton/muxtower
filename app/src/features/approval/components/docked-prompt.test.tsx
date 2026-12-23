@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { PendingAction } from '@/lib/api/types'
-import { asideWords, keepsComposer, promptTitle } from './docked-prompt'
+import { asideWords, barAnswers, keepsComposer, promptTitle } from './docked-prompt'
 
 const base: PendingAction = { state: 'needs_permission', tool_name: null, detail: null, recommended: null, questions: [], options: [] }
 const q = (header: string | null) => ({ question: 'Which?', header, multi_select: false, free_text: false, options: [{ label: 'A' }] })
@@ -31,6 +31,16 @@ it('put aside, says which dialog it is and how many options it has', () => {
   expect(asideWords({ ...base, questions: [q('Retry policy')] })).toEqual({ title: 'Retry policy', count: '1 option' })
   expect(asideWords({ ...base, questions: [q('A'), q('B')] })).toEqual({ title: '2 questions', count: null })
   expect(asideWords(dialog)).toEqual({ title: 'Select model', count: null }) // its options not read
+})
+
+it('is answered by a bar under the terminal only where one option is the whole answer', () => {
+  const options = [{ key: '1', label: 'Yes, I trust this folder' }]
+  expect(barAnswers({ ...base, state: 'needs_trust', options })).toBe(true)
+  expect(barAnswers({ ...base, kind: 'dialog', options })).toBe(true)
+  expect(barAnswers(base)).toBe(false) // its options not read
+  expect(barAnswers({ ...base, options, takes_text: true, login: true })).toBe(false)
+  expect(barAnswers({ ...base, options, questions: [q('A')] })).toBe(false)
+  expect(barAnswers({ ...base, options, state: 'error' })).toBe(false)
 })
 
 it('says why a turn failed, and leaves the message box to go on with', () => {

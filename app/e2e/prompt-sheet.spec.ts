@@ -145,6 +145,65 @@ test('the narrowest phone (320): the form’s tabs scroll inside their row, the 
   await page.close()
 })
 
+for (const [width, touch] of [
+  [368, true],
+  [1280, false],
+] as const)
+  for (const [kind, says, option, usual] of [
+    ['trust', '/srv/made-up/clients/a-long-customer-name/services/shop-api', 'Yes, I trust this folder', false],
+    ['permission', 'Allow Bash?', 'Yes', true],
+  ] as const)
+    test(`at ${width} px, no conversation yet: a ${kind} dialog is answered under the terminal`, async ({ browser }) => {
+      const page = await openDemo(browser, `?prompt=${kind}&bare=shop-api#/d/demo/s/shop-api`, {
+        viewport: { width, height: 760 },
+        hasTouch: touch,
+        isMobile: touch,
+      })
+      const bar = page.getByRole('region', { name: 'Needs you' })
+      const said = bar.getByText(says)
+      await expect(said).toBeInViewport({ ratio: 1 })
+      expect(await said.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true) // whole: wrapped, never cut
+      await expect(page.getByText(/^Needs you:/)).toHaveCount(0) // said once: no line on top as well
+      // Between the terminal and the message box, at most half the pane, nothing cut off.
+      const terminal = (await page.getByLabel('Session output').boundingBox())!
+      const [own, box] = [(await bar.boundingBox())!, (await page.getByPlaceholder('Message the agent').boundingBox())!]
+      expect(terminal.height).toBeGreaterThan(100)
+      expect(own.y).toBeGreaterThanOrEqual(terminal.y + terminal.height - 1)
+      expect(box.y).toBeGreaterThanOrEqual(own.y + own.height)
+      const pane = await bar.evaluate((el) => el.parentElement!.getBoundingClientRect().height)
+      expect(own.height).toBeLessThanOrEqual(pane / 2 + 1)
+      await noOverflow(page, bar)
+      await expect(page.getByRole('toolbar', { name: 'Keys' })).toHaveCount(0) // the pad opens only when asked
+      const pick = bar.getByRole('button', { name: option, exact: true })
+      await expect(pick).toBeInViewport({ ratio: 1 })
+      await expect(pick.locator('svg')).toHaveCount(usual ? 1 : 0) // the recommended choice's tick: none for trust
+      await page.waitForTimeout(PROMPT_ARM_MS + 100)
+      await page.keyboard.press('1') // the terminal is in front: a digit from the page answers nothing
+      await expect(bar).toBeVisible()
+      await pick.click()
+      await expect(bar).toHaveCount(0)
+      await page.close()
+    })
+
+test('the key pad open for a prompt whose options come late shuts as they do: Enter in the empty box answers nothing', async ({
+  browser,
+}) => {
+  const page = await openDemo(browser, '?prompt=trust&bare=shop-api&late#/d/demo/s/shop-api', { viewport: { width: 1280, height: 760 } })
+  const pad = page.getByRole('toolbar', { name: 'Keys' })
+  const bar = page.getByRole('region', { name: 'Needs you' })
+  await expect(pad).toBeVisible()
+  await expect(bar).toHaveCount(0)
+  await page.getByPlaceholder('Message the agent').click()
+  await page.evaluate(() => (window as unknown as { muxtowerOptions: () => void }).muxtowerOptions())
+  await expect(bar).toBeVisible()
+  await expect(pad).toHaveCount(0)
+  await expect(page.getByPlaceholder('Message the agent')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(500)
+  await expect(bar).toBeVisible()
+  await page.close()
+})
+
 test('a session with nothing pending shows no prompt: its message box at once', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: { width: 1280, height: 760 } })
   await messageBox(page, { prompt: false })

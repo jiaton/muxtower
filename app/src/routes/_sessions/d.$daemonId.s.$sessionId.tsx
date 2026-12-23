@@ -17,7 +17,7 @@ import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { AsideLine, DockedPrompt, keepsComposer, promptTitle } from '@/features/approval/components/docked-prompt'
+import { AsideLine, barAnswers, DockedPrompt, keepsComposer, promptTitle } from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
@@ -261,11 +261,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       : null
   // The agent's prompt: docked where the message box is while the conversation shows (or there is no terminal);
   // with the terminal in front, it is answered there (it draws it), a line over it saying so, the key pad open
-  // and the digits going to it. "Reply" puts it aside for the message box, until the next prompt.
+  // and the digits going to it. A session with no conversation yet (an agent just started, asking to trust its
+  // folder) has nowhere else to answer: its options are in a bar under the terminal. "Reply" puts it aside for the
+  // message box, until the next prompt.
   const prompt = session.needs_attention && session.pending ? session.pending : null
   const promptId = prompt ? (prompt.request_id ?? `${prompt.kind ?? ''}:${prompt.tool_name ?? ''}:${prompt.detail ?? ''}`) : null
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
+  const barred = inTerminal && !hasConversation && barAnswers(prompt)
   const [asideFor, setAsideFor] = useState<string | null>(null)
   // Never over a message box in use: a prompt that comes while it holds a draft or takes Live's words starts aside
   // (its line over the box). One that comes while the box only has the focus opens whole, the box kept under it: the
@@ -359,7 +362,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
-      {inTerminal ? (
+      {inTerminal && !barred ? (
         // The terminal draws the prompt: answered there with the keys (the pad opens for it). A line says so.
         <HeaderStrip
           icon={<StatusIcon state={session.state} />}
@@ -480,6 +483,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           onReply={writable ? () => setAsideFor(promptId) : undefined}
         />
       ) : null}
+      {barred ? (
+        <DockedPrompt key={promptId} daemonId={daemonId} session={session} pending={prompt} agent={runtimeLabel(session)} overTerminal />
+      ) : null}
       {aside ? <AsideLine session={session} pending={prompt} agent={runtimeLabel(session)} onBack={() => setAsideFor(null)} /> : null}
 
       {writable ? (
@@ -559,7 +565,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}
-              promptKeys={inTerminal && writable ? promptId : null}
+              promptKeys={inTerminal && !barred && writable ? promptId : null}
+              promptBar={barred ? promptId : null}
               promptDigits={!!session.capabilities.digits_pick} // its runtime's dialogs pick by number
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}

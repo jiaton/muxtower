@@ -39,9 +39,12 @@ const permission: PendingAction = {
 }
 
 /** The session's conversation open, idle; `ask` then brings it the prompt, as the hub's stream would. */
-function open(id: string) {
-  const idle = wholeSession({ id, name: 'Tidy the tests', cwd: '/work', state: 'idle' })
+function open(id: string, { bare = false } = {}) {
+  const base = wholeSession({ id, name: 'Tidy the tests', cwd: '/work', state: 'idle' })
+  // `bare`: an agent just started, with no conversation yet: only its terminal.
+  const idle: Session = bare ? { ...base, capabilities: { ...base.capabilities, screen: true, conversation: false } } : base
   const approve = vi.fn()
+  const typed = vi.fn()
   let now: Session = idle
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([now])),
@@ -50,6 +53,10 @@ function open(id: string) {
     http.post(`${DAEMON_URL}/v1/sessions/${id}/read`, () => new HttpResponse(null, { status: 204 })),
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
     http.get(`${DAEMON_URL}/v1/sessions/${id}/conversation`, () => HttpResponse.json({ session_id: id, latest_seq: 0, items: [] })),
+    http.post(
+      `${DAEMON_URL}/v1/sessions/${id}/input`,
+      async ({ request }) => (typed(await request.json()), new HttpResponse(null, { status: 204 })),
+    ),
     http.post(`${DAEMON_URL}/v1/sessions/${id}/approve`, () => (approve(), HttpResponse.json({}))),
   )
   const daemon = addDaemon()
@@ -67,12 +74,12 @@ function open(id: string) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  const ask = () =>
+  const ask = (pending: PendingAction = permission, rule: string | null = null) =>
     act(async () => {
-      now = { ...idle, state: 'needs_permission', needs_attention: true, needs_you: true, pending: permission }
+      now = { ...idle, state: pending.state, needs_attention: true, needs_you: true, pending, matched_rule: rule }
       client.setQueryData(daemonKey(daemon.id, 'sessions'), [now])
     })
-  return { ask, approve }
+  return { ask, approve, typed }
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
@@ -154,4 +161,52 @@ it('"Back to it" brings the prompt over the box, as asked', async () => {
   expect(screen.getByText('· 3 options')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Back to it/ }))
   expect(docked()).toBeInTheDocument()
+})
+
+const trust: PendingAction = {
+  state: 'needs_trust',
+  detail: '/srv/made-up/a-folder-with-a-long-name/shop-api',
+  options: [
+    { key: '1', label: 'Yes, I trust this folder' },
+    { key: '2', label: 'No, exit' },
+  ],
+}
+const code: PendingAction = { state: 'needs_answer', kind: 'dialog', takes_text: true, login: true, options: [] }
+
+it.each([
+  ['whose options come late', { ...trust, options: [] }, null],
+  ['after a text dialog', code, null],
+  ['after a login code its rule names', code, 'login-code'],
+] as const)('a bar %s shuts the key pad: Enter in the empty box answers nothing', async (_, before, rule) => {
+  const { ask, approve, typed } = open(`bare-${rule ?? before.state}`, { bare: true })
+  await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
+  await ask(before as PendingAction, rule)
+  expect(docked()).toBeNull()
+  expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument() // the terminal's keys, as ever
+  await ask(trust)
+  expect(await screen.findByRole('region', { name: 'Needs you' })).toBeInTheDocument()
+  expect(screen.queryByRole('toolbar', { name: 'Keys' })).toBeNull()
+  act(() => screen.getByRole('textbox', { name: 'Message the agent' }).focus())
+  promptArmed()
+  for (const key of ['Enter', 'ArrowDown', 'Escape', '1'])
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message the agent' }), { key })
+  fireEvent.click(screen.getByRole('button', { name: /^Show keys/ })) // the owner's own doing: it opens, and its keys go
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message the agent' }), { key: 'ArrowDown' })
+  await vi.waitFor(() => expect(typed.mock.calls.map(([body]) => body.key)).toEqual(['Down']))
+  expect(approve).not.toHaveBeenCalled()
+  // Gone from the screen for a moment and back: shut again.
+  await ask({ ...trust, options: [] })
+  await vi.waitFor(() => expect(docked()).toBeNull())
+  await ask(trust)
+  await screen.findByRole('region', { name: 'Needs you' })
+  expect(screen.queryByRole('toolbar', { name: 'Keys' })).toBeNull()
+})
+
+it("a trust prompt's bar names the whole folder it asks about", async () => {
+  const { ask } = open('bare-path', { bare: true })
+  await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
+  await ask(trust)
+  expect(docked()).toHaveTextContent('Trust prompt')
+  expect(screen.getByText(trust.detail!)).toHaveClass('break-all')
+  expect(screen.getAllByText(/a-folder-with-a-long-name/)).toHaveLength(1) // said once
 })

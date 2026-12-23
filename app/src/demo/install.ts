@@ -58,7 +58,16 @@ export function installDemo() {
   // `?sessions=<n>`: made-up sessions added until the hub lists n (measuring the list at size, e2e).
   // `?long=<n>`: the launch conversation grown to n items over 20 days (how a long one opens, e2e).
   const query = new URLSearchParams(location.search)
-  const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({ ...s, session: { ...s.session, ...knobFields(query, s.session.id) } }))
+  // `?bare=<id>`: that session has no conversation yet, only its terminal (an agent just started, e2e).
+  const bare = (s: Session): Session =>
+    s.id === query.get('bare') ? { ...s, capabilities: { ...s.capabilities, conversation: false } } : s
+  // `&late` with `?prompt=`: the prompt's options are not read yet, until `window.muxtowerOptions()`.
+  const optionsLate = (s: Session): Session =>
+    query.has('late') && s.id === promptKnob(query)?.id && s.pending ? { ...s, pending: { ...s.pending, options: [] } } : s
+  const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({
+    ...s,
+    session: optionsLate(bare({ ...s.session, ...knobFields(query, s.session.id) })),
+  }))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
   const world = new World([...cast, ...crowd(listed, total)], (run, ms) => void setTimeout(() => held || run(), ms))
@@ -75,6 +84,7 @@ export function installDemo() {
   // `?prompt=<kind>&later=<id>`: `window.muxtowerAsk()` brings that session that prompt now (`promptKnob`).
   const asked = promptKnob(query)
   const askedLater = query.get('later')
+  if (asked && query.has('late')) Object.assign(window, { muxtowerOptions: () => world.mark(asked.id, asked.fields) })
   if (asked && askedLater) Object.assign(window, { muxtowerAsk: () => world.mark(askedLater, asked.fields) })
 
   // `?restart`: `window.muxtowerRestart(ms)` restarts the hub: its sockets close, and for `ms` it knows no

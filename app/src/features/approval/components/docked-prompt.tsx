@@ -2,7 +2,7 @@ import { CornerDownLeft, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NeedsYouLine, PromptSheet, PromptSheetBody } from '@/components/ui/prompt-sheet'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
+import { DIALOG_KIND, dialogReason, errorWords, STATE_LABEL } from '@/lib/agent-state'
 import type { PendingAction, Session } from '@/lib/api/types'
 import { useControlSize } from '@/lib/use-control-size'
 import { PROMPT_SHEET_ATTR } from '../hooks/use-pick-by-number'
@@ -29,6 +29,15 @@ export function asideWords(pending: PendingAction, agent?: string): { title: str
   return { title: own || promptTitle(pending, agent), count: options ? `${options} ${options === 1 ? 'option' : 'options'}` : null }
 }
 
+/** Whether a prompt can be answered by a bar under the terminal that draws it: its options are known, and one of them
+ *  is the whole answer (not a text to type, a form, nor a failed turn). */
+export const barAnswers = (pending: PendingAction) =>
+  !!pending.options?.length && !pending.takes_text && !pending.questions?.length && pending.state !== 'error'
+
+/** The bar's line: the dialog's own title; a trust prompt's is its state's name, what it asks about under it. */
+const barTitle = (pending: PendingAction, agent?: string): string =>
+  pending.state === 'needs_trust' && pending.detail ? STATE_LABEL.needs_trust : asideWords(pending, agent).title
+
 /** The message box stays under it: its text is the answer (a code to type), or how to go on after a failed turn. */
 export const keepsComposer = (pending: PendingAction) => !!pending.takes_text || pending.state === 'error'
 
@@ -37,7 +46,9 @@ export const keepsComposer = (pending: PendingAction) => !!pending.takes_text ||
  * in the state's tone, then the prompt itself (`PendingActionCard`: numbered options, the digits 1–9 picking
  * them from the page), scrolling inside past half the pane. `onReply`: the message box instead, the prompt
  * put aside in one line (`AsideLine`); none where nothing can be written. A prompt that wants typed text
- * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply.
+ * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply. `overTerminal`: a
+ * bar under the terminal that draws the prompt (a session with no conversation yet): its options and way out only,
+ * the message box under it, and no digit picking from the page (one typed there is the box's or the terminal's).
  */
 export function DockedPrompt({
   daemonId,
@@ -45,12 +56,14 @@ export function DockedPrompt({
   pending,
   agent,
   onReply,
+  overTerminal = false,
 }: {
   daemonId: string
   session: Session
   pending: PendingAction
   agent?: string
   onReply?: () => void
+  overTerminal?: boolean
 }) {
   const size = useControlSize()
   return (
@@ -66,10 +79,18 @@ export function DockedPrompt({
           ) : null
         }
       >
-        {promptTitle(pending, agent)}
+        {overTerminal ? barTitle(pending, agent) : promptTitle(pending, agent)}
       </NeedsYouLine>
       <PromptSheetBody>
-        <PendingActionCard daemonId={daemonId} sessionId={session.id} pending={pending} agent={agent} headed byNumber />
+        <PendingActionCard
+          daemonId={daemonId}
+          sessionId={session.id}
+          pending={pending}
+          agent={agent}
+          headed
+          byNumber={!overTerminal}
+          drawn={overTerminal}
+        />
       </PromptSheetBody>
     </PromptSheet>
   )

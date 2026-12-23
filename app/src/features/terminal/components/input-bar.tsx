@@ -121,6 +121,7 @@ function Composer({
   above,
   promptKeys,
   promptDigits = false,
+  promptBar,
 }: {
   daemonId: string
   sessionId: string
@@ -155,6 +156,10 @@ function Composer({
   /** With `promptKeys`: its agent's dialogs pick an option by its number (`capabilities.digits_pick`), so the
    *  digits go as keys, once the prompt has shown `PROMPT_ARM_MS`. Without it, digits are text as always. */
   promptDigits?: boolean
+  /** A prompt answered by a bar of its options over this box: which one. The key pad, open for what was there before,
+   *  is shut as each comes: its Enter from the empty box would take the agent's highlighted choice. The owner can
+   *  open it again. */
+  promptBar?: string | null
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -216,6 +221,11 @@ function Composer({
   if (promptKeys && promptKeys !== padFor) {
     setPadFor(promptKeys) // once per prompt, while rendering (no effect): the pad shows with the prompt's first paint
     if (!open) setOpen(true)
+  }
+  const [barSeen, setBarSeen] = useState<string | null>(null)
+  if ((promptBar ?? null) !== barSeen) {
+    setBarSeen(promptBar ?? null) // while rendering: the pad and the bar never show together, not for a frame
+    if (promptBar && open) setOpen(false)
   }
   const composer = useRef<HTMLDivElement>(null)
   usePanelSwipe(composer, open, setOpen)
