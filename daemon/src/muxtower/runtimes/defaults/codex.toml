@@ -82,6 +82,9 @@ not_composer = '^[ \t]*[›>][ \t]*\d+\.|(?i:enter\s+(?:to\s+)?(?:submit|confirm
 # The draft's lines, then its footer: no later "›" or ">" line, indented or not (a dialog's).
 typed = '[›»](?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n(?![ \t]*[›>])[^\n]*)*\Z'
 item = '(?:[■•◦›»⚠✔✗✘]|─+[ \t])[ \t]*\S'
+# A permission, a plan or trust: the cursor on a choice at the pane's edge (what a draft quotes is indented), then its
+# footer. A question or a tool's approval: indented, over its own footer, which breaks at " | " in a narrow pane.
+dialog_end = '(?:^›[ \t]*\d+\.[ \t]+\S(?s:.*)^[ \t]*(?i:press\s+enter\s+to\s+(?:confirm|continue)|enter\s+(?:select|continue)\s+·)[^\n]*|^[ \t]+›[ \t]*\d+\.[ \t]+\S(?s:.*)(?i:enter\s+to\s+submit(?:\s+answer)?\s*\|?\s*esc\s+to\s+(?:interrupt|cancel)))\Z'
 # What waits to be sent, drawn between the conversation and the composer.
 aside = '•\s+(?:Messages\s+to\s+be\s+submitted|Queued\s+follow-up\s+inputs)[^↳]*\n[ \t]+↳'
 
@@ -161,15 +164,21 @@ state = "needs_permission"
 pattern = '(?m)Approve\s+app\s+tool\s+call\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
+# The same as 0.177.3 asks it: "Field 1/1", its question, "› 1. Allow   Run the tool and continue".
+name = "mcp-approval"
+state = "needs_permission"
+pattern = '(?m)Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Allow\s+Run\s+the\s+tool\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:enter\s+to\s+submit\s*\|?\s*esc\s+to\s+cancel)\s*\Z'
+
+[[rules]]
 name = "network-approval"
 state = "needs_permission"
 pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
 
 [[rules]]
-# One of these titles over a first choice not known: never approved for the owner, never idle.
+# One of these titles over a first choice or a footer not known: never approved for the owner, never idle.
 name = "approval-unknown"
 state = "needs_answer"
-pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access'
+pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access|Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s'
 
 [[rules]]
 # "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet
@@ -214,6 +223,7 @@ needs_permission = [
   '^Yes,\s*proceed\b',
   '^Yes,\s*grant\s+these\s+permissions\s+for\s+this\s+turn\b',
   '^(Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b',
+  '^Allow\s+Run\s+the\s+tool\s+and\s+continue\b',
   '^Yes\b',
 ]
 # Trusting (a folder, hooks to review) is the owner's: nothing is recommended or picked for them

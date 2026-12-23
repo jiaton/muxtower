@@ -1054,7 +1054,12 @@ class Runtime:
     def _unframed_dialog(self, lines: list[str]) -> list[str] | None:
         if self.submit_box is None:
             return lines
-        if self._submit_match(lines) is not None:  # includes timeout
+        draft = self._submit_match(lines)
+        if draft is TIMED_OUT:
+            return None
+        if self.layout is not None and self.layout.ends_in_dialog(lines):
+            return lines
+        if draft is not None:
             return None
         if self.prompt is None:
             return lines

@@ -37,9 +37,23 @@ class LayoutConfig(BaseModel):
     # The line a dialog opens with, drawn from the pane's left edge to its right one: what a dialog quotes is indented,
     # so no line of that reaches both.
     dialog: str | None = None
+    # A dialog with no such line, drawn right under the owner's last message and indented as a long draft is: searched
+    # in the whole screen, anchored at its end (its own choices, then its footer; a draft has the box's under it).
+    dialog_end: str | None = None
 
     @field_validator(
-        "bottom", "under", "closing", "above", "draft", "composer", "not_composer", "typed", "item", "aside", "dialog"
+        "bottom",
+        "under",
+        "closing",
+        "above",
+        "draft",
+        "composer",
+        "not_composer",
+        "typed",
+        "item",
+        "aside",
+        "dialog",
+        "dialog_end",
     )
     @classmethod
     def not_empty(cls, pattern: str | None) -> str | None:
@@ -74,10 +88,11 @@ class Layout:
         self.typed = one("typed", config.typed) if config.typed else None
         self.aside = one("aside", config.aside) if config.aside else None
         self.dialog = one("dialog", config.dialog) if config.dialog else None
+        self.dialog_end = one("dialog_end", config.dialog_end) if config.dialog_end else None
 
     def patterns(self) -> list[ScreenPattern]:
         found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.typed, self.aside]
-        found += [self.closing, self.above, self.draft, self.dialog]
+        found += [self.closing, self.above, self.draft, self.dialog, self.dialog_end]
         return [p for p in found if p is not None]
 
     def read(self, lines: list[str]) -> Read:
@@ -110,6 +125,10 @@ class Layout:
 
     def is_dialog_line(self, line: str) -> bool:
         return self.dialog is not None and _fits(self.dialog, line)
+
+    def ends_in_dialog(self, lines: list[str]) -> bool:
+        found = self.dialog_end.search("\n".join(lines).rstrip()) if self.dialog_end is not None else None
+        return found is not None and found is not TIMED_OUT
 
     def is_item(self, line: str) -> bool:
         return _fits(self.item, line)
