@@ -155,15 +155,44 @@ def test_a_dialog_quoting_the_teach_dialog_is_not_that_one() -> None:
     assert found.rule == "dialog-footer" and not found.deliver_after
 
 
+# A question in a pane of 13 rows, all but its footer drawn; an arrow is where a choice's indent was.
+ASK_BEING_DRAWN = f"""\
+● Working
+
+{"─" * 60}
+  Ask · Snack
+
+  Do you want to add the snack to the menu?
+  ❯ 1. Yes
+  ↓ 2. No
+  +2 more options
+"""
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [ASK_BEING_DRAWN, screens.ASK_ONE_SHORT, screens.ASK_ONE_SHORT_ON_ROW],
+    ids=["asks as a permission does", "first choice", "last choice"],
+)
+def test_a_question_that_scrolls_is_one_before_its_footer_is_drawn(screen: str) -> None:
+    drawn = screen.rstrip().split("\n")
+    if "esc to cancel" in drawn[-1]:
+        drawn.pop()
+    for lines in (drawn, drawn[:-1]):  # without its "+2 more options" too
+        found = CLAUDE.classify("\n".join(lines) + "\n", width=60)
+        assert found.state == AgentState.NEEDS_ANSWER, lines[-1]
+
+
 DIALOGS = [name for name in vars(captures) if name.isupper() and not name.startswith("REPLY")]
 
 
 @pytest.mark.parametrize("name", DIALOGS)
 def test_a_dialog_never_reads_as_an_agent_with_nothing_to_ask(name: str) -> None:
-    """In no size, nor with a line under its choices no rule knows: what waits for idle would be typed into it."""
+    """In no size, nor with a line under its choices no rule knows, nor before its last line is drawn: what waits for
+    idle would be typed into it."""
     screen = vars(captures)[name]
     ends = screen.rstrip().rpartition("\n")
-    for text in (screen, f"{ends[0]}\n a hint not seen before\n{ends[2]}\n"):
+    for text in (screen, f"{ends[0]}\n a hint not seen before\n{ends[2]}\n", ends[0].rstrip() + "\n"):
         for how, shown, width in variants(CLAUDE, text):
             # Not `classify`: the proof keeps what it reads, and makes these copies of each sample itself.
             assert CLAUDE._classified(shown, None, width).state in APPROVABLE_STATES, how

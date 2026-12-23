@@ -309,10 +309,11 @@ detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
 [[rules]]
 # A list of numbered choices with the cursor on one ("❯ 1. Resume" over "  2. Start a new conversation").
+# In a short pane the first or last one drawn has a scroll arrow ("  ↓ 2. No").
 name = "dialog-menu"
 state = "needs_answer"
 kind = "dialog"
-pattern = '(?m)\A(?=.*^[ \t]*❯[ \t]*\d+\.[ \t]+\S)(?=.*^[ \t]+\d+\.[ \t]+\S)'
+pattern = '(?m)\A(?=.*^[ \t]*❯[ \t]*\d+\.[ \t]+\S)(?=.*^[ \t]+(?:[↑↓][ \t]*)?\d+\.[ \t]+\S)'
 dialog = true
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
