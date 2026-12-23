@@ -3,6 +3,7 @@ a permission's words, or asks "Do you want to …?" itself."""
 
 import asyncio
 import hashlib
+import textwrap
 
 import pytest
 from fastapi import FastAPI
@@ -40,7 +41,22 @@ def question(quoted: str, between: str = "") -> str:
 
 
 CURSOR = PERMISSION.replace("1. Yes", "❯ 1. Yes").replace("2. No", "  2. No\n\nEsc to cancel · Tab to amend")
+REPORT = "to report unwanted prompt"
+
+
+def reported(screen: str, keys: str = "ctrl+x r", esc: bool = True) -> str:
+    """With the hint Claude Code 2.1.355 and later draws in some permissions' footer, wrapped as the pane is wide."""
+    foot = f"tab to amend · {keys} {REPORT}{' · esc to cancel' if esc else ''}"
+    wrapped = textwrap.wrap(foot, drawn_width(screen) - 2, break_on_hyphens=False)
+    return screen.replace(" tab to amend · esc to cancel", "\n".join(f" {line}" for line in wrapped))
+
+
+CURSOR_REPORT = CURSOR.replace("Tab to amend", f"Tab to amend · ctrl+x r {REPORT}")
 QUOTING = {
+    "plan near, with that hint": plan(CURSOR_REPORT),
+    "plan far, with that hint": plan(CURSOR_REPORT, STEPS),
+    "question near, with that hint": question(CURSOR_REPORT),
+    "question far, with that hint": question(CURSOR_REPORT, STEPS),
     "plan near": plan(PERMISSION),
     "plan far": plan(PERMISSION, STEPS),
     "plan near, with its cursor": plan(CURSOR),
@@ -130,6 +146,67 @@ def test_a_permission_is_still_approved(app: FastAPI, tmux: FakeTmux, name: str)
     """The same way of asking presses a key where it should, so the tests above would see one."""
     pane, _ = pressed(app, tmux, vars(captures)[name], [])
     assert pane.sent == [("key", "Enter")]
+
+
+LONG = (
+    """S=/tmp/made-up; grep -rnE "\\[one\\] '(two|three)'" $S/notes/*.txt | awk -F'[][]' '{print $2 "\\]" $3}'; """
+    """for f in "$S"/one*.json; do awk '{ if ($1 ~ /^[0-9]+\\]/) print "1. " $0; else print "   2. " $2 }' $f; done; """
+    """sed -E 's/^\\[([a-z]+)\\]/"\\1"/; s/\\]$//' $S/two.json | head -5; echo "Do you want to proceed?" """
+)
+
+
+def long_command(width: int) -> str:
+    rows = textwrap.wrap(LONG, width - 6) + ["git worktree remove --force /tmp/made-up/tree && rm -f $S/[con].json"]
+    return (
+        f"● Tidying up.\n\n{'─' * width}\n Bash command\n\n"
+        + "".join(f"   {row}\n" for row in rows)
+        + "   Remove the made-up tree\n\n Do you want to proceed?\n ❯ 1. Yes\n"
+        "   2. Yes, and don't ask again for: git worktree *\n   3. No\n\n tab to amend · esc to cancel\n"
+    )
+
+
+@pytest.mark.parametrize("esc", [True, False], ids=["esc", "no esc"])
+@pytest.mark.parametrize("keys", ["r", "ctrl+r", "shift+r", "ctrl+shift+r", "ctrl+x r", "ctrl+x ctrl+r", "⌃X R"])
+@pytest.mark.parametrize("name", ["BASH", "BASH_PHONE", "BASH_TALL", "BASH_TALL_PHONE", "long command", "long, narrow"])
+def test_a_permission_that_offers_to_report_it_keeps_its_choices(
+    app: FastAPI, tmux: FakeTmux, name: str, keys: str, esc: bool
+) -> None:
+    plain = long_command(115 if name == "long command" else 45) if name.startswith("long") else vars(captures)[name]
+    screen = reported(plain, keys, esc)
+    width = drawn_width(plain)
+    found, was = CLAUDE.classify(screen, width=width), CLAUDE.classify(plain, width=width)
+    assert REPORT.split()[-1] in screen and found.options == was.options and len(found.options) >= 3
+    assert (found.state, found.rule, found.detail) == (was.state, was.rule, was.detail)
+    pane, state = pressed(app, tmux, screen, [HookEvent(hook_event_name="PermissionRequest", tool_name="Bash")])
+    assert state == AgentState.NEEDS_PERMISSION and pane.sent == [("key", "Enter")]
+
+
+@pytest.mark.parametrize("line", ["Then say yes.", f"Press ctrl+x r {REPORT}", f"ctrl+x r {REPORT} · then go on"])
+def test_other_words_under_the_choices_still_make_them_a_quote(app: FastAPI, tmux: FakeTmux, line: str) -> None:
+    screen = captures.BASH.replace(" tab to amend", f" {line}\n\n tab to amend")
+    fresh = load_runtimes(None)["claude-code"]  # it logs a line once
+    assert fresh.classify(screen, width=drawn_width(screen)).options == []
+    assert pressed(app, tmux, screen, [])[0].sent == []
+
+
+@pytest.mark.parametrize("first", ["No", "Maybe later", "Let me think: Yes"])
+def test_with_that_hint_only_its_own_yes_is_pressed(app: FastAPI, tmux: FakeTmux, first: str) -> None:
+    screen = reported(captures.BASH.replace(" ❯ 1. Yes\n", f" ❯ 1. {first}\n"))
+    assert screen != reported(captures.BASH) and ("key", "Enter") not in pressed(app, tmux, screen, [])[0].sent
+
+
+@pytest.mark.parametrize("esc", [True, False], ids=["esc", "no esc"])
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_a_permission_quoted_with_that_hint_above_the_box_gives_no_choices(
+    app: FastAPI, tmux: FakeTmux, indent: str, esc: bool
+) -> None:
+    quoted = reported(captures.BASH, esc=esc)
+    quoted = "".join(f"{indent}{line}".rstrip() + "\n" for line in quoted[quoted.index("─" * 99) :].splitlines())
+    rule = "─" * drawn_width(captures.BASH)
+    screen = f"● It asks like this:\n\n{quoted}\n● Say yes to that one.\n\n{rule}\n❯ \n{rule}\n  ? for shortcuts\n"
+    found = CLAUDE.classify(screen, width=len(rule))
+    assert found.options == [] and found.state == AgentState.IDLE
+    assert pressed(app, tmux, screen, [])[0].sent == []
 
 
 @pytest.mark.parametrize("name", QUOTING)

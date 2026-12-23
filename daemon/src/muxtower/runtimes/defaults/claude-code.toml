@@ -493,7 +493,12 @@ close = [{ key = "Escape" }]
 # One hint, whole: a key (an arrow or two, a named key, ctrl+<letter>, a letter or "/") then "to" and what it does.
 # The single letter ("s to use this session only") lets a short prose line read as a footer, rarely: only when
 # every "·" part of it is "<letter> to <words>" and it is the last line above blank lines and chrome.
-hints = ['(?:[↑↓←→](?:/[↑↓←→])*|(?i:enter|esc|space|tab|backspace|tab/arrow keys|arrow keys|ctrl\+[a-z])|[a-z/])[ \t]+to[ \t]+\w[\w \t/-]{0,40}']
+hints = [
+  '(?:[↑↓←→](?:/[↑↓←→])*|(?i:enter|esc|space|tab|backspace|tab/arrow keys|arrow keys|ctrl\+[a-z])|[a-z/])[ \t]+to[ \t]+\w[\w \t/-]{0,40}',
+  # Under some permissions, on two keys ("ctrl+x r"), whatever they are. Not two keys in general: the status bar has
+  # hints on two as well.
+  '\S{1,12}(?:[ \t]+\S{1,12})?[ \t]+to[ \t]+report[ \t]+unwanted[ \t]+prompt',
+]
 # The status bar's hints, under its input box: never a footer, or the box would never be found.
 not_footer = [
   '(?i)\besc\s+to\s+inter', '(?i)\bshift\+tab\b', '(?i)\bctrl\+t\s+to\s+(?:hide|show)\b', '(?i)\bctrl\+o\s+to\s+toggle\b',
