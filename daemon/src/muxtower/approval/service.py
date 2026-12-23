@@ -10,7 +10,6 @@ from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import INTERACTION_RULE, Menu, Runtime, Step
-from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.pane_threads import note_of
@@ -54,8 +53,7 @@ class ApprovalService:
     def _fresh(self, record: SessionRecord, runtime: Runtime) -> tuple[AgentState, ScreenState, StateSource]:
         if (live := self.sessions.live_of(record.id)).shared:
             raise Conflict(note_of(live))
-        if live.terminal_closed:  # its pane number may be another pane's by now
-            raise Conflict(f"{STILL_RUNS}: it cannot be answered")
+        self.sessions.require_pane(record)
         captured = self.sessions.tmux.capture_sized(record.pane)
         if captured is None:
             raise Conflict("pane is gone")
@@ -101,6 +99,7 @@ class ApprovalService:
     def _send(self, record: SessionRecord, steps: list[Step]) -> None:
         if self.guarded(record):
             raise Conflict(note_of(self.sessions.live_of(record.id)))
+        self.sessions.require_pane(record)  # again: reading the dialog, and each answer of several, takes time
         send_steps(self.sessions.tmux, record.pane, steps)
 
     def pane_folder(self, record: SessionRecord) -> str | None:
@@ -176,6 +175,7 @@ class ApprovalService:
             def write(text: str) -> None:
                 if self.guarded(record):
                     raise Conflict(note_of(self.sessions.live_of(record.id)))
+                self.sessions.require_pane(record)
                 if is_pasted(text):
                     self.sessions.tmux.paste(record.pane, text)
                     time.sleep(PASTE_SECONDS)

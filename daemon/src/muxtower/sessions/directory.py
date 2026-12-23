@@ -848,15 +848,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return runtime.composer_empty(*captured)
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
-        """The screen of its pane here, read now. `required`: a Conflict when it cannot be, or its terminal closed."""
+        """The screen of its pane here, read now. `required`: a Conflict when it cannot be, or its pane is gone."""
         if self.source_of(session_id) is not None:
             return None
-        if required:
-            self._has_terminal(session_id)
-        elif self.local.terminal_closed(session_id):
-            return None
         try:
+            self._has_terminal(session_id)
             record = self.local.record(session_id)
+        except AgentEnded:
+            if required:
+                raise
+            return None
         except NotFound:
             return None
         runtime = self.local.runtime_of(record)
@@ -939,9 +940,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.terminal.monitor.wake()
 
     def _has_terminal(self, session_id: str) -> None:
-        """Before its pane is read or typed into: once closed, its number may be another pane's."""
-        if self.local.terminal_closed(session_id):
-            raise Conflict(f"{STILL_RUNS}: it takes nothing")
+        """Before its pane here is read or typed into (`SessionService.require_pane`)."""
+        if (record := self.local.repo.get(session_id)) is not None:
+            self.local.require_pane(record)
 
     def input_lock(self, session_id: str) -> threading.Lock:
         """What every send and edit of a pane's input goes under (the typed-message check too)."""
@@ -1502,6 +1503,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             current = self.get(session_id)
             if current.state != AgentState.BUSY or current.pending is not None or current.needs_attention:
                 return current.state
+            self.local.require_pane(record)
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 

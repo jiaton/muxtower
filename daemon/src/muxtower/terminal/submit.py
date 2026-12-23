@@ -87,8 +87,9 @@ class SubmitChecks(GivenUp):
             with self._lock:
                 if self._typed.get(session_id) is not typed:
                     return  # sent again, proved or let go meanwhile
-            look = self._look(session_id, typed, runtime, self._box(runtime, record.pane))
-            if self.monitor.guarded(record):
+            its_own = self.sessions.has_pane(record)  # else what that box shows says nothing of this message
+            look = self._look(session_id, typed, runtime, self._box(runtime, record.pane)) if its_own else Look.UNKNOWN
+            if not its_own or self.monitor.guarded(record):
                 # Never pressed in a pane that may show another composer; settled unproved, as above.
                 if self.clock() - typed.since >= config.give_up_after:
                     self._drop(session_id, typed, verdict=None)

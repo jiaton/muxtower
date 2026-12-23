@@ -1,0 +1,201 @@
+"""Nothing is typed, and no key pressed, but in the session's own pane: there, its process alive, on the tmux server the
+session runs in. After another server started, its number may be another pane's before a tick has noticed."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.errors import Conflict
+from muxtower.sessions.held import HeldInput
+from muxtower.terminal.models import SendInput
+from muxtower.terminal.ports import PaneRef
+from tests import screens
+from tests.fakes import FakePane, FakeTmux
+from tests.test_submit import Clock, after, box, given_up, launch
+from tests.test_suggestion import PLAIN
+
+SOCKET = "muxtower"
+WORDS = SendInput(text="Fix it.", enter=True)
+PASTED = SendInput(text="Fix it.\nThen say so.", enter=True)
+GONE = ["dead", "number taken"]
+
+
+def _lose(tmux: FakeTmux, pane: FakePane, how: str) -> None:
+    """Its agent ends (tmux does not say how yet), or its number is another pane's, on a new server, that looks
+    the same: no tick has seen it."""
+    if how == "dead":
+        tmux.die_untold(PaneRef(SOCKET, pane.info.pane_id))
+        return
+    other = tmux.add_pane(SOCKET, "work", "claude")
+    other.screen, other.ansi, other.cursor = pane.screen, pane.ansi, pane.cursor
+    del tmux.panes[(SOCKET, other.info.pane_id)]
+    other.info = replace(other.info, pane_id=pane.info.pane_id)
+    tmux.panes[(SOCKET, pane.info.pane_id)] = other
+    tmux.servers[SOCKET] = "4343:1700009999"
+
+
+def _forbid(tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch) -> None:
+    def never(pane: PaneRef, what: str) -> None:
+        pytest.fail(f"{what!r} went into a pane that is not its own")
+
+    for write in ("send_key", "send_text", "paste"):
+        monkeypatch.setattr(tmux, write, never)
+
+
+@pytest.fixture
+def clock(app: FastAPI) -> Clock:
+    fake = Clock()
+    app.state.terminal.submits.clock = fake
+    return fake
+
+
+@pytest.fixture
+def started(client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path) -> tuple[str, FakePane]:
+    return launch(client, auth, tmux, tmp_path)
+
+
+WAYS: dict[str, tuple[str, Callable[[FastAPI, str], object]]] = {
+    "message": (box(""), lambda app, sid: app.state.directory.send_or_hold(sid, WORDS)),
+    "pasted": (box(""), lambda app, sid: app.state.directory.send_or_hold(sid, PASTED)),
+    "key": (box(""), lambda app, sid: app.state.directory.send_or_hold(sid, SendInput(key="Escape"))),
+    "plain send": (box(""), lambda app, sid: app.state.directory.send_input(sid, WORDS)),
+    "a teammate's": (box(""), lambda app, sid: app.state.directory.send_if_no_dialog(sid, WORDS)),
+    "suggestion": (
+        screens.SUGGESTION_ANSI,
+        lambda app, sid: app.state.directory.accept_suggestion(sid, "yes, open it"),
+    ),
+    "send now": (screens.QUEUED_TOOL, lambda app, sid: app.state.directory.send_now(sid)),
+    "approve": (screens.PERMISSION, lambda app, sid: app.state.directory.approve(sid, "1")),
+    "auto-approve": (screens.PERMISSION, lambda app, sid: app.state.approvals.approve(sid, None, True)),
+    "deny": (screens.PERMISSION, lambda app, sid: app.state.directory.deny(sid)),
+    "interrupt": (screens.BUSY, lambda app, sid: app.state.directory.interrupt(sid)),
+}
+
+
+@pytest.mark.parametrize("gone", ["", *GONE])
+@pytest.mark.parametrize("way", WAYS)
+def test_nothing_goes_into_a_pane_that_is_not_its_own(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch, way: str, gone: str
+) -> None:
+    sid, pane = started
+    shown, go = WAYS[way]
+    pane.screen, pane.ansi = PLAIN.sub("", shown), shown
+    app.state.monitor.tick()
+    if not gone:  # it does go into its own
+        go(app, sid)
+        assert pane.sent
+        return
+    _lose(tmux, pane, gone)
+    _forbid(tmux, monkeypatch)
+    with pytest.raises(Conflict, match="its agent has ended"):
+        go(app, sid)
+
+
+@pytest.mark.parametrize("gone", GONE)
+def test_what_is_held_stays_held(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    sid, pane = started
+    app.state.monitor.tick()
+    _lose(tmux, pane, gone)
+    _forbid(tmux, monkeypatch)
+    directory = app.state.directory
+    for body in (WORDS, PASTED):
+        for first in (False, True):
+            for login in (False, True):  # another pane without one is no sign that its login ended
+                kept = {"h1": HeldInput(body, True, first=first), "h2": HeldInput(WORDS, True)}
+                directory._held[sid] = dict(kept)
+                directory._held_login = {sid} if login else set()
+                for _ in range(3):
+                    directory.deliver_held()
+                assert directory._held[sid] == kept
+
+
+@pytest.mark.parametrize("first", [False, True])
+@pytest.mark.parametrize("gone", GONE)
+def test_a_held_one_the_owner_sends_stays_held(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch, gone: str, first: bool
+) -> None:
+    sid, pane = started
+    pane.screen = box("") if first else screens.PERMISSION
+    app.state.monitor.tick()
+    _lose(tmux, pane, gone)
+    _forbid(tmux, monkeypatch)
+    directory = app.state.directory
+    kept = {"h1": HeldInput(WORDS, False, first=first)}
+    directory._held[sid] = dict(kept)
+    with pytest.raises(Conflict, match="its agent has ended"):
+        directory.resolve_held(sid, "h1", type_now=True)
+    assert directory._held[sid] == kept
+
+
+@pytest.mark.parametrize("box_shows", ["it", "nothing"])
+@pytest.mark.parametrize("gone", GONE)
+def test_an_unsent_message_stays_unsent(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch, clock: Clock,
+    gone: str, box_shows: str,
+) -> None:  # fmt: skip
+    sid, pane = started
+    app.state.directory.send_or_hold(sid, WORDS)
+    pane.screen = box("Fix it.")
+    given_up(app, clock)
+    unsent = app.state.directory.get(sid).unsent
+    assert unsent is not None
+    if box_shows == "nothing":
+        pane.screen = box("")
+    _lose(tmux, pane, gone)
+    _forbid(tmux, monkeypatch)
+    with pytest.raises(Conflict, match="its agent has ended"):
+        app.state.directory.resolve_unsent(sid, unsent.id, send=True)
+    with pytest.raises(Conflict, match="its agent has ended"):  # an agent's next message would send it first
+        app.state.directory.send_if_no_dialog(sid, WORDS)
+    assert app.state.directory.get(sid).unsent == unsent
+
+
+@pytest.mark.parametrize("box_shows", ["it", "nothing"])
+@pytest.mark.parametrize("gone", GONE)
+def test_enter_is_not_pressed_again_nor_the_message_taken_for_sent(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch, clock: Clock,
+    gone: str, box_shows: str,
+) -> None:  # fmt: skip
+    sid, pane = started
+    submits = app.state.terminal.submits
+    app.state.directory.send_or_hold(sid, WORDS)
+    pane.screen = box("Fix it.")
+    after(app, clock, 0.1)
+    verdicts: list[bool | None] = []
+    drop = submits._drop
+    monkeypatch.setattr(submits, "_drop", lambda *a, verdict: (verdicts.append(verdict), drop(*a, verdict=verdict)))
+    if box_shows == "nothing":
+        pane.screen = box("")
+    _lose(tmux, pane, gone)
+    _forbid(tmux, monkeypatch)
+    clock.now += 1.6
+    submits.check()
+    assert verdicts == [] and sid in submits._typed
+    clock.now += 60
+    submits.check()
+    assert verdicts == [None]  # not known: neither sent nor in its box
+
+
+def test_no_key_follows_once_its_pane_goes_while_its_dialog_is_read(
+    app: FastAPI, tmux: FakeTmux, started: tuple[str, FakePane], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid, pane = started
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    read = tmux.capture_sized
+
+    def then_gone(ref: PaneRef) -> tuple[str, int | None] | None:
+        shown = read(ref)
+        _lose(tmux, pane, "number taken")
+        return shown
+
+    monkeypatch.setattr(tmux, "capture_sized", then_gone)
+    _forbid(tmux, monkeypatch)
+    with pytest.raises(Conflict, match="its agent has ended"):
+        app.state.approvals.approve(sid, "1")

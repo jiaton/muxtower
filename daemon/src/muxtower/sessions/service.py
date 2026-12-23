@@ -23,7 +23,7 @@ from muxtower.agents.home import AgentHome
 from muxtower.agents.sign_ins import SignIns
 from muxtower.concierge.store import CONCIERGE_FILES
 from muxtower.continuing.login import check_login
-from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
+from muxtower.errors import AgentEnded, Conflict, ConflictCode, Invalid, NotFound, Unauthorized, Unavailable
 from muxtower.hooks.events import HookEvent, HookResult, apply_event
 from muxtower.hooks.file_events import FILE_HOOKS, LocalReport
 from muxtower.hooks.guard_file import guard_file, guard_text, read_guard
@@ -566,9 +566,22 @@ class SessionService:
         """Blocking. Its agent's process, when its pane is gone (or dead) and that still runs, both looked at now."""
         if self.left is None or record.agent_process is None or (left := self.left.runs(record)) is None:
             return None
+        return None if self.has_pane(record) else left
+
+    def has_pane(self, record: SessionRecord) -> bool:
+        """Blocking. Its pane is there now: its process alive, on the tmux server the session runs in. On another
+        server its number is another pane's; a dead one can stay a few seconds, its last screen still on it
+        (`Reconciler._wait`), and tmux takes keys for it without a word."""
         pane = self.tmux.pane_info(record.pane)
-        there = pane is not None and not pane.dead and record.server_id in (None, pane.server_id)
-        return None if there else left
+        return pane is not None and not pane.dead and record.server_id in (None, pane.server_id)
+
+    def require_pane(self, record: SessionRecord) -> None:
+        """Blocking. AgentEnded unless `has_pane`: asked before anything is typed or pressed there, or read there to
+        decide it. A pane lost between this and the keys is not noticed: tmux has no way to do both at once."""
+        if self.terminal_closed(record.id):
+            raise AgentEnded(f"{STILL_RUNS}: it takes nothing")
+        if not self.has_pane(record):
+            raise AgentEnded
 
     def still_runs(self, session_id: str) -> bool:
         """Blocking. Whether its agent runs on without its pane, looked at now."""

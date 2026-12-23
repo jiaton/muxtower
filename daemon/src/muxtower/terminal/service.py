@@ -46,8 +46,7 @@ class TerminalService:
         """`push`: a message muxtower typed there before and gave up on is sent first (`SubmitChecks.push`): for what
         agents and muxtower type. Never for the owner's own, who sees it waiting and decides."""
         record = self.sessions.record(session_id)
-        if not self.runs(record):
-            raise AgentEnded
+        self.sessions.require_pane(record)
         checked = pasted = False
         text = ""
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
@@ -75,11 +74,12 @@ class TerminalService:
         self.monitor.wake()  # what was typed shows at once, not at the next tick
 
     def runs(self, record: SessionRecord) -> bool:
-        """Its pane's process is alive. A dead pane can stay a few seconds, its last screen (an empty box) still on it,
-        while tmux does not say how it ended (`Reconciler._wait`): tmux takes keys for it without a word, and they are
-        lost."""
-        pane = self.sessions.tmux.pane_info(record.pane)
-        return pane is not None and not pane.dead and not self.sessions.terminal_closed(record.id)
+        """Whether it takes anything typed now (`SessionService.require_pane`)."""
+        try:
+            self.sessions.require_pane(record)
+        except AgentEnded:
+            return False
+        return True
 
     def _type(self, record: SessionRecord, body: SendInput, files: list[Path], text: str, pasted: bool,
               checked: bool) -> None:  # fmt: skip
