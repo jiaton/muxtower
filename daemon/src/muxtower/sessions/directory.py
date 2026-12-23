@@ -670,7 +670,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session.archived_at:
             raise Conflict("this session is archived")
         if session.terminal_closed:
-            raise Conflict(f"{STILL_RUNS}: it takes nothing")
+            raise AgentEnded(f"{STILL_RUNS}: it takes nothing")
         if session.offline:  # its agent is not running (a Remote Control CLI ended): nobody would read it
             where = f" on {session.machine}" if session.machine else ""
             raise Conflict(f"its agent is not running{where}: it takes nothing until it runs again")
@@ -848,7 +848,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return runtime.composer_empty(*captured)
 
     def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
+        """The screen of its pane here, read now. `required`: a Conflict when it cannot be, or its terminal closed."""
         if self.source_of(session_id) is not None:
+            return None
+        if required:
+            self._has_terminal(session_id)
+        elif self.local.terminal_closed(session_id):
             return None
         try:
             record = self.local.record(session_id)
@@ -1228,7 +1233,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _ready_for_first(self, session_id: str) -> bool:
         try:
-            return self._box_empty(session_id) and self.terminal.runs(self.local.record(session_id))
+            return self.terminal.runs(self.local.record(session_id)) and self._box_empty(session_id)
         except InputDisabled:
             return False
 

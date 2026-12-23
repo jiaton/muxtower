@@ -53,9 +53,10 @@ class SubmitChecks(GivenUp):
             self._drop(session_id, typed, verdict=None)
             return
         live = self.sessions.live.get(session_id)
-        if live and live.shared:
+        if live and (live.shared or live.terminal_closed):
             # Only a main-thread submit hook proves delivery. The visible box may
-            # belong to a side chat. Never retry Enter there.
+            # belong to a side chat, or, its terminal closed, to whatever has its
+            # pane's number now. Never retry Enter there.
             if self.clock() - typed.since >= config.give_up_after:
                 self._drop(session_id, typed, verdict=None)
             return

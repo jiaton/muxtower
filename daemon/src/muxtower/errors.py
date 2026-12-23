@@ -144,10 +144,10 @@ class InputDisabled(Conflict):
 
 
 class AgentEnded(Conflict):
-    """The pane's process has ended: nothing is typed into it."""
+    """The pane's process has ended, or its terminal closed: nothing was typed into it, so what was to be is kept."""
 
-    def __init__(self) -> None:
-        super().__init__("its agent has ended: nothing was typed")
+    def __init__(self, why: str = "its agent has ended: nothing was typed") -> None:
+        super().__init__(why)
 
 
 def input_disabled(exc: Exception) -> bool:

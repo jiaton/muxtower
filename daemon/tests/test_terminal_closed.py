@@ -13,18 +13,22 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import Conflict, Unavailable
+from muxtower.errors import AgentEnded, Conflict, Unavailable
 from muxtower.infra import procfs
 from muxtower.infra.reaper import ProcfsReaper
 from muxtower.mcp.session_tools import ArchiveArgs
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.source import NodeSource
+from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.spec import Classification
+from muxtower.sessions.held import HeldInput
 from muxtower.sessions.left_running import LOOK_AGAIN_SECONDS, LeftRunning
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef, Proc
 from tests.fakes import FakePane, FakeTmux
+from tests.test_submit import ASCII, Clock, box
 
 SOCKET = "muxtower"
 PANE, AGENT, SERVER = 5000, 5001, 5002  # the pane's process, the agent in it, a server the agent started
@@ -442,23 +446,40 @@ def test_a_daemon_restarted_meanwhile_finishes_the_stop(
     assert again.state.recovery.resume(sid).id == sid
 
 
-@pytest.mark.parametrize("way", ["suggestion", "send now", "unsent", "message"])
+def _number_taken(tmux: FakeTmux, pane: FakePane, monkeypatch: pytest.MonkeyPatch, screen: str = "") -> FakePane:
+    """Another session's pane has its number now: reading it, or typing into it, fails the test. It
+    runs a shell: an agent's would be adopted, and rightly read as its own."""
+    other = tmux.add_pane(SOCKET, "work", "zsh")
+    other.screen = screen
+    del tmux.panes[(SOCKET, other.info.pane_id)]
+    tmux.panes[(SOCKET, pane.info.pane_id)] = other
+
+    def never(*_: object, **__: object) -> None:
+        pytest.fail("its pane is not its own any more")
+
+    for read in ("capture", "capture_sized", "capture_box", "send_key", "send_text", "paste"):
+        monkeypatch.setattr(tmux, read, never)
+    return other
+
+
+def _hold(app: FastAPI, sid: str, *, first: bool, automatic: bool = False) -> dict[str, HeldInput]:
+    kept = {"h1": HeldInput(SendInput(text="hello", enter=True), automatic, first=first)}
+    app.state.directory._held[sid] = dict(kept)
+    return kept
+
+
+@pytest.mark.parametrize(
+    "way", ["suggestion", "send now", "unsent", "message", "a teammate's", "held", "held, the first"]
+)
 def test_nothing_is_read_from_or_typed_into_the_pane_that_has_its_number_now(
     app: FastAPI, tmux: FakeTmux, tmp_path: Path, way: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sid, pane = _start(app, tmux, tmp_path)
     _close(tmux, pane, "another server")
     app.state.monitor.tick()
-    other = tmux.add_pane(SOCKET, "work", "claude")
-    del tmux.panes[(SOCKET, other.info.pane_id)]
-    tmux.panes[(SOCKET, pane.info.pane_id)] = other
-
-    def never(*_: object, **__: object) -> None:
-        raise AssertionError("its pane is not its own any more")
-
-    for read in ("capture", "capture_box", "send_key", "send_text"):
-        monkeypatch.setattr(tmux, read, never)
+    _number_taken(tmux, pane, monkeypatch)
     directory = app.state.directory
+    kept = _hold(app, sid, first="first" in way)
     with pytest.raises(Conflict, match="still runs"):
         if way == "suggestion":
             directory.accept_suggestion(sid, "Go on")
@@ -466,8 +487,67 @@ def test_nothing_is_read_from_or_typed_into_the_pane_that_has_its_number_now(
             directory.send_now(sid)
         elif way == "unsent":
             directory.resolve_unsent(sid, "u1", send=True)
+        elif way == "a teammate's":
+            directory.send_if_no_dialog(sid, SendInput(text="hello", enter=True))
+        elif way.startswith("held"):
+            directory.resolve_held(sid, "h1", type_now=True)
         else:
             directory.send_or_hold(sid, SendInput(text="hello", enter=True))
+    assert directory._held[sid] == kept
+
+
+def test_looks_in_the_background_leave_the_pane_that_has_its_number_now(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid, pane = _start(app, tmux, tmp_path)
+    _close(tmux, pane, "another server")
+    app.state.monitor.tick()
+    _number_taken(tmux, pane, monkeypatch)
+    directory = app.state.directory
+    for first in (False, True):
+        kept = _hold(app, sid, first=first, automatic=True)
+        directory._observe_held_login(sid)
+        assert sid not in directory._held_login
+        if first:
+            directory._deliver_first(directory.get(sid), "h1")
+            assert not directory._ready_for_first(sid)
+        assert directory._held[sid] == kept
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_a_held_message_stays_when_the_terminal_closes_after_the_look_at_it(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: bool
+) -> None:
+    sid, pane = _start(app, tmux, tmp_path)
+    _close(tmux, pane, "another server")
+    app.state.monitor.tick()
+    _number_taken(tmux, pane, monkeypatch)
+    directory = app.state.directory
+    kept = _hold(app, sid, first=first)
+    shown = Classification(AgentState.IDLE if first else AgentState.NEEDS_PERMISSION, None)
+    monkeypatch.setattr(directory, "_input_screen", lambda *_, **__: shown)  # as read just before
+    with pytest.raises(AgentEnded):
+        directory.resolve_held(sid, "h1", type_now=True)
+    assert directory._held[sid] == kept
+
+
+def test_enter_is_not_pressed_again_in_the_pane_that_has_its_number_now(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid, pane = _start(app, tmux, tmp_path)
+    submits, clock = app.state.terminal.submits, Clock()
+    submits.clock = clock
+    pane.screen = box("")
+    mark = submits.mark()
+    app.state.directory.send_input(sid, SendInput(text=ASCII, enter=True))
+    _close(tmux, pane, "another server")
+    other = _number_taken(tmux, pane, monkeypatch, box(ASCII))  # the very same words wait there
+    for _ in range(12):
+        clock.now += 2
+        app.state.monitor.tick()
+    assert _state(app, sid) == "closed" and other.sent == []
+    assert submits.unsent(sid) is None and sid not in submits._typed
+    assert submits.outcome(sid, mark, 0) is None  # not known to have gone, nor to have stayed
 
 
 class _Remote:
