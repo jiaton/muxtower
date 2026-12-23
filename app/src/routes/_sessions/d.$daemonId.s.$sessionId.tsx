@@ -267,18 +267,23 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
   const [asideFor, setAsideFor] = useState<string | null>(null)
-  // Never over a message box in use: a prompt that comes while it has the focus, holds a draft or takes Live's
-  // words starts aside (its line over the box), so the focus stays, a digit typed stays text, and Live's chip
-  // stays in sight. Decided once per prompt, as it comes (while rendering: no frame shows the box covered).
+  // Never over a message box in use: a prompt that comes while it holds a draft or takes Live's words starts aside
+  // (its line over the box). One that comes while the box only has the focus opens whole, the box kept under it: the
+  // focus stays and a digit typed stays text. Decided once per prompt, as it comes (while rendering: no frame shows
+  // the box covered).
   const [composerFocused, setComposerFocused] = useState(false)
   const draftHeld = useDraftHeld(daemonId, session.id)
+  const [boxKeptFor, setBoxKeptFor] = useState<string | null>(null)
   const [promptSeen, setPromptSeen] = useState<string | null>(null)
   if (promptId !== promptSeen) {
     setPromptSeen(promptId)
-    if (promptId && !keepsComposer(prompt!) && writable && (composerFocused || draftHeld || liveOn)) setAsideFor(promptId)
+    if (promptId && !keepsComposer(prompt!) && writable) {
+      if (draftHeld || liveOn) setAsideFor(promptId)
+      else if (composerFocused) setBoxKeptFor(promptId)
+    }
   }
   const aside = docked && writable && asideFor === promptId
-  const coversComposer = docked && !aside && !keepsComposer(prompt)
+  const coversComposer = docked && !aside && !keepsComposer(prompt) && boxKeptFor !== promptId
   const termItems = view === 'terminal' && !!screen
   // The header (and the message box) show at once; the views, the costly part (a terminal's lines, a
   // conversation's Markdown), come in a render of their own right after, which React does in the

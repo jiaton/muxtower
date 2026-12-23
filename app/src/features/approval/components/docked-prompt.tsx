@@ -20,6 +20,15 @@ export function promptTitle(pending: PendingAction, agent?: string): string {
   return pending.tool_name ? `Allow ${pending.tool_name}?` : 'A choice to make'
 }
 
+/** What the line of a prompt put aside says: which it is (a dialog of the agent's own by its title), and how many
+ *  options it has, where they are known. */
+export function asideWords(pending: PendingAction, agent?: string): { title: string; count: string | null } {
+  const questions = pending.questions ?? []
+  const options = questions.length > 1 ? 0 : (questions[0]?.options ?? pending.options ?? []).length
+  const own = pending.kind === DIALOG_KIND ? pending.detail?.split('\n')[0]?.trim() : null
+  return { title: own || promptTitle(pending, agent), count: options ? `${options} ${options === 1 ? 'option' : 'options'}` : null }
+}
+
 /** The message box stays under it: its text is the answer (a code to type), or how to go on after a failed turn. */
 export const keepsComposer = (pending: PendingAction) => !!pending.takes_text || pending.state === 'error'
 
@@ -80,17 +89,19 @@ export function AsideLine({
   onBack: () => void
 }) {
   const size = useControlSize()
+  const { title, count } = asideWords(pending, agent)
   return (
     <NeedsYouLine
       state={session.state}
       icon={<StatusIcon state={session.state} />}
+      count={count}
       trail={
         <Button variant="ghost" size={size} onClick={onBack}>
           <CornerDownLeft /> Back to it
         </Button>
       }
     >
-      {promptTitle(pending, agent)}
+      {title}
     </NeedsYouLine>
   )
 }

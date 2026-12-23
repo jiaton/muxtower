@@ -13,8 +13,9 @@ import { addDaemon, preloadRoute } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { Route } from './d.$daemonId.s.$sessionId'
 
-// The agent's prompt docks in the message box's place, but never over a box in use: one that comes while the
-// box has the focus, holds a draft, or takes Live's words starts aside, its line over the box.
+// The agent's prompt docks in the message box's place, but never over a box in use: one that comes while it
+// holds a draft or takes Live's words starts aside, its line over the box; over a focused empty one it opens whole,
+// the box kept under it.
 
 vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: () => null }))
 
@@ -127,11 +128,30 @@ it('with Live on, the box stays in sight (its chip, what it hears): the prompt s
   expect(footerOf(box())).not.toHaveClass('hidden')
 })
 
-it('"Back to it" brings the prompt over the box, as asked', async () => {
-  const { ask } = open('back')
+it('the box focused but empty: the prompt opens whole over it, and the box keeps the focus and the digits', async () => {
+  const { ask, approve } = open('focused')
   const field = await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
   act(() => field.focus())
   await ask()
+  expect(docked()).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Back to it/ })).toBeNull()
+  expect(footerOf(box())).not.toHaveClass('hidden')
+  expect(box()).toHaveFocus()
+  promptArmed()
+  fireEvent.keyDown(box(), { key: '2' })
+  expect(approve).not.toHaveBeenCalled()
+  act(() => box().blur()) // the box stays: a tap on an option never finds it moved
+  expect(footerOf(box())).not.toHaveClass('hidden')
+  fireEvent.click(screen.getByRole('button', { name: 'Yes' }))
+  await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1))
+})
+
+it('"Back to it" brings the prompt over the box, as asked', async () => {
+  const { ask } = open('back')
+  const field = await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
+  fireEvent.change(field, { target: { value: 'later' } })
+  await ask()
+  expect(screen.getByText('· 3 options')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /Back to it/ }))
   expect(docked()).toBeInTheDocument()
 })

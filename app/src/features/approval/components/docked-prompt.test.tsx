@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { PendingAction } from '@/lib/api/types'
-import { keepsComposer, promptTitle } from './docked-prompt'
+import { asideWords, keepsComposer, promptTitle } from './docked-prompt'
 
 const base: PendingAction = { state: 'needs_permission', tool_name: null, detail: null, recommended: null, questions: [], options: [] }
 const q = (header: string | null) => ({ question: 'Which?', header, multi_select: false, free_text: false, options: [{ label: 'A' }] })
@@ -14,6 +14,23 @@ it('says what a prompt asks in a few words, for its line', () => {
   expect(promptTitle({ ...base, kind: 'peer_message', sender: 'builder-7' })).toBe('Message from builder-7')
   expect(promptTitle({ ...base, kind: 'dialog' }, 'Codex')).toBe('Waiting on a Codex dialog')
   expect(promptTitle({ ...base, takes_text: true, login: true })).toBe('A code to type')
+})
+
+it('put aside, says which dialog it is and how many options it has', () => {
+  const options = (n: number) => Array.from({ length: n }, (_, i) => ({ key: String(i + 1), label: `Option ${i + 1}` }))
+  const dialog = { ...base, kind: 'dialog', detail: 'Select model\nIts second line' }
+  expect(asideWords({ ...dialog, options: options(5) }, 'Codex')).toEqual({ title: 'Select model', count: '5 options' })
+  expect(asideWords({ ...dialog, detail: null, options: options(1) }, 'Codex')).toEqual({
+    title: 'Waiting on a Codex dialog',
+    count: '1 option',
+  })
+  expect(asideWords({ ...base, tool_name: 'Bash', detail: 'npm test', options: options(3) })).toEqual({
+    title: 'Allow Bash?',
+    count: '3 options',
+  })
+  expect(asideWords({ ...base, questions: [q('Retry policy')] })).toEqual({ title: 'Retry policy', count: '1 option' })
+  expect(asideWords({ ...base, questions: [q('A'), q('B')] })).toEqual({ title: '2 questions', count: null })
+  expect(asideWords(dialog)).toEqual({ title: 'Select model', count: null }) // its options not read
 })
 
 it('says why a turn failed, and leaves the message box to go on with', () => {

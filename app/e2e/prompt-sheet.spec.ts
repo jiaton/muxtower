@@ -170,6 +170,42 @@ test('a prompt that comes while the owner types starts aside: the box keeps the 
   await page.close()
 })
 
+for (const [width, touch] of [
+  [368, true],
+  [1280, false],
+] as const)
+  test(`at ${width} px: a prompt that comes while the box is focused and empty opens whole, over the box still in use`, async ({
+    browser,
+  }) => {
+    const page = await openDemo(browser, '?prompt=dialog&later=plan-launch#/d/demo/s/plan-launch', {
+      viewport: { width, height: 760 },
+      hasTouch: touch,
+      isMobile: touch,
+    })
+    const box = await messageBox(page, { prompt: false })
+    await box.click()
+    await page.evaluate(() => (window as unknown as { muxtowerAsk: () => void }).muxtowerAsk())
+    const sheet = page.getByRole('region', { name: 'Needs you' })
+    await expect(sheet).toBeVisible()
+    await expect(sheet.getByRole('button', { name: 'Made-up Medium' })).toBeVisible()
+    await expect(box).toBeFocused()
+    const [over, under] = [(await sheet.boundingBox())!, (await box.boundingBox())!]
+    expect(under.y).toBeGreaterThanOrEqual(over.y + over.height)
+    expect(under.y + under.height).toBeLessThanOrEqual(760)
+    await page.waitForTimeout(PROMPT_ARM_MS + 100) // past the arming: the digit is the box's all the same
+    await page.keyboard.type('2')
+    await expect(box).toHaveValue('2')
+    await expect(sheet).toBeVisible()
+    // Aside, its line says which it is and how much there is to choose from, neither cut off.
+    await sheet.getByRole('button', { name: 'Reply' }).click()
+    await expect(sheet).toHaveCount(0)
+    const said = page.getByText('Select model', { exact: true })
+    await expect(said).toBeVisible()
+    expect(await said.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expect(page.getByText('· 5 options')).toBeInViewport({ ratio: 1 })
+    await page.close()
+  })
+
 test('a digit picks the option it numbers, from the page, once the prompt has shown a moment', async ({ browser }) => {
   const { page, sheet } = await start(browser, 1280, false, 'permission')
   await page.waitForTimeout(PROMPT_ARM_MS + 100)

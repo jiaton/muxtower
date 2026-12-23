@@ -42,19 +42,22 @@ export function PromptSheetBody({ className, ...props }: HTMLAttributes<HTMLDivE
 
 /**
  * The prompt's head, one line on its tone's soft ground: its icon and "Needs you" in the tone, what is asked
- * (cut with an ellipsis, never wrapped), then `trail` (a control). Also alone, for a prompt put aside while
+ * (cut with an ellipsis, never wrapped), its `count` ("5 options": never cut; a phone
+ * then leaves "Needs you" to the icon and the tone, or no title would fit), then `trail` (a control). Also alone, for a prompt put aside while
  * the owner replies (over the message box).
  */
 export function NeedsYouLine({
   state,
   icon,
   children,
+  count,
   trail,
   className,
 }: {
   state: AgentState
   icon: ReactNode
   children: ReactNode
+  count?: string | null
   trail?: ReactNode
   className?: string
 }) {
@@ -64,8 +67,11 @@ export function NeedsYouLine({
       <span aria-hidden className={cn('flex shrink-0 items-center [&_svg]:size-4', INK[tone])}>
         {icon}
       </span>
-      <span className={cn('shrink-0 text-xs font-semibold tracking-wide uppercase', INK[tone])}>Needs you</span>
-      <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{children}</span>
+      <span className={cn('shrink-0 text-xs font-semibold tracking-wide uppercase', INK[tone], count && 'max-sm:sr-only')}>Needs you</span>
+      <span className="flex min-w-0 flex-1 gap-1 text-sm font-medium text-fg">
+        <span className="truncate">{children}</span>
+        {count ? <span className="shrink-0 font-normal text-fg-muted">· {count}</span> : null}
+      </span>
       {trail ? <span className="flex shrink-0 items-center gap-1">{trail}</span> : null}
     </div>
   )

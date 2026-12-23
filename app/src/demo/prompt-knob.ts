@@ -1,7 +1,7 @@
 import type { PendingAction, Session } from '@/lib/api/types'
 
-/** `?prompt=<kind>`: the shop-api session waits on a prompt of that kind (a permission, a single choice, a
- *  multi-select, a form of several questions), to see the docked prompt on each (e2e, screenshots). With
+/** `?prompt=<kind>`: the shop-api session waits on a prompt of that kind (a permission, a dialog
+ *  of the agent's own, a single choice, a multi-select, a form of several questions), to see the docked prompt on each (e2e, screenshots). With
  *  `&later=<id>`, that session gets it, only when `window.muxtowerAsk()` is called (a prompt arriving while
  *  the owner types).
  *  Made-up text, some of it CJK, long enough to wrap. */
@@ -19,6 +19,18 @@ const PROMPTS: Record<string, PendingAction> = {
       { key: '3', label: 'No, and tell Claude what to do differently' },
     ],
     recommended: '1',
+    questions: [],
+  },
+  // One of the agent's own dialogs, read off its screen: titled, with its choices.
+  dialog: {
+    state: 'needs_answer',
+    kind: 'dialog',
+    tool_name: null,
+    detail: 'Select model',
+    options: ['Default (recommended)', 'Made-up Large', 'Made-up Medium', 'Made-up Small', 'Made-up Large, longer context'].map(
+      (label, n) => ({ key: String(n + 1), label }),
+    ),
+    recommended: null,
     questions: [],
   },
   single: {
