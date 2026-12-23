@@ -40,12 +40,17 @@ for (const [width, touch] of [
     for (const [name, verdict] of Object.entries(VERDICTS)) await expect(row(page, name)).toHaveAttribute('data-verdict', verdict)
     await expect(row(page, 'spare-box')).toContainText('Unreachable')
     await expect(row(page, 'new-box')).toContainText('Not paired')
-    await expect(row(page, 'laptop')).toContainText('Through build-box')
+    // A joined computer is reached via its hub, and takes no badge of the hub's.
+    await expect(row(page, 'laptop')).toContainText('Reached via build-box')
+    await expect(row(page, 'laptop')).not.toHaveAttribute('data-verdict')
     await expect(page.getByRole('list', { name: 'Path to build-box' }).getByRole('listitem')).toHaveCount(3)
     await row(page, 'build-box').getByRole('button', { name: 'How to turn it off' }).click()
     await expect(page.getByText('In Cloudflare, remove the public hostname')).toBeVisible()
     await row(page, 'desk-mini').getByRole('button').click()
     await expect(page.getByRole('list', { name: 'Path to desk-mini' })).toBeVisible()
+    await row(page, 'laptop').getByRole('button').first().click()
+    await expect(page.getByRole('list', { name: 'Path to laptop' }).getByRole('listitem')).toHaveCount(4)
+    await expect(page.getByRole('list', { name: 'Other ways to laptop' }).getByRole('listitem')).toHaveCount(2)
     await expect.poll(() => pastTheEdge(page)).toEqual([])
   })
 }

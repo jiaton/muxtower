@@ -63,6 +63,11 @@ export function ConnectionRow({
       onOpenChange={setPicked}
     >
       <div className="flex flex-col gap-3">
+        {through ? (
+          <p className={ink.body}>
+            This device talks to {daemon.name} directly while {through} is down; once it is back, through {through} again.
+          </p>
+        ) : null}
         {off ? (
           <p role="status" className={ink.body}>
             <span className={ink.success}>Off: the internet no longer reaches it through Tailscale Funnel.</span>

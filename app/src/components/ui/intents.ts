@@ -90,6 +90,8 @@ export const look = {
   hoverRow: box({ radius: 'md', hover: 'muted' }),
   /** The current one among its siblings. */
   selected: box({ ground: 'muted' }),
+  /** One of several ways that is not the one taken: dashed, on the ground around it (a computer's other routes). */
+  alternative: box({ outline: 'default', dashed: true, radius: 'md' }),
   /** A pane's ground. */
   surface: box({ ground: 'surface' }),
   /** A pane's edge bar: ground and the rule along that side. */

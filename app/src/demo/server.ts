@@ -87,6 +87,14 @@ const NODES: NodeInfo[] = [
     runtimes: RUNTIMES,
     reported_url: 'https://laptop.demo.invalid',
     direct_url: null,
+    // It dials out to the hub; on its own it answers on this computer and on its tailnet (made up).
+    offers: {
+      items: [
+        { kind: 'loopback', url: 'http://127.0.0.1:8731', reach: 'local' },
+        { kind: 'tailscale', url: 'https://laptop.demo.invalid', reach: 'network' },
+      ],
+      tailscale_read: true,
+    },
   },
 ]
 

@@ -45,13 +45,15 @@ function between(j: Judgement): Hop | null {
   return { mark: j.via, title: j.via === 'proxy' ? 'Unknown proxy' : VIA[j.via], sub, tone }
 }
 
-/** This device, what is between, the daemon, and the computer joined to it that this row is about. */
+/** This device, what is between, the daemon, and the computer joined to it that this row is about: the hop between
+ *  is the hub's alone, said once, never the node's. */
 export function hops(j: Judgement, daemon: string, node?: string): Hop[] {
   const middle = between(j)
   return [
     { mark: 'device', title: 'This device' },
     ...(middle ? [middle] : []),
     { mark: 'daemon', title: daemon, sub: node ? 'Hub' : 'muxtower' },
-    ...(node ? [{ mark: 'daemon', title: node, sub: 'Joined to it' } as const] : []),
+    // The link the node opened to its hub: neither called private nor encrypted, as the hub's address may be plain http.
+    ...(node ? [{ mark: 'daemon', title: node, sub: 'Over the link it opened to the hub' } as const] : []),
   ]
 }

@@ -8,6 +8,7 @@ import { funnelOn, isPlain, type Judgement } from '../model/judge'
 import { hops } from '../model/words'
 import { FunnelNotice, type Turning } from './funnel-off'
 import { PathDrawn } from './path-hops'
+import { RoutesList } from './routes-list'
 import { StepLines, Steps } from './steps'
 
 /** A path that is or may be public, and that the daemon cannot close: how the owner does. */
@@ -76,6 +77,7 @@ export function PathDetails({
       ) : null}
       {open ? failures : null}
       {path?.lan ? <LanMode lan={path.lan} /> : null}
+      {path ? <RoutesList name={daemon.name} offers={path.offers} using={daemon.url} /> : null}
       {path && funnel ? <FunnelNotice daemon={daemon} path={path} turning={turning} elsewhere={!byFunnel} /> : null}
       {path && !byFunnel ? <StepsNotice judged={judged} path={path} /> : null}
     </div>

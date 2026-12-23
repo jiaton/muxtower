@@ -1,6 +1,6 @@
 // How a device reaches a daemon, as the daemon answers it (`GET /v1/connection`): made up (documentation addresses, a
 // tailnet that does not exist), shared by the demo and the tests.
-import type { ConnectionPath, ConnectionStep } from '@/lib/api/types'
+import type { ConnectionPath, ConnectionStep, Offers } from '@/lib/api/types'
 
 export const TAILNET_NAME = 'build-box.tail0000.ts.net'
 export const TAILNET_URL = `https://${TAILNET_NAME}`
@@ -19,6 +19,18 @@ export const FUNNEL_STEPS: ConnectionStep[] = [
   { text: 'Then serve muxtower on your tailnet only.', command: 'muxtower expose tailscale' },
 ]
 
+/** Every way a daemon answers (`offers`): this computer, and its tailnet address when Tailscale serves it. */
+export const offers = (tailnetRoute: 'off' | 'tailscale' | 'funnel' = 'off', more: Offers['items'] = []): Offers => ({
+  items: [
+    { kind: 'loopback', url: 'http://127.0.0.1:8731', reach: 'local' },
+    ...more,
+    ...(tailnetRoute === 'off'
+      ? []
+      : [{ kind: tailnetRoute, url: TAILNET_URL, reach: tailnetRoute === 'funnel' ? ('public' as const) : ('network' as const) }]),
+  ],
+  tailscale_read: tailnetRoute !== 'off',
+})
+
 const path = (fields: Partial<ConnectionPath>): ConnectionPath => ({
   kind: 'loopback',
   reach: 'local',
@@ -31,6 +43,7 @@ const path = (fields: Partial<ConnectionPath>): ConnectionPath => ({
   tailnet: null,
   funnel_url: null,
   turn_off: { state: 'idle', error: null, message: null },
+  offers: offers(),
   ...fields,
 })
 
@@ -56,6 +69,7 @@ export const lanPath = (more: Partial<ConnectionPath> = {}) =>
     listener: 'lan',
     client: '192.168.1.24',
     detail: "Straight to muxtower's listener on your network.",
+    offers: offers('off', [{ kind: 'lan', url: 'http://192.168.1.20:8731', reach: 'network' }]),
     ...more,
   })
 
@@ -68,6 +82,7 @@ export const cloudflarePath = (more: Partial<ConnectionPath> = {}) =>
     detail:
       'Through Cloudflare, at a public hostname: anyone on the internet can reach it. muxtower cannot close this path, and cannot see a sign-in gate in front of it (Cloudflare Access, a Worker).',
     steps: CLOUDFLARE_STEPS,
+    offers: offers('off', [{ kind: 'public_url', url: 'https://mux.acme.example', reach: 'unknown' }]),
     ...more,
   })
 
@@ -92,6 +107,7 @@ export const tailscalePath = (more: Partial<ConnectionPath> = {}) =>
     detail: 'Through a proxy that says it is Tailscale.',
     steps: PROXY_STEPS,
     tailnet: tailnet(false),
+    offers: offers('tailscale'),
     ...more,
   })
 
@@ -106,5 +122,6 @@ export const funnelPath = (more: Partial<ConnectionPath> = {}) =>
     funnel_steps: FUNNEL_STEPS,
     tailnet: tailnet(true),
     funnel_url: TAILNET_URL,
+    offers: offers('funnel'),
     ...more,
   })

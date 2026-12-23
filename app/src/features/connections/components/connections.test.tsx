@@ -84,24 +84,94 @@ it('says why a daemon has no badge: older, unreachable, not paired, removed', as
   for (const name of ['spare-box', 'new-box', 'gone-box']) expect(row(name).dataset.verdict).toBeUndefined()
 })
 
-it('puts a joined computer behind its hub, one hop more, and asks only the hub', async () => {
+const LAPTOP_TAILNET = 'https://laptop.tail0000.ts.net'
+const laptop = (more: Record<string, unknown> = {}) => ({
+  name: 'laptop',
+  label: null,
+  online: true,
+  direct_url: null,
+  offers: {
+    items: [
+      { kind: 'loopback', url: 'http://127.0.0.1:8731', reach: 'local' },
+      { kind: 'tailscale', url: LAPTOP_TAILNET, reach: 'network' },
+    ],
+    tailscale_read: true,
+  },
+  ...more,
+})
+const nodes = (...list: unknown[]) => http.get('*/v1/nodes', () => HttpResponse.json(list))
+
+it('puts a joined computer behind its public hub without making it public, and asks only the hub', async () => {
   const asked: string[] = []
   server.use(
     http.get('*/v1/connection', ({ request }) => {
       asked.push(new URL(request.url).origin)
       return HttpResponse.json(cloudflarePath())
     }),
-    http.get('*/v1/nodes', () => HttpResponse.json([{ name: 'laptop', label: null, online: true }])),
+    nodes(laptop()),
   )
   const direct = daemon('laptop', 'https://laptop.acme.example', { id: 'acme-vps~laptop', via: 'acme-vps', node: 'laptop' })
   show(daemon('acme-vps', CF), direct)
-  await screen.findByText('Through acme-vps')
-  await verdict('laptop', 'public')
+  await screen.findByText('Reached via acme-vps')
+  await verdict('acme-vps', 'public')
+  expect(row('laptop').dataset.verdict).toBeUndefined() // no badge of the hub's, and no Private for the lack of one
+  expect(within(row('laptop')).queryByText(/reported by the proxy/)).toBeNull()
   fireEvent.click(within(row('laptop')).getByRole('button'))
   const hops = within(screen.getByRole('list', { name: 'Path to laptop' })).getAllByRole('listitem')
-  expect(hops.at(-1)).toHaveTextContent('laptopJoined to it')
+  // The proxy's word stays on the hop it is about: this device to the hub.
+  expect(hops.map((h) => h.textContent)).toEqual([
+    'This device',
+    'CloudflareReported by the proxy',
+    'acme-vpsHub',
+    'laptopOver the link it opened to the hub',
+  ])
+  expect(within(row('laptop')).getByText(/acme-vps is public: whoever signs in there reaches the sessions on laptop/)).toBeInTheDocument()
+  const ways = within(within(row('laptop')).getByRole('list', { name: 'Other ways to laptop' })).getAllByRole('listitem')
+  expect(ways.map((w) => w.dataset.route)).toEqual(['loopback-http://127.0.0.1:8731', `tailscale-${LAPTOP_TAILNET}`])
+  expect(within(ways[0]).queryByRole('button')).toBeNull() // on that computer itself: nothing to copy
+  expect(within(ways[0]).getByText('On that computer itself')).toBeInTheDocument()
+  expect(within(ways[1]).getByRole('button', { name: 'Copy: Your tailnet' })).toBeInTheDocument()
   expect(within(row('laptop')).getByText('https://laptop.acme.example')).toBeInTheDocument()
   expect(new Set(asked)).toEqual(new Set([CF]))
+})
+
+it('makes a joined computer public only by a public route of its own', async () => {
+  const funnel = { kind: 'funnel', url: LAPTOP_TAILNET, reach: 'public' }
+  server.use(answers(LAN, lanPath()), nodes(laptop({ offers: { items: [funnel], tailscale_read: true } })))
+  show(daemon('desk-mini', LAN))
+  await verdict('laptop', 'public')
+  expect(within(row('laptop')).getByText('Reached via desk-mini · public by itself too')).toBeInTheDocument()
+  await verdict('desk-mini', 'unencrypted')
+})
+
+it('says what is not known of a joined computer, never that it has no public route', async () => {
+  const unread = { items: [{ kind: 'loopback', url: 'http://127.0.0.1:8731', reach: 'local' }], tailscale_read: false }
+  server.use(
+    answers(LAN, lanPath()),
+    nodes(laptop({ offers: null }), laptop({ name: 'studio', offers: unread, direct_url: 'https://studio.acme.example' })),
+  )
+  show(daemon('desk-mini', LAN))
+  await screen.findAllByText('Reached via desk-mini')
+  for (const name of ['laptop', 'studio']) expect(row(name).dataset.verdict).toBeUndefined()
+  fireEvent.click(within(row('laptop')).getByRole('button'))
+  expect(within(row('laptop')).getByText(/Other ways to laptop: not known/)).toBeInTheDocument()
+  fireEvent.click(within(row('studio')).getByRole('button'))
+  expect(within(row('studio')).getByText(/Tailscale could not be read there/)).toBeInTheDocument()
+  // The owner's own address for it, set on the hub, is a route too: who reaches it can't be told.
+  const owner = within(row('studio')).getByText('The address set on the hub').closest('li')!
+  expect(owner).toHaveTextContent('Can’t tell who reaches it')
+})
+
+it('lists every other way a daemon answers, the one this device uses marked', async () => {
+  server.use(answers(TAILNET_URL, tailscalePath()))
+  show(daemon('acme-vps', TAILNET_URL))
+  await verdict('acme-vps', 'private')
+  fireEvent.click(within(row('acme-vps')).getAllByRole('button')[0])
+  const ways = within(screen.getByRole('list', { name: 'Other ways to acme-vps' })).getAllByRole('listitem')
+  expect(ways.map((w) => w.textContent)).toEqual([
+    'On that computer itselfOnly that computer',
+    `Your tailnet · this device uses itYour networks${TAILNET_URL}`,
+  ])
 })
 
 it('asks a joined computer itself while its hub is down', async () => {
@@ -114,6 +184,11 @@ it('asks a joined computer itself while its hub is down', async () => {
   show(daemon('acme-vps', CF), direct)
   await verdict('laptop', 'unknown')
   expect(within(row('laptop')).getByText(/direct, while acme-vps is down/)).toBeInTheDocument()
+  // Now the route is this device to the computer itself, judged by its own answer.
+  fireEvent.click(within(row('laptop')).getAllByRole('button')[0])
+  expect(within(row('laptop')).getByText(/talks to laptop directly while acme-vps is down/)).toBeInTheDocument()
+  const hops = within(screen.getByRole('list', { name: 'Path to laptop' })).getAllByRole('listitem')
+  expect(hops.at(-1)).toHaveTextContent('laptopmuxtower')
 })
 
 /** acme-vps on Funnel, answering `after` once it was asked to turn it off. */

@@ -29,6 +29,8 @@ function WithNodes({ daemon, failures }: { daemon: Daemon; failures?: Failures }
               hub={daemon}
               name={n.label ?? n.name}
               online={n.online}
+              offers={n.offers}
+              ownerUrl={n.direct_url}
               direct={direct.find((d) => d.node === n.name)?.url}
             />
           ))}
@@ -47,7 +49,9 @@ export function Connections({ failures }: { failures?: Failures }) {
           <WithNodes key={d.id} daemon={d} failures={failures} />
         ))}
       </ul>
-      <p className={`${ink.meta} px-1`}>Public: the internet reaches it. Each daemon tells how this device’s requests arrive.</p>
+      <p className={`${ink.meta} px-1`}>
+        Public: the internet reaches it. Each daemon tells how this device’s requests arrive, and the other ways it answers.
+      </p>
     </div>
   )
 }
