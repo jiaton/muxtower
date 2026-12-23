@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict
-from muxtower.hooks.events import HookEvent
+from muxtower.hooks.events import HookEvent, HookResult
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
 
@@ -114,3 +114,71 @@ def test_back_to_back_permission_dialogs_refresh_after_busy_hook(
     pane.screen = screens.PERMISSION.replace("rm -rf build/", "rm -rf dist/")
     assert sid in app.state.monitor.tick().attention
     assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["state"] == "needs_permission"
+
+
+class Clocked:
+    """One adopted session, its hooks and its monitor, on a clock moved by hand."""
+
+    def __init__(self, app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.app, self.pane, self.ahead = app, tmux.add_pane("default", "work", "claude"), 0.0
+        real = time.monotonic
+        monkeypatch.setattr(time, "monotonic", lambda: real() + self.ahead)
+        app.state.monitor.tick()
+        self.sid = app.state.sessions.repo.list()[0].id
+        with app.state.sessions.repo.db.connect() as conn:
+            conn.execute("UPDATE sessions SET hook_token_hash = ?", (hashlib.sha256(b"t").hexdigest(),))
+        self.raised = 0
+
+    def look(self, after: float) -> str:
+        self.ahead += after
+        self.raised += self.app.state.monitor.tick().attention.count(self.sid)
+        return self.state()
+
+    def hook(self, name: str) -> str:
+        told = self.app.state.sessions.apply_hook(self.sid, "t", HookEvent(hook_event_name=name, tool_name="Bash"))
+        self.raised += told == HookResult.ATTENTION
+        return self.state()
+
+    def state(self) -> str:
+        return str(self.app.state.sessions.live[self.sid].effective.state.value)
+
+
+@pytest.mark.parametrize("hooked", [False, True])
+@pytest.mark.parametrize("seen_first", [False, True])
+def test_one_dialog_rings_once_however_many_hooks_come(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, hooked: bool, seen_first: bool
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    if hooked:
+        session.hook("PermissionRequest")
+    if seen_first or not hooked:
+        session.pane.screen = screens.PERMISSION
+        assert session.look(0.5) == "needs_permission"
+    states = []
+    for _ in range(5):  # a parallel tool's, every 5 s, while the permission waits
+        session.hook("PostToolUse")
+        session.pane.screen = screens.PERMISSION
+        states += [session.look(0.5), session.look(4.5)]
+    assert states[1:] == ["needs_permission"] * 9  # hidden at most once, for the first hook's redraw
+    assert session.raised == 1
+
+    session.pane.screen = screens.BUSY  # answered; the same command asked for again is another prompt
+    assert session.look(5) == "busy"
+    session.pane.screen = screens.PERMISSION
+    assert session.look(5) == "needs_permission" and session.raised == 2
+
+
+def test_a_quoted_list_being_written_is_no_permission(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    rows = ["  ❯ 1. Yes", "    2. Yes, and don't ask again", "    3. No", "    4. Maybe", "    5. Later"]
+    for n in [1, 2, 3, 4, 5, 5, 5]:
+        quoted = "\n".join(["● Bash(cat notes.md)", "  Do you want to proceed?", *rows[:n]])
+        session.pane.screen = f"{quoted}\n\n✢ Misting… (22s · ↓ 1.9k tokens)\n"
+        if n == 1:
+            session.look(0.1)
+            session.raised = 0
+            session.hook("PreToolUse")
+        assert session.look(5) == "busy", n
+    assert session.raised == 0

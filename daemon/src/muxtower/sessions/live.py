@@ -121,6 +121,8 @@ class ScreenState:
     box_since: float | None = None
     # Monotonic time it was read, never later than that. Unset where the caller did not say: `since`.
     read_at: float | None = None
+    # Its dialog was seen to outlive a hook's "working": no later one hides it, while it shows (`stays_up`).
+    outlived: bool = False
 
 
 @dataclass
@@ -135,6 +137,9 @@ class Effective:
 class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
+    # The dialog the owner was last told of, while the screen shows it: back after a hook hid it, it is no news.
+    told: Classification | None = None
+    told_by_hook: tuple[AgentState, float] | None = None  # told by a hook, its dialog not yet read on screen
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
     known_since: float = field(default_factory=time.monotonic)  # when this daemon first looked at it
@@ -197,11 +202,44 @@ class LiveSession:
 
 
 def same_dialog(a: Classification, b: Classification) -> bool:
-    """Whether two screens in one state show one dialog: the rule, what it asks about, its choices. Any other change of
-    the screen (a timer, output above it) is none of the dialog's."""
-    if a.state not in APPROVABLE_STATES:
-        return True
+    """Whether two screens show one dialog (or, in one state, none): the rule, what it asks about, its choices. Any
+    other change of the screen (a timer, output above it) is none of the dialog's."""
+    if a.state != b.state or a.state not in APPROVABLE_STATES:
+        return a.state == b.state
     return (a.rule, a.tool_name, a.detail, a.options) == (b.rule, b.tool_name, b.detail, b.options)
+
+
+def is_live(c: Classification) -> bool:
+    """A dialog known to be up: its own live choices, and no input box. Words quoted on the screen lack one or both."""
+    return c.live_choices and c.box_shown is False
+
+
+def stays_up(previous: ScreenState | None, screen: ScreenState, hook: HookState | None) -> bool:
+    """Whether the dialog of `screen`, just read, has outlived a hook's "working": now, or before and still the same."""
+    c = screen.classification
+    if previous is not None and previous.outlived and is_live(c) and same_dialog(previous.classification, c):
+        return True
+    return hook is not None and hook.state == AgentState.BUSY and _outlives(hook, screen)
+
+
+def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
+    """Whether a session that just came to need the owner (`entered`) is news to them, and what they are told of now.
+    A dialog the screen brings back is none while it is the one last told of: a hook's "working" had only hidden it.
+    What a hook asks is always news; its dialog, drawn a moment later, is what it told of."""
+    screen = live.screen
+    shown = screen.classification if screen and screen.classification.state in APPROVABLE_STATES else None
+    if live.told is not None and (shown is None or not same_dialog(live.told, shown)):
+        live.told = None
+    if entered and screen is not None and shown is not None and effective.source == StateSource.SCREEN:
+        state, at = live.told_by_hook or (None, 0.0)
+        drawn = state == shown.state and shown.kind != DIALOG and 0 <= screen.since - at <= STALE_HOOK_SECONDS
+        entered = live.told is None and not drawn
+    if effective.state in ATTENTION_STATES:
+        if shown is not None:
+            live.told, live.told_by_hook = shown, None
+        elif entered and live.hook is not None and effective.source == StateSource.HOOK:
+            live.told_by_hook = effective.state, live.hook.at
+    return entered
 
 
 def _outlives(hook: HookState, screen: ScreenState) -> bool:
@@ -210,7 +248,7 @@ def _outlives(hook: HookState, screen: ScreenState) -> bool:
     proves nothing: words a dialog uses can stay on screen for a whole turn."""
     c = screen.classification
     read_at = screen.since if screen.read_at is None else screen.read_at
-    return c.live_choices and c.box_shown is False and read_at - hook.at >= REDRAW_SECONDS
+    return is_live(c) and read_at - hook.at >= REDRAW_SECONDS
 
 
 def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
@@ -228,7 +266,11 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     if screen.dialog_authoritative:
         # File hooks own ordinary turn state. Blocking dialogs are visible only on screen.
         return state in (AgentState.IDLE, AgentState.BUSY)
-    if hook.state == AgentState.BUSY and state != AgentState.NEEDS_TRUST and _outlives(hook, screen):
+    if (
+        hook.state == AgentState.BUSY
+        and state != AgentState.NEEDS_TRUST
+        and (screen.outlived or _outlives(hook, screen))
+    ):
         return False
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since

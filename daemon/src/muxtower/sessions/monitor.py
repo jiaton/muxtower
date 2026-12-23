@@ -25,7 +25,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.failures import after_event
-from muxtower.sessions.live import ScreenState, same_dialog
+from muxtower.sessions.live import ScreenState, is_live, same_dialog, stays_up
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import (
@@ -271,8 +271,10 @@ class Monitor(Reconciler):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
             same = previous is not None and previous.classification.state == classification.state
-            # Another dialog right after the last: the hook that answered that one says nothing of it.
-            same = same and previous is not None and same_dialog(previous.classification, classification)
+            # Another dialog right after the last: the hook that answered that one says nothing of it. Only one known to
+            # be up: a list quoted in output changes too, line by line as it is written.
+            if same and previous is not None and is_live(classification):
+                same = same_dialog(previous.classification, classification)
             since = previous.since if same and previous is not None else now
             ansi = None
             wanted = self._viewers.get(record.id)
@@ -359,6 +361,7 @@ class Monitor(Reconciler):
                 live.screen = ScreenState(
                     classification, text, since, ansi, dialog_authoritative=local, box_since=box_since, read_at=now
                 )
+                live.screen.outlived = stays_up(previous, live.screen, live.hook)
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.

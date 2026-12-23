@@ -44,7 +44,7 @@ from muxtower.sessions.launch import launch_args
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
-from muxtower.sessions.live import Effective, HookState, LiveSession, merge
+from muxtower.sessions.live import Effective, HookState, LiveSession, merge, news
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
@@ -886,4 +886,4 @@ class SessionService:
             self.repo.save_failed_turn(record.id, live.failure.dump() if live.failure else None)
             live.kept_failure = live.failure
         after = effective.state
-        return after != before and after in ATTENTION_STATES
+        return news(live, effective, after != before and after in ATTENTION_STATES)
