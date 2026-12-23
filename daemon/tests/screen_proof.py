@@ -2,11 +2,18 @@
 
     poetry run python -m tests.screen_proof [--base origin/main] [--all]
 
-The screens are those of `tests/screens.py` and every other one the screen tests read (recorded as they run), each at
+The screens are those of `tests/screens.py`, as they are and as the base has them, and every other one the screen tests
+read (recorded as they run), each at
 several widths, heights, draft lengths and with more conversation above it, with its own words quoted above it or in
 it, and between a resize and the redraw. Both trees read the same text. It prints each group of differences, then the
-choices and details lost, by rule and screen; the prompts that would flicker on a resize; and the longest read.
-Every difference is to be explained in the pull request. Not collected by pytest."""
+choices and details lost, by rule and screen; the prompts that would flicker on a resize, or say something else; and
+the longest read. Every difference is to be explained in the pull request, a rule that changed as much as a choice
+lost: another rule that still reads the choices hides a rule that is cut short. Not collected by pytest.
+
+A screen with colours is read for what only they tell (a suggestion, a hint, a draft) as the test showed it, not at
+other sizes: a colour runs over the lines the sizes above would move. Not covered: what is told over time or from
+hooks (how long a state has shown, a prompt that a hook opened or closed): each screen is read by itself. The
+monitor's tests are the proof there."""
 
 import argparse
 import ast
@@ -14,6 +21,7 @@ import inspect
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -164,8 +172,12 @@ def runtime_named(constant: str) -> str:
     return next((name for prefix, name in RUNTIMES.items() if constant.startswith(prefix)), "claude-code")
 
 
-def recorded_in_tests() -> list[tuple[str, str, str]]:
-    """(runtime, name, screen) of every screen a test reads, from the test files that hold one."""
+Shown = tuple[str, str, str, list[int] | None, bool]
+
+
+def recorded_in_tests() -> list[Shown]:
+    """(runtime, name, screen, cursor, whether it is read for its colours) of every screen a test
+    reads, from the test files that hold one."""
     files = []
     for path in sorted((DAEMON / "tests").glob("test_*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -175,7 +187,7 @@ def recorded_in_tests() -> list[tuple[str, str, str]]:
             files.append(f"tests/{path.name}")
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(RUNS) as runs:
 
-        def show(n: int) -> list[tuple[str, str, str]]:
+        def show(n: int) -> list[Shown]:
             out = Path(temp) / f"{n}.jsonl"
             done = subprocess.run(  # noqa: S603 - this interpreter, our own tests
                 [sys.executable, "-m", "pytest", "-q", "-x", "-p", "tests.screen_proof", *files[n::GROUPS]],
@@ -196,33 +208,53 @@ def pytest_configure(config: Any) -> None:
         return
     from muxtower.runtimes.spec import Runtime
 
-    seen: set[tuple[str, str]] = set()
-    classify = Runtime.classify
+    seen: set[tuple[Any, ...]] = set()
 
-    def keeping(self: Any, screen: str, *args: Any, **kwargs: Any) -> Any:
-        key = (self.name, screen.rstrip())
-        if self.name in ITEM and screen.strip() and key not in seen:
-            seen.add(key)
-            test = os.environ.get("PYTEST_CURRENT_TEST", "").split(" ")[0].removeprefix("tests/")
-            with open(path, "a", encoding="utf-8") as out:
-                out.write(json.dumps([self.name, test, screen]) + "\n")
-        return classify(self, screen, *args, **kwargs)
+    def keeping(reader: str, coloured: bool) -> None:
+        plain = getattr(Runtime, reader)
 
-    Runtime.classify = keeping  # type: ignore[method-assign]
+        def kept(self: Any, screen: str, *args: Any, **kwargs: Any) -> Any:
+            cursor = (args[0] if args else kwargs.get("cursor")) if reader == "typed_text" else None
+            key = (self.name, screen.rstrip(), cursor, coloured)
+            if self.name in ITEM and screen.strip() and key not in seen:
+                seen.add(key)
+                test = os.environ.get("PYTEST_CURRENT_TEST", "").split(" ")[0].removeprefix("tests/")
+                with open(path, "a", encoding="utf-8") as out:
+                    out.write(json.dumps([self.name, test, screen, cursor, coloured]) + "\n")
+            return plain(self, screen, *args, **kwargs)
+
+        setattr(Runtime, reader, kept)
+
+    keeping("classify", False)
+    keeping("typed_text", True)
+    keeping("suggestion_of", True)
 
 
-def corpus() -> list[Case]:
+def constants(module: dict[str, Any]) -> dict[str, str]:
+    return {k: v for k, v in module.items() if k.isupper() and isinstance(v, str)}
+
+
+def corpus(base: Path | None = None) -> list[Case]:
+    """Every reading to do. `base`: the base's own `screens.py`, whose samples that changed or went are read too."""
     from muxtower.runtimes.spec import load_runtimes
     from tests import screens
 
     runtimes = load_runtimes(None)
-    named = [(runtime_named(k), k, v) for k, v in vars(screens).items() if k.isupper() and isinstance(v, str)]
+    now = constants(vars(screens))
+    was = constants(runpy.run_path(str(base))) if base else {}
+    named: list[Shown] = [(runtime_named(k), k, v, None, False) for k, v in now.items()]
+    named += [(runtime_named(k), f"{k} (as in the base)", v, None, False) for k, v in was.items() if now.get(k) != v]
     found: list[Case] = []
     seen: set[tuple[str, str]] = set()
     drawn: set[tuple[str, str, int]] = set()
     shown: Counter[str] = Counter()  # a test may show many: each its own number
-    for runtime, name, text in named + recorded_in_tests():
-        text = re.sub(r"\x1b(?:\[[0-9;:]*m|\]8;[^\x07\x1b]*(?:\x07|\x1b\\))", "", text)
+    for runtime, name, raw, cursor, coloured in named + recorded_in_tests():
+        text = re.sub(r"\x1b(?:\[[0-9;:]*m|\]8;[^\x07\x1b]*(?:\x07|\x1b\\))", "", raw)
+        if coloured:
+            shown[name] += 1
+            case = {"runtime": runtime, "screen": f"{name} #{shown[name]}", "how": "in colour", "text": text}
+            found.append({**case, "width": width_of(text), "ansi": raw, "cursor": cursor})
+            continue
         if "\n" not in text.strip("\n") or (runtime, text.rstrip()) in seen:
             continue
         seen.add((runtime, text.rstrip()))
@@ -252,14 +284,22 @@ def read(cases: list[Case]) -> list[Case]:
         runtime = runtimes[case["runtime"]]
         c, took = timed(runtime, case)
         repository = c.rule in runtime.trust_options and runtime.trusts_repository(c.rule, case["text"])
+        menu = runtime.parse_menu(case["text"])  # as an approval reads it before it presses a key
+        ansi, at = case.get("ansi"), case.get("cursor")
         trusting = runtime.trust_options.get(c.rule or "")
         out.append({
             "state": str(c.state), "rule": c.rule, "kind": c.kind, "tool": c.tool_name, "detail": c.detail,
             "options": [[o.key, o.label] for o in c.options], "cursor": c.menu.cursor if c.menu else None,
             "recommended": runtime.choose_option(c.state, c.options), "takes_text": c.takes_text, "login": c.login,
             "deliver_after": c.deliver_after, "sender": c.sender, "box": c.box_shown,
+            "live": getattr(c, "live_choices", None),  # not said by a base from before it
             "trust": [o.key for o in c.options if trusting and trusting.search(o.label)],
-            "whole_repository": bool(repository), "took": took, "slowest": list(c.slowest) if c.slowest else None,
+            "whole_repository": bool(repository), "queue": str(runtime.queue_of(case["text"])),
+            "suggestion": runtime.suggestion_line_of(case["text"]), "typed": runtime.typed_in(case["text"]),
+            "menu": [menu.cursor, *([o.key, o.label] for o in menu.options)] if menu else None,
+            "in_colour": [runtime.suggestion_of(ansi), runtime.typed_text(ansi, tuple(at) if at else None)]
+            if ansi is not None else None,
+            "took": took, "slowest": list(c.slowest) if c.slowest else None,
         })  # fmt: skip
     for i in sorted(range(len(out)), key=lambda i: -out[i]["took"])[:20]:  # a busy moment is no slow rule: again
         for _ in range(3):
@@ -303,16 +343,35 @@ def lost(field: str, old: Case, new: Case) -> bool:
     return bool(old[field]) and (not new[field] if field == "detail" else len(new[field]) < len(old[field]))
 
 
+PROMPTS = ("needs_", "plan_")
+
+
+def resized(cases: list[Case], reads: list[Case]) -> Iterator[tuple[Case, Case, Case]]:
+    """(case, how its prompt reads, how it reads between a resize and the redraw), for each screen that is one."""
+    whole = {(c["runtime"], c["screen"]): r for c, r in zip(cases, reads, strict=True)
+             if c["how"] == "as is" and r["state"].startswith(PROMPTS)}  # fmt: skip
+    for c, r in zip(cases, reads, strict=True):
+        if c["how"].startswith("resize") and (prompt := whole.get((c["runtime"], c["screen"]))):
+            yield c, prompt, r
+
+
 def flickers(cases: list[Case], reads: list[Case]) -> list[str]:
     """The prompts that stop being one between a resize and the redraw: they would come back as new, pushed again."""
-    waits = {(c["runtime"], c["screen"]) for c, r in zip(cases, reads, strict=True)
-             if c["how"] == "as is" and r["state"].startswith(("needs_", "plan_"))}  # fmt: skip
     return [
-        f"{c['runtime']} {c['screen']}, {c['how']}: {r['state']}"
-        for c, r in zip(cases, reads, strict=True)
-        if c["how"].startswith("resize") and (c["runtime"], c["screen"]) in waits
-        and not r["state"].startswith(("needs_", "plan_"))
-    ]  # fmt: skip
+        f"{c['runtime']} {c['screen']}, {c['how']}: {now['state']}"
+        for c, _was, now in resized(cases, reads)
+        if not now["state"].startswith(PROMPTS)
+    ]
+
+
+def says_otherwise(cases: list[Case], reads: list[Case]) -> list[str]:
+    """The prompts that stay one there and say another tool, detail or choices meanwhile."""
+    return [
+        f"{c['runtime']} {c['screen']}, {c['how']}: "
+        + "; ".join(f"{f} {was[f]!r} -> {now[f]!r}" for f in ("tool", "detail", "options") if was[f] != now[f])
+        for c, was, now in resized(cases, reads)
+        if now["state"].startswith(PROMPTS) and any(was[f] != now[f] for f in ("tool", "detail", "options"))
+    ]
 
 
 def report(cases: list[Case], old: list[Case], new: list[Case], every: bool) -> int:
@@ -329,6 +388,8 @@ def report(cases: list[Case], old: list[Case], new: list[Case], every: bool) -> 
             print(f"  {cases[i]['screen']}, {cases[i]['how']}")
             for f in changed:
                 print(f"    {f}: {old[i][f]!r} -> {new[i][f]!r}")
+    other = {(c["runtime"], c["screen"]) for c, a, b in zip(cases, old, new, strict=True) if a["rule"] != b["rule"]}
+    print(f"\nScreens another rule reads: {len(other)}")
     for field in ("options", "detail"):
         by_rule: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
         for case, was, now in zip(cases, old, new, strict=True):
@@ -339,13 +400,10 @@ def report(cases: list[Case], old: list[Case], new: list[Case], every: bool) -> 
             print(f"  {rule}: {len(screens)}")
             for name, how in screens.items():
                 print(f"    {name}: {', '.join(how)}")
-    for name, reads in (("old", old), ("new", new)):
-        flicker = flickers(cases, reads)
-        print(
-            f"\nPrompts that flicker on a resize, {name}: {len(flicker)}",
-            *(flicker if every else flicker[:12]),
-            sep="\n  ",
-        )
+    for said, of in (("that flicker", flickers), ("that say something else", says_otherwise)):
+        for name, reads in (("old", old), ("new", new)):
+            those = of(cases, reads)
+            print(f"\nPrompts {said} on a resize, {name}: {len(those)}", *(those if every else those[:12]), sep="\n  ")
     for name, reads in (("old", old), ("new", new)):
         i = max(range(len(cases)), key=lambda i: reads[i]["took"])
         s = max((j for j in range(len(cases)) if reads[j]["slowest"]), key=lambda j: reads[j]["slowest"][1])
@@ -375,12 +433,12 @@ def main() -> None:
     ).stdout.strip()
     with tempfile.TemporaryDirectory() as temp:
         archive = subprocess.run(  # noqa: S603
-            ["git", "archive", base, "daemon/src/muxtower"],  # noqa: S607
+            ["git", "archive", base, "daemon/src/muxtower", "daemon/tests/screens.py"],  # noqa: S607
             cwd=DAEMON.parent, capture_output=True, check=True,
         )  # fmt: skip
         subprocess.run(["tar", "-x", "-C", temp], input=archive.stdout, check=True)  # noqa: S603, S607
         started = time.perf_counter()
-        cases = corpus()
+        cases = corpus(Path(temp) / "daemon" / "tests" / "screens.py")
         found = time.perf_counter()
         old, new = read_all([Path(temp) / "daemon" / "src", DAEMON / "src"], cases, Path(temp))
         done = time.perf_counter()

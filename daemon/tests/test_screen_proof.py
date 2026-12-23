@@ -5,9 +5,9 @@ from typing import Any
 import pytest
 
 from muxtower.runtimes.models import AgentState
-from muxtower.runtimes.spec import load_runtimes
+from muxtower.runtimes.spec import Runtime, load_runtimes
 from tests import screens
-from tests.screen_proof import flickers, inside, read, redrawn, report, variants, width_of, with_draft
+from tests.screen_proof import flickers, inside, read, redrawn, report, says_otherwise, variants, width_of, with_draft
 
 CLAUDE = load_runtimes(None)["claude-code"]
 
@@ -116,3 +116,44 @@ def test_a_prompt_gone_between_a_resize_and_the_redraw_is_told() -> None:
     assert flickers(shown, old) == []
     gone = [{**r, "state": "idle"} if c["how"].startswith("resize") else r for c, r in zip(shown, old, strict=True)]
     assert len(flickers(shown, gone)) == 2
+
+
+@pytest.mark.parametrize(
+    ("reader", "field", "screen", "wrong"),
+    [
+        ("queue_of", "queue", screens.QUEUED_TOOL, "none"),
+        ("suggestion_line_of", "suggestion", screens.QUEUED_DRAFT, None),
+        ("typed_in", "typed", screens.QUEUED_DRAFT, "wait"),
+        ("parse_menu", "menu", screens.PERMISSION, None),
+    ],
+    ids=["queue", "suggestion", "draft", "menu"],
+)
+def test_what_decides_what_is_typed_is_compared(
+    reader: str, field: str, screen: str, wrong: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown = cases(screen)[:1]
+    old = read(shown)
+    assert old[0][field] not in (None, "none", [])
+    found = CLAUDE.classify(screen)
+    monkeypatch.setattr(
+        Runtime, "classify", lambda *_args: found
+    )  # it keeps its own menu: only the approval's is wrong
+    monkeypatch.setattr(Runtime, reader, lambda *_args: wrong)
+    changed = [f for f, now in read(shown)[0].items() if f not in ("took", "slowest") and now != old[0][f]]
+    assert changed == [field]
+
+
+def test_what_only_colours_tell_is_compared(monkeypatch: pytest.MonkeyPatch) -> None:
+    shown = [{**cases(screens.QUEUED_DRAFT)[0], "ansi": screens.SUGGESTION_ANSI, "cursor": None}]
+    old = read(shown)
+    assert old[0]["in_colour"][0] == "yes, open it"
+    monkeypatch.setattr(Runtime, "suggestion_of", lambda *_args: None)
+    assert report(shown, old, read(shown), every=False) == 1
+
+
+def test_a_prompt_that_says_something_else_after_a_resize_is_told() -> None:
+    shown = cases(screens.PERMISSION)
+    old = read(shown)
+    assert says_otherwise(shown, old) == []
+    new = [{**r, "detail": "x"} if c["how"].startswith("resize") else r for c, r in zip(shown, old, strict=True)]
+    assert len(says_otherwise(shown, new)) == 2 and flickers(shown, new) == []

@@ -1,7 +1,9 @@
 # Where a screen is still read by a number of lines: the file under daemon/src/muxtower, where in it, the form (count:
 # a setting; default: one left at its default; run: a pattern over a bounded run of lines; skip: one that passes lines
-# whatever they say; slice: the last lines in code; distance: so many lines from a place), how often, and why,
-# tab-separated. Nothing is added for a new rule: say what its lines look like. scripts/check-screen-positions.py.
+# whatever they say; slice: the last lines in code; distance: such a setting read; number: so many lines from a place),
+# how often, and why, tab-separated. Nothing is added for a new rule: say what its lines look like.
+# scripts/check-screen-positions.py.
+runtimes/defaults/antigravity.toml	errors.text:quota.pattern	run	1	words of one sentence, which may wrap: no distance from anything
 runtimes/defaults/antigravity.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/antigravity.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
 runtimes/defaults/antigravity.toml	rules:command.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
@@ -15,7 +17,6 @@ runtimes/defaults/antigravity.toml	rules:tool-permission.pattern	run	2	how many 
 runtimes/defaults/antigravity.toml	rules:workspace.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	context.detail	skip	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	context.tool	run	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	context.tool_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	interaction.bottom_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
@@ -62,12 +63,16 @@ runtimes/spec.py	ContextConfig.last_lines	count	1	what the settings above are, o
 runtimes/spec.py	ContextConfig.tool_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	MenuConfig.search_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	RuleConfig.choice_lines	count	1	what the setting above is read by: goes with it
+runtimes/spec.py	RuleConfig.dialog_flags	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	RuleConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._box_match	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._box_span	distance	1	what a setting above is read by: goes with it
+runtimes/spec.py	Runtime._classified	distance	2	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime._menu_at	number	1	cells across a row: how wide a choice is, not where it is
 runtimes/spec.py	Runtime._panel_top	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._submit_match	slice	1	what the settings above are, or are read by: goes with the last of them
+runtimes/spec.py	Runtime._unframed_dialog	number	2	past a line and the blank one under it, both just looked at
 runtimes/spec.py	Runtime.context_of	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime.context_of	slice	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime.parse_menu	slice	1	what the settings above are, or are read by: goes with the last of them
