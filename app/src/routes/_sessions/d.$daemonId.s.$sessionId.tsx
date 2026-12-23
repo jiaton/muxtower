@@ -262,9 +262,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     const tracked = track(text, { images, files, attachments })
     try {
       const encoded = await encodePictures(images, new AbortController().signal)
-      // Let go while they were read (the hub paired again): never an upload's id of the old pairing.
-      const kept = useOutbox.getState().sent[`${daemonId}/${session.id}`]?.some((m) => m.sending && m.attachments === attachments)
-      if (attachments?.length && !kept) return tracked.failed(new Error('Its files were let go before it went.'))
+      // Let go while they were read (the hub paired again): never a picture or an upload's id of the old pairing.
+      const kept = useOutbox
+        .getState()
+        .sent[`${daemonId}/${session.id}`]?.some((m) => m.sending && (images.length ? m.images === images : m.attachments === attachments))
+      if (!kept) return tracked.failed(new Error('What went with it was let go before it went.'))
       // Awaited: a mutation's own callbacks are lost once the page is left.
       tracked.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...(attachments?.length ? { attachments } : {}) }))
     } catch (error) {

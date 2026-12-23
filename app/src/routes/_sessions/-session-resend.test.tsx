@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import { useSessionViews } from '@/features/sessions/store'
+import { useDaemonsStore } from '@/lib/daemons/store'
 import { useOutbox } from '@/lib/outbox'
 import { addDaemon, preloadRoute } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -12,7 +13,10 @@ import { Route } from './d.$daemonId.s.$sessionId'
 
 vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: () => null }))
 beforeAll(() => preloadRoute(Route), 60_000)
-afterEach(() => useOutbox.setState({ sent: {} }))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  useOutbox.setState({ sent: {} })
+})
 
 /** The session's page, with a message that failed; `read`: whether its conversation can be. */
 function open(read = true) {
@@ -52,7 +56,26 @@ function open(read = true) {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  return { key, typed }
+  const pairAgain = () => useDaemonsStore.getState().update(daemon.id, { token: 'another pairing' })
+  return { key, typed, pairAgain }
+}
+
+const png = () => [{ id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }]
+const filed = { files: ['plan.pdf'], attachments: ['0a1b2c3d'] }
+
+/** Every picture's read waits until `finish`, as a large one's does. */
+function slowReads() {
+  const waiting: (() => void)[] = []
+  const Real = FileReader
+  vi.stubGlobal(
+    'FileReader',
+    class extends Real {
+      override readAsDataURL(blob: Blob) {
+        waiting.push(() => super.readAsDataURL(blob))
+      }
+    },
+  )
+  return { waiting, finish: () => waiting.splice(0).forEach((read) => read()) }
 }
 
 it('Retry sends a failed message again with its pictures and files', async () => {
@@ -80,6 +103,43 @@ it('Retry sends the words alone once the pictures and files are gone', async () 
   ).toBeInTheDocument()
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Retry' })))
   await waitFor(() => expect(typed).toHaveBeenCalledWith({ text: 'look', key: null, enter: true, images: [] }))
+})
+
+it.each([
+  ['a picture', {}, 'its picture is gone: Retry sends only the words'],
+  ['a picture and a file', filed, 'its picture and file are gone: Retry sends only the words'],
+])('%s of an old pairing never go: paired again before Retry, or while it reads them', async (_, files, gone) => {
+  const { key, typed, pairAgain } = open()
+  const failed = () => {
+    const { add, fail } = useOutbox.getState()
+    useOutbox.setState({ sent: {} })
+    fail(key, add(key, 'look', -1, false, false, { images: png(), ...files }), 'No answer from the daemon')
+  }
+  const retry = async () => {
+    const button = await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
+    await act(async () => void fireEvent.click(button))
+  }
+  const words = { text: 'look', key: null, enter: true, images: [] }
+  const reads = slowReads()
+
+  act(failed)
+  await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
+  act(pairAgain)
+  await retry()
+  await waitFor(() => expect(typed.mock.calls).toEqual([[words]]))
+  expect(reads.waiting).toHaveLength(0)
+
+  typed.mockClear()
+  act(() => useDaemonsStore.getState().update(key.split('/')[0]!, { token: 'good' }))
+  act(failed)
+  await retry()
+  await waitFor(() => expect(reads.waiting).toHaveLength(1))
+  act(pairAgain)
+  await act(async () => reads.finish())
+  expect(await screen.findByText(`Not sent: ${gone}`, undefined, { timeout: 5000 })).toBeInTheDocument()
+  expect(typed).not.toHaveBeenCalled()
+  await retry()
+  await waitFor(() => expect(typed.mock.calls).toEqual([[words]]))
 })
 
 it('offers no Retry while its conversation is not read, and keeps the message', async () => {
