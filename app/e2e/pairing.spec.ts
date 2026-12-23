@@ -5,7 +5,7 @@
 // request by its typed code and reviews it, Allow fixed at the bottom; from the internet, the 4 digits typed.
 // The flows themselves (polls, claims, finds, denials, limits) are vitest's.
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 const PHONE = { viewport: { width: 368, height: 800 }, hasTouch: true, isMobile: true }
 
@@ -44,7 +44,7 @@ test('waiting page: once a phone allows it, this browser is paired and the sessi
   const page = await openDemo(browser, '?unpaired', { viewport: { width: 1100, height: 700 } })
   await expect(page.getByLabel('Short code K7QM-3XRP')).toBeVisible()
   await page.evaluate(() => (window as unknown as { muxtowerAllowPairing: () => void }).muxtowerAllowPairing())
-  await expect(page.locator('section[aria-label="Sessions"]')).toBeVisible()
+  await routeDrawn(page.locator('section[aria-label="Sessions"]'))
   await expect(page.locator('[data-component="pair waiting"]')).toHaveCount(0)
   await page.context().close()
 })
