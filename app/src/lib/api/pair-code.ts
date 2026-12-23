@@ -1,3 +1,4 @@
+import { waitWords } from '@/lib/time'
 import { ApiError } from './client'
 import type { CliConfirmation, PairCode } from './types'
 
@@ -12,5 +13,5 @@ export function codesLimited(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.status !== 429) return null
   const wait = error.retryAfter
   if (wait === undefined) return 'too many pairing codes asked for; try again later'
-  return `too many pairing codes asked for; try again in ${wait < 120 ? `${wait} s` : `${Math.ceil(wait / 60)} min`}`
+  return `too many pairing codes asked for; try again in ${waitWords(wait)}`
 }

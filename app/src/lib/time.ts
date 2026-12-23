@@ -9,6 +9,9 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
   return `${Math.floor(minutes / 10080)}w`
 }
 
+/** A wait of so many seconds: "45 s", "3 min". */
+export const waitWords = (seconds: number) => (seconds < 120 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`)
+
 /** Time left, short for the chip ("2h10m", "42m", "2d") or long ("2h 10m", "2d 4h"). */
 export function timeLeft(until: number, now: number, long = false) {
   const minutes = Math.max(0, Math.round((until - now) / 60_000))

@@ -20,6 +20,10 @@ def _asr(request: Request) -> AsrService:
 
 @router.post(
     "/asr",
+    responses={
+        429: {"description": "the provider limits the rate: `Retry-After` (seconds) when it said how long"},
+        503: {"description": "the provider could not be reached, or refused (its reason)"},
+    },
     openapi_extra={
         "requestBody": {
             "required": True,

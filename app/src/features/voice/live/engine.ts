@@ -14,6 +14,7 @@ import { micClosed, openMic, vadStreamOptions } from './mic'
 import { publishLevel } from './level'
 import { spokenListeners } from '@/lib/api/streams'
 import { entryKey } from '@/features/sessions/model/facets'
+import type { Failure } from './failure'
 import { LivePipeline, SHORT_MS, type Ask, type BoxOps, type Cue, type Heard, type Target } from './pipeline'
 
 /**
@@ -48,9 +49,12 @@ interface LiveState {
   speaking: boolean
   /** When the last speech heard ended (ms): just after, it may yet be one with a short pause in it. */
   quietSince: number
+  /** Why the last thing said was not written, while Live is on (`LiveFailure`). */
+  failure: Failure | null
   pending: number
   /** A command heard on its own, waiting for the words before it to land. */
   then: Command | null
+  /** Why Live itself could not start (phase `error`). */
   error: string | null
   /** The on-device voice commands: loading (with download progress, bytes), ready, or off (failed). */
   commands: { state: 'loading' | 'ready' | 'off'; received?: number; total?: number; note?: string }
@@ -62,6 +66,7 @@ export const useLive = create<LiveState>(() => ({
   phase: 'off',
   speaking: false,
   quietSince: 0,
+  failure: null,
   pending: 0,
   then: null,
   error: null,
@@ -132,7 +137,7 @@ const pipeline = new LivePipeline({
     useLive.setState((s) => ({
       pending: pipeline.pending,
       then: pipeline.then,
-      error: pipeline.error,
+      failure: pipeline.failure,
       phase: s.phase === 'off' || s.phase === 'starting' ? s.phase : pipeline.state,
     })),
   count,
@@ -273,6 +278,7 @@ export async function toggleLive() {
 export async function stopLive() {
   runs += 1
   pipeline.disarm() // a ⌘↵ waiting for speech goes with Live
+  pipeline.dismiss()
   stopSpeaking() // Read aloud goes with Live
   const was = vad
   vad = null
@@ -471,6 +477,10 @@ export function resumeLive() {
 /** Esc while a ⌘↵ waits for the speech being heard: it is let go (nothing sent). False when none waits. */
 export function cancelArmedSend(): boolean {
   return pipeline.disarm()
+}
+
+export function dismissFailure() {
+  pipeline.dismiss()
 }
 
 export function pauseLive() {

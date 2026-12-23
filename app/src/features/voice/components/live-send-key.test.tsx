@@ -19,7 +19,7 @@ beforeEach(() => {
   useLive.setState({ phase: 'listening' })
 })
 afterEach(() => {
-  useLive.setState({ phase: 'off', speaking: false, pending: 0, error: null, commands: { state: 'off' }, heard: null })
+  useLive.setState({ phase: 'off', speaking: false, pending: 0, error: null, failure: null, commands: { state: 'off' }, heard: null })
   document.body.innerHTML = ''
 })
 

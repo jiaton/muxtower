@@ -1,3 +1,4 @@
+import { failureOf, type Failure } from './failure'
 import { commandIn, SPEECH_COMMANDS, trailingSend, type Command, type SpeechCommand } from './commands'
 
 /** How a command came: heard on the device, read off a transcript, or keyed (⌘↵). */
@@ -86,7 +87,8 @@ export class LivePipeline {
   /** ⌘↵ pressed while still speaking: sent when that speech has ended and landed (`heardEnd`). */
   private armed: { command: Command; target: Target } | null = null
   private sends = 0 // sends so far: an armed send that another (a spoken "send") beat to it is none
-  error: string | null = null
+  /** Why the last segment was not written; null once one is transcribed again, or it is dismissed. */
+  failure: Failure | null = null
   private applied: Promise<void> = Promise.resolve() // the last segment's result, landed
   private gate: Promise<void> = Promise.resolve() // what a new upload waits for: the short ones before it
 
@@ -160,7 +162,7 @@ export class LivePipeline {
       return heard.then(
         (text) => ({ text }),
         (error: unknown) => {
-          this.error = error instanceof Error ? error.message : String(error)
+          this.failure = failureOf(error)
           this.deps.cue('error')
           this.deps.heard?.({ kind: 'ignored', why: 'failed' })
           return null
@@ -283,7 +285,14 @@ export class LivePipeline {
     return (await this.deps.transcribe(target, audio, { hint: 'command' })).text
   }
 
+  /** The failure shown is taken away. */
+  dismiss() {
+    this.failure = null
+    this.deps.changed?.()
+  }
+
   private land(target: Target, ms: number, text: string) {
+    this.failure = null // transcribed again
     if (!text.trim()) return this.deps.heard?.({ kind: 'ignored', why: 'nothing said' })
     const command = ms <= SHORT_MS ? commandIn(text) : null
     if (command) return this.act(command, target, 'transcribed')
@@ -295,7 +304,6 @@ export class LivePipeline {
     // A long segment that is only "send" (a pause or a breath around the word stretched it past SHORT_MS):
     // still the command, never the word typed after what came before.
     if (ms > SHORT_MS && commandIn(text) === 'send') return this.act('send', target, 'transcribed')
-    this.error = null
     this.deps.ops().append(target, text.trim())
     this.deps.heard?.({ kind: 'text', text: text.trim(), short: ms <= SHORT_MS })
   }

@@ -1,7 +1,8 @@
 import { act, renderHook } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api/client'
-import { failed, useDictation } from './use-dictation'
+import { failed } from '../api/failed'
+import { useDictation } from './use-dictation'
 
 it('says why a transcription failed', () => {
   expect(failed(new ApiError(503, 'groq answered HTTP 400: prompt too long'))).toBe(

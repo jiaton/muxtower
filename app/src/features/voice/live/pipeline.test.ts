@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/client'
 import { commandIn, normalize, trailingSend } from './commands'
 import { LivePipeline, type Ask, type BoxOps, type Target } from './pipeline'
 
@@ -440,7 +441,7 @@ describe('⌘↵ while still speaking', () => {
     await t.flush()
     await t.flush()
     expect(sent).toEqual(['typed']) // its words lost: what was there goes
-    expect(live.error).toBe('speech to text is down') // and the bar says why
+    expect(live.failure?.message).toBe('Transcription failed: speech to text is down') // and the bar says why
     hear(true)
     void live.keyed('send', A)
     hear(false)
@@ -452,4 +453,16 @@ describe('⌘↵ while still speaking', () => {
     await t.flush()
     expect(sent).toEqual(['typed', 'deploy it']) // sent once
   })
+})
+
+it('a failure stays until something is transcribed again, a command too', async () => {
+  const { live, transcribe, say, uploads, flush } = setup()
+  transcribe.mockImplementationOnce(() => Promise.reject(new ApiError(429, 'Groq is rate limited; try again in 12 s', true, undefined, 12)))
+  await say(4000)
+  expect(live.failure).toMatchObject({ message: 'Groq is rate limited', retryAt: expect.any(Number) })
+  const landed = say(500)
+  await flush()
+  uploads[0]!.resolve('undo')
+  await landed
+  expect(live.failure).toBeNull()
 })

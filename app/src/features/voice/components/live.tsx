@@ -9,6 +9,7 @@ import { TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { SEND_KEYS, isSendShortcut } from '@/lib/send-keys'
 import { takeSuggestion } from '@/lib/suggestion-key'
 import { cancelArmedSend, liveBusy, pauseLive, resumeLive, sendFromKey, stopLive, toggleLive, useLive, type Phase } from '../live/engine'
+import { LiveFailure } from './live-failure'
 import { feedbackOf, liveDetails } from '../live/feedback'
 import { readAll, stopSpeaking, useSpeech } from '../live/speech'
 import { play } from '../live/play'
@@ -280,7 +281,8 @@ export function LiveChip() {
   )
 }
 
-/** What Live adds over the message box, apart from its chip (`LiveChip`): its error; once, the first time it
+/** What Live adds over the message box, apart from its chip (`LiveChip`): its error, or why the last
+ *  thing said was not written (`LiveFailure`); once, the first time it
  *  is on, a tip with the words to say (on a phone also that it needs the page in front and the screen on);
  *  and with Read aloud on, its controls, big enough to hit without looking long. */
 export function LiveBar({
@@ -296,7 +298,7 @@ export function LiveBar({
   /** The session's name: whose words the caption and the phone's media controls show. */
   name?: string
 }) {
-  const { phase, error } = useLive()
+  const { phase, error, failure } = useLive()
   const readAloud = useSpeech((s) => s.readAloud)
   const talking = useSpeech((s) => s.speaking)
   const key = `${daemonId}/${sessionId}`
@@ -326,6 +328,7 @@ export function LiveBar({
     ) : null
   return (
     <>
+      {failure ? <LiveFailure failure={failure} /> : null}
       {tip ? (
         <Banner
           tone="info"

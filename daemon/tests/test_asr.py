@@ -1,4 +1,6 @@
+import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -6,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
+from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber, retry_after
 from muxtower.asr.service import BASE_PROMPT, AsrService
 from muxtower.errors import Unavailable
 
@@ -78,6 +80,56 @@ def test_the_providers_reason_reaches_the_app_and_never_a_key(monkeypatch: pytes
     detail = res.json()["detail"]
     assert detail.startswith("groq answered HTTP 400: prompt length must be 896 characters or fewer")
     assert "gsk_" not in detail and "sk-proj" not in detail
+
+
+GROQ_LIMIT = (
+    "Rate limit reached for model `whisper-large-v3-turbo` in organization `org_01madeupmadeupmadeupmade` service tier"
+    " `on_demand` on seconds of audio per hour (ASPH): Limit 7200, Used 7195, Requested 10. Please try again in 11.2s."
+)
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"), [("12", 12), ("11.2", 12), ("0", 1), (None, None), ("soon", None), ("nan", None)]
+)
+def test_a_providers_rate_limit_is_said_with_its_wait_and_none_of_its_words(
+    monkeypatch: pytest.MonkeyPatch, app: FastAPI, caplog: pytest.LogCaptureFixture, header: str | None,
+    wait: int | None,
+) -> None:  # fmt: skip
+    def limited(*_: object, **__: object) -> httpx.Response:
+        body = {"error": {"message": GROQ_LIMIT, "type": "seconds", "code": "rate_limit_exceeded"}}
+        return httpx.Response(429, json=body, headers={"Retry-After": header} if header else {})
+
+    monkeypatch.setattr(httpx, "post", limited)
+    app.state.asr = AsrService(OpenAICompatibleTranscriber("groq", "gsk_real"), language=None)
+    client, auth = _client(app)
+    with caplog.at_level(logging.WARNING):
+        res = client.post("/v1/asr", content=WAV, headers={**auth, "Content-Type": "audio/wav"})
+    assert res.status_code == 429
+    assert res.json()["detail"] == "Groq is rate limited" + (f"; try again in {wait} s" if wait else "")
+    assert res.headers.get("retry-after") == (str(wait) if wait else None)
+    assert "HTTP 429" in caplog.text and "org_01" not in caplog.text  # logged, without the organization
+
+
+def test_a_wait_may_be_an_http_date() -> None:
+    now = datetime(2026, 12, 23, 10, 0, 0, tzinfo=UTC)
+    assert retry_after("Wed, 23 Dec 2026 10:01:30 GMT", now) == 90
+    assert retry_after("Wed, 23 Dec 2026 09:00:00 GMT", now) == 1  # over already
+    assert retry_after("Wed, 99 Dec 2026 10:01:30 GMT", now) is None
+
+
+def test_a_used_up_quota_is_no_rate_limit(monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:
+    def used_up(*_: object, **__: object) -> httpx.Response:
+        said = "You exceeded your current quota (org-madeup123), please check your plan and billing details."
+        return httpx.Response(
+            429, json={"error": {"message": said, "type": "insufficient_quota", "code": "insufficient_quota"}}
+        )
+
+    monkeypatch.setattr(httpx, "post", used_up)
+    app.state.asr = AsrService(OpenAICompatibleTranscriber("openai", "sk-real"), language=None)
+    client, auth = _client(app)
+    res = client.post("/v1/asr", content=WAV, headers={**auth, "Content-Type": "audio/wav"})
+    assert res.status_code == 503 and "retry-after" not in res.headers
+    assert "exceeded your current quota" in res.json()["detail"] and "org-madeup" not in res.json()["detail"]
 
 
 def test_the_prompt_is_the_base_and_the_owners_words_only_within_groqs_limit_in_bytes(

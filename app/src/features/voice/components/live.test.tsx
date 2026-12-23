@@ -16,7 +16,9 @@ const status = () => document.querySelector('[data-component="live chip"] [role=
 
 beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })))
 afterEach(() => localStorage.clear())
-afterEach(() => useLive.setState({ phase: 'off', speaking: false, pending: 0, error: null, commands: { state: 'off' }, heard: null }))
+afterEach(() =>
+  useLive.setState({ phase: 'off', speaking: false, pending: 0, error: null, failure: null, commands: { state: 'off' }, heard: null }),
+)
 
 it('writing: its title follows the moment; the commands to say after it', () => {
   useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
@@ -227,4 +229,19 @@ it('Read aloud with summaries off on the hub: one tap to where they turn on, not
     search: { focus: 'summaries.provider' },
   })
   summaries.off = false
+})
+
+it('a rate limit while Live is on: named, its wait counted down, dismissed', () => {
+  vi.useFakeTimers()
+  useLive.setState({ phase: 'listening', failure: { message: 'Groq is rate limited', retryAt: Date.now() + 12_000 } })
+  render(<LiveBar />)
+  const banner = screen.getByRole('alert')
+  expect(banner).toHaveTextContent('Groq is rate limited; try again in 12 s.')
+  act(() => void vi.advanceTimersByTime(5000))
+  expect(banner).toHaveTextContent('try again in 7 s.')
+  act(() => void vi.advanceTimersByTime(8000))
+  expect(banner).not.toHaveTextContent('try again in')
+  act(() => screen.getByRole('button', { name: 'Dismiss' }).click())
+  expect(screen.queryByRole('alert')).toBeNull()
+  vi.useRealTimers()
 })

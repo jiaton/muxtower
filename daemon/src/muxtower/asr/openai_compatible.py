@@ -2,16 +2,20 @@
 OpenAI both speak it. The only code here that sends audio anywhere."""
 
 import logging
+import math
 import re
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 import httpx
 
-from muxtower.errors import Unavailable
+from muxtower.errors import TooManyRequests, Unavailable
 
 PROVIDERS = {
     "groq": ("https://api.groq.com/openai/v1", "whisper-large-v3-turbo"),
     "openai": ("https://api.openai.com/v1", "gpt-4o-transcribe"),
 }
+NAMES = {"groq": "Groq", "openai": "OpenAI"}  # as shown to the owner
 TIMEOUT = httpx.Timeout(60, connect=10)
 logger = logging.getLogger(__name__)
 
@@ -47,6 +51,11 @@ class OpenAICompatibleTranscriber:
         if response.status_code != 200:
             reason = _reason(response, self.api_key)  # the provider's own words, never a key nor the audio
             logger.warning("%s refused a transcription: HTTP %s %s", self.provider, response.status_code, reason)
+            # A quota used up is a 429 too (OpenAI), but no wait helps: told as any other refusal, with its reason.
+            if response.status_code == 429 and _code(response) != "insufficient_quota":
+                wait = retry_after(response.headers.get("retry-after"), datetime.now(UTC))
+                again = "" if wait is None else f"; try again in {wait} s"
+                raise TooManyRequests(f"{NAMES[self.provider]} is rate limited{again}", retry_after=wait)
             raise Unavailable(
                 f"{self.provider} answered HTTP {response.status_code}" + (f": {reason}" if reason else "")
             )
@@ -54,18 +63,44 @@ class OpenAICompatibleTranscriber:
         return text.strip() if isinstance(text, str) else ""
 
 
-# What looks like an API key in a provider's message (Groq gsk_…, OpenAI sk-…), as some echo it back.
-KEYLIKE = re.compile(r"\b(?:gsk|sk)[-_][\w-]{4,}|\b[\w-]{32,}\b")
+def retry_after(value: str | None, now: datetime) -> int | None:
+    """A `Retry-After` header in whole seconds, at least one: seconds (a fraction too) or an HTTP date. None when
+    there is none, or it says nothing usable."""
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            at = parsedate_to_datetime(value)
+        except ValueError:
+            return None
+        seconds = (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp() - now.timestamp()
+    return max(1, math.ceil(seconds)) if math.isfinite(seconds) else None
+
+
+# What looks like an API key in a provider's message (Groq gsk_…, OpenAI sk-…), as some echo it back, or names the
+# owner's account there (org_…, org-…: Groq's rate limit message does).
+KEYLIKE = re.compile(r"\b(?:gsk|sk|org)[-_][\w-]{4,}|\b[\w-]{32,}\b")
+
+
+def _error(response: httpx.Response) -> object:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("error") if isinstance(body, dict) else None
+
+
+def _code(response: httpx.Response) -> object:
+    error = _error(response)
+    return (error.get("code") or error.get("type")) if isinstance(error, dict) else None
 
 
 def _reason(response: httpx.Response, api_key: str) -> str:
     """The error message an OpenAI-compatible API gives (`{"error": {"message": …}}`), shortened, with
-    the key and anything shaped like one taken out."""
-    try:
-        body = response.json()
-    except ValueError:
-        return ""
-    error = body.get("error") if isinstance(body, dict) else None
+    the key and anything shaped like one, or like an organization's id, taken out."""
+    error = _error(response)
     message = error.get("message") if isinstance(error, dict) else error
     if not message:
         return ""
