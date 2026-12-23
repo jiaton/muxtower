@@ -22,7 +22,15 @@ from uuid import uuid4
 
 from muxtower.errors import Conflict, Unavailable
 from muxtower.runtimes.models import AgentState, Queue
-from muxtower.sessions.models import Capabilities, Conversation, ConversationItem, ResumeBlock, Session, StateSource
+from muxtower.sessions.models import (
+    Capabilities,
+    Conversation,
+    ConversationItem,
+    HeldInputKind,
+    ResumeBlock,
+    Session,
+    StateSource,
+)
 from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository
 from muxtower.sessions.transcripts import Transcripts
 
@@ -218,10 +226,13 @@ class SessionArchive:
         what starts it again (`recovery/`)."""
         # Its held messages are not kept: an archived session takes no input, and one resumed runs a new turn of its
         # agent, where text meant for a dialog of the old one would be sent blindly. The owner is told how many.
-        if session.held_inputs and session.pending and session.pending.login:
-            session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
-        elif session.held_inputs:
-            session = session.model_copy(update={"held_not_sent": len(session.held_inputs)})
+        if session.held_inputs:
+            login = bool(session.pending and session.pending.login)
+            counted = [held for held in session.held_inputs if not login or held.kind == HeldInputKind.FIRST]
+            if len(counted) < len(session.held_inputs):
+                session = session.model_copy(update={"login_input_notice_id": uuid4().hex})
+            if counted:
+                session = session.model_copy(update={"held_not_sent": len(counted)})
         if session.held_inputs:
             session = session.model_copy(update={"held_inputs": []})
         record = ArchiveRecord(

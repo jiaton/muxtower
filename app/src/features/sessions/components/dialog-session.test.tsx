@@ -135,15 +135,15 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   )
   const { rerender } = render(
     view([
-      { id: 'first', delivery: 'auto' },
-      { id: 'second', delivery: 'owner' },
+      { id: 'first', delivery: 'auto', kind: 'dialog', late: false },
+      { id: 'second', delivery: 'owner', kind: 'dialog', late: false },
     ]),
   )
   expect(screen.getByText('Message 1 held for a dialog')).toBeInTheDocument()
   expect(screen.getByText('Message 2 held for a dialog · waiting for you')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Type it into the dialog now' })[0]!)
   await waitFor(() => expect(resolved).toEqual(['typed first']))
-  rerender(view([{ id: 'second', delivery: 'owner' }]))
+  rerender(view([{ id: 'second', delivery: 'owner', kind: 'dialog', late: false }]))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(resolved).toEqual(['typed first', 'cancelled second']))

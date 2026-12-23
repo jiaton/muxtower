@@ -5,6 +5,10 @@ from muxtower.sessions.held import HeldInput, HeldState
 from muxtower.sessions.models import UnsentInput
 from muxtower.terminal.models import SendInput
 
+# `held_inputs.kind` (migration 070)
+FIRST = "first"
+FIRST_OWNER = "first_owner"
+
 
 class SqliteHeldInputs:
     def __init__(self, db: Database) -> None:
@@ -16,7 +20,9 @@ class SqliteHeldInputs:
             for row in conn.execute("SELECT * FROM held_inputs ORDER BY session_id, position"):
                 body = SendInput.model_validate_json(row["body"])
                 state = found.setdefault(row["session_id"], HeldState())
-                state.items.append((row["id"], HeldInput(body, bool(row["automatic"]))))
+                first = row["kind"] in (FIRST, FIRST_OWNER)
+                auto = row["kind"] == FIRST if first else bool(row["automatic"])
+                state.items.append((row["id"], HeldInput(body, auto, first)))
             for row in conn.execute("SELECT * FROM held_input_sessions"):
                 state = found.setdefault(row["session_id"], HeldState())
                 state.login = bool(row["login"])
@@ -32,9 +38,16 @@ class SqliteHeldInputs:
             conn.execute("DELETE FROM held_inputs WHERE session_id = ?", (session_id,))
             conn.execute("DELETE FROM held_input_sessions WHERE session_id = ?", (session_id,))
             conn.executemany(
-                "INSERT INTO held_inputs (session_id, position, id, body, automatic) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO held_inputs (session_id, position, id, body, automatic, kind) VALUES (?, ?, ?, ?, ?, ?)",
                 [
-                    (session_id, position, key, item.body.model_dump_json(), int(item.deliver_after))
+                    (
+                        session_id,
+                        position,
+                        key,
+                        item.body.model_dump_json(),
+                        int(item.deliver_after and not item.first),
+                        (FIRST if item.deliver_after else FIRST_OWNER) if item.first else None,
+                    )
                     for position, (key, item) in enumerate(state.items)
                 ],
             )

@@ -92,7 +92,7 @@ How each field merges:
 
 No file is ever rewritten by muxtower.
 
-**First prompt.** A runtime file says how its CLI takes a first prompt with `prompt_args`, `{prompt}` in one of them (`["--prompt={prompt}"]`, `["-p", "{prompt}"]`; the shipped Claude Code and Codex files: `["--", "{prompt}"]`). A file that says none still gets the prompt, as its last argument after `--`, but its CLI may not read it: the daemon logs a warning when it loads such a file, and `start_session` with a prompt says so in its answer.
+**First prompt.** A runtime file says how its CLI takes a first prompt with `prompt_args`, `{prompt}` in one of them (`["--prompt={prompt}"]`, `["-p", "{prompt}"]`; the shipped Claude Code and Codex files: `["--", "{prompt}"]`). A file that says none still gets the prompt, as its last argument after `--`, but its CLI may not read it: the daemon logs a warning when it loads such a file, and `start_session` with a prompt says so in its answer. A first message with pictures (New session takes them pasted, dropped or picked, for Claude Code and Codex in a terminal) is typed in instead, once the agent's input box is ready ([design.md](design.md)).
 
 **Marks.** muxtower ships generic shapes from [Lucide](https://lucide.dev) (ISC). Vendor logos are optional and belong to their owners. Follow their brand guidelines.
 

@@ -35,6 +35,7 @@ RETRY_SECONDS = 15.0
 class CodexSource:
     runtime = RUNTIME  # the runtime it starts headless (`HeadlessStarter`)
     shared = False  # its threads are muxtower's own (`SharedCodexSource`: those of Codex's own app-server)
+    takes_images = True  # `send_text` names them to the app-server
     headless = True  # it starts sessions without a terminal (`HeadlessStarter`); they say so (`Capabilities.headless`)
     loop_name = "codex-headless"  # its loop's task, as the logs name it
 

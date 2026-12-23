@@ -11,6 +11,7 @@ for. A node that is offline answers nothing; its sessions are listed from its la
 
 import asyncio
 import base64
+import json
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -18,11 +19,11 @@ from typing import Any
 
 from muxtower.approval.models import ApprovalResult
 from muxtower.continuing.ports import Place
-from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, TooLarge
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import supports
-from muxtower.runtimes.models import AgentState, Queue
+from muxtower.nodes.protocol import MAX_FRAME_BYTES, supports
+from muxtower.runtimes.models import AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.models import (
     Capabilities,
@@ -43,6 +44,7 @@ logger = logging.getLogger("muxtower.nodes")
 SEPARATOR = "~"
 CALL_SECONDS = 20.0
 CREATE_SECONDS = 45.0
+FRAME_ROOM = 64 * 1024  # of a frame, for what goes around a request
 CARRIES_SECONDS = 30.0  # a node reads its transcripts' first lines (cached after the first time)
 OFFLINE = Capabilities(screen=False, conversation=False, keys=[], resize=False, terminate=False, rename=False)
 
@@ -406,9 +408,23 @@ class NodeSource(PaneInputSource):
         folder = self._call(session_id, "detect_folder", timeout=CREATE_SECONDS)
         return folder if isinstance(folder, str) else None
 
+    def _check_images(self, name: str, request: CreateSession, body: dict[str, Any]) -> None:
+        """Before anything is asked of it: that the node takes a first message with pictures, and that they fit the
+        link's frame (a larger one closes the link)."""
+        told = (RuntimeInfo.model_validate(r) for r in self.nodes.node(name).record.runtimes)
+        info = next((r for r in told if r.name == request.runtime), None)
+        if info is None or not (info.first_images_headless if request.headless else info.first_images):
+            raise Conflict(f"{name} takes no pictures with a first message for {request.runtime}")
+        if len(json.dumps(body)) > MAX_FRAME_BYTES - FRAME_ROOM:
+            raise TooLarge(f"the pictures are too large together to send to {name}: attach fewer or smaller ones")
+
     def create(self, name: str, request: CreateSession, *, continuation_source: str | None = None) -> Session:
         excluded = {field for field in ("account_id", "resume") if getattr(request, field) is None}
+        if not request.images:
+            excluded.add("images")  # a node that does not know the field refuses the whole request
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
+        if request.images:
+            self._check_images(name, request, body)
         if continuation_source:
             link = self.nodes.link_of(name)
             params: dict[str, Any] = {"request": body}

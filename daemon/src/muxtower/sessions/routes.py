@@ -85,11 +85,11 @@ def list_sessions(_: CurrentDevice, directory: Directory) -> list[Session]:
 
 @router.post("/sessions", status_code=201, responses={409: {"model": ConflictResponse}})
 async def create_session(body: CreateSession, device: CurrentDevice, launcher: LauncherDep, audit: Audit) -> Session:
-    if is_cli(device) and (body.node is not None or body.prompt):
+    if is_cli(device) and (body.node is not None or body.prompt or body.images):
         # `muxtower run` starts one here: its token (an agent can read it) starts none on a node. Here only, no node,
         # is the rule; `prompt` is refused too, but that is no guarantee: `run` passes the agent's arguments through,
         # and Claude Code takes a positional one as its first prompt. On this machine an agent runs commands anyway.
-        raise Conflict("the muxtower command's token starts a session here only (no node, no prompt)")
+        raise Conflict("the muxtower command's token starts a session here only (no node, no prompt, no images)")
     session = await asyncio.to_thread(launcher.create, body)
     headless = " headless" if body.headless else ""
     detail = f"runtime={session.runtime} cwd={session.cwd}{headless}"

@@ -95,7 +95,7 @@ it('says a turn ended without answering the owner, and where to retry', () => {
 })
 
 it('directs the owner to the app for a held message that needs a decision', () => {
-  const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner' }] })
+  const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner', kind: 'dialog', late: false }] })
   expect(layout(held).lines.join(' ')).toContain('A held message is waiting for you in the app.')
 })
 

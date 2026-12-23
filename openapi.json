@@ -1635,6 +1635,15 @@
             "title": "Headless",
             "type": "boolean"
           },
+          "images": {
+            "description": "pictures for its first message, where the runtime takes them (`RuntimeInfo.first_images`, `first_images_headless`): the message is then held and typed in once the agent is ready (`Session.held_inputs`), and is at most as long as any message (`SendInput.text`)",
+            "items": {
+              "$ref": "#/components/schemas/ImageInput"
+            },
+            "maxItems": 4,
+            "title": "Images",
+            "type": "array"
+          },
           "name": {
             "anyOf": [
               {
@@ -2589,6 +2598,14 @@
         "title": "HeldInputDelivery",
         "type": "string"
       },
+      "HeldInputKind": {
+        "enum": [
+          "dialog",
+          "first"
+        ],
+        "title": "HeldInputKind",
+        "type": "string"
+      },
       "HeldInputView": {
         "properties": {
           "delivery": {
@@ -2597,6 +2614,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/HeldInputKind",
+            "default": "dialog",
+            "description": "`first`: its session's first message, which goes in by itself once the agent is ready, and which its Send (type-now) sends as any message; `dialog`: held for a dialog"
+          },
+          "late": {
+            "default": false,
+            "description": "a first message whose agent is not ready after 2 minutes",
+            "title": "Late",
+            "type": "boolean"
           }
         },
         "required": [
@@ -5803,6 +5831,18 @@
             "description": "new sessions' mode unless asked: \"agent\" adds none",
             "title": "Default Mode",
             "type": "string"
+          },
+          "first_images": {
+            "default": false,
+            "description": "in a terminal, its first message can carry pictures",
+            "title": "First Images",
+            "type": "boolean"
+          },
+          "first_images_headless": {
+            "default": false,
+            "description": "headless, its first message can carry pictures",
+            "title": "First Images Headless",
+            "type": "boolean"
           },
           "has_hooks": {
             "title": "Has Hooks",

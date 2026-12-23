@@ -14,6 +14,7 @@ from muxtower.sessions.name_rules import SessionName
 from muxtower.sessions.ports import SessionSource
 from muxtower.shared.models import SharedFile
 from muxtower.teams.heads import read_head
+from muxtower.terminal.models import MAX_IMAGES, MAX_TEXT, ImageInput
 from muxtower.tokens.models import SessionContext
 
 
@@ -288,9 +289,20 @@ class HeldInputDelivery(StrEnum):
     OWNER = "owner"
 
 
+class HeldInputKind(StrEnum):
+    DIALOG = "dialog"
+    FIRST = "first"
+
+
 class HeldInputView(BaseModel):
     id: str
     delivery: HeldInputDelivery
+    kind: HeldInputKind = Field(
+        default=HeldInputKind.DIALOG,
+        description="`first`: its session's first message, which goes in by itself once the agent is ready, and which "
+        "its Send (type-now) sends as any message; `dialog`: held for a dialog",
+    )
+    late: bool = Field(default=False, description="a first message whose agent is not ready after 2 minutes")
 
 
 class UnansweredPrompt(BaseModel):
@@ -559,6 +571,12 @@ class CreateSession(BaseModel):
         default=None, max_length=100_000,
         description="its first message, given after every option (`--`): any length, lines and characters",
     )  # fmt: skip
+    images: list[ImageInput] = Field(
+        default_factory=list, max_length=MAX_IMAGES,
+        description="pictures for its first message, where the runtime takes them (`RuntimeInfo.first_images`, "
+        "`first_images_headless`): the message is then held and typed in once the agent is ready "
+        "(`Session.held_inputs`), and is at most as long as any message (`SendInput.text`)",
+    )  # fmt: skip
     headless: bool = Field(
         default=False, description="run it without a terminal, where the runtime can (`RuntimeInfo.headless`)"
     )
@@ -568,6 +586,12 @@ class CreateSession(BaseModel):
         description='one of its runtime\'s `permission_modes`, or "agent" (its own settings); null: the configured '
         "default (`launch.<runtime>_mode`)",
     )
+
+    @model_validator(mode="after")
+    def _message_fits(self) -> "CreateSession":
+        if self.images and len(self.prompt or "") > MAX_TEXT:
+            raise ValueError(f"a first message with pictures is at most {MAX_TEXT} characters")
+        return self
 
 
 class HideSession(BaseModel):

@@ -15,15 +15,19 @@ EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "imag
 KEEP_SECONDS = 86_400
 
 
+def decoded(image: ImageInput) -> bytes:
+    try:
+        return base64.b64decode(image.data, validate=True)
+    except binascii.Error as exc:
+        raise Invalid("an image is not base64") from exc
+
+
 class ImageDrop:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
 
     def save(self, image: ImageInput) -> Path:
-        try:
-            data = base64.b64decode(image.data, validate=True)
-        except binascii.Error as exc:
-            raise Invalid("an image is not base64") from exc
+        data = decoded(image)
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._prune()
         path = self.directory / f"{hashlib.sha256(data).hexdigest()[:20]}.{EXTENSIONS[image.media_type]}"

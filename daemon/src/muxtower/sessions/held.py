@@ -14,6 +14,7 @@ from muxtower.terminal.models import SendInput
 class HeldInput:
     body: SendInput
     deliver_after: bool  # goes in by itself once the dialog is gone; False: waits for the owner
+    first: bool = False  # its session's first message: goes in once its agent is ready (`first_message.py`)
 
 
 @dataclass
@@ -34,7 +35,12 @@ def held_mark(state: HeldState) -> Hashable:
     """What tells one kept state from another without comparing the messages themselves: a message keeps its id
     for as long as it is held, its body unchanged."""
     unsent = state.unsent[0].id if state.unsent else None
-    return (tuple((key, item.deliver_after) for key, item in state.items), state.login, state.login_notice, unsent)
+    return (
+        tuple((key, item.deliver_after, item.first) for key, item in state.items),
+        state.login,
+        state.login_notice,
+        unsent,
+    )
 
 
 class HeldInputStore(Protocol):

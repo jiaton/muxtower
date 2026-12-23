@@ -3427,6 +3427,11 @@ export interface components {
              * @default false
              */
             headless: boolean;
+            /**
+             * Images
+             * @description pictures for its first message, where the runtime takes them (`RuntimeInfo.first_images`, `first_images_headless`): the message is then held and typed in once the agent is ready (`Session.held_inputs`), and is at most as long as any message (`SendInput.text`)
+             */
+            images?: components["schemas"]["ImageInput"][];
             /** Name */
             name?: string | null;
             /**
@@ -3884,11 +3889,27 @@ export interface components {
          * @enum {string}
          */
         HeldInputDelivery: "auto" | "owner";
+        /**
+         * HeldInputKind
+         * @enum {string}
+         */
+        HeldInputKind: "dialog" | "first";
         /** HeldInputView */
         HeldInputView: {
             delivery: components["schemas"]["HeldInputDelivery"];
             /** Id */
             id: string;
+            /**
+             * @description `first`: its session's first message, which goes in by itself once the agent is ready, and which its Send (type-now) sends as any message; `dialog`: held for a dialog
+             * @default dialog
+             */
+            kind: components["schemas"]["HeldInputKind"];
+            /**
+             * Late
+             * @description a first message whose agent is not ready after 2 minutes
+             * @default false
+             */
+            late: boolean;
         };
         /**
          * HeldReason
@@ -5345,6 +5366,18 @@ export interface components {
              * @default agent
              */
             default_mode: string;
+            /**
+             * First Images
+             * @description in a terminal, its first message can carry pictures
+             * @default false
+             */
+            first_images: boolean;
+            /**
+             * First Images Headless
+             * @description headless, its first message can carry pictures
+             * @default false
+             */
+            first_images_headless: boolean;
             /** Has Hooks */
             has_hooks: boolean;
             /**

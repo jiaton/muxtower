@@ -1300,6 +1300,12 @@ class Runtime:
             return None, at
         return found, at
 
+    @property
+    def takes_first_images(self) -> bool:
+        """Whether a first message with pictures can wait for its input box: its layout tells when that box is empty,
+        and its messages are typed there (not given to a server of its own, `[server]`)."""
+        return self.layout is not None and self.layout.typed is not None and self.config.server is None
+
     def composer_empty(self, ansi: str, cursor: tuple[int, int] | None = None) -> bool:
         """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
         if self.layout is None:
