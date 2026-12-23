@@ -1,8 +1,7 @@
 """Codex 0.177.3's dialogs as it draws them, from the owner's message on where it shows. <dialog>_<columns>X<rows>: the
 size of the pane each was captured in. Words made up, folders replaced. NOTES_*: a question with its notes open.
 UPGRADE_*: offered at start-up, over nothing. REPLY_*: a reply that quotes a whole dialog, with the box under it.
-DRAFT_*: a draft that does. NOTES_*: a question with its notes open. UPGRADE_*: offered at
-start-up, over nothing."""
+DRAFT_*: a draft that does."""
 
 COMMAND_100X45 = """\
 › Make a made-up file

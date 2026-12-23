@@ -1,6 +1,7 @@
 """Codex's dialogs as it draws them (`codex_captures`): each is known at every size, under the owner's message too, and
 a message sent then waits instead of answering it."""
 
+import time
 from pathlib import Path
 
 import pytest
@@ -222,6 +223,79 @@ DRAFTS = {
 def test_a_numbered_message_that_names_a_key_is_no_dialog(draft: str, end: str, above: str) -> None:
     found = CODEX.classify(above + DRAFTS[draft] + end)
     assert (found.state, found.options) == (AgentState.IDLE, [])
+
+
+UNSEEN = [
+    "enter choose · esc back",
+    "enter confirm · esc cancel",
+    "enter confirm | esc cancel",
+    "press enter to select or esc to cancel",
+    "press enter to choose",
+    "enter open · tab next page · esc back",
+    "↑/↓ to move · space to pick · enter to save",
+    "enter/esc close · ctrl+x see more",
+    "Press enter to confirm or esc to go back to options",
+    "Press enter to confirm, esc to cancel",
+    "enter to confirm, esc to cancel",
+    "Press enter to select, or esc to cancel",
+    "enter next · shift+tab previous · esc close",
+    "enter open · ctrl + p preview · esc close",
+    "enter pick · q quit",
+    "press enter or\n  space to pick · q quit",
+    "enter pick · ? help · esc back",
+    "enter pick · backspace remove · esc back",
+    "enter pick · 1/3",
+    "1/3 · enter pick",
+    "enter pick • esc back",
+    "enter select · esc back\n  ^c quit",
+    "enter choose · esc\n  back",
+    "↑/↓ move · enter pick ·\n  esc back",
+]
+
+
+EDGE = "› 1. First way\n  2. Second way"
+INDENTED = "  › 1. First way\n    2. Second way"
+
+
+@pytest.mark.parametrize(
+    ("cursor", "above"),
+    [(EDGE, ""), (EDGE, SAID), (EDGE, "• Said something\n\n" + SAID), (INDENTED, "")],
+    ids=["alone", "under a message", "under a reply and a message", "indented, alone"],
+)
+@pytest.mark.parametrize("foot", UNSEEN)
+def test_a_message_sent_at_a_dialog_never_seen_is_held(
+    app: FastAPI, tmux: FakeTmux, foot: str, cursor: str, above: str
+) -> None:
+    """Under the owner's message, an indented one looks like a draft that quotes a dialog: not known."""
+    client, auth = _client(app)
+    pane = tmux.add_pane("default", "work", "codex")
+    pane.screen, pane.width = f"{above}  A made-up choice\n\n{cursor}\n\n  {foot}\n", 100
+    app.state.monitor.tick()
+    [session] = client.get("/v1/sessions", headers=auth).json()
+    assert session["state"] == AgentState.NEEDS_ANSWER
+    url = f"/v1/sessions/{session['id']}"
+    assert client.post(f"{url}/input", headers=auth, json={"text": "Hi", "enter": True}).status_code == 202
+    for _ in range(3):
+        app.state.monitor.tick()
+        app.state.directory.deliver_held()
+    assert pane.sent == [] and len(client.get(url, headers=auth).json()["held_inputs"]) == 1
+
+
+def test_a_long_run_of_keys_is_read_at_once() -> None:
+    """A pattern that runs out of time rests, and a real dialog read meanwhile is not known."""
+    screen = f"{EDGE}\n\n  {'enter/' * 900}"
+    found = []
+    for _ in range(3):
+        started = time.perf_counter()
+        CODEX.classify(screen, width=100)
+        found.append(time.perf_counter() - started)
+    assert min(found) < 0.1
+
+
+@pytest.mark.parametrize("last", ["esc to skip", "enter to confirm", "tab · enter", "red · green"])
+def test_one_hint_at_the_end_of_a_numbered_message_is_no_footer(last: str) -> None:
+    for end in ("", f"\n{STATUS}"):
+        assert CODEX.classify(f"{SAID}› 1. Open it\n  2. Save\n  {last}{end}").state == AgentState.IDLE
 
 
 @pytest.mark.parametrize("name", ["COMMAND_100X45", "EDIT_100X13", "MCP_100X45"])
