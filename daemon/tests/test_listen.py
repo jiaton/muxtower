@@ -2,7 +2,9 @@
 summarizer call with bounded, rolling context; nothing for sessions nobody listens to, nothing said twice,
 at most so many a day; the target goes with the phone's connection."""
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -187,3 +189,127 @@ def test_it_speaks_the_language_set_or_each_reply_s_own_and_takes_another_prompt
     assert s.asked[-1][0] == "Say it in Chinese (Mandarin, simplified), briefly."  # the prompt set, its placeholder
     assert instructions(DEFAULT_LISTEN_PROMPT, "ja").startswith("Summarise the assistant's last turn")
     assert "主人" not in DEFAULT_LISTEN_PROMPT and "driv" not in DEFAULT_LISTEN_PROMPT
+
+
+class Held(Summarizer):
+    """A summarizer whose call waits until let go: a Play that gave up leaves it running."""
+
+    def __init__(self, fails: Exception | None = None) -> None:
+        super().__init__()
+        self.started = threading.Event()
+        self.go = threading.Event()
+        self.fails = fails
+
+    def summarize(self, instructions: str, text: str) -> str:
+        self.started.set()
+        assert self.go.wait(10)
+        if self.fails is not None:
+            self.asked.append((instructions, text))
+            raise self.fails
+        return super().summarize(instructions, text)
+
+
+class Joined(dict[Any, Any]):
+    """`ListenService._making`, telling when a Play found one being made and waits for it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.joined = threading.Event()
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        found = super().get(key, default)
+        if found is not None:
+            self.joined.set()
+        return found
+
+
+def _together(listen: ListenService, s: Held, then: Callable[[], None] = lambda: None, joins: bool = True) -> list[Any]:
+    """Two Plays of s1: the second asks while the first's summarizer call runs."""
+    making = listen._making = Joined()
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(listen.latest, "s1")
+        assert s.started.wait(10)
+        then()
+        second = pool.submit(listen.latest, "s1")
+        assert making.joined.wait(1) is joins
+        s.go.set()
+        return [f.exception(10) or f.result(10) for f in (first, second)]
+
+
+def test_a_second_play_waits_for_the_summary_being_made_and_one_call_is_counted() -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    first, second = _together(listen, s)
+    assert getattr(first, "text", None) == "说法 1" and second is first
+    assert len(s.asked) == 1 and listen._day[1] == 1
+    assert listen._making == {}
+
+
+def test_a_failed_summary_reaches_every_play_waiting_for_it() -> None:
+    d, s = Directory(), Held(fails=RuntimeError("cut at 90 s"))
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    first, second = _together(listen, s)
+    assert [getattr(f, "error", None) for f in (first, second)] == ["failed", "failed"]
+    assert len(s.asked) == 1 and listen._making == {}
+
+
+def test_what_goes_wrong_making_it_reaches_every_play_waiting_for_it() -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+
+    def broken(_: str, pressed: bool = False) -> Any:
+        s.started.set()
+        assert s.go.wait(10)
+        raise OSError("disk full")
+
+    listen.speak = broken
+    first, second = _together(listen, s)
+    assert isinstance(first, OSError) and second is first
+    assert listen._making == {}
+
+
+def test_a_play_of_a_newer_reply_makes_its_own() -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    first, second = _together(listen, s, then=lambda: d.turn("second", "reply two"), joins=False)
+    assert len(s.asked) == 2 and getattr(first, "text", None) != getattr(second, "text", None)
+    # Each kept under the reply it was made of, whichever ended first: a Play of the newer is told the newer.
+    assert len({k.reply_hash for k in listen.kept("s1")}) == 2
+    assert listen.latest("s1") is second and len(s.asked) == 2
+
+
+def test_a_reply_that_comes_while_the_conversation_is_read_is_not_taken_for_the_one_summarized() -> None:
+    d, s = Directory(), Summarizer()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    read = d.conversation
+
+    def conversation(sid: str, after: int, limit: int) -> Any:
+        found = read(sid, after, limit)
+        if d.session.last_message == "reply one":
+            d.turn("second", "reply two")  # comes while it is read
+        return found
+
+    d.conversation = conversation  # type: ignore[method-assign]
+    first = listen.latest("s1")
+    assert getattr(first, "text", None) == "说法 1"
+    d.conversation = read  # type: ignore[method-assign]
+    # Kept under the reply it was made of: Play of the newer one makes its own, never told the older.
+    second = listen.latest("s1")
+    assert getattr(second, "text", None) == "说法 2" and len(s.asked) == 2
+
+
+def test_play_past_today_s_cap_is_told_so_every_time() -> None:
+    d, s = Directory(), Summarizer()
+    listen = _service(d, s, cap=0)
+    for n in range(3):
+        d.turn(f"p{n}", f"r{n}")
+        assert getattr(listen.latest("s1"), "error", None) == "limit"  # never "no reply" (404) after the first
+    assert s.asked == []
+    listen.listen("s1")
+    d.turn("p9", "r9")
+    assert listen.speak("s1") is None  # the watcher stays quiet once it was told today

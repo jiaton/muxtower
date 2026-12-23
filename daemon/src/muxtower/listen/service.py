@@ -12,9 +12,11 @@ listens to are summarized, one at a time, at most `max_per_day` a day."""
 import asyncio
 import hashlib
 import logging
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -106,6 +108,10 @@ class ListenService:
         self._kept: dict[str, deque[Spoken]] = {}
         self.tts: Any = None  # the hub's voice (`tts/`): a summary is said with it as soon as it is made
         self._told_cap: str | None = None
+        # Play's summary being made, by session and reply: a second Play waits for it rather than making another
+        # (counted) call; never held across the call.
+        self._making: dict[tuple[str, str], Future[Spoken | SpokenFrame | None]] = {}
+        self._making_lock = threading.Lock()
 
     # --- who listens --------------------------------------------------------------------------------
 
@@ -151,11 +157,14 @@ class ListenService:
                 out.append(sid)
         return out
 
-    def context(self, session_id: str) -> tuple[str, str, str] | None:
-        """What the summarizer is given, this turn's prompt, and its full reply; None without a reply."""
+    def context(self, session_id: str) -> tuple[str, str, str, str] | None:
+        """What the summarizer is given, this turn's prompt, its full reply, and the hash of the reply it is about
+        (read first: a newer one may come while the conversation is read); None without a reply."""
         session = self.directory.find(session_id)
-        if session is None or not session.last_message:
+        last = session.last_message if session else None
+        if session is None or not last:
             return None
+        reply_hash = _hash(last) or ""
         try:
             items = self.directory.conversation(session_id, 0, 200).items
         except Exception:  # noqa: BLE001 - no conversation to read: the reply alone
@@ -164,7 +173,7 @@ class ListenService:
         last_prompt = prompts[-1] if prompts else None
         after = last_prompt.seq if last_prompt else -1
         replies = [i.text for i in items if i.kind == ConversationItemKind.REPLY and i.text and i.seq > after]
-        reply = "\n\n".join(replies) or session.last_message
+        reply = "\n\n".join(replies) or last
         prompt = last_prompt.text if last_prompt else ""
         entry = self._listened.setdefault(session_id, _Listened())
         earlier = list(entry.rounds)[-max(0, self.rounds()) :] if self.rounds() > 0 else []
@@ -182,7 +191,7 @@ class ListenService:
             options = " / ".join(o.label for o in pending.options)
             asked = " ".join(filter(None, [pending.tool_name, pending.detail]))
             lines.append(f"Waiting for: {asked} {('Options: ' + options) if options else ''}".strip())
-        return "\n".join(lines), prompt, reply
+        return "\n".join(lines), prompt, reply, reply_hash
 
     def _count(self) -> bool:
         """One more summary today, if the cap allows it."""
@@ -193,12 +202,15 @@ class ListenService:
         self._day = (day, n + 1)
         return True
 
-    def speak(self, session_id: str) -> SpokenFrame | None:
-        """Blocking: the spoken summary of a session's last turn (a frame saying why not, when it cannot)."""
+    def speak(self, session_id: str, pressed: bool = False) -> SpokenFrame | None:
+        """Blocking: the spoken summary of a session's last turn (a frame saying why not, when it cannot). Past
+        today's cap the watcher is told once a day; a press (`pressed`, Play) every time."""
         built = self.context(session_id)
         if built is None:
             return None
-        text, prompt, reply = built
+        # Which reply this is, as its context found it: a newer one may come while the call runs, and must not be
+        # taken for this one (a Play of it would be told this summary).
+        text, prompt, reply, reply_hash = built
         setting = self.language()
         language = language_of(setting, reply)
         summarizer = self.summarizer()
@@ -207,7 +219,7 @@ class ListenService:
             return SpokenFrame(**frame, error="unavailable")
         if not self._count():
             today = self._day[0]
-            if self._told_cap == today:
+            if self._told_cap == today and not pressed:
                 return None
             self._told_cap = today
             return SpokenFrame(**frame, error="limit")
@@ -219,8 +231,6 @@ class ListenService:
             return SpokenFrame(**frame, error="failed")
         logger.info("spoken summary of %s in %.1f s (%d chars in)", session_id, time.monotonic() - started, len(text))
         self._listened.setdefault(session_id, _Listened()).rounds.append((prompt, said))
-        session = self.directory.find(session_id)
-        reply_hash = _hash(session.last_message if session else reply) or ""
         kept = self._kept.setdefault(session_id, deque(maxlen=KEPT))
         kept.append(
             Spoken(
@@ -245,20 +255,46 @@ class ListenService:
     def latest(self, session_id: str) -> Spoken | SpokenFrame | None:
         """Blocking: the spoken summary of the session's latest reply, made now if there is none yet (one
         summarizer call, counted against the cap): Play always has something to say. A frame saying why
-        not when it cannot; None without a reply."""
+        not when it cannot; None without a reply. Asked again while that reply's summary is being made, it waits
+        for that one: one call per reply, however many ask."""
         session = self.directory.find(session_id)
         current = _hash(session.last_message) if session else None
         if current is None:
             return None
-        kept = self._kept.get(session_id)
-        if kept and kept[-1].reply_hash == current:
-            return kept[-1]
-        entry = self._listened.setdefault(session_id, _Listened())
-        entry.seen = current  # said now: the turn watcher does not say it again
-        frame = self.speak(session_id)
-        if frame is None or frame.error:
-            return frame
-        return self._kept[session_id][-1]
+        key = (session_id, current)
+        with self._making_lock:
+            # Of this reply, wherever it is among those kept: two made at once may end in either order.
+            # A copy: speak() may append from another thread.
+            found = next((k for k in reversed(list(self._kept.get(session_id, ()))) if k.reply_hash == current), None)
+            if found is not None:
+                return found
+            making = self._making.get(key)
+            if making is None:
+                making = self._making[key] = Future()
+                mine = True
+            else:
+                mine = False
+        if not mine:
+            # Another Play is making this very reply's summary (one that gave up may have left it running):
+            # its result, a failure too. No limit of its own: the summarizer's call is cut on its own.
+            return making.result()
+        try:
+            entry = self._listened.setdefault(session_id, _Listened())
+            entry.seen = current  # said now: the turn watcher does not say it again
+            frame = self.speak(session_id, pressed=True)
+            made: Spoken | SpokenFrame | None = frame
+            if frame is not None and not frame.error:
+                kept = list(self._kept[session_id])  # a newer reply may have come before its context was read: the last
+                made = next((k for k in reversed(kept) if k.reply_hash == current), kept[-1])
+        except BaseException as exc:
+            making.set_exception(exc)
+            raise
+        else:
+            making.set_result(made)
+            return made
+        finally:
+            with self._making_lock:
+                del self._making[key]
 
     async def run_loop(self, bus: EventBus) -> None:
         """On every change of the sessions (and every second), a summary for each listened turn that ended,

@@ -13,6 +13,7 @@ beforeEach(() => {
   useSpeech.setState({ unheard: {}, last: null })
 })
 afterEach(() => {
+  vi.restoreAllMocks() // the summary's time limit, spied on by some
   stopSpeaking()
   setVoiceSource(null)
   setCallPlayer(null)
@@ -52,9 +53,13 @@ it('says the same in English when that is what is there', async () => {
 
 /** The summary request's own time limit, fired by the test: `AbortSignal.timeout` as Play calls it. */
 function timeLimit() {
-  const limit = new AbortController()
+  let limit = new AbortController()
   const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => limit.signal)
-  return { timeout, fire: () => limit.abort(new DOMException('signal timed out', 'TimeoutError')) }
+  const fire = () => {
+    limit.abort(new DOMException('signal timed out', 'TimeoutError'))
+    limit = new AbortController() // the next request gets a limit of its own
+  }
+  return { timeout, fire }
 }
 
 it('gives up on a summary request no answer comes to, says it failed, and says nothing when it comes late', async () => {
@@ -78,7 +83,6 @@ it('gives up on a summary request no answer comes to, says it failed, and says n
   answer()
   await new Promise((r) => setTimeout(r, 20))
   expect(said).toEqual(['The summary could not be made'])
-  timeout.mockRestore()
 })
 
 it('says the summary the hub kept on the next Play after one that gave up', async () => {
@@ -96,7 +100,6 @@ it('says the summary the hub kept on the next Play after one that gave up', asyn
   await vi.waitFor(() => expect(timeout).toHaveBeenCalled())
   fire()
   expect(await first).toBe(false)
-  timeout.mockRestore()
   stalled = false
   said.length = 0
   expect(await playSession(session)).toBe(true)

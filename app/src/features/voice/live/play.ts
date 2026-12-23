@@ -20,7 +20,8 @@ import {
 
 /** How long Play waits for its summary: the hub's own summarizer call is cut at 90 s (Claude) or 120 s (Codex), and
  *  a request no answer comes to (a link that stalled) would leave Play asking for ever. Dropping it here does not
- *  stop the hub: the summary it makes is kept there, and the next Play gets it at once. */
+ *  stop the hub: the summary it makes is kept there. The next Play gets it at once once the hub has made it, and
+ *  until then waits for that same call (`ListenService.latest`), never a second one. */
 export const SUMMARY_MS = 45_000
 
 /** Play: the summary of the latest reply of the session in front, said now: kept on the hub, or made there
