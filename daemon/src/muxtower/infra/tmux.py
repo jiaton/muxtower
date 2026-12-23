@@ -3,10 +3,12 @@
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
+from contextlib import suppress
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import NamedTuple
@@ -432,6 +434,14 @@ class TmuxCli:
 
     def keep_failed(self, pane: PaneInfo) -> None:
         self._if_same(pane, f"set-option -p -t {pane.pane_id} remain-on-exit failed")
+
+    def catch_up(self, pane: PaneInfo) -> None:
+        # tmux 3.4 can miss the SIGCHLD of a pane's process: a zombie, until the next one. Harmless to anything
+        # else that has the server's pid by now: SIGCHLD is ignored unless asked for.
+        pid = pane.server_id.partition(":")[0]
+        if pid.isdecimal() and int(pid) > 1:
+            with suppress(ProcessLookupError, PermissionError):
+                os.kill(int(pid), signal.SIGCHLD)
 
     def discard_dead(self, pane: PaneInfo) -> None:
         if pane.dead:

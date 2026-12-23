@@ -24,6 +24,11 @@ class PaneInfo:
     dead_status: int | None = None  # exit code when `dead` and the process exited normally
     dead_signal: int | None = None  # terminating signal (e.g. 9 for OOM SIGKILL) when `dead`
 
+    @property
+    def untold(self) -> bool:
+        """Dead, and tmux does not say how its process ended: not yet, or not at all (`catch_up`)."""
+        return self.dead and self.dead_status is None and self.dead_signal is None
+
 
 @dataclass(frozen=True)
 class LaunchMarks:
@@ -137,6 +142,11 @@ class TmuxPort(Protocol):
 
     def discard_dead(self, pane: PaneInfo) -> None:
         """Remove only this same dead, marked pane, checked again by tmux."""
+        ...
+
+    def catch_up(self, pane: PaneInfo) -> None:
+        """Make the tmux server this pane was just read from look again for processes that ended: it can miss
+        one, and then never says how a dead pane's ended."""
         ...
 
     def keep_failed(self, pane: PaneInfo) -> None:

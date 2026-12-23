@@ -39,6 +39,8 @@ class FakeTmux:
         self.unlisted: set[str] = set()  # pane ids left out of `list_panes` although they live (a bad listing)
         self.wrapper_runs = True  # False: a new pane dies before its wrapper reads the launch file
         self.kept_failed: list[PaneRef] = []  # panes on which `keep_failed` was called
+        self.owed: dict[PaneRef, tuple[int | None, int | None]] = {}  # how a pane died, not told yet (`die_untold`)
+        self.caught_up: list[str] = []  # servers (`server_id`) made to look again (`catch_up`)
 
     def add_pane(self, socket: str, session: str, command: str, cwd: str = "/tmp") -> FakePane:  # noqa: S108
         self._next += 1
@@ -162,6 +164,22 @@ class FakeTmux:
         """Mark a pane dead with the given exit status or signal (what `remain-on-exit failed` leaves behind)."""
         found = self.pane(pane)
         found.info = replace(found.info, dead=True, dead_status=status, dead_signal=signal)
+
+    def die_untold(self, pane: PaneRef, *, status: int | None = None, signal: int | None = None) -> None:
+        """Dead, and tmux does not say how: 3.4 can miss that a pane's process ended, until it looks again
+        (`catch_up`). With neither a status nor a signal it never says."""
+        self.die(pane)
+        if status is not None or signal is not None:
+            self.owed[pane] = (status, signal)
+
+    def catch_up(self, pane: PaneInfo) -> None:
+        self.caught_up.append(pane.server_id)
+        for ref in [p for p in self.owed if self.server_id(p.socket) == pane.server_id]:
+            status, signal = self.owed.pop(ref)
+            if status == 0 and ref in self.kept_failed:  # what `remain-on-exit failed` does with a clean end
+                self.kill_pane(ref)
+            else:
+                self.die(ref, status=status, signal=signal)
 
     def kill_session(self, socket: str, name: str) -> None:
         for key, pane in list(self.panes.items()):

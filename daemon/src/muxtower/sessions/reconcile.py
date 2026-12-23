@@ -28,6 +28,7 @@ from muxtower.terminal.ports import PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.monitor")
 
+UNTOLD_SECONDS = 5.0  # how long tmux is given to say how a dead pane's process ended
 ASK_AGAIN_SECONDS = 600.0  # an mxt- pane found not to carry a session of ours is asked again after this
 
 
@@ -46,6 +47,9 @@ class Reconciler:
     _skipped: dict[tuple[str, str, int, str, str], float]  # mxt- panes left alone: when
     input_lock: Callable[[str], threading.Lock]
     _deferred: set[str]
+    clock: Callable[[], float]  # monotonic
+    _untold: dict[tuple[str, str, str], float]  # (session, server, pane id) dead, tmux not saying how: since when
+    _nudged: set[str]  # tmux servers made to look again in this pass
     _protected: set[tuple[str, str, int]]  # launched panes with `remain-on-exit failed` set this run
 
     def _adopted_record(self, pane: PaneInfo, runtime: str) -> SessionRecord:
@@ -86,6 +90,8 @@ class Reconciler:
         self._protected &= {(p.socket, p.pane_id, p.pid) for p in self._panes.values()}
         changed = False
 
+        self._nudged.clear()
+        self._keep_waiting(records, listed)
         self._deferred.clear()
         known: set[tuple[str, str]] = set()
         for record in records:
@@ -120,7 +126,8 @@ class Reconciler:
                 self._deferred.add(record.id)
                 continue
             try:
-                if settle_exit(svc, record, found, self._seen_servers.get(record.pane.socket), generation):
+                previous = self._seen_servers.get(record.pane.socket)
+                if settle_exit(svc, record, found, previous, generation, self._wait):
                     changed = True
                     self._captured.pop(record.id, None)
                 else:
@@ -157,6 +164,25 @@ class Reconciler:
                 svc.repo.upsert(candidate)
                 changed = True
         return changed
+
+    def _keep_waiting(self, records: list[SessionRecord], listed: dict[tuple[str, str], PaneInfo]) -> None:
+        """Forgets since when for what is settled, or no longer dead without a word."""
+        untold = {
+            (r.id, pane.server_id, pane.pane_id)
+            for r in records
+            if not r.interrupted_at and (pane := listed.get((r.pane.socket, r.pane.pane_id))) and pane.untold
+        }
+        self._untold = {key: since for key, since in self._untold.items() if key in untold}
+
+    def _wait(self, record: SessionRecord, pane: PaneInfo) -> bool:
+        """Whether to give tmux longer to say how this dead pane's process ended; made to look again meanwhile."""
+        since = self._untold.setdefault((record.id, pane.server_id, pane.pane_id), self.clock())
+        if self.clock() - since >= UNTOLD_SECONDS:
+            return False
+        if pane.server_id not in self._nudged:
+            self._nudged.add(pane.server_id)
+            self.service.tmux.catch_up(pane)
+        return True
 
     def _still_there(self, record: SessionRecord) -> bool:
         """Whether a session's pane, not listed, still runs when asked for directly: muxtower's own by the

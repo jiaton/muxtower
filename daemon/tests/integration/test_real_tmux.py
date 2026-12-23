@@ -527,6 +527,8 @@ def test_dead_pane_cleanup_checks_inside_tmux_after_a_respawn(tmp_path: Path) ->
         # tmux says a pane is dead a moment before it says how its process exited.
         while not ((dead := tmux.pane_info(ref)) and dead.dead and dead.dead_status is not None):
             assert time.monotonic() < deadline, "exit not retained"
+            if dead and dead.untold:
+                tmux.catch_up(dead)  # as the monitor does: tmux 3.4 can miss an exit
             time.sleep(0.05)
         assert dead.dead_status == 1
         for stale in (replace(dead, server_id="1:2"), replace(dead, session_id="other"), replace(dead, pid=1)):
@@ -556,6 +558,8 @@ def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None
             # tmux says a pane is dead a moment before it says how its process exited.
             while not ((dead := tmux.pane_info(ref)) and dead.dead and dead.dead_status is not None):
                 assert time.monotonic() < deadline, "exit not retained"
+                if dead and dead.untold:
+                    tmux.catch_up(dead)  # as the monitor does: tmux 3.4 can miss an exit
                 time.sleep(0.05)
             assert dead.dead_status == 1
             assert tmux.started(ref) is not None

@@ -1,6 +1,7 @@
 """What to keep when a pane disappears or tmux retains it after exit."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from muxtower.agents.home import within
@@ -32,10 +33,12 @@ def _interrupt(svc: SessionService, record: SessionRecord) -> None:
 
 
 def settle_exit(
-    svc: SessionService, seen: SessionRecord, listed: PaneInfo | None, previous_server: str | None, generation: int
-) -> bool:
+    svc: SessionService, seen: SessionRecord, listed: PaneInfo | None, previous_server: str | None, generation: int,
+    wait: Callable[[SessionRecord, PaneInfo], bool],
+) -> bool:  # fmt: skip
     """Under the same lock as archive. Recheck the exact pane and record after the listing: a respawn,
-    archive or new launch can change either. A missed pane can itself be a retained dead one."""
+    archive or new launch can change either. A missed pane can itself be a retained dead one. `wait`: whether to
+    leave a dead pane for the next pass, when only how its process ended would decide and tmux does not say."""
     pane = svc.tmux.pane_info(seen.pane)
     if listed and (not pane or (pane.server_id, pane.pid, pane.dead) != (listed.server_id, listed.pid, listed.dead)):
         return False
@@ -60,6 +63,12 @@ def settle_exit(
             runtime = svc.runtime_of(record)
             interrupted |= abnormal_exit(pane, resumable=bool(runtime and runtime.config.resume))
             interrupted |= record.source == SessionSource.LAUNCHED and not owned
+            if pane.untold and not interrupted:
+                if wait(record, pane):
+                    return False
+                interrupted = True  # a clean end shown as interrupted is a nuisance, a lost session is not
+                if keep:
+                    logger.info("session %s: tmux never said how its agent ended: kept", record.id)
         if keep and interrupted:
             logger.info("session %s was interrupted", record.id)
             _interrupt(svc, record)
