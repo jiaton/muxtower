@@ -51,12 +51,29 @@ AS_DRAWN_NOW = {
 QUESTIONS = BY_ITS_FOOTER | AS_DRAWN_NOW
 
 PLAN_CHOICES = screens.PLAN.split("\n", 1)[1]
+ASKED = "   Would you like to proceed?\n"
+QUOTED_SHORT = "   Do you want to proceed?\n   ❯ 1. Yes\n     2. No\n"
+FAR = "   A step of the plan\n" * 30
+
+
+def tail(screen: str, rows: int = 13) -> str:
+    """What a pane of so few rows shows of it."""
+    return "\n".join(screen.rstrip("\n").split("\n")[-rows:]) + "\n"
+
+
 PLANS = {
-    "quotes a permission near": f"{RULE}\n Here is the plan: the dialog says\n{QUOTED}\n{PLAN_CHOICES}",
-    "quotes a permission far above": f"{RULE}\n The dialog says\n{QUOTED}"
-    + " A step of the plan\n" * 30
-    + PLAN_CHOICES,
+    "older, quotes a permission near": f"{RULE}\n Here is the plan: the dialog says\n{QUOTED}\n{PLAN_CHOICES}",
+    "older, quotes one far above": f"{RULE}\n The dialog says\n{QUOTED}" + " A step of the plan\n" * 30 + PLAN_CHOICES,
 }
+for columns, plan in (("100", screens.PLAN_READY_WIDE), ("45", screens.PLAN_READY_NARROW)):
+    near = plan.replace(ASKED, QUOTED_SHORT + ASKED)
+    PLANS |= {
+        f"{columns} columns": plan,
+        f"{columns} columns, short pane": tail(plan),
+        f"{columns} columns, quotes a permission near": near,
+        f"{columns} columns, quotes a permission near, short pane": tail(near),
+        f"{columns} columns, quotes one far above": plan.replace(ASKED, QUOTED_SHORT + FAR + ASKED),
+    }
 
 GENERIC = f"""\
 ● Update(notes.md)
@@ -114,10 +131,20 @@ def test_a_question_is_never_answered_for_the_owner(app: FastAPI, tmux: FakeTmux
     assert state == (AgentState.BUSY if hooks == "after it is drawn" else AgentState.NEEDS_ANSWER)
 
 
+@pytest.mark.parametrize("hooks", ["none", "before it is drawn", "after it is drawn"])
 @pytest.mark.parametrize("name", PLANS)
-def test_a_plan_that_quotes_a_permission_is_the_owners(app: FastAPI, tmux: FakeTmux, name: str) -> None:
-    state, pane = Auto(app, tmux).look(PLANS[name])
-    assert (state, pane.sent) == (AgentState.PLAN_REVIEW, [])
+def test_a_plan_is_the_owners_to_review(app: FastAPI, tmux: FakeTmux, name: str, hooks: str) -> None:
+    auto = Auto(app, tmux)
+    if hooks == "after it is drawn":
+        auto.look(PLANS[name])
+    if hooks != "none":
+        auto.hook("PostToolUse", "Read")
+    state, pane = auto.look(PLANS[name])
+    assert pane.sent == []
+    assert state == (AgentState.BUSY if hooks == "after it is drawn" else AgentState.PLAN_REVIEW)
+    found = app.state.sessions.runtimes["claude-code"].classify(PLANS[name])
+    assert (found.state, found.rule) == (AgentState.PLAN_REVIEW, "plan-review")
+    assert [o.key for o in found.options] == ["1", "2", "3"]
 
 
 @pytest.mark.parametrize(
@@ -131,3 +158,38 @@ def test_a_plan_that_quotes_a_permission_is_the_owners(app: FastAPI, tmux: FakeT
 )
 def test_a_permission_is_still_approved(app: FastAPI, tmux: FakeTmux, screen: str, sent: list[tuple[str, str]]) -> None:
     assert Auto(app, tmux).look(screen)[1].sent == sent
+
+
+@pytest.mark.parametrize("quoted", ["", QUOTED_SHORT], ids=["plain", "quotes a permission"])
+def test_a_plan_whose_question_is_far_from_the_bottom_is_not_approved(
+    app: FastAPI, tmux: FakeTmux, quoted: str
+) -> None:
+    """Choices that wrap more push it past what the plan's rule reads: then it is a dialog, still the owner's."""
+    long = screens.PLAN_READY_NARROW.replace(ASKED, quoted + ASKED).replace(
+        "edits\n", "edits\n        one by one, each with\n        its own made-up reason\n        to read first\n"
+    )
+    state, pane = Auto(app, tmux).look(long)
+    assert (state, pane.sent) == (AgentState.NEEDS_ANSWER, [])
+
+
+@pytest.mark.parametrize("hook", [False, True], ids=["no hook", "its hook"])
+@pytest.mark.parametrize(
+    "screen", [screens.PLAN, screens.PLAN_READY_WIDE, screens.PLAN_READY_NARROW], ids=["older", "100", "45"]
+)
+def test_approve_on_a_plan_picks_its_first_yes(app: FastAPI, tmux: FakeTmux, screen: str, hook: bool) -> None:
+    auto = Auto(app, tmux)
+    if hook:
+        auto.hook("PermissionRequest", "ExitPlanMode")
+    assert auto.look(screen)[1].sent == []
+    assert app.state.approvals.approve(auto.sid, None).option == "1"
+    assert auto.pane.sent == [("key", "Enter")]
+
+
+def test_a_permission_whose_command_asks_as_a_plan_does_waits_for_the_owner(app: FastAPI, tmux: FakeTmux) -> None:
+    """The price of never approving a plan: only where its own rejection choice does not tell the permission."""
+    asks = 'echo "Would you like to proceed?"'
+    generic = GENERIC.replace("Edit file\n", f"Bash command\n\n   {asks}\n")
+    auto = Auto(app, tmux)
+    state, pane = auto.look(generic)
+    assert (state, pane.sent) == (AgentState.PLAN_REVIEW, [])
+    assert auto.look(screens.PERMISSION.replace("rm -rf build/", asks))[1].sent == [("key", "Down"), ("key", "Enter")]

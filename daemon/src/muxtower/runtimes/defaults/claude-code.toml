@@ -195,7 +195,8 @@ last_lines = 40
 [[rules]]
 name = "plan-review"
 state = "plan_review"
-pattern = 'How\s+would\s+you\s+like\s+to\s+proceed\?'
+# "How would you like to proceed?" in older builds, "Would you like to proceed?" since (seen in 2.1.357).
+pattern = '(?:How\s+w|W)ould\s+you\s+like\s+to\s+proceed\?'
 last_lines = 12
 
 [[rules]]

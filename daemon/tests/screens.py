@@ -1459,6 +1459,55 @@ ASK_LIKE_PERMISSION_NARROW = f"""\
 ASK_LIKE_PERMISSION_WIDE = ASK_LIKE_PERMISSION_NARROW.replace("─" * 45, "─" * 100).replace(
     "  enter to select", "  ↑/↓ to navigate · enter to select"
 )
+# A plan to review, as Claude Code 2.1.357 draws it at 100 columns (plan and file name made up).
+PLAN_READY_WIDE = f"""\
+{"▔" * 100}
+   Ready to code?
+
+   Here is Claude's plan:
+
+   Plan the launch
+   1. Write the release notes
+   2. Publish the made-up page
+
+   Would you like to proceed?
+
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this feedback
+
+   ctrl+g to edit in nano · ~/.../plans/plan-the-launch.md · esc to cancel
+"""
+# One captured at 45 columns and 45 rows: the last choice's hint and the footer wrap, and the CLI cuts the path itself.
+PLAN_READY_NARROW = (
+    f"""\
+{"▔" * 45}
+   Ready to code?
+   Here is Claude's plan:
+
+  {"╌" * 41}
+   A made-up plan
+
+   1. Step one
+   2. Step two
+  {"╌" * 41}
+"""
+    + "\n" * 22
+    + f"""\
+  {"─" * 41}
+   Would you like to proceed?
+
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this
+        feedback
+
+   ctrl+g to edit in nano · …-whisper.md ·
+   esc to cancel
+"""
+)
 # Taller than the pane: the tabs scrolled away, a scroll hint above the footer.
 ASK_TABS_TALL = """\
   │ 的改动应该按照哪种方式合并进主干，然后再安排具体的验证
