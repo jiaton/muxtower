@@ -3,14 +3,20 @@ import { X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
+import { DIALOG_STATES } from '@/lib/agent-state'
 import { check } from '@/lib/api/client'
 import type { HeldInput, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { useDismissedAlerts } from '@/lib/dismissed-alerts'
 import { daemonKey } from '@/lib/query'
 
-const dialogWords = ({ delivery }: HeldInput, number: number | null) =>
-  `${number ? `Message ${number}` : 'Message'} held for a dialog${delivery === 'owner' ? ' · waiting for you' : ''}`
+type Act = 'type-now' | 'send' | 'cancel'
+
+/** A dialog or the agent's own panel is up: what is typed lands in it. A failed turn has its `pending` too, and none. */
+const dialogUp = ({ state, pending }: Session) => DIALOG_STATES.has(state) || (!!pending && pending.state !== 'error')
+
+const dialogWords = ({ delivery }: HeldInput, number: number | null, gone: boolean) =>
+  `${number ? `Message ${number}` : 'Message'} held for a dialog${gone ? ' that is gone' : ''}${delivery === 'owner' ? ' · waiting for you' : ''}`
 
 /** A session's first message with pictures, held until its agent has an input box to take it. */
 const firstWords = ({ delivery, late }: HeldInput) =>
@@ -24,17 +30,16 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   const resolve = useMutation({
-    mutationFn: async ({ id, typeNow }: { id: string; typeNow: boolean }) => {
+    mutationFn: async ({ id, act }: { id: string; act: Act }) => {
       const params = { path: { session_id: session.id, input_id: id } }
-      check(
-        typeNow
-          ? await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/type-now', { params })
-          : await client!.DELETE('/v1/sessions/{session_id}/held-inputs/{input_id}', { params }),
-      )
+      if (act === 'type-now') check(await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/type-now', { params }))
+      else if (act === 'send') check(await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/send', { params }))
+      else check(await client!.DELETE('/v1/sessions/{session_id}/held-inputs/{input_id}', { params }))
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
   const held = session.held_inputs ?? []
+  const dialog = dialogUp(session)
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
   const showNotice = session.login_input_notice_id && !dismissed
@@ -69,23 +74,28 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
       {held.map((item, index) => {
         const { id } = item
         const first = item.kind === 'first'
+        // Its dialog is gone, and it does not go by itself. A daemon that says nothing of `text` has no such Send.
+        const sendable = !first && !dialog && item.delivery === 'owner' && item.text !== undefined
         return (
           <div key={id} className="flex flex-wrap items-center gap-2">
-            <p className={ink.hint}>{first ? firstWords(item) : dialogWords(item, held.length > 1 ? index + 1 : null)}</p>
+            <p className={ink.hint}>{first ? firstWords(item) : dialogWords(item, held.length > 1 ? index + 1 : null, sendable)}</p>
+            {item.text ? <p className={`${ink.quiet} w-full truncate`}>{item.text}</p> : null}
             <Button
               size="sm"
               variant="outline"
               // A first message's Send is the ordinary one: the daemon refuses it while a dialog shows, and says so.
-              disabled={!client || session.offline || resolve.isPending || (!first && (!session.pending || session.pending.login === true))}
-              onClick={() => resolve.mutate({ id, typeNow: true })}
+              disabled={
+                !client || session.offline || resolve.isPending || (!first && !sendable && (!dialog || session.pending?.login === true))
+              }
+              onClick={() => resolve.mutate({ id, act: sendable ? 'send' : 'type-now' })}
             >
-              {first ? 'Send' : 'Type it into the dialog now'}
+              {first ? 'Send' : sendable ? 'Send now' : 'Type it into the dialog now'}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               disabled={!client || session.offline || resolve.isPending}
-              onClick={() => resolve.mutate({ id, typeNow: false })}
+              onClick={() => resolve.mutate({ id, act: 'cancel' })}
             >
               {first ? 'Cancel and delete its text and pictures' : 'Cancel'}
             </Button>

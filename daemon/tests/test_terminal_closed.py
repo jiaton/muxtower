@@ -675,7 +675,7 @@ def _hold(app: FastAPI, sid: str, *, first: bool, automatic: bool = False) -> di
 
 
 @pytest.mark.parametrize(
-    "way", ["suggestion", "send now", "unsent", "message", "a teammate's", "held", "held, the first"]
+    "way", ["suggestion", "send now", "unsent", "message", "a teammate's", "held", "held, the first", "held, sent"]
 )
 def test_nothing_is_read_from_or_typed_into_the_pane_that_has_its_number_now(
     app: FastAPI, tmux: FakeTmux, tmp_path: Path, way: str, monkeypatch: pytest.MonkeyPatch
@@ -695,6 +695,8 @@ def test_nothing_is_read_from_or_typed_into_the_pane_that_has_its_number_now(
             directory.resolve_unsent(sid, "u1", send=True)
         elif way == "a teammate's":
             directory.send_if_no_dialog(sid, SendInput(text="hello", enter=True))
+        elif way == "held, sent":
+            directory.send_held(sid, "h1")
         elif way.startswith("held"):
             directory.resolve_held(sid, "h1", type_now=True)
         else:

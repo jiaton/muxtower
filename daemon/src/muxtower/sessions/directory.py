@@ -9,7 +9,7 @@ import builtins
 import logging
 import threading
 import time
-from collections.abc import Callable, Hashable, Iterable, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
@@ -127,9 +127,20 @@ PROMPT_STATES = frozenset(
 )
 
 
+NOT_HELD = "that held message is no longer waiting"
+HELD_IN_LOGIN = "a message held during a login cannot be sent"
+PREVIEW_CHARS = 120  # of a held message, in its notice
+
+
 def shown_is_dialog(shown: Classification | None) -> bool:
     """A dialog or the agent's own panel shows: what is typed would land in it (`PANEL`, e.g. a settings search)."""
     return shown is not None and (shown.state in PROMPT_STATES or shown.kind == PANEL)
+
+
+def _preview(text: str | None) -> str | None:
+    """A held message's first line with words in it, cut short; None: it has none (pictures alone)."""
+    line = next((line.strip() for line in (text or "").splitlines() if line.strip()), "")
+    return (line if len(line) <= PREVIEW_CHARS else line[: PREVIEW_CHARS - 1] + "…") or None
 
 
 def by_remote_control(session: Session) -> bool:
@@ -265,9 +276,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def held_views(self, session_id: str) -> list[HeldInputView]:
         """Its held messages as the owner sees them (`Session.held_inputs`), as they are now."""
         with self._held_lock:
+            login = session_id in self._held_login  # what was typed then may be meant for it: never shown
             return [
                 HeldInputView(
                     id=key,
+                    text=None if login else _preview(item.body.text),
                     delivery=HeldInputDelivery.AUTO if item.deliver_after else HeldInputDelivery.OWNER,
                     kind=HeldInputKind.FIRST if item.first else HeldInputKind.DIALOG,
                     late=item.first and item.deliver_after and self.firsts.late(session_id),
@@ -835,12 +848,18 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     return False  # a linked session takes a message only between turns (`_send_or_hold_linked`)
             if self.get(session_id).needs_attention and not after_error:
                 return False
-            if shown_is_dialog(self._input_screen(session_id, required=True)):
+            if self._dialog_shows(session_id):
                 return False
             if after_error and not linked and not self._box_empty(session_id):
                 return False
             self.send_input(session_id, body, push=True)
             return True
+
+    def _dialog_shows(self, session_id: str) -> bool:
+        """Before an ordinary message goes in, under its input lock: a dialog or a panel is on its screen, read now,
+        or was when it was last looked at. Conflict when the screen cannot be read."""
+        shown = self._input_screen(session_id, required=True)
+        return shown_is_dialog(shown) or at_prompt(self.get(session_id))
 
     def _box_empty(self, session_id: str) -> bool:
         """Its pane's input box shows for certain, with nothing in it (`Runtime.composer_empty`); a session with no
@@ -1172,10 +1191,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _take_held(self, session_id: str, input_id: str) -> SendInput:
         return self._take_item(session_id, input_id).body
 
-    def _put_back(self, session_id: str, input_id: str, item: HeldInput) -> None:
-        """At the head: it was the next to go."""
+    def _put_back(self, session_id: str, input_id: str, item: HeldInput, after: Collection[str] = ()) -> None:
+        """At the head: it was the next to go; or behind those of `after` that still wait."""
         with self._held_lock:
-            self._held[session_id] = {input_id: item, **self._held.get(session_id, {})}
+            waiting = self._held.get(session_id, {})
+            ahead = {key: held for key, held in waiting.items() if key in after}
+            self._held[session_id] = {**ahead, input_id: item, **waiting}
         self._keep_held(session_id)
         self.terminal.monitor.sessions_changed()
 
@@ -1183,7 +1204,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         with self._held_lock:
             waiting = self._held.get(session_id)
             if waiting is None or input_id not in waiting:
-                raise NotFound("that held message is no longer waiting")
+                raise NotFound(NOT_HELD)
             item = waiting.pop(input_id)
             if not waiting:
                 del self._held[session_id]
@@ -1262,21 +1283,51 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         else:
             self.firsts.forget(session_id)
 
-    def _send_first_now(self, session_id: str, key: str) -> None:
-        """The owner's Send of a first message: as they would send any, told why when it cannot go."""
-        shown = self._input_screen(session_id, required=True)
-        if shown_is_dialog(shown) or at_prompt(self.get(session_id)):
+    def send_held(self, session_id: str, input_id: str) -> None:
+        """The owner's Send of a held message once no dialog is up: as they would send any, told why when it cannot
+        go; it stays held then, in its place. Never into a dialog (`resolve_held` with `type_now` does that)."""
+        with self._input_lock(session_id):
+            self._send_held(session_id, input_id)
+
+    def _send_held(self, session_id: str, input_id: str) -> None:
+        """Under its input lock."""
+        with self._held_lock:
+            waiting = self._held.get(session_id, {})
+            if input_id not in waiting:
+                raise NotFound(NOT_HELD)
+            ahead = list(waiting)[: list(waiting).index(input_id)]
+            first = waiting[input_id].first
+        if self._dialog_shows(session_id):
             raise Conflict("it shows a dialog: answer that first")
-        item = self._take_item(session_id, key)
+        if not first:
+            self._may_go(session_id)
+        item = self._take_item(session_id, input_id)
         try:
-            self.terminal.send(session_id, item.body)
-        except (BoxTaken, InputDisabled, AgentEnded):
-            self._put_back(session_id, key, item)
+            if first:  # into its pane, always (`_send_first`)
+                self.terminal.send(session_id, item.body)
+            else:
+                self.send_input(session_id, item.body)
+        except (Conflict, NotSent):  # before anything was typed or sent
+            self._put_back(session_id, input_id, item, ahead)
             raise
         except Exception:  # noqa: BLE001 - an input error may contain the text
-            self._put_back(session_id, key, replace(item, deliver_after=False))
-            raise Conflict("could not type it into the terminal") from None
-        self.firsts.forget(session_id)
+            self._put_back(session_id, input_id, replace(item, deliver_after=False), ahead)
+            raise Conflict("it could not be sent whole: look at the session before sending it again") from None
+        if first:
+            self.firsts.forget(session_id)
+        else:
+            self._clear_login_notice(session_id)
+
+    def _may_go(self, session_id: str) -> None:
+        """Conflict when a held message, not a first one, cannot be sent now though no dialog shows."""
+        with self._held_lock:
+            if session_id in self._held_login:
+                raise Conflict(HELD_IN_LOGIN)
+        if self._first_waiting(session_id) is not None:
+            raise Conflict("its first message goes in first")
+        if self._linker(session_id) is not None:
+            if self.get(session_id).state != AgentState.IDLE or not self._takes_message(session_id):
+                raise Conflict("it is at work: send it once it is idle")
 
     def _drop_held_in_login(self, session_id: str) -> bool:
         """Once a login ends: what was held during it is let go, with a notice (it may have been meant for the login),
@@ -1298,7 +1349,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             with self._held_lock:
                 item = self._held.get(session_id, {}).get(input_id)
             if type_now and item is not None and item.first:
-                self._send_first_now(session_id, input_id)
+                self._send_held(session_id, input_id)
                 return
             if type_now:
                 shown = self._input_screen(session_id, required=True)
@@ -1309,7 +1360,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     self._mark_login(session_id)
                 with self._held_lock:
                     if session_id in self._held_login:
-                        raise Conflict("a message held during a login cannot be sent")
+                        raise Conflict(HELD_IN_LOGIN)
             item = self._take_item(session_id, input_id)
             if type_now:
                 try:

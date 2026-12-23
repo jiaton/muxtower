@@ -2680,6 +2680,18 @@
             "description": "a first message whose agent is not ready after 2 minutes",
             "title": "Late",
             "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its first line, cut short; null: no words in it (pictures), held through a login (it may be a code), or from a node older than this field",
+            "title": "Text"
           }
         },
         "required": [
@@ -14637,6 +14649,57 @@
           }
         },
         "summary": "Cancel Held Input",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/held-inputs/{input_id}/send": {
+      "post": {
+        "description": "Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`.",
+        "operationId": "send_held_input_v1_sessions__session_id__held_inputs__input_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "title": "Input Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "no such message is held"
+          },
+          "409": {
+            "description": "a dialog shows, or it cannot go in now: it stays held"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Held Input",
         "tags": [
           "sessions"
         ]

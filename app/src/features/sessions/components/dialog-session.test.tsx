@@ -188,3 +188,48 @@ it('a first message held for its agent says so, is sent as any message, and its 
   fireEvent.click(screen.getByRole('button', { name: 'Send' })) // no dialog needed; the daemon's refusal shows
   expect(await screen.findByText('a dialog shows: answer it first')).toBeInTheDocument()
 })
+
+it('offers Send now for a held message once its dialog is gone, only where it waits for the owner', async () => {
+  const { id, url } = addDaemon()
+  const asked: string[] = []
+  server.use(
+    http.post(`${url}/v1/sessions/s1/held-inputs/m1/:act`, ({ params }) => {
+      asked.push(`${params.act}`)
+      return HttpResponse.json({ detail: 'it shows a dialog: answer that first' }, { status: 409 })
+    }),
+  )
+  const Wrapper = wrapper()
+  const view = (over: Partial<Session>, delivery: 'auto' | 'owner', text?: string | null) => (
+    <Wrapper>
+      <HeldInputControls
+        daemonId={id}
+        session={{ ...session, ...over, held_inputs: [{ id: 'm1', kind: 'dialog', delivery, late: false, text }] }}
+      />
+    </Wrapper>
+  )
+  const idle: Partial<Session> = { state: 'idle', needs_attention: false, pending: null }
+  const typeIt = () => screen.queryByRole('button', { name: 'Type it into the dialog now' })
+  const sendNow = () => screen.queryByRole('button', { name: 'Send now' })
+
+  const { rerender } = render(view({}, 'owner', 'also do X'))
+  expect([typeIt(), sendNow()]).toEqual([expect.anything(), null]) // the dialog is up
+  expect(typeIt()).toBeEnabled()
+  expect(screen.getByText('also do X')).toBeInTheDocument()
+
+  rerender(view(idle, 'auto', 'also do X')) // goes in by itself
+  expect(sendNow()).toBeNull()
+  rerender(view(idle, 'owner')) // a daemon from before the Send
+  expect(sendNow()).toBeNull()
+  expect(typeIt()).toBeDisabled()
+
+  // A failed turn is no dialog, though it has its `pending`.
+  rerender(view({ state: 'error', pending: { ...pending, state: 'error', options: [] } }, 'owner', null))
+  expect(sendNow()).toBeEnabled()
+
+  rerender(view(idle, 'owner', 'also do X'))
+  expect(screen.getByText('Message held for a dialog that is gone · waiting for you')).toBeInTheDocument()
+  expect(typeIt()).toBeNull()
+  fireEvent.click(sendNow()!)
+  expect(await screen.findByText('it shows a dialog: answer that first')).toBeInTheDocument()
+  expect(asked).toEqual(['send'])
+})

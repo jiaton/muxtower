@@ -63,3 +63,6 @@ export const STATE_TONE: Record<AgentState, BadgeTone> = {
   idle: 'idle',
   unknown: 'idle',
 }
+
+/** States in which an agent shows a dialog of its own instead of its prompt. */
+export const DIALOG_STATES: ReadonlySet<string> = new Set(['needs_permission', 'needs_answer', 'needs_trust', 'plan_review'])

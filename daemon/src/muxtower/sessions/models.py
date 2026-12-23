@@ -314,6 +314,11 @@ class HeldInputView(BaseModel):
         "its Send (type-now) sends as any message; `dialog`: held for a dialog",
     )
     late: bool = Field(default=False, description="a first message whose agent is not ready after 2 minutes")
+    text: str | None = Field(
+        default=None,
+        description="its first line, cut short; null: no words in it (pictures), held through a login (it may be a "
+        "code), or from a node older than this field",
+    )
 
 
 class UnansweredPrompt(BaseModel):

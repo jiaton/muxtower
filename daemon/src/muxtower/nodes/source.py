@@ -339,6 +339,14 @@ class NodeSource(PaneInputSource):
     def send_now(self, session_id: str) -> None:
         self._call(session_id, "send_now")
 
+    def send_held_input(self, session_id: str, input_id: str) -> None:
+        """Sent by its node, which holds it (protocol 10). An older node is asked nothing: what it knows would type
+        the message into a dialog, or cancel it."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "send_held_input"):
+            raise Conflict(f"{node.record.name} cannot do this yet: update muxtower there")
+        self._call(session_id, "send_held_input", {"input_id": input_id})
+
     def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
         self._call(session_id, "resolve_unsent", {"unsent_id": unsent_id, "send": send})
 

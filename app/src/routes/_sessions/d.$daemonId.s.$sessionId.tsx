@@ -20,7 +20,7 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { AsideLine, barAnswers, DockedPrompt, keepsComposer, promptTitle } from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
-import { PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
+import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
@@ -79,9 +79,6 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
-
-/** States in which an agent shows a dialog of its own instead of its prompt. */
-const DIALOG_STATES = new Set(['needs_permission', 'needs_answer', 'needs_trust', 'plan_review'])
 
 export const Route = createFileRoute('/_sessions/d/$daemonId/s/$sessionId')({ component: SessionPage })
 

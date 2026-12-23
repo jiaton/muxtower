@@ -284,6 +284,20 @@ def type_held_input(session_id: str, input_id: str, device: CurrentDevice, direc
     audit.record(device.name, "typed held input", session_id)
 
 
+@router.post(
+    "/sessions/{session_id}/held-inputs/{input_id}/send",
+    status_code=204,
+    responses={
+        404: {"description": "no such message is held"},
+        409: {"description": "a dialog shows, or it cannot go in now: it stays held"},
+    },
+)
+def send_held_input(session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+    """Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`."""
+    directory.send_held(session_id, input_id)
+    audit.record(device.name, "sent held input", session_id)
+
+
 @router.delete("/sessions/{session_id}/held-inputs/{input_id}", status_code=204)
 def cancel_held_input(
     session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit

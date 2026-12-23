@@ -139,6 +139,12 @@ class HubDirectory(SessionDirectory):
         else:
             super().resolve_held(session_id, input_id, type_now=type_now)
 
+    def send_held(self, session_id: str, input_id: str) -> None:
+        if self._on_node(session_id):
+            self.nodes.send_held_input(session_id, input_id)
+        else:
+            super().send_held(session_id, input_id)
+
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         if not self._on_node(session_id):
             return super().upload(session_id, name, media_type)

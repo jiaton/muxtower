@@ -1502,6 +1502,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/held-inputs/{input_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Held Input
+         * @description Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`.
+         */
+        post: operations["send_held_input_v1_sessions__session_id__held_inputs__input_id__send_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/held-inputs/{input_id}/type-now": {
         parameters: {
             query?: never;
@@ -3929,6 +3949,11 @@ export interface components {
              * @default false
              */
             late: boolean;
+            /**
+             * Text
+             * @description its first line, cut short; null: no words in it (pictures), held through a login (it may be a code), or from a node older than this field
+             */
+            text?: string | null;
         };
         /**
          * HeldReason
@@ -10467,6 +10492,50 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_held_input_v1_sessions__session_id__held_inputs__input_id__send_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                input_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such message is held */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a dialog shows, or it cannot go in now: it stays held */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

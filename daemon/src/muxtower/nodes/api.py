@@ -43,6 +43,7 @@ def _json(value: Any) -> Any:
 MUTATING = frozenset({
     "input", "approve", "deny", "update", "terminate", "archive", "create", "recover", "resume_archived",
     "accept_suggestion", "send_now", "resolve_unsent", "owner_input", "resolve_held_input", "send_if_no_dialog",
+    "send_held_input",
     "interrupt", "fresh_start",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
@@ -127,6 +128,8 @@ class NodeApi:
                 return d.send_or_hold(sid, body)
             case "resolve_held_input":
                 d.resolve_held(sid, str(params.get("input_id", "")), type_now=params.get("type_now") is True)
+            case "send_held_input":  # protocol 10
+                d.send_held(sid, str(params.get("input_id", "")))
             case "approve":
                 option, answers, expected = params.get("option"), params.get("answers"), params.get("expected")
                 return _json(d.approve(sid, option, answers, expected, params.get("typed")))
