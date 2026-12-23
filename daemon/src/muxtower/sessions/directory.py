@@ -1301,8 +1301,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         with self._held_lock:
             waiting = list(self._held)
         for session_id in waiting:
-            with self._input_lock(session_id):
-                self._deliver_session_input(session_id)
+            try:
+                with self._input_lock(session_id):
+                    self._deliver_session_input(session_id)
+            except Exception as exc:  # noqa: BLE001 - one whose tmux gave no answer holds up no other: at the next tick
+                logger.warning("what is held for %s could not be looked at: %s", session_id, type(exc).__name__)
 
     def _deliver_session_input(self, session_id: str) -> None:
         session = self.find(session_id)
