@@ -73,17 +73,18 @@ def test_current_dialog(
         screens.AGY_TOOL.replace("  3.", "  4."),
         screens.AGY_EDIT.replace("> 1.", "  1."),
         screens.AGY_EDIT.replace("  2.", "> 2."),
-        screens.AGY_QUESTION.replace("  2.", "  3."),
-        screens.AGY_QUESTION.replace("Debug", "[ ] Debug"),
-        screens.AGY_QUESTION.replace("enter Submit", "space Toggle · enter Submit"),
-        screens.AGY_QUESTION.replace("1/1", "1/2"),
         screens.AGY_COMMAND.replace("  3.", "  2."),
         screens.AGY_EDIT.rsplit("\n", 1)[0],
         screens.AGY_TOOL + "\n" + screens.AGY_EDIT.rsplit("\n", 1)[0],
         "> Review this\n" + screens.AGY_EDIT,
         "> 1. Review this\n" + screens.AGY_EDIT,
         screens.AGY_EDIT + "\n" + screens.AGY_TOOL,
-        screens.AGY_QUESTION + "\n" + screens.AGY_QUESTION,
+        screens.AGY_QUESTION + "\nmore output",
+        screens.AGY_QUESTION + "\n" + screens.AGY_READY,
+        screens.AGY_QUESTION_FORM + "\n" + screens.AGY_BUSY,
+        screens.AGY_QUESTION_FORM.rsplit("\n", 1)[0],
+        screens.RULE + "\n> Review this\n" + screens.AGY_QUESTION_FORM + "\n" + screens.RULE,
+        screens.RULE + "\n> Review this\n" + "continued\n" * 80 + screens.AGY_QUESTION_FORM,
         screens.RULE + "\n> Review this\n" + "continued\n" * 80 + screens.AGY_EDIT,
         screens.RULE + "\n> Review this\n" + screens.AGY_QUESTION + "\n" + screens.RULE,
         "Allow calling this tool?\n> 1. Yes, allow tool call\n  2. No, deny tool call",
@@ -92,6 +93,49 @@ def test_current_dialog(
 )
 def test_no_keys_from_history_drafts_or_partial_menus(runtime: Runtime, text: str) -> None:
     assert runtime.classify(text).state not in APPROVABLE_STATES
+    assert runtime.parse_menu(text) is None
+
+
+@pytest.mark.parametrize("number", ["1/4", "2/4", "4/4", "11/12"])
+@pytest.mark.parametrize("choices", [2, 9, 14])
+def test_a_question_of_a_form_is_one_to_answer(runtime: Runtime, number: str, choices: int) -> None:
+    rows = "".join(f"\n  {i}. Option {i}" for i in range(3, choices + 1))
+    text = screens.AGY_QUESTION.replace("1/1", number).replace("  2. Release", "  2. Release" + rows)
+    found = runtime.classify("Previous reply\n" + text)
+    assert (found.state, found.rule, found.detail) == (AgentState.NEEDS_ANSWER, "question", "Pick a build")
+    assert [o.key for o in found.options] == [str(i) for i in range(1, choices + 1)]
+    assert runtime.choose_option(found.state, found.options) is None
+
+
+FORM = screens.AGY_QUESTION_FORM
+GARDEN = "Which parts of the example garden\nshould the plan cover?"
+
+
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        (FORM, GARDEN),
+        (FORM.replace("space Toggle · enter Submit", "enter Submit All"), GARDEN),
+        (FORM.replace("esc to cancel", "esc to cancel          Example · high"), GARDEN),
+        (FORM.replace("  2. [ ] The pond", "\n".join(f"  2. [ ] The pond {i}" for i in range(30))), GARDEN),
+        # Past the lines a detail is looked for in: still asked.
+        (FORM.replace("  2. [ ] The pond", "\n".join(f"  2. [ ] The pond {i}" for i in range(60))), None),
+        (FORM[FORM.index("  2.") :], None),  # a low pane shows only its end
+        (screens.AGY_QUESTION + "\n" + FORM, GARDEN),
+        (FORM + "\n" + screens.AGY_QUESTION, "Pick a build"),
+        (screens.AGY_QUESTION + "\n" + screens.AGY_QUESTION, "Pick a build"),
+        # Choices that are not surely read
+        (screens.AGY_QUESTION.replace("  2.", "  3."), "Pick a build"),
+        (screens.AGY_QUESTION.replace("Debug", "[ ] Debug"), "Pick a build"),
+        (screens.AGY_QUESTION.replace("enter Submit", "space Toggle · enter Submit"), "Pick a build"),
+    ],
+)
+def test_a_form_whose_choices_are_not_read_still_asks_the_owner(
+    runtime: Runtime, text: str, detail: str | None
+) -> None:
+    found = runtime.classify("Previous reply\n" + text)
+    assert (found.state, found.rule, found.detail) == (AgentState.NEEDS_ANSWER, "question-form", detail)
+    assert found.menu is None and not found.options
     assert runtime.parse_menu(text) is None
 
 

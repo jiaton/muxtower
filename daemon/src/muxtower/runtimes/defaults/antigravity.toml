@@ -87,9 +87,18 @@ detail = ['(?m)^ *(Run this command\?)$']
 [[rules]]
 name = "question"
 state = "needs_answer"
-last_lines = 13
-pattern = '(?m)^Question 1/1: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] [2-9]\. (?!\[)\S[^\n]*){1,8})\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^Question 1/1: ([^\n]+)\n[> ] 1\. ']
+pattern = '(?m)^Question \d+/\d+: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] \d+\. (?!\[)\S[^\n]*)+)\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^Question \d+/\d+: ([^\n]+)\n[> ] 1\. ']
+
+# Any other question of a form (several answers, wrapped text, its top cut off by a low pane), told by its own keys at the
+# very bottom: the owner is asked, and answers in the terminal, as its choices are not surely read.
+[[rules]]
+name = "question-form"
+state = "needs_answer"
+deny = []
+pattern = '(?m)^ *↑/↓\s+Navigate\s+·\s(?:[^\n]*\s)?enter\s+Submit(?:\s+All)?\s+·\s+esc\s+Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+# The last question: an answered one can still show above it.
+detail = ['(?m)^Question \d+/\d+: ([^\n]+(?:\n(?![> ] \d+\. )[^\n]*\S[^\n]*)*)(?!(?s:.*)^Question \d+/\d+: )']
 
 # The quota dialog draws under the input box, which stays above it. Each choice has its description on
 # the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.

@@ -19,6 +19,7 @@ from tests.fakes import FakeTmux
         (screens.AGY_TOOL, "3", ["Down", "Down", "Enter"]),
         (screens.AGY_COMMAND, "1", ["Up", "Up", "Up", "Enter"]),
         (screens.AGY_QUESTION, "2", ["Down", "Enter"]),
+        (screens.AGY_QUESTION.replace("1/1", "2/4"), "2", ["Down", "Enter"]),
     ],
 )
 def test_explicit_pick(app: FastAPI, tmux: FakeTmux, capture: str, option: str, keys: list[str]) -> None:
@@ -43,6 +44,18 @@ def test_terminal_only(app: FastAPI, tmux: FakeTmux, capture: str) -> None:
     result = app.state.sessions.runtime_of(record).classify(capture)
     assert result.state == (AgentState.NEEDS_ANSWER if capture == screens.AGY_SIGN_IN else AgentState.NEEDS_TRUST)
     assert result.menu is None
+    with pytest.raises(Conflict):
+        app.state.approvals.approve(record.id, "1")
+    app.state.approvals.deny(record.id)
+    assert not pane.sent
+
+
+def test_a_form_to_answer_in_the_terminal_is_told_and_gets_no_keys(app: FastAPI, tmux: FakeTmux) -> None:
+    pane = tmux.add_pane("default", "work", "agy")
+    pane.screen = screens.AGY_QUESTION_FORM
+    attention = app.state.monitor.tick().attention
+    [record] = app.state.sessions.repo.list()
+    assert record.id in attention
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
     app.state.approvals.deny(record.id)
@@ -95,6 +108,10 @@ def test_retained_queue_requires_terminal(app: FastAPI, tmux: FakeTmux, capture:
     assert runtime.parse_menu(pane.screen) is None
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
-    with pytest.raises(Conflict):
+    if capture == screens.AGY_QUESTION:  # told by its own keys: the owner is asked, and nothing is pressed for them
+        assert runtime.classify(pane.screen).state == AgentState.NEEDS_ANSWER
         app.state.approvals.deny(record.id)
+    else:
+        with pytest.raises(Conflict):
+            app.state.approvals.deny(record.id)
     assert not pane.sent

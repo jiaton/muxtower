@@ -1246,6 +1246,22 @@ Question 1/1: Pick a build
   ↑/↓ Navigate · enter Submit · esc Skip
 esc to cancel"""
 
+# One of several, taking several answers; a made-up form: its long texts wrap at the pane's edge.
+AGY_QUESTION_FORM = f"""\
+Question
+{RULE}
+
+Question 2/4: Which parts of the example garden
+should the plan cover?
+
+> 1. [x] The herb bed next to the kitchen
+door
+  2. [ ] The pond
+  3. Write-in...
+
+  ↑/↓ Navigate · space Toggle · enter Submit · esc Skip
+esc to cancel"""
+
 AGY_SIGN_IN = """\
 Welcome to the Antigravity CLI. You are currently not signed in.
 

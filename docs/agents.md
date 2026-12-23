@@ -158,6 +158,8 @@ Use the app to pick an option on a complete numbered command, file edit, tool
 or single-choice question. Check the terminal for sign-in, trust, plan review,
 network access, wrapped or multi-select questions and ambiguous screens such
 as a queued prompt still visible above a new menu. No option is auto-selected.
+Each question of a form ("Question 2/4") asks for you in turn, also one to answer
+in the terminal.
 
 **Conversation and search.** For the default home, a unique open presence lock
 or a validated hook can identify the conversation. muxtower reads the public

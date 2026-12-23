@@ -7,8 +7,6 @@ runtimes/defaults/antigravity.toml	prompt_last_lines	count	1	the anchor the dial
 runtimes/defaults/antigravity.toml	rules:command.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:command.pattern	run	1	how many choices the dialog has, no distance
 runtimes/defaults/antigravity.toml	rules:file-edit.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/antigravity.toml	rules:question.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/antigravity.toml	rules:question.pattern	run	1	how many choices the dialog has, no distance
 runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	a label on one line, its description on one: wrapped in a narrow pane they are not read; moves with the dialogs (L13)
 runtimes/defaults/antigravity.toml	rules:quota-limit.pattern	run	1	how many choices it has, each on two lines: a wrapped label or description is not read; moves with the dialogs (L13)
 runtimes/defaults/antigravity.toml	rules:sign-in.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
