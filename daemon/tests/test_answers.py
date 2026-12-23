@@ -1,6 +1,8 @@
 """A multiple-choice prompt answered all at once: checked against what it offers, then, in a terminal, as
 keys one question at a time against Claude Code's screens (drawn here as it draws them)."""
 
+from collections.abc import Callable
+
 import pytest
 
 from muxtower.approval.answers import TerminalAnswers, check_answers
@@ -181,3 +183,52 @@ def test_the_multi_select_s_own_row_is_found_from_the_end() -> None:
     assert done_at(menu) == 3
     glued = ["[ ] Ready to Submit", "[ ] Type something Submit"]  # an older reading: the row on the last option
     assert done_at(Menu(options=[Option(key=str(i), label=g) for i, g in enumerate(glued, 1)], cursor=0)) == 1
+
+
+class AutoSubmitDialog:
+    """A multi-question TUI (like Codex) whose final question submits immediately without a separate "Submit
+    answers" review screen."""
+
+    def __init__(self, questions: list[PendingQuestion]) -> None:
+        self.questions = questions
+        self.tab, self.cursor = 0, 0
+        self.picked: list[list[str]] = [[] for _ in questions]
+        self.submitted = False
+
+    def key(self, step: Step) -> None:
+        if step.key == "Down":
+            self.cursor = min(self.cursor + 1, len(self.questions[self.tab].options))
+        elif step.key == "Up":
+            self.cursor = max(self.cursor - 1, 0)
+        elif step.key == "Enter":
+            q = self.questions[self.tab]
+            if self.cursor < len(q.options):
+                self.picked[self.tab] = [q.options[self.cursor].label]
+                self.tab, self.cursor = self.tab + 1, 0
+                if self.tab == len(self.questions):
+                    self.submitted = True
+
+    def screen(self) -> str:
+        if self.submitted:
+            return "• Working (1s • esc to interrupt)\n\n› Ask Codex to do anything\n"
+        q = self.questions[self.tab]
+        lines = [f"  Question {self.tab + 1}/{len(self.questions)}", f"  {q.question}", ""]
+        lines += [f"  {'›' if self.cursor == i else ' '} {i + 1}. {o.label}" for i, o in enumerate(q.options)]
+        lines.append(f"    {len(q.options) + 1}. None of the above")
+        return "\n".join([*lines, "", "  tab to add notes | enter to submit answer | esc to interrupt"])
+
+
+def auto_submit(dialog: AutoSubmitDialog, answers: list[list[str]], clock: Callable[[], float]) -> None:
+    def send(steps: list[Step]) -> None:
+        for step in steps:
+            dialog.key(step)
+
+    codex = load_runtimes(None)["codex"]
+    TerminalAnswers(codex, dialog.screen, send, NO_WORDS, lambda _: None, clock).run(dialog.questions, answers)
+
+
+@pytest.mark.xfail(strict=True, reason="fixed by the next commits")
+def test_multi_question_dialog_answers_and_auto_submits() -> None:
+    dialog = AutoSubmitDialog([question("Which colour?", ["Red", "Blue"]), SIZE])
+    auto_submit(dialog, [["Blue"], ["Small"]], iter(range(100)).__next__)
+    assert dialog.submitted and dialog.picked == [["Blue"], ["Small"]]

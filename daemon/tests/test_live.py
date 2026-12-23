@@ -1,7 +1,10 @@
+import pytest
+
 from muxtower.runtimes.models import AgentState, Option
-from muxtower.runtimes.spec import Classification, Menu
+from muxtower.runtimes.spec import Classification, Menu, load_runtimes
 from muxtower.sessions.live import STALE_HOOK_SECONDS, HookState, ScreenState, merge
 from muxtower.sessions.models import StateSource
+from tests import screens
 
 
 def screen(state: AgentState, since: float, rule: str | None = "r", options: list[Option] | None = None) -> ScreenState:
@@ -160,3 +163,19 @@ def test_a_later_hook_of_any_kind_ends_the_prompt() -> None:
     moved = apply_event(hook, HookEvent(hook_event_name="PreToolUse", tool_name="Bash"), asking)
     assert moved is not None and moved.state == AgentState.BUSY
     assert merge(moved, boxed(AgentState.IDLE, 5, False), now=moved.at + 1).state == AgentState.BUSY
+
+
+@pytest.mark.xfail(strict=True, reason="fixed by the next commits")
+def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -> None:
+    """A BUSY hook (e.g. a parallel tool's PostToolUse, or a subagent's) only overrules an on-screen dialog briefly:
+    if the dialog is still there when the screen is read again well after it, believe the screen."""
+    found = load_runtimes(None)["claude-code"].classify(screens.PERMISSION)
+    busy = HookState(AgentState.BUSY, at=10.5)
+    drawn = ScreenState(found, screens.PERMISSION, since=10, read_at=11.0)
+    assert merge(busy, drawn, now=11.0).state == AgentState.BUSY
+    still = ScreenState(found, screens.PERMISSION, since=10, read_at=12.6)
+    eff = merge(busy, still, now=12.6)
+    assert eff.state == AgentState.NEEDS_PERMISSION and eff.source == StateSource.SCREEN
+    assert eff.pending is not None and len(eff.pending.options) == 3
+    # An IDLE (Stop) hook still overrules a quoted dialog permanently.
+    assert merge(HookState(AgentState.IDLE, at=10.5), still, now=100.0).state == AgentState.IDLE
