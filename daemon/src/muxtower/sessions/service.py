@@ -553,10 +553,13 @@ class SessionService:
         if record.interrupted_at:  # its old pane id or session name may now belong to someone else
             self.forget(record.id)
             return
-        closing = self._closing(record)
+        own = self.has_pane(record)  # else what has its pane's number now is another's: neither closed nor signalled
+        if not own:
+            logger.info("session %s: its pane is gone: nothing there is ended", record.id)
+        closing = self._closing(record) if own else None
         if record.source == SessionSource.LAUNCHED:
-            self.tmux.kill_session(record.pane.socket, record.tmux_session)
-        else:
+            self.tmux.kill_session(record.pane.socket, record.tmux_session)  # by its name, which is its own
+        elif own:
             self.tmux.kill_pane(record.pane)
         self.forget(record.id)
         if closing is not None and self.stopping is not None:

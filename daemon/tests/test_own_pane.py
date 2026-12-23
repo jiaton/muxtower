@@ -1,6 +1,7 @@
 """Nothing is typed, and no key pressed, but in the session's own pane: there, its process alive, on the tmux server the
 session runs in. After another server started, its number may be another pane's before a tick has noticed."""
 
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +16,7 @@ from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
+from tests.test_stop_escalation import PANE_PID, FakeReaper, _escalating
 from tests.test_submit import Clock, after, box, given_up, launch
 from tests.test_suggestion import PLAIN
 
@@ -199,3 +201,36 @@ def test_no_key_follows_once_its_pane_goes_while_its_dialog_is_read(
     _forbid(tmux, monkeypatch)
     with pytest.raises(Conflict, match="its agent has ended"):
         app.state.approvals.approve(sid, "1")
+
+
+@pytest.mark.parametrize("escalate", [False, True])
+@pytest.mark.parametrize("gone", ["", "number taken"])
+@pytest.mark.parametrize("source", ["adopted", "launched"])
+def test_archiving_never_ends_what_runs_in_another_pane(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path,
+    caplog: pytest.LogCaptureFixture, source: str, gone: str, escalate: bool,
+) -> None:  # fmt: skip
+    reaper = FakeReaper({PANE_PID: "ignores"})
+    _escalating(app, reaper, escalate)
+    if source == "launched":
+        sid, pane = launch(client, auth, tmux, tmp_path)
+    else:
+        pane = tmux.add_pane(SOCKET, "mine", "claude")
+        app.state.monitor.tick()
+        [sid] = [s.id for s in app.state.sessions.list()]
+    pane.info = replace(pane.info, pid=PANE_PID)
+    ref = PaneRef(SOCKET, pane.info.pane_id)
+    if gone:
+        _lose(tmux, pane, gone)
+        tmux.panes[(SOCKET, ref.pane_id)].info = replace(tmux.panes[(SOCKET, ref.pane_id)].info, pid=PANE_PID)
+    there = tmux.panes[(SOCKET, ref.pane_id)]
+    with caplog.at_level(logging.INFO, "muxtower"):
+        assert client.post(f"/v1/sessions/{sid}/archive", headers=auth).status_code == 204
+    assert app.state.sessions.repo.get(sid) is None
+    if gone:
+        assert tmux.panes.get((SOCKET, ref.pane_id)) is there
+        assert reaper.sent == []
+        assert f"session {sid}: its pane is gone" in caplog.text
+    else:
+        assert (SOCKET, ref.pane_id) not in tmux.panes
+        assert bool(reaper.sent) is escalate
