@@ -839,6 +839,9 @@ class Place:
     unknown: tuple[str, list[str]] | None = None
 
 
+NEW_HINTS_LOGGED = 50  # a runtime: no log grows with what screens say
+
+
 def _shape(line: str) -> str:
     """A line of the screen as a log may say it: its plain words; what could be a name, a path or a secret is "…"."""
     words = [w if re.fullmatch(r"[^\w\s]+|[A-Za-z][a-z']{0,14}[,.:;?!]?", w) else "…" for w in line.split()]
@@ -993,6 +996,7 @@ class Runtime:
         self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
         self._footer_guard_logged = False
         self._unknown_logged: set[str] = set()
+        self._hints_logged: set[str] = set()
 
     @property
     def name(self) -> str:
@@ -1291,8 +1295,9 @@ class Runtime:
         asks = (self._words(said), "")
         return Place(shown[start:], False, None, True, said=said, asks=asks)
 
-    def _nothing_after(self, lines: list[str], last: int) -> bool:
-        """Below line `last` only blank lines, chrome, lines across the pane and one footer."""
+    def _nothing_after(self, lines: list[str], last: int, widest: int) -> bool:
+        """Below line `last` only blank lines, chrome, lines across the pane and one footer. `widest`: the widest
+        line of the dialog, which tells a footer that wraps from words right under one."""
         at, footers = last + 1, 0
         while at < len(lines):
             line = lines[at].strip()
@@ -1301,7 +1306,8 @@ class Runtime:
                 continue
             end = self.interaction.footer_ends(lines, at)
             # A footer whose first line alone is one, wrapped before a "·".
-            wrapped = bool(footers) and self.interaction.is_footer(lines[at - 1].strip() + " " + line)
+            joined = lines[at - 1].strip() + " " + line if footers and lines[at - 1].strip() else ""
+            wrapped = self.interaction.is_footer(joined) and self.interaction.wraps(lines, at - 1, widest)
             if end is None and wrapped:
                 end = at
             if end is None or (footers and not wrapped):
@@ -1326,9 +1332,13 @@ class Runtime:
     def _unknown_under(self, lines: list[str], menu: Menu) -> tuple[str, list[str]] | None:
         """`Place.unknown`: None when nothing is under a list but what its dialog draws there."""
         under = self.interaction.without_own(lines[menu.end + 1 :])
-        if self._nothing_after(under, -1):
+        widest = max(map(_cells, lines))
+        if self._nothing_after(under, -1, widest):
             return None
-        at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1))
+        if new := self.interaction.new_hints(under, widest):
+            self._log_new_hints(new)
+            return None
+        at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1, widest))
         return under[at].strip(), self._own_words(lines, menu)
 
     def _own_words(self, lines: list[str], menu: Menu) -> list[str]:
@@ -1341,6 +1351,15 @@ class Runtime:
             if _NUMBERED.match(text.strip()):
                 return lines[n + 1 :]
         return lines[at:]
+
+    def _log_new_hints(self, hints: list[str]) -> None:
+        """Each once: a new version of the agent draws it, and `hints` could name it."""
+        for hint in hints:
+            if hint in self._hints_logged or len(self._hints_logged) >= NEW_HINTS_LOGGED:
+                continue
+            self._hints_logged.add(hint)
+            keys, _, does = hint.partition(" to ")
+            logger.warning("runtime %s: a hint not known yet in a footer: %s to %s", self.name, keys, _shape(does))
 
     def _log_unknown(self, rule: str, pattern: ScreenPattern, unknown: tuple[str, list[str]]) -> None:
         """Once per rule: a line not known under a list that this rule would take for its dialog's own. A new version of

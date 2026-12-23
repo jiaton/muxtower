@@ -19,7 +19,8 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, model_validator
 
 from muxtower.matching import TIMED_OUT
-from muxtower.runtimes.kinds import MERGE_SET
+from muxtower.runtimes.cells import cells
+from muxtower.runtimes.kinds import ATOMIC, MERGE_SET
 from muxtower.runtimes.patterns import ScreenPattern
 
 logger = logging.getLogger("muxtower.runtimes")
@@ -44,6 +45,11 @@ class InteractionConfig(BaseModel):
     # list), each with the rest of its paragraph. A list with anything else under it but blank lines, `chrome` and a
     # footer is one the dialog only quotes.
     under_choices: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
+    # A hint not in `hints`, by its shape alone (keys, "to", words), and the hints that say whose footer it stands in:
+    # under a list, a footer with one of those may hold hints not known yet, which are logged. Never under an input box,
+    # where the status bar has hints of its own.
+    new_hint: Annotated[str | None, ATOMIC] = None
+    footer_signs: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -82,6 +88,8 @@ class Interaction:
         self.not_footer = _compiled(runtime, "not_footer", config.not_footer)
         self.chrome = _compiled(runtime, "chrome", config.chrome)
         self.under_choices = _compiled(runtime, "under_choices", config.under_choices)
+        self.new_hint = _compiled(runtime, "new_hint", [config.new_hint] if config.new_hint else [])
+        self.footer_signs = _compiled(runtime, "footer_signs", config.footer_signs)
 
     @property
     def declared(self) -> bool:
@@ -111,6 +119,33 @@ class Interaction:
         if any(not part for part in parts):
             return False
         return all(_any(self.hints, part, whole=True) and not _any(self.not_footer, part) for part in parts)
+
+    def wraps(self, lines: list[str], at: int, widest: int) -> bool:
+        """Whether the footer at line `at` goes on in the next: broken at a "·", or in a hint whose next word had no
+        room left in a pane at least `widest` wide. Words after a footer sign are not its own, however full its line."""
+        dot, line, below = HINT_SEPARATOR.strip(), lines[at].strip(), lines[at + 1].strip()
+        if line.endswith(dot) or below.startswith(dot):
+            return True
+        if _any(self.footer_signs, line.split(HINT_SEPARATOR)[-1].strip(), whole=True):
+            return False
+        return cells(lines[at].rstrip()) + 1 + cells(below.split()[0]) >= widest
+
+    def new_hints(self, under: list[str], widest: int) -> list[str]:
+        """The hints not known yet of the footer that is all there is under a list (`under`), but for blank lines and
+        chrome: one line, or two when wrapped (`wraps`). None there: no such footer, or it has none."""
+        rows = [i for i, line in enumerate(under) if line.strip() and not self.is_chrome(line)]
+        if not self.new_hint or len(rows) not in (1, 2):
+            return []
+        if len(rows) == 2 and (rows[1] != rows[0] + 1 or not self.wraps(under, rows[0], widest)):
+            return []
+        text = " ".join(under[i].strip() for i in rows)
+        parts = [part.strip() for part in text.split(HINT_SEPARATOR)] if len(text) <= MAX_FOOTER_CHARS else []
+        new = [part for part in parts if not _any(self.hints, part, whole=True)]
+        if any(_any(self.not_footer, part) for part in parts) or not all(
+            _any(self.new_hint, p, whole=True) for p in new
+        ):
+            return []
+        return new if any(_any(self.footer_signs, part, whole=True) for part in parts) else []
 
     def footer_ends(self, lines: list[str], at: int) -> int | None:
         """The last line of a footer starting at `at`: that line alone, or it and the next joined (a footer the

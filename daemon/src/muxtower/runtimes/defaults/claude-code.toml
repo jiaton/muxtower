@@ -499,6 +499,10 @@ hints = [
   # hints on two as well.
   '\S{1,12}(?:[ \t]+\S{1,12})?[ \t]+to[ \t]+report[ \t]+unwanted[ \t]+prompt',
 ]
+# A hint not named above: one or two keys, then "to" and what it does. Under a list, in a footer with one of the
+# `footer_signs`, it leaves the list its dialog's own, and is logged: a version that adds one breaks no approval.
+new_hint = '(?i)(?:(?:(?:ctrl|alt|opt|option|shift|cmd|meta|super)\+)*(?:[a-z0-9/?.]|f\d{1,2}|enter|return|esc|space|tab|backspace|delete|home|end|pgup|pgdn|up|down|left|right)|[⌃⌥⇧⌘]+\S?|[↑↓←→⏎⎋⇥](?:/[↑↓←→])*)(?:[ \t]+(?:(?:(?:ctrl|alt|opt|option|shift|cmd|meta|super)\+)*(?:[a-z0-9/?.]|f\d{1,2}|enter|return|esc|space|tab)|[⌃⌥⇧⌘]*\S))?[ \t]+to[ \t]+\w[\w \t/\x27-]{0,60}'
+footer_signs = ['(?i)tab[ \t]+to[ \t]+amend', '(?i)esc[ \t]+to[ \t]+cancel']
 # The status bar's hints, under its input box: never a footer, or the box would never be found.
 not_footer = [
   '(?i)\besc\s+to\s+inter', '(?i)\bshift\+tab\b', '(?i)\bctrl\+t\s+to\s+(?:hide|show)\b', '(?i)\bctrl\+o\s+to\s+toggle\b',

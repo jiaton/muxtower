@@ -4,6 +4,7 @@ a permission's words, or asks "Do you want to …?" itself."""
 import asyncio
 import hashlib
 import textwrap
+from collections.abc import Callable
 
 import pytest
 from fastapi import FastAPI
@@ -16,7 +17,7 @@ from muxtower.sessions.models import UpdateSession
 from tests import dialog_captures as captures
 from tests import screens
 from tests.fakes import FakePane, FakeTmux, drawn_width
-from tests.screen_proof import variants
+from tests.screen_proof import redrawn, variants
 
 CLAUDE = load_runtimes(None)["claude-code"]
 PERMISSION = "Do you want to proceed?\n1. Yes\n2. No"
@@ -156,12 +157,13 @@ LONG = (
 
 
 def long_command(width: int) -> str:
-    rows = textwrap.wrap(LONG, width - 6) + ["git worktree remove --force /tmp/made-up/tree && rm -f $S/[con].json"]
+    remove = "git worktree remove --force /tmp/made-up/tree && rm -f $S/[con].json"
+    rows = textwrap.wrap(LONG, width - 6) + textwrap.wrap(remove, width - 6)
     return (
         f"● Tidying up.\n\n{'─' * width}\n Bash command\n\n"
         + "".join(f"   {row}\n" for row in rows)
         + "   Remove the made-up tree\n\n Do you want to proceed?\n ❯ 1. Yes\n"
-        "   2. Yes, and don't ask again for: git worktree *\n   3. No\n\n tab to amend · esc to cancel\n"
+        "   2. Yes, and don't ask for: git worktree *\n   3. No\n\n tab to amend · esc to cancel\n"
     )
 
 
@@ -207,6 +209,105 @@ def test_a_permission_quoted_with_that_hint_above_the_box_gives_no_choices(
     found = CLAUDE.classify(screen, width=len(rule))
     assert found.options == [] and found.state == AgentState.IDLE
     assert pressed(app, tmux, screen, [])[0].sent == []
+
+
+FOOTER = " tab to amend · esc to cancel"
+NEW_HINTS = {
+    "one key": " tab to amend · f2 to see more · esc to cancel",
+    "two keys": " tab to amend · ctrl+x q to do a new thing · esc to cancel",
+    "ctrl and shift": " tab to amend · ctrl+shift+k to undo that · esc to cancel",
+    "a symbol": " tab to amend · ⌥ m to try it · esc to cancel",
+    "two of them": " tab to amend · ctrl+x q to do a new thing · f2 to see more · esc to cancel",
+    "first": " ctrl+x q to do a new thing · tab to amend · esc to cancel",
+    "last": " esc to cancel · tab to amend · ctrl+x q to do a new thing",
+    "no esc": " tab to amend · ctrl+x q to do a new thing",
+}
+
+
+@pytest.mark.parametrize("foot", NEW_HINTS)
+@pytest.mark.parametrize("name", ["BASH", "BASH_TALL", "WRITE", "EDIT"])
+def test_a_permission_keeps_its_choices_over_a_hint_not_known_yet(
+    app: FastAPI, tmux: FakeTmux, name: str, foot: str
+) -> None:
+    plain = vars(captures)[name]
+    screen, width = plain.replace(FOOTER, NEW_HINTS[foot]), drawn_width(plain)
+    found, was = CLAUDE.classify(screen, width=width), CLAUDE.classify(plain, width=width)
+    assert screen != plain and (found.rule, found.options) == (was.rule, was.options) and len(found.options) >= 3
+    pane, state = pressed(app, tmux, screen, [])
+    assert state == AgentState.NEEDS_PERMISSION and pane.sent == [("key", "Enter")]
+
+
+NO_FOOTER = {
+    "words among them": " tab to amend · then go to bed · esc to cancel",
+    "words that begin with a letter": " tab to amend · a word to the wise · esc to cancel",
+    "words, no key": " tab to amend · ctrl+x q to do a new thing · esc to cancel · and so on",
+    "none of its own": " ctrl+x q to do a new thing · f2 to see more",
+    "the status bar's": " tab to amend · ctrl+x q to do a new thing · esc to interrupt",
+    "a line above it": f" Say yes to it.\n{NEW_HINTS['two keys']}",
+    "a line under it": f"{NEW_HINTS['two keys']}\n Say yes",
+    "a line under it, apart": f"{NEW_HINTS['two keys']}\n\n Say yes",
+    "a line under the known one": f"{FOOTER}\n Say yes",
+    "a line under the known one, apart": f"{FOOTER}\n\n Say yes",
+}
+
+
+@pytest.mark.parametrize("foot", NO_FOOTER)
+def test_no_choices_over_what_is_no_footer(app: FastAPI, tmux: FakeTmux, foot: str) -> None:
+    screen = captures.BASH.replace(FOOTER, NO_FOOTER[foot])
+    fresh = load_runtimes(None)["claude-code"]  # it logs a line once
+    assert screen != captures.BASH and fresh.classify(screen, width=drawn_width(captures.BASH)).options == []
+    assert pressed(app, tmux, screen, [])[0].sent == []
+
+
+@pytest.mark.parametrize("foot", [FOOTER, NEW_HINTS["two keys"]])
+def test_words_under_a_footer_that_fills_its_line_are_not_its_own(foot: str) -> None:
+    fresh = load_runtimes(None)["claude-code"]
+    for width in range(len(foot), len(foot) + 6):
+        screen = redrawn(captures.BASH.replace(FOOTER, foot), width)
+        assert len(fresh.classify(screen, width=width).options) == 4
+        assert fresh.classify(screen.rstrip() + "\n Say yes\n", width=width).options == []
+
+
+@pytest.mark.parametrize("wrapped", [" tab to amend\n · esc to cancel", " tab to amend ·\n esc to cancel"])
+def test_a_footer_goes_on_after_a_dot_whatever_room_there_was(wrapped: str) -> None:
+    for foot in (wrapped, wrapped.replace("esc", "f2 to see more · esc")):
+        screen = captures.BASH.replace(FOOTER, foot)
+        assert len(CLAUDE.classify(screen, width=drawn_width(screen)).options) == 4
+
+
+@pytest.mark.parametrize("foot", NEW_HINTS)
+@pytest.mark.parametrize("indent", ["", "  "])
+def test_a_permission_quoted_with_a_new_hint_above_the_box_is_idle(
+    app: FastAPI, tmux: FakeTmux, indent: str, foot: str
+) -> None:
+    whole = captures.BASH.replace(FOOTER, NEW_HINTS[foot])
+    quoted = "".join(f"{indent}{line}".rstrip() + "\n" for line in whole[whole.index("─" * 99) :].splitlines())
+    rule = "─" * drawn_width(captures.BASH)
+    for said in ("\n● Say yes to that one.\n", ""):
+        screen = f"● It asks like this:\n\n{quoted}{said}\n{rule}\n❯ \n{rule}\n  ctrl+x x to close\n"
+        found = CLAUDE.classify(screen, width=len(rule))
+        assert (found.state, found.options) == (AgentState.IDLE, [])
+    assert pressed(app, tmux, screen, [])[0].sent == []
+
+
+@pytest.mark.parametrize("quoting", [plan, question])
+@pytest.mark.parametrize("foot", NEW_HINTS)
+def test_a_dialog_that_quotes_a_permission_with_a_new_hint_is_still_the_owners(
+    app: FastAPI, tmux: FakeTmux, quoting: Callable[..., str], foot: str
+) -> None:
+    screen = quoting(CURSOR.replace("Esc to cancel · Tab to amend", NEW_HINTS[foot].strip()))
+    pane, state = pressed(app, tmux, screen, [])
+    assert pane.sent == [] and state != AgentState.NEEDS_PERMISSION
+
+
+def test_a_new_hint_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    fresh = load_runtimes(None)["claude-code"]
+    foot = " tab to amend · ctrl+x q to do a new thing · f2 to open Report7 · esc to cancel"
+    screen = captures.BASH.replace(FOOTER, foot)
+    for _ in range(2):
+        assert len(fresh.classify(screen, width=drawn_width(screen)).options) == 4
+    said = [r.getMessage() for r in caplog.records if "hint" in r.getMessage()]
+    assert [s.partition("footer: ")[2] for s in said] == ["ctrl+x q to do a new thing", "f2 to open …"]
 
 
 @pytest.mark.parametrize("name", QUOTING)
