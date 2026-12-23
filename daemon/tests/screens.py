@@ -1459,7 +1459,7 @@ ASK_LIKE_PERMISSION_NARROW = f"""\
 ASK_LIKE_PERMISSION_WIDE = ASK_LIKE_PERMISSION_NARROW.replace("─" * 45, "─" * 100).replace(
     "  enter to select", "  ↑/↓ to navigate · enter to select"
 )
-# A plan to review, as Claude Code 2.1.357 draws it at 100 columns (plan and file name made up).
+# A plan to review, built from a capture of Claude Code 2.1.357 at 100 columns (plan and file name made up).
 PLAN_READY_WIDE = f"""\
 {"▔" * 100}
    Ready to code?
