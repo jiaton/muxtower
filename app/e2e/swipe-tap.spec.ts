@@ -38,14 +38,14 @@ test('a flick right on a row opens the sidebar, and the first tap there, at once
   const sidebar = page.locator('[role="dialog"][aria-label="Navigation"]')
   const left = () => sidebar.evaluate((el) => Math.round(el.getBoundingClientRect().left))
   const from = { x: 80, y: row.y + row.height / 2 }
-  await flick(cdp, from, 100)
+  await flick(cdp, from, 200)
   await expect.poll(left).toBe(0)
   const settings = (await page.getByRole('link', { name: 'Settings' }).boundingBox())!
   await page.keyboard.press('Escape')
   await expect(sidebar).toHaveAttribute('inert', '')
   await expect.poll(left).toBeLessThan(-200)
 
-  await flick(cdp, from, 100)
+  await flick(cdp, from, 200)
   await expect.poll(left, { intervals: [20] }).toBe(0)
   await tap(cdp, { x: settings.x + settings.width / 2, y: settings.y + settings.height / 2 })
   await expect(page).toHaveURL(/#\/settings/)
