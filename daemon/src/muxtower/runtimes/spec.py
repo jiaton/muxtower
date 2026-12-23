@@ -465,11 +465,9 @@ class ServerConfig(BaseModel):
 class StopConfig(BaseModel):
     """What follows when muxtower closes a session's pane (`sessions/stopping.py`). An agent that ignores tmux's
     hangup gets SIGTERM `grace_seconds` later, and SIGKILL `grace_seconds` after that: the one process it was noted to
-    run as (`sessions/left_running.py`), or, with `escalate`, the processes the pane ran that still run; by pid,
-    each checked to be the same process.
-
-    `escalate` ends everything the pane started, to 8 generations (`infra/reaper.py`): the agent, its tools, and any
-    server or watcher the agent spawned that outlived the pane. A runtime TOML that turns it on says so."""
+    run as (`sessions/left_running.py`), or, with `escalate`, each of the pane's processes (to 8 generations) that runs
+    as its `binary`, with those between it and the pane (a wrapper); by pid, each checked to be the same process. What
+    the agent started (its tools, a server) gets the hangup only."""
 
     grace_seconds: float = Field(default=5.0, ge=1, le=60)
     escalate: StrictBool = False
@@ -633,7 +631,7 @@ class RuntimeConfig(BaseModel):
     # Fallback text typed before submitting an image-only message (when the agent's TUI detaches pasted image
     # paths into a separate attachment bar, leaving the prompt box empty so Enter would be ignored).
     image_only_text: Annotated[str | None, SHIPPED] = None
-    # Closing its pane: the hangup only (None, or `escalate = false`), or then SIGTERM and SIGKILL (`StopConfig`).
+    # What follows the hangup when its pane closes (`StopConfig`); None: its defaults.
     stop: Annotated[StopConfig | None, SHIPPED, MERGE_TABLE] = None
     # How to tell that a typed message was sent, and send it again with one more Enter when it was not
     # (`SubmitConfig`). None: nothing is checked (as before 0.1.273).

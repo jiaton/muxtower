@@ -10,14 +10,15 @@ agent. In an adopted pane where none does, nothing is noted: its shell is not th
 (a server meant to outlive it).
 
 Archiving stops that process: at once where the terminal had closed before (the owner's to ask), else (the archive
-closes the pane itself) once the hangup had its grace. It can take that long to go, so it is kept (`ending_agents`)
-until it is gone: nothing starts its conversation again before (`SessionService.one_agent`), and a start refused for
-it, or a daemon restarted meanwhile, tries the stop again if it is not under way."""
+closes the pane itself) once the hangup had its grace, then with what runs it there when its runtime escalates
+(`stopping.py`). It can take that long to go, so it is kept (`ending_agents`) until it is gone: nothing starts its
+conversation again before (`SessionService.one_agent`), and a start refused for it, or a daemon restarted meanwhile,
+tries the stop again if it is not under way."""
 
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionRepository, SessionSource
@@ -46,6 +47,20 @@ class AgentProcess:
             return cls(int(kept["pid"]), str(kept["mark"]))
         except (ValueError, TypeError, KeyError):
             return None
+
+
+def dump_all(processes: Sequence[AgentProcess]) -> str:
+    """As `EndingAgent.process` keeps them."""
+    return json.dumps([{"pid": p.pid, "mark": p.mark} for p in processes])
+
+
+def load_all(raw: str) -> list[AgentProcess]:
+    """None of what cannot be read. A single one, not in a list, is as an earlier version kept it."""
+    try:
+        kept = json.loads(raw)
+        return [AgentProcess(int(p["pid"]), str(p["mark"])) for p in (kept if isinstance(kept, list) else [kept])]
+    except (ValueError, TypeError, KeyError):
+        return []
 
 
 @dataclass
@@ -84,18 +99,19 @@ class LeftRunning:
     def runs(self, record: SessionRecord) -> AgentProcess | None:
         """Blocking. The agent's process while it still runs, the same one; None once it ended, or when it was never
         seen or cannot be told."""
-        return self.running(record.agent_process)
+        process = AgentProcess.load(record.agent_process)
+        return process if process and self._same(process) else None
 
-    def running(self, kept: str | None) -> AgentProcess | None:
-        process = AgentProcess.load(kept)
-        return process if process and self.reaper.mark(process.pid) == process.mark else None
+    def _same(self, process: AgentProcess) -> bool:
+        return self.reaper.mark(process.pid) == process.mark
 
-    def endings(self) -> list[tuple[EndingAgent, AgentProcess]]:
-        """Blocking. The agents being stopped (`SessionService.end_left`) that still run; those gone are dropped."""
+    def endings(self) -> list[tuple[EndingAgent, list[AgentProcess]]]:
+        """Blocking. The agents being stopped (`SessionService._keep_ending`), each with those of its processes that
+        still run; one with none left is dropped."""
         found = []
         for ending in self.repo.endings():
-            if process := self.running(ending.process):
-                found.append((ending, process))
+            if left := [p for p in load_all(ending.process) if self._same(p)]:
+                found.append((ending, left))
             else:
                 self.repo.drop_ending(ending.session_id, ending.process)
         return found

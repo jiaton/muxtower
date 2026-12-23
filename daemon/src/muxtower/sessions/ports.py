@@ -66,12 +66,12 @@ class SessionRecord:
 
 @dataclass(frozen=True)
 class EndingAgent:
-    """An agent to be gone after its session was archived (`left_running.py`), kept until its process is gone."""
+    """An agent to be gone after its session was archived (`left_running.py`), kept until its processes are gone."""
 
     session_id: str
     agent_id: str | None  # its conversation
     runtime: str
-    process: str  # as `SessionRecord.agent_process`
+    process: str  # those it runs as (`left_running.dump_all`)
     grace_seconds: float
 
 

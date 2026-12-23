@@ -432,16 +432,18 @@ def test_a_launch_files_secrets_reach_the_agent_and_no_command_line(tmp_path: Pa
 
 
 @pytest.mark.skipif(not Path("/proc").is_dir(), reason="the reaper is checked where /proc tells it")
-def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(tmp_path: Path) -> None:
+def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import signal
     import sys
 
-    from muxtower.infra.procfs import alive, started_at
+    from muxtower.infra.procfs import alive, process_mark, started_at
     from muxtower.infra.reaper import ProcfsReaper
     from muxtower.infra.tmux import TmuxCli
-    from muxtower.runtimes.spec import StopConfig
     from muxtower.sessions.stopping import StopEscalation
 
+    monkeypatch.setattr("muxtower.infra.reaper.process_mark", process_mark)  # its own child: conftest reads none
     socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
     tmux = TmuxCli()
     ready = tmp_path / "ready"
@@ -459,13 +461,12 @@ def test_a_child_that_ignores_the_hangup_and_sigterm_is_ended_by_escalation(tmp_
         pid = next(p.pid for p in tmux.list_panes(socket) if p.pane_id == pane.pane_id)
         started = started_at(pid)
         stopping = StopEscalation(ProcfsReaper(), run=lambda work: work())  # waits out both graces here
-        grace = StopConfig(grace_seconds=1, escalate=True)
-        closing = stopping.before_close("0a1b2c3d4e5f", "shell", grace, pid, Path(sys.executable).name)
-        assert closing is not None and closing.family[0].pid == pid
+        agent = stopping.agent_in("0a1b2c3d4e5f", "shell", pid, Path(sys.executable).name)
+        assert [p.pid for p in agent] == [pid]
         tmux.kill_session(socket, "mxt-0a1b2c3d")
         time.sleep(0.2)
         assert alive(pid), "it ignored the hangup"
-        stopping.after_close(closing)
+        stopping.end("0a1b2c3d4e5f", "shell", 1, agent, lambda: None, hung_up=False)
         deadline = time.monotonic() + 3
         while alive(pid) and started_at(pid) == started:
             assert time.monotonic() < deadline, "still running after SIGKILL"

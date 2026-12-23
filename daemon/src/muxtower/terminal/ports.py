@@ -61,12 +61,6 @@ class ProcessReaper(Protocol):
         whose start cannot be read is left out, since it could not be told from a later process given its pid."""
         ...
 
-    def running(self, proc: Proc) -> bool:
-        """It still runs, and it is the same process: same pid, same start time."""
-        ...
-
-    def signal(self, pid: int, signal: int) -> None: ...
-
     def mark(self, pid: int) -> str | None:
         """What tells this running process from a later one given its pid, also after a daemon restart; None when it
         does not run (`procfs.process_mark`)."""

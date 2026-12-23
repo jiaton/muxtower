@@ -4,19 +4,24 @@ pid, each checked to be the same process; one without it has only its agent ende
 import dataclasses
 import logging
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from muxtower.errors import Conflict
 from muxtower.runtimes.spec import StopConfig, load_runtimes
+from muxtower.sessions.left_running import LeftRunning
 from muxtower.sessions.models import CreateSession
-from muxtower.sessions.stopping import StopEscalation
+from muxtower.sessions.stopping import KILLED_SECONDS, StopEscalation
 from muxtower.terminal.ports import Proc
 from tests.fakes import FakeTmux
 
 PANE_PID, CHILD_PID = 4242, 4243
+CONVERSATION = "11111111-2222-4333-8444-555555555555"
 
 
 class FakeReaper:
@@ -39,17 +44,22 @@ class FakeReaper:
     def family(self, pid: int) -> list[Proc]:
         return [Proc(p, started, self.parents[p], self.names[p]) for p, (started, _) in self.table.items()]
 
-    def running(self, proc: Proc) -> bool:
-        return proc.pid in self.table and self.table[proc.pid][0] == proc.started
+    def mark(self, pid: int) -> str | None:
+        return str(self.table[pid][0]) if pid in self.table else None
 
-    def signal(self, pid: int, sig: int) -> None:
+    def signal_same(self, pid: int, mark: str, sig: int) -> bool:
+        if self.mark(pid) != mark:
+            return False
         self.on_signal()
         self.sent.append((pid, sig))
         kind = self.table[pid][1]
         if sig == signal.SIGKILL or kind == "term":
             del self.table[pid]
+        return True
 
     def sleep(self, seconds: float) -> None:
+        if seconds == KILLED_SECONDS:
+            return
         assert seconds == 2
         self.sleeps += 1
         if self.sleeps == 1:  # the grace after the hangup
@@ -64,6 +74,7 @@ def _escalating(app: FastAPI, reaper: FakeReaper, escalate: bool = True) -> None
     runtime = app.state.sessions.runtimes["claude-code"]
     runtime.config = runtime.config.model_copy(update={"stop": StopConfig(grace_seconds=2, escalate=escalate)})
     app.state.sessions.stopping = StopEscalation(reaper, sleep=reaper.sleep, run=lambda work: work())
+    app.state.sessions.left = LeftRunning(app.state.sessions.repo, reaper)
 
 
 def _start(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> str:
@@ -85,10 +96,10 @@ def test_an_agent_that_ignores_sigterm_gets_sigkill_and_a_log_line(
     assert reaper.sent == [
         (PANE_PID, signal.SIGTERM), (CHILD_PID, signal.SIGTERM), (PANE_PID, signal.SIGKILL),
     ]  # fmt: skip
-    told = [r.getMessage() for r in caplog.records if "ignored the hangup" in r.getMessage()]
+    told = [r.getMessage() for r in caplog.records if "sent SIGTERM" in r.getMessage()]
     assert told == [
-        f"session {sid}: claude-code pid {PANE_PID} ignored the hangup; SIGTERM, then SIGKILL",
-        f"session {sid}: claude-code pid {CHILD_PID} ignored the hangup; SIGTERM",
+        f"session {sid}: archived, its agent ignored the hangup: claude-code pid {PANE_PID} sent SIGTERM, then SIGKILL",
+        f"session {sid}: archived, its agent ignored the hangup: claude-code pid {CHILD_PID} sent SIGTERM",
     ]
 
 
@@ -112,15 +123,14 @@ def test_a_pid_given_to_another_process_is_left_alone(
     assert reaper.sent == []
 
 
-def test_without_escalate_what_else_the_pane_ran_is_neither_read_nor_signalled(
+def test_without_escalate_only_the_agent_itself_is_signalled(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app = make_app()
-    reaper = FakeReaper({PANE_PID: "ignores"})
-    reaper.family = lambda pid: pytest.fail("read with escalation off")  # type: ignore[method-assign]
+    reaper = FakeReaper({PANE_PID: "ignores", CHILD_PID: "ignores"}, names={PANE_PID: ("node",)})  # a wrapper
     _escalating(app, reaper, escalate=False)
     app.state.sessions.terminate(_start(app, tmux, tmp_path))
-    assert reaper.sent == [] and reaper.sleeps == 0
+    assert reaper.sent == [(CHILD_PID, signal.SIGTERM), (CHILD_PID, signal.SIGKILL)]
 
 
 def test_the_archive_record_is_written_before_the_pane_closes_or_any_signal(
@@ -209,7 +219,7 @@ def test_only_the_agent_is_ended_never_what_it_started_to_outlive_it(
     assert signalled == {PANE_PID, agent} and server in reaper.table
 
 
-def test_a_pane_where_nothing_runs_as_its_binary_gets_the_hangup_only(
+def test_where_nothing_runs_as_its_binary_only_what_muxtower_started_in_the_pane_is_ended(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     app = make_app()
@@ -218,9 +228,9 @@ def test_a_pane_where_nothing_runs_as_its_binary_gets_the_hangup_only(
     sid = _start(app, tmux, tmp_path)
     with caplog.at_level(logging.INFO, logger="muxtower.sessions"):
         app.state.sessions.terminate(sid)
-    assert reaper.sent == [] and reaper.sleeps == 0
+    assert reaper.sent == [(PANE_PID, signal.SIGTERM), (PANE_PID, signal.SIGKILL)]
     said = [r.getMessage() for r in caplog.records if "no process runs as" in r.getMessage()]
-    assert said == [f"session {sid}: no process runs as claude (2 in its pane); hangup only"]  # no argv
+    assert said == [f"session {sid}: no process runs as claude (2 in its pane)"]  # no argv
 
 
 def test_the_agent_is_found_by_its_executable_or_its_argv0() -> None:
@@ -234,3 +244,62 @@ def test_the_agent_is_found_by_its_executable_or_its_argv0() -> None:
     ]
     assert [p.pid for p in agent_of(family, "/usr/local/bin/opencode")] == [1, 2, 3]
     assert agent_of(family, "claude") == []
+
+
+@pytest.mark.parametrize("meanwhile", ["still run", "agent gone", "ended", "pids given away"])
+def test_a_daemon_restarted_within_the_grace_finishes_the_stop(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, meanwhile: str
+) -> None:
+    """Every process it recorded, the wrapper too; its conversation is held back until all are gone."""
+    app = make_app()
+    server = CHILD_PID + 1
+    reaper = FakeReaper(
+        {PANE_PID: "ignores", CHILD_PID: "ignores", server: "ignores"},
+        names={PANE_PID: ("node",), server: ("server",)},
+        parents={server: CHILD_PID},
+    )
+    _escalating(app, reaper)
+    asked: list[Callable[[], None]] = []
+    app.state.sessions.stopping = StopEscalation(reaper, sleep=reaper.sleep, run=asked.append)
+    sid = _start(app, tmux, tmp_path)
+    record = app.state.sessions.repo.get(sid)
+    record.agent_id = CONVERSATION
+    app.state.sessions.repo.upsert(record)
+    app.state.archiver.archive(sid)
+    assert len(asked) == 1 and reaper.sent == []  # and the daemon stops here, within the grace
+    if meanwhile == "agent gone":
+        del reaper.table[CHILD_PID]
+    elif meanwhile == "ended":
+        del reaper.table[PANE_PID], reaper.table[CHILD_PID]
+    elif meanwhile == "pids given away":
+        for pid in (PANE_PID, CHILD_PID):
+            reaper.table[pid] = (9.0, "ignores")
+
+    again = make_app()
+    _escalating(again, reaper)
+    left = {"still run": [PANE_PID, CHILD_PID], "agent gone": [PANE_PID]}.get(meanwhile, [])
+    if left:
+        with _never_run(again, reaper), pytest.raises(Conflict, match="still being stopped"):
+            again.state.sessions.one_agent("claude-code", None, {CONVERSATION})
+    with TestClient(again):  # the daemon starts
+        pass
+    assert reaper.sent == [(p, signal.SIGTERM) for p in left] + [(p, signal.SIGKILL) for p in left]
+    assert server in reaper.table and again.state.sessions.repo.endings() == ()
+    again.state.sessions.one_agent("claude-code", None, {CONVERSATION})  # free again
+
+
+@contextmanager
+def _never_run(app: FastAPI, reaper: FakeReaper) -> Iterator[None]:
+    """A refused start asks for the stop again: here it never gets to run, so only the restart can finish it."""
+    kept = app.state.sessions.stopping
+    app.state.sessions.stopping = StopEscalation(reaper, sleep=reaper.sleep, run=lambda _: None)
+    yield
+    app.state.sessions.stopping = kept
+
+
+def test_one_kept_by_an_earlier_version_is_still_read() -> None:
+    from muxtower.sessions.left_running import AgentProcess, dump_all, load_all
+
+    one = AgentProcess(5001, "boot:12")
+    assert load_all(one.dump()) == [one] and load_all(dump_all([one, one])) == [one, one]
+    assert load_all("not json") == load_all("null") == load_all('[{"pid": 1}]') == []

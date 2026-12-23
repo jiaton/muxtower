@@ -432,7 +432,7 @@ def create_app(
     linker = sessions.linker = Linker(
         sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake, news=bus.publish
     )
-    sessions.stopping = StopEscalation(ProcfsReaper())  # does nothing for a runtime without `[stop] escalate`
+    sessions.stopping = StopEscalation(ProcfsReaper())
     sessions.left = LeftRunning(sessions.repo, ProcfsReaper())
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
     sessions.launch_prefs = LaunchPrefsStore(db)

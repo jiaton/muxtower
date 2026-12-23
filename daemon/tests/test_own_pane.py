@@ -2,6 +2,7 @@
 session runs in. After another server started, its number may be another pane's before a tick has noticed."""
 
 import logging
+import signal
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -287,4 +288,4 @@ def test_archiving_never_ends_what_runs_in_another_pane(
         assert f"session {sid}: its pane is gone" in caplog.text
     else:
         assert (SOCKET, ref.pane_id) not in tmux.panes
-        assert bool(reaper.sent) is escalate
+        assert reaper.sent == [(PANE_PID, signal.SIGTERM), (PANE_PID, signal.SIGKILL)]  # its own agent, either way

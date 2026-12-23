@@ -51,12 +51,6 @@ class Table:
         found = [Proc(p, 1.0, parent, names) for p, (_, names, parent) in self.procs.items()]
         return [p for p in found if p.pid >= pid]
 
-    def running(self, proc: Proc) -> bool:
-        return proc.pid in self.procs
-
-    def signal(self, pid: int, signal: int) -> None:
-        raise AssertionError("only a process checked to be the same one is signalled")
-
     def mark(self, pid: int) -> str | None:
         self.reads.append(pid)
         return self.procs[pid][0] if pid in self.procs else None
