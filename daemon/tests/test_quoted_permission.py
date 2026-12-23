@@ -326,6 +326,23 @@ def test_a_new_line_under_a_permission_s_choices_is_logged_once(caplog: pytest.L
     assert "tool-permission-generic" in said and "Saved in … now" in said and "home" not in said
 
 
+@pytest.mark.parametrize("name", ["BASH", "BASH_PHONE", "WRITE", "EDIT", "MCP", "PLAN"])
+@pytest.mark.parametrize(
+    "under", ["\n a hint not seen before", "\n\n a hint not seen before", "\n a hint not seen before\n and one more"]
+)
+def test_a_line_under_a_footer_that_takes_the_choices_away_is_logged(
+    caplog: pytest.LogCaptureFixture, name: str, under: str
+) -> None:
+    """Right under it, apart from it or with more under itself: never silent."""
+    fresh = load_runtimes(None)["claude-code"]
+    screen = vars(captures)[name].rstrip()
+    assert fresh.classify(screen).options and not caplog.records
+    offered = fresh.classify(f"{screen}{under}\n").options
+    said = [r.getMessage() for r in caplog.records if "under them: a hint not seen before" in r.getMessage()]
+    assert len(said) == (0 if offered else 1)
+    assert name == "PLAN" or not offered
+
+
 def test_a_dialog_quoting_the_teach_dialog_is_not_that_one() -> None:
     quoted = "".join(f"   {line}\n" for line in screens.DIALOG_TEACH_AUTO_MODE.splitlines())
     ends = " Go on?\n\n ❯ 1. Yes\n   2. No\n\n Enter to confirm · Esc to cancel\n"

@@ -833,8 +833,9 @@ class Place:
     said: list[str] = field(default_factory=list)
     asks: tuple[str, str] | None = None  # `Classification.asks`
     own: list[str] = field(default_factory=list)  # `RuleConfig.own_words`; empty: it shows no whole list of its own
-    # The first line that took a list away (`Runtime._whole`), and what would have been `own` with it.
-    unknown: tuple[str, list[str]] | None = None
+    # The first line that took a list away (`Runtime._whole`), and what would have been `own` with it: whole, up to that
+    # line, and above it (a rule may want its dialog's footer last).
+    unknown: tuple[str, list[list[str]]] | None = None
 
 
 NEW_HINTS_LOGGED = 50  # a runtime: no log grows with what screens say
@@ -1330,7 +1331,7 @@ class Runtime:
         shown = left_of_preview(lines)
         menu = self._own_menu(shown)
         asks = (self._words(lines), "") if menu is None else self._asks(shown, 0, menu)
-        unknown: tuple[str, list[str]] | None = None
+        unknown: tuple[str, list[list[str]]] | None = None
         if menu is not None:
             unknown = self._unknown_under(shown, menu)
             if unknown is not None:
@@ -1339,7 +1340,7 @@ class Runtime:
         own = [] if menu is None or cut else self._own_words(shown, menu)
         return Place(lines, True, None if cut else menu, cut, item, lines, asks, own, unknown)
 
-    def _unknown_under(self, lines: list[str], menu: Menu) -> tuple[str, list[str]] | None:
+    def _unknown_under(self, lines: list[str], menu: Menu) -> tuple[str, list[list[str]]] | None:
         """`Place.unknown`: None when nothing is under a list but what its dialog draws there."""
         under = self.interaction.without_own(lines[menu.end + 1 :])
         widest = max(map(_cells, lines))
@@ -1349,7 +1350,8 @@ class Runtime:
             self._log_new_hints(new)
             return None
         at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1, widest))
-        return under[at].strip(), self._own_words(lines, menu)
+        end = lines.index(under[at], menu.end + 1)
+        return under[at].strip(), [self._own_words(shown, menu) for shown in (lines, lines[: end + 1], lines[:end])]
 
     def _own_words(self, lines: list[str], menu: Menu) -> list[str]:
         """From the question right above a list to the end; a list quoted right above that question is no part of it."""
@@ -1371,11 +1373,11 @@ class Runtime:
             keys, _, does = hint.partition(" to ")
             logger.warning("runtime %s: a hint not known yet in a footer: %s to %s", self.name, keys, _shape(does))
 
-    def _log_unknown(self, rule: str, pattern: ScreenPattern, unknown: tuple[str, list[str]]) -> None:
+    def _log_unknown(self, rule: str, pattern: ScreenPattern, unknown: tuple[str, list[list[str]]]) -> None:
         """Once per rule: a line not known under a list that this rule would take for its dialog's own. A new version of
         the agent may draw it, and the choices are not offered until `under_choices` names it."""
         line, own = unknown
-        if rule in self._unknown_logged or not pattern.search("\n".join(own)):
+        if rule in self._unknown_logged or not any(pattern.search("\n".join(words)) for words in own):
             return
         self._unknown_logged.add(rule)
         logger.warning("runtime %s: rule %s: no choices, for a line under them: %s", self.name, rule, _shape(line))
