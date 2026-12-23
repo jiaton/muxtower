@@ -333,16 +333,22 @@ class SessionService:
 
     def one_agent(self, runtime: str, session_id: str | None, conversations: set[str | None]) -> None:
         """Blocking. Conflict while an agent without its terminal still runs in this session or one of these
-        conversations (two would write to it): one kept, or one archived and being stopped. In this order: `_end_left`
-        keeps the second before it forgets the first."""
+        conversations (two would write to it): one kept, or one archived and being stopped (whose stop is tried
+        again, for the owner's next try). In this order: `_end_left` keeps the second before it forgets the first."""
         asked = conversations - {None}
         for record in self.repo.list():
             same = record.id == session_id or (record.runtime == runtime and self._conversation_of(record) in asked)
             if same and self.outlived(record) is not None:
                 raise Conflict(f"this conversation is open in {record.name}: {STILL_RUNS}. Archive that one first")
-        for ending, _ in self.left.endings() if self.left else ():
-            if ending.session_id == session_id or (ending.runtime == runtime and ending.agent_id in asked):
-                raise Conflict(STILL_STOPPING)
+        stopping = [
+            (ending, left)
+            for ending, left in (self.left.endings() if self.left else ())
+            if ending.session_id == session_id or (ending.runtime == runtime and ending.agent_id in asked)
+        ]
+        for ending, left in stopping:
+            self._end(ending, left)  # its stop may have failed: once more, unless it is under way
+        if stopping:
+            raise Conflict(STILL_STOPPING)
 
     def _conversation_of(self, record: SessionRecord) -> str | None:
         return record.agent_id or agent_id_of(self.transcript_of(record.id), self.transcript_key(record.runtime))

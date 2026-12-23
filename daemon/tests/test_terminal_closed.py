@@ -418,6 +418,71 @@ def test_one_that_even_sigkill_does_not_end_yet_is_still_refused(
     assert app.state.recovery.resume(sid).id == sid
 
 
+def _start_again(app: FastAPI, sid: str, folder: Path, way: str) -> None:
+    if way == "resume":
+        app.state.recovery.resume(sid)
+    else:
+        app.state.sessions.create(CreateSession(runtime="claude", cwd=str(folder), resume=CONVERSATION))
+
+
+@pytest.mark.parametrize("way", ["resume", "create"])
+@pytest.mark.parametrize("failed", ["SIGTERM", "SIGKILL", "no thread"])
+def test_a_refused_start_tries_a_stop_that_failed_again(
+    transcript: Path, app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    failed: str, way: str,
+) -> None:  # fmt: skip
+    sid, pane = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+    _close(tmux, pane, "missing")
+    app.state.monitor.tick()
+    table.stubborn = {AGENT}
+    with monkeypatch.context() as patched:
+        send = table.signal_same
+
+        def refused(pid: int, mark: str, sig: int) -> bool:
+            if signal.Signals(sig).name == failed:
+                raise PermissionError("not now")
+            return send(pid, mark, sig)
+
+        def no_thread(_: object) -> None:
+            raise RuntimeError("can't start new thread")
+
+        patched.setattr(table, "signal_same", refused)
+        if failed == "no thread":
+            patched.setattr(app.state.sessions.stopping, "run", no_thread)
+        app.state.archiver.archive(sid)
+    assert AGENT in table.procs and app.state.sessions.repo.endings()  # not stopped, and kept
+    table.sent.clear()
+    with pytest.raises(Conflict, match="still being stopped: try again"):
+        _start_again(app, sid, tmp_path, way)
+    assert table.sent == [(AGENT, signal.SIGTERM), (AGENT, signal.SIGKILL)]  # once
+    assert not tmux.panes
+    _start_again(app, sid, tmp_path, way)
+    assert len(tmux.panes) == 1 and app.state.sessions.repo.endings() == ()
+
+
+def test_a_refused_start_never_signals_a_pid_given_away(
+    transcript: Path, app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting: list[Callable[[], None]] = []
+    app.state.sessions.stopping = StopEscalation(table, sleep=lambda _: None, run=waiting.append)
+    sid, pane = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+    _close(tmux, pane, "missing")
+    app.state.monitor.tick()
+    app.state.archiver.archive(sid)
+    with monkeypatch.context() as patched:
+        patched.setattr(table, "signal_same", lambda *_: 1 / 0)
+        waiting.pop()()
+    _both_refuse(app, sid, tmp_path)
+    assert len(waiting) == 1  # refused three times, and one stop under way
+    table.procs[AGENT] = ("later", ("claude",), 1)  # after the refusal looked, before the signal
+    waiting.pop()()
+    assert table.sent == [] and app.state.sessions.repo.endings() == ()
+    app.state.recovery.resume(sid)  # nor by a start that finds it given away
+    assert table.sent == [] and waiting == []
+
+
 @pytest.mark.parametrize("meanwhile", ["still runs", "ended", "pid given away"])
 def test_a_daemon_restarted_meanwhile_finishes_the_stop(
     transcript: Path, make_app: Callable[..., FastAPI], app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path,
@@ -437,7 +502,9 @@ def test_a_daemon_restarted_meanwhile_finishes_the_stop(
         table.stubborn = {AGENT}
     again = _use(make_app(), table)
     if meanwhile == "still runs":
+        again.state.sessions.stopping = StopEscalation(table, sleep=lambda _: None, run=lambda _: None)
         _both_refuse(again, sid, tmp_path)
+        _use(again, table)
     with TestClient(again):  # the daemon starts
         pass
     ran = meanwhile == "still runs"

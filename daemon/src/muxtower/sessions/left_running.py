@@ -10,8 +10,8 @@ agent. In an adopted pane where none does, nothing is noted: its shell is not th
 (a server meant to outlive it).
 
 The owner's archive stops that process. It can take the whole grace to go, so it is kept (`ending_agents`) until it is
-gone: nothing starts its conversation again before (`SessionService.one_agent`), and a daemon restarted meanwhile
-finishes the stop."""
+gone: nothing starts its conversation again before (`SessionService.one_agent`), and a start refused for it, or a
+daemon restarted meanwhile, tries the stop again if it is not under way."""
 
 import json
 import os

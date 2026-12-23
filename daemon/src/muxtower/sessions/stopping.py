@@ -66,6 +66,8 @@ class StopEscalation:
         self.reaper = reaper
         self.sleep = sleep
         self.run = run
+        self._lock = threading.Lock()
+        self._ending: set[tuple[int, str]] = set()  # the processes `end_left` is stopping now
 
     def before_close(
         self, session_id: str, runtime: str, stop: StopConfig | None, pane_pid: int, binary: str
@@ -94,8 +96,21 @@ class StopEscalation:
         """Returns at once. The owner archived a session whose agent outlived its terminal (`left_running.py`): that
         one process, whatever its runtime says of `[stop] escalate` (nothing else would end it, and its hangup is
         past): SIGTERM now, SIGKILL after `grace`, each only if it still is the same process; `over` is called last. The
-        caller keeps it meanwhile, for a daemon restarted within the grace to do this again."""
-        self.run(lambda: self._end_left(session_id, runtime, grace, pid, mark, over))
+        caller keeps it meanwhile, to ask again if this fails or the daemon restarts within the grace. Nothing is done
+        while an earlier ask for that process is under way: no second SIGTERM within the grace."""
+        with self._lock:
+            if (pid, mark) in self._ending:
+                return
+            self._ending.add((pid, mark))
+        try:
+            self.run(lambda: self._end_left(session_id, runtime, grace, pid, mark, over))
+        except Exception:  # no thread to be had: the caller keeps it, and asks again
+            self._ended(pid, mark)
+            logger.exception("session %s: ending the agent its closed terminal left running", session_id)
+
+    def _ended(self, pid: int, mark: str) -> None:
+        with self._lock:
+            self._ending.discard((pid, mark))
 
     def _end_left(
         self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object]
@@ -115,6 +130,8 @@ class StopEscalation:
             over()
         except Exception:  # a background task: logged, never raised into nothing
             logger.exception("session %s: ending the agent its closed terminal left running", session_id)
+        finally:
+            self._ended(pid, mark)
 
     def _escalate(self, closing: Closing) -> None:
         try:
