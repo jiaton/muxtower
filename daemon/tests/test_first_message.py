@@ -43,6 +43,11 @@ EMPTY_BOX = {
     "codex": "› \n",
 }
 
+BOOTING = [
+    "• Booting MCP server: made-up (0s • esc to interrupt)",
+    "• Starting MCP servers (0/2): a, b (1s • esc to interrupt)",
+]
+
 
 class Started:
     """A session started with a picture, and its pane."""
@@ -65,6 +70,15 @@ class Started:
 
     def ready(self, ticks: int = 2) -> None:
         self.shows(screens.IDLE_BOX, ticks=ticks)
+
+    def hears(self, **event: str) -> None:
+        """A hook event of its agent."""
+        head = {"Authorization": f"Bearer {self.pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": self.id}
+        assert self.client.post("/v1/hooks/claude-code", json=event, headers=head).is_success
+
+    def view(self) -> dict[str, Any]:
+        found: dict[str, Any] = self.client.get(f"/v1/sessions/{self.id}", headers=self.auth).json()
+        return found
 
     def held(self) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = self.client.get(f"/v1/sessions/{self.id}", headers=self.auth).json()[
@@ -148,12 +162,37 @@ def test_a_login_drops_what_else_is_held_and_never_the_first_message(started: St
     assert shown["login_input_notice_id"]  # the other's notice, as ever
 
 
-def test_a_session_someone_set_to_work_first_leaves_it_to_the_owner(started: Started) -> None:
+@pytest.mark.parametrize(("screen", "source"), [(screens.BUSY_BOX, "screen"), (screens.IDLE_BOX, "hook")])
+def test_a_session_someone_set_to_work_first_leaves_it_to_the_owner(started: Started, screen: str, source: str) -> None:
+    started.ready(ticks=1)
+    started.hears(hook_event_name="UserPromptSubmit", prompt="something else")
+    started.shows(screen)
+    assert started.view()["state"] == "busy" and started.view()["state_source"] == source
+    assert [h["delivery"] for h in started.held()] == ["owner"]
+    started.hears(hook_event_name="Stop")
+    started.ready(ticks=3)
+    assert started.pane.sent == []
+
+
+@pytest.mark.parametrize("boot", BOOTING)
+def test_what_codex_does_as_it_starts_is_no_turn(app: FastAPI, tmux: FakeTmux, boot: str) -> None:
+    s = Started(app, tmux, "codex")
+    s.shows(EMPTY_BOX["codex"], cursor=(2, 0))
+    s.shows(f"{boot}\n\n{EMPTY_BOX['codex']}", cursor=(2, 2), ticks=2)
+    assert (s.view()["state"], s.view()["state_source"]) == ("busy", "screen")
+    assert [h["delivery"] for h in s.held()] == ["auto"] and s.pane.sent == []
+    s.shows(EMPTY_BOX["codex"], cursor=(2, 0), ticks=2)
+    _arrived_once(s)
+
+
+def test_with_no_hooks_work_after_its_box_showed_is_taken_for_a_turn(
+    started: Started, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = started.app.state.sessions.runtimes["claude-code"]
+    monkeypatch.setattr(runtime, "config", runtime.config.model_copy(update={"hooks": None}))
     started.ready(ticks=1)
     started.shows(screens.BUSY_BOX)
     assert [h["delivery"] for h in started.held()] == ["owner"]
-    started.ready(ticks=3)
-    assert started.pane.sent == []
 
 
 def test_working_as_it_starts_is_only_waited_for(started: Started) -> None:

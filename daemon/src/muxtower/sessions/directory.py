@@ -46,7 +46,6 @@ from muxtower.sessions.models import (
     HeldInputKind,
     HeldInputView,
     Session,
-    StateSource,
     TriggerAsk,
     UnsentInput,
     UpdateSession,
@@ -1192,13 +1191,24 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self.firsts.dialog(session.id)
             elif session.state == AgentState.BUSY:
                 self.firsts.look(session.id, False)
-                if session.state_source == StateSource.HOOK or self.firsts.drawn(session.id):
+                if self._turn_told(session):
                     # Someone set it to work (in its terminal): what this message was the first word of is under way.
                     self._require_owner(session.id, first_too=True)
             elif self.firsts.look(session.id, self._ready_for_first(session.id)):
                 self._send_first(session.id, key)
         if self.firsts.late(session.id) != late:
             self.terminal.monitor.sessions_changed()
+
+    def _turn_told(self, session: Session) -> bool:
+        """Whether a session at work is in a turn, by its agent's hooks. Its screen alone is no word for it: what an
+        agent does as it starts (Codex's MCP servers) reads as work too, also after its box first showed. The hook
+        itself is asked, not `state_source`: in most turns the screen shows the work as well, and is named there. With
+        no hooks, work after its box has shown ready is taken for a turn."""
+        runtime = self.local.runtimes.get(session.runtime)
+        if runtime is None or not runtime.config.hooks:
+            return self.firsts.drawn(session.id)
+        hook = self.local.live_of(session.id).hook
+        return hook is not None and hook.state == AgentState.BUSY
 
     def _runs(self, session_id: str) -> bool:
         """Its pane's process is alive. A dead pane can stay a few seconds, its last screen (an empty box) still on it,
