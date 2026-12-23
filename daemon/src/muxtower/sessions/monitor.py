@@ -224,9 +224,11 @@ class Monitor(Reconciler):
     def tick(self) -> TickResult:
         """Blocking: runs tmux. Called from a worker thread by run_loop."""
         started = time.perf_counter()
-        result = TickResult(sessions_changed=self.reconcile())
-        now = time.monotonic()
-        with one_parent_table():  # not around `after_tick`: its checks before input read the processes afresh
+        # One reading for both: `reconcile` looks for each agent under its pane (`left_running.py`). Not around
+        # `after_tick`: its checks before input read the processes afresh.
+        with one_parent_table():
+            result = TickResult(sessions_changed=self.reconcile())
+            now = time.monotonic()
             slowest = self._look(result, now, time.time())
 
         self.cwds.forget({t for live in self.service.live.values() if (t := live.transcript)})

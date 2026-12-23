@@ -11,8 +11,11 @@ from fastapi import FastAPI
 
 from muxtower.infra import procfs
 from muxtower.infra.procfs import Children, family, one_parent_table
+from muxtower.infra.reaper import ProcfsReaper
 from muxtower.sessions.claude_processes import ClaudeProcesses
+from muxtower.sessions.left_running import LOOK_AGAIN_SECONDS, LeftRunning
 from muxtower.sessions.models import CreateSession
+from muxtower.terminal.ports import Proc
 from tests.fakes import FakeTmux
 
 
@@ -69,6 +72,7 @@ def test_a_tick_reads_the_processes_once_and_sees_one_started_meanwhile_on_the_n
         ids.append(made.id)
     monitor = app.state.monitor
     monitor.processes = ClaudeProcesses(home, proc)
+    monitor.service.left.reaper = ProcfsReaper(proc)  # the same made-up processes, whatever runs on this machine
     monitor.service.account_readers = None
 
     def agent(pid: int, parent: int) -> None:
@@ -95,3 +99,36 @@ def test_a_tick_reads_the_processes_once_and_sees_one_started_meanwhile_on_the_n
     assert live[ids[0]].remote_id == "cse_200"
     monitor.tick()
     assert live[ids[3]].remote_id == "cse_203"
+
+
+def test_looking_again_for_agents_under_another_name_reads_the_processes_once_a_tick(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, reads: list[int]
+) -> None:
+    """An agent that runs as `node`, say, is never found by its binary: each such session is looked at again."""
+    app = make_app()
+    proc, sessions, monitor = tmp_path / "proc", app.state.sessions, app.state.monitor
+    for i in range(4):
+        made = sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name=f"s{i}"))
+        pane = tmux.pane(sessions.repo.get(made.id).pane)
+        pane.info = replace(pane.info, pid=100 + i)
+        _process(proc, 100 + i, 1)
+        _process(proc, 200 + i, 100 + i)
+    walked: list[int] = []
+
+    class Reaper(ProcfsReaper):
+        def family(self, pid: int) -> list[Proc]:
+            walked.append(pid)
+            return super().family(pid)
+
+    now = [100.0]
+    sessions.left = LeftRunning(sessions.repo, Reaper(proc), clock=lambda: now[0])
+    monitor.processes = ClaudeProcesses(tmp_path / "claude", proc)
+    sessions.account_readers = None
+    monitor.after_tick = []
+    for passed, looked in ((0, True), (LOOK_AGAIN_SECONDS / 2, False), (LOOK_AGAIN_SECONDS, True)):
+        now[0] = 100.0 + passed
+        reads.clear()
+        walked.clear()
+        monitor.tick()
+        assert sorted(walked) == ([100, 101, 102, 103] if looked else [])
+        assert len(reads) == 1  # the panes' own reading and every look for an agent

@@ -47,7 +47,7 @@ def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_real_agent_processes(monkeypatch: pytest.MonkeyPatch) -> None:
     """A made-up pane's pid may be a real process of this machine: none is taken for a session's agent, so archiving
     never signals one (`sessions/left_running.py`). A test of it brings its own process table, or puts this back."""
-    monkeypatch.setattr("muxtower.infra.reaper.process_mark", lambda _pid: None)
+    monkeypatch.setattr("muxtower.infra.reaper.process_mark", lambda *_: None)
 
 
 @pytest.fixture(autouse=True)

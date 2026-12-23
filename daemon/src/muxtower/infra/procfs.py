@@ -100,7 +100,8 @@ _tables: ContextVar[dict[Path, ParentTable] | None] = ContextVar("parent_tables"
 @contextmanager
 def one_parent_table() -> Iterator[None]:
     """Searches inside it share one reading of who started whom, made when the first needs it: the capture loop's
-    look at every pane. Never around a check made just before input is sent: that one reads afresh."""
+    pass over the sessions and its look at every pane. Never around a check made just before input is sent: that one
+    reads afresh."""
     token = _tables.set({})
     try:
         yield
