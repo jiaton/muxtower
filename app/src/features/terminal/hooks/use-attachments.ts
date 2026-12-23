@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { ImageInput } from '@/lib/api/types'
 import { type Picture, attachmentDraft, emptyDraft, saveAttachments, showAttachments, useAttachmentDrafts } from '@/lib/attachment-drafts'
 import { base64, MAX_IMAGES, shrink } from '../images'
 import { MAX_FILES } from '../files'
@@ -51,6 +52,10 @@ export function useAttachments(key: string, enabled = true) {
   return { items: draft?.pictures ?? [], pending: draft?.pending ?? 0, error: draft?.error, add, remove, dismissError }
 }
 
+/** Pictures as a request carries them. */
+export const encodePictures = (pictures: Picture[], signal: AbortSignal): Promise<ImageInput[]> =>
+  Promise.all(pictures.map(({ blob, type }) => base64(blob, signal).then((data) => ({ media_type: type, data }))))
+
 /** Take both kinds together. A failed send restores the original message ahead of any newer attachments,
  * even if the composer unmounted. Discarding the draft invalidates an outstanding send. */
 export function takeAttachments(key: string) {
@@ -70,10 +75,8 @@ function receipt(key: string, id: symbol) {
     const draft = attachmentDraft(key)
     const payload = draft?.sending.get(id)
     if (!draft || !payload) return
-    const signal = draft.owner.signal
     const ids = payload.files.flatMap((f) => (f.attachment ? [f.attachment.id] : []))
-    const images = payload.pictures.map(({ blob, type }) => base64(blob, signal).then((data) => ({ media_type: type, data })))
-    return Promise.all(images).then((images) => ({ images, ...(ids.length ? { attachments: ids } : {}) }))
+    return encodePictures(payload.pictures, draft.owner.signal).then((images) => ({ images, ...(ids.length ? { attachments: ids } : {}) }))
   }
   const finish = (sent: boolean) => {
     const now = attachmentDraft(key)

@@ -54,7 +54,7 @@ const ME: Me = {
 }
 const RUNTIMES: RuntimeInfo[] = [
   {
-    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, first_images: false, first_images_headless: false, default_mode: 'agent',
+    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'plan', label: 'Plan first', dangerous: false },
       { id: 'default', label: 'Ask before acting', dangerous: false },
@@ -64,7 +64,7 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
   }, // prettier-ignore
   {
-    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, first_images: false, first_images_headless: false, default_mode: 'agent',
+    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent',
     permission_modes: [
       { id: 'untrusted', label: 'Ask for all but safe reads', dangerous: false },
       { id: 'on-request', label: 'Ask when it wants to', dangerous: false },
@@ -141,6 +141,21 @@ function projectColours(world: World): Record<string, number> {
 /** How many sessions the reader has started in this visit (for their ids). */
 const STARTED = new WeakMap<World, number>()
 
+const FIRST_READY_MS = 2500 // a made-up agent's start
+/** The words of a first message with pictures that waits for its agent, by session. */
+const FIRST = new WeakMap<World, Map<string, string>>()
+
+/** Lets go of a session's waiting first message, sent or not. False when none waits (any more). */
+function resolveFirst(world: World, id: string, send: boolean): boolean {
+  const waiting = FIRST.get(world)
+  const text = waiting?.get(id)
+  if (text === undefined) return false
+  waiting?.delete(id)
+  world.mark(id, { held_inputs: [] })
+  if (send && text) world.input(id, text, true)
+  return true
+}
+
 /** `POST /v1/sessions`: a made-up session where the reader asked, playing its first message if given. */
 function start(world: World, body: Record<string, unknown>): Response {
   const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string) : null)
@@ -153,7 +168,14 @@ function start(world: World, body: Record<string, unknown>): Response {
   const scene = startedScene({ runtime, node, cwd: text('cwd'), name: text('name') }, world.sessions(), n)
   world.add(scene)
   const prompt = text('prompt')?.trim()
-  if (prompt) world.input(scene.session.id, prompt, true)
+  const id = scene.session.id
+  if (Array.isArray(body.images) && body.images.length) {
+    // With pictures it waits a moment for the agent to be ready, as on a real hub (`?ready=never`: for its Send, e2e).
+    FIRST.set(world, (FIRST.get(world) ?? new Map()).set(id, prompt ?? ''))
+    world.play(id, [{ after: 0, session: { held_inputs: [{ id: 'first', kind: 'first', delivery: 'auto', late: false }] } }])
+    const never = new URLSearchParams(location.search).get('ready') === 'never'
+    if (!never) setTimeout(() => resolveFirst(world, id, true), FIRST_READY_MS)
+  } else if (prompt) world.input(id, prompt, true)
   return json(world.session(scene.session.id), 201)
 }
 
@@ -249,6 +271,10 @@ const SESSION_ROUTES: Record<string, Handler> = {
     world.resolveUnsent(id, true) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
   'DELETE unsent': (world, id) =>
     world.resolveUnsent(id, false) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
+  // A new session's first message with pictures, waiting for its agent: Send sends it now, Cancel lets go of it.
+  'POST held-inputs/first/type-now': (world, id) =>
+    resolveFirst(world, id, true) ? empty() : refuse(404, 'that message is no longer held'),
+  'DELETE held-inputs/first': (world, id) => (resolveFirst(world, id, false) ? empty() : refuse(404, 'that message is no longer held')),
   'POST read': marked((body) => ({ unread: body.read === false })),
   'POST hide': marked((body) => ({ hidden: body.hidden !== false })),
   'POST pin': marked((body) => ({ pinned: body.pinned !== false })),

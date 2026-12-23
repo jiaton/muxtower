@@ -161,3 +161,30 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   )
   expect(screen.getByText('2 held messages were not sent: the session was archived first')).toBeInTheDocument()
 })
+
+it('a first message held for its agent says so, is sent as any message, and its cancel says what goes', async () => {
+  const { id, url } = addDaemon()
+  server.use(
+    http.post(`${url}/v1/sessions/s1/held-inputs/m1/type-now`, () =>
+      HttpResponse.json({ detail: 'a dialog shows: answer it first' }, { status: 409 }),
+    ),
+  )
+  const Wrapper = wrapper()
+  const view = (delivery: 'auto' | 'owner', late: boolean) => (
+    <Wrapper>
+      <HeldInputControls
+        daemonId={id}
+        session={{ ...session, pending: null, held_inputs: [{ id: 'm1', kind: 'first', delivery, late }] }}
+      />
+    </Wrapper>
+  )
+  const { rerender } = render(view('auto', false))
+  expect(screen.getByText('First message waits until the agent is ready')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Cancel and delete its text and pictures' })).toBeEnabled()
+  rerender(view('auto', true))
+  expect(screen.getByText('First message still waits: the agent is not ready yet')).toBeInTheDocument()
+  rerender(view('owner', false))
+  expect(screen.getByText('First message not sent · waiting for you')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Send' })) // no dialog needed; the daemon's refusal shows
+  expect(await screen.findByText('a dialog shows: answer it first')).toBeInTheDocument()
+})

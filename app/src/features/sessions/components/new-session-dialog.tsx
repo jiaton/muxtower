@@ -6,7 +6,7 @@ import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
-import { Input, Textarea } from '@/components/ui/input'
+import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { useNodes } from '@/lib/daemons/use-nodes'
@@ -17,9 +17,11 @@ import { NewSessionDirectory, useNewSessionDirectory } from './new-session-direc
 import { splitArgs } from '../model/launch'
 import { SessionLaunchError } from './session-launch-error'
 import { LaunchOptions } from './launch-options'
+import { FirstMessage, useFirstPictures } from './first-message'
 import { Label } from '@/components/ui/label'
 import { chip } from '@/components/ui/chip'
 import { ink } from '@/components/ui/intents'
+import type { ImageInput } from '@/lib/api/types'
 import type { NewSessionPreset } from '../model/new-here'
 export type { NewSessionPreset }
 
@@ -62,8 +64,15 @@ export function NewSessionDialog({
   const [headless, setHeadless] = useState(false)
   const [mode, setMode] = useState<string | null>(null)
   const [extra, setExtra] = useState('')
-  const canRunHeadless = Boolean(runtimes.data?.find((r) => r.name === runtime)?.headless)
+  const info = runtimes.data?.find((r) => r.name === runtime)
+  const canRunHeadless = Boolean(info?.headless)
   const asHeadless = headless && canRunHeadless
+  const pictures = useFirstPictures()
+  const [reading, setReading] = useState(false) // the pictures, for the request
+  const [unread, setUnread] = useState<string | null>(null)
+  const takesPictures = Boolean(asHeadless ? info?.first_images_headless : info?.first_images)
+  // The text never goes without its pictures: not while one is being made small, nor to an agent that takes none.
+  const picturesWait = pictures.pending > 0 || (pictures.items.length > 0 && !takesPictures)
   const me = useDaemonMe(current?.id ?? '')
   const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
   const accountUnavailable = accountId !== null && !accounts.some((account) => account.id === accountId)
@@ -102,15 +111,30 @@ export function NewSessionDialog({
       >
         <form
           className="flex flex-col gap-4"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault()
-            if (create.isPending || (nodeName && !node) || accountUnavailable) return
+            if (create.isPending || reading || picturesWait || (nodeName && !node) || accountUnavailable) return
+            setUnread(null)
+            let images: ImageInput[] | undefined = []
+            if (pictures.items.length) {
+              setReading(true)
+              try {
+                images = await pictures.encode()
+              } catch {
+                setUnread('Could not read a picture: remove it and add it again.')
+                return
+              } finally {
+                setReading(false)
+              }
+              if (!images) return // the dialog went meanwhile
+            }
             setLaunchDaemonId(current.id)
             create.mutate(
               {
                 runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
                 ...(accountId ? { account_id: accountId } : {}),
                 permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
+                ...(images.length ? { images } : {}), // an older daemon refuses a field it does not know
               }, // prettier-ignore
               {
                 onSuccess: async (session) => {
@@ -127,6 +151,7 @@ export function NewSessionDialog({
                     })
                   }
                   rememberRuntime(runtime)
+                  pictures.clear()
                   setOpen(false)
                   void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
                 },
@@ -275,35 +300,20 @@ export function NewSessionDialog({
               <Input value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. reviewer" />
             </Label>
           ) : null}
-          {asHeadless ? null : (
-            <LaunchOptions
-              runtime={runtimes.data?.find((r) => r.name === runtime)}
-              mode={mode}
-              onMode={setMode}
-              extra={extra}
-              onExtra={setExtra}
-            />
-          )}
+          {asHeadless ? null : <LaunchOptions runtime={info} mode={mode} onMode={setMode} extra={extra} onExtra={setExtra} />}
           {/* Last: with the place chosen ahead (a preset), only this is left to type; Enter starts it. */}
-          <Label>
-            First message <span className={ink.aside}>optional, sent once it has started</span>
-            <Textarea
-              rows={3}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              autoFocus={!!preset}
-              placeholder="What it should do"
-              onKeyDown={(e) => {
-                const picking = e.nativeEvent.isComposing || e.keyCode === 229
-                if (e.key !== 'Enter' || e.shiftKey || picking) return
-                e.preventDefault()
-                e.currentTarget.form?.requestSubmit()
-              }}
-            />
-          </Label>
+          <FirstMessage
+            text={prompt}
+            onText={setPrompt}
+            pictures={pictures}
+            takes={takesPictures}
+            agent={info?.label || runtime}
+            autoFocus={!!preset}
+          />
+          {unread ? <Banner tone="error">{unread}</Banner> : null}
           {create.isError ? <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} /> : null}
-          <Button type="submit" disabled={create.isPending || accountUnavailable || (!!nodeName && !node)}>
-            {create.isPending ? 'Starting…' : 'Start'}
+          <Button type="submit" disabled={create.isPending || reading || picturesWait || accountUnavailable || (!!nodeName && !node)}>
+            {create.isPending || reading ? 'Starting…' : 'Start'}
           </Button>
         </form>
       </DialogContent>

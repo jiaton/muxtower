@@ -4,10 +4,21 @@ import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { check } from '@/lib/api/client'
-import type { Session } from '@/lib/api/types'
+import type { HeldInput, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { useDismissedAlerts } from '@/lib/dismissed-alerts'
 import { daemonKey } from '@/lib/query'
+
+const dialogWords = ({ delivery }: HeldInput, number: number | null) =>
+  `${number ? `Message ${number}` : 'Message'} held for a dialog${delivery === 'owner' ? ' · waiting for you' : ''}`
+
+/** A session's first message with pictures, held until its agent has an input box to take it. */
+const firstWords = ({ delivery, late }: HeldInput) =>
+  delivery === 'owner'
+    ? 'First message not sent · waiting for you'
+    : late
+      ? 'First message still waits: the agent is not ready yet'
+      : 'First message waits until the agent is ready'
 
 export function HeldInputControls({ daemonId, session }: { daemonId: string; session: Session }) {
   const client = useDaemonClient(daemonId)
@@ -55,30 +66,32 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
             : `${notSent} held messages were not sent: the session was archived first`}
         </Banner>
       ) : null}
-      {held.map(({ id, delivery }, index) => (
-        <div key={id} className="flex flex-wrap items-center gap-2">
-          <p className={ink.hint}>
-            {held.length > 1 ? `Message ${index + 1} held for a dialog` : 'Message held for a dialog'}
-            {delivery === 'owner' ? ' · waiting for you' : null}
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!client || session.offline || resolve.isPending || !session.pending || session.pending.login === true}
-            onClick={() => resolve.mutate({ id, typeNow: true })}
-          >
-            Type it into the dialog now
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!client || session.offline || resolve.isPending}
-            onClick={() => resolve.mutate({ id, typeNow: false })}
-          >
-            Cancel
-          </Button>
-        </div>
-      ))}
+      {held.map((item, index) => {
+        const { id } = item
+        const first = item.kind === 'first'
+        return (
+          <div key={id} className="flex flex-wrap items-center gap-2">
+            <p className={ink.hint}>{first ? firstWords(item) : dialogWords(item, held.length > 1 ? index + 1 : null)}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              // A first message's Send is the ordinary one: the daemon refuses it while a dialog shows, and says so.
+              disabled={!client || session.offline || resolve.isPending || (!first && (!session.pending || session.pending.login === true))}
+              onClick={() => resolve.mutate({ id, typeNow: true })}
+            >
+              {first ? 'Send' : 'Type it into the dialog now'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!client || session.offline || resolve.isPending}
+              onClick={() => resolve.mutate({ id, typeNow: false })}
+            >
+              {first ? 'Cancel and delete its text and pictures' : 'Cancel'}
+            </Button>
+          </div>
+        )
+      })}
       {resolve.error ? <Banner tone="error">{resolve.error.message}</Banner> : null}
     </div>
   )
