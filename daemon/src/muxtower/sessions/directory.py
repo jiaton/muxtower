@@ -91,6 +91,7 @@ SHARED_SECONDS = 5.0  # how old a list `told_list` may give at most
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
 VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
+TEXT_ONLY = "this session takes no pictures or files yet, only text"  # nor pictures (`Capabilities.images`)
 
 
 Shown = tuple[str | None, str | None]  # a machine's name, and the owner's label for it
@@ -667,7 +668,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if body.images and not session.capabilities.images:
             raise Conflict(NO_PICTURES)
         if body.attachments and source is not None:
-            raise Conflict(PICTURES_ONLY)
+            raise Conflict(PICTURES_ONLY if session.capabilities.images else TEXT_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
         linker = self._linker(session_id) if source is None and body.text is not None else None
         if linker is not None and body.text is not None and self._slash_via_terminal(session.runtime, body.text):
@@ -756,7 +757,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session.archived_at:
             raise Conflict("this session is archived")
         if self.source_of(session_id) is not None:
-            raise Conflict(PICTURES_ONLY)
+            raise Conflict(PICTURES_ONLY if session.capabilities.images else TEXT_ONLY)
         return self.terminal.attachments.begin(session_id, name, media_type)
 
     def _dialog_runtime(self, session: Session) -> Runtime | None:

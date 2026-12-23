@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
+from muxtower.attachments.models import FILENAME_HEADER
 from muxtower.config import load_settings
 from muxtower.errors import Conflict
 from muxtower.runtimes.spec import Runtime
@@ -28,6 +29,7 @@ from tests.test_linking import FakeProcesses
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
 IMAGE = {"media_type": "image/png", "data": base64.b64encode(PNG).decode()}
 REFUSED = "this session can't take pictures yet: nothing was sent"
+TEXT_ONLY = "this session takes no pictures or files yet, only text"
 
 
 class Pane:
@@ -127,4 +129,21 @@ def test_a_headless_or_unpaned_thread_takes_no_pictures_either(tmp_path: Path) -
     # The source itself never drops one, whoever calls it (a pane that joined its thread a moment ago)
     with pytest.raises(Conflict):
         source.send_text(THREAD, "what is this?", [ImageInput.model_validate(IMAGE)])
+    assert server.calls == [] and shared.server.calls == []
+
+
+def test_a_file_for_a_thread_with_no_pane_is_refused_as_neither_taken(tmp_path: Path) -> None:
+    server = FakeAppServer()
+    client, _, auth = headless_client(tmp_path / "headless", server)
+    body = {"runtime": "codex", "cwd": str(tmp_path), "headless": True}
+    assert client.post("/v1/sessions", headers=auth, json=body).status_code == 201
+    shared = Pane(tmp_path / "shared")
+    server.calls.clear()
+    for http, headers, thread in ((client, auth, THREAD), (shared.client, {}, TUI)):
+        named = {**headers, FILENAME_HEADER: "shot.png", "Content-Type": "image/png"}  # a picture, sent as a file
+        uploaded = http.post(f"/v1/sessions/{thread}/attachments", content=PNG, headers=named)
+        sent = {"text": "read it", "enter": True, "attachments": ["0123abcd"]}
+        messaged = http.post(f"/v1/sessions/{thread}/input", headers=headers, json=sent)
+        for res in (uploaded, messaged):
+            assert (res.status_code, res.json()["detail"]) == (409, TEXT_ONLY)
     assert server.calls == [] and shared.server.calls == []

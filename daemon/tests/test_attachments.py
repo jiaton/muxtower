@@ -172,7 +172,8 @@ def test_a_remote_control_only_session_takes_pictures_only(tmp_path: Path) -> No
     answer = _upload(client, auth, "cse_1", "notes.txt")
     assert answer.status_code == 409 and answer.json()["detail"] == "this session takes pictures only"
     body = {"text": "read it", "attachments": ["0123abcd"]}
-    assert client.post("/v1/sessions/cse_1/input", json=body, headers=auth).status_code == 409
+    answer = client.post("/v1/sessions/cse_1/input", json=body, headers=auth)
+    assert answer.status_code == 409 and answer.json()["detail"] == "this session takes pictures only"
     assert (
         client.post("/v1/sessions/cse_1/input", json={"text": "look", "images": [IMAGE]}, headers=auth).status_code
         == 204
