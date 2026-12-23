@@ -162,9 +162,12 @@ class TerminalService:
     def resize(self, session_id: str, body: Resize) -> None:
         """Fit the pane to a viewer. Any session may be resized because release() gives the size back."""
         record = self.sessions.record(session_id)
+        if not self.sessions.has_pane(record):
+            raise AgentEnded("its agent has ended: its terminal was not resized")
         self.sessions.tmux.resize(record.pane, body.cols, max(body.rows, MIN_ROWS))
 
     def release(self, session_id: str) -> None:
-        """The viewer left or stopped fitting: hand the size back to attached terminals."""
+        """The viewer left or stopped fitting: hand the size back to attached terminals, if its pane is still there."""
         record = self.sessions.record(session_id)
-        self.sessions.tmux.release_size(record.pane)
+        if self.sessions.has_pane(record):
+            self.sessions.tmux.release_size(record.pane)

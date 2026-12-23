@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict
+from muxtower.runtimes.spec import Step
 from muxtower.sessions.held import HeldInput
 from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
@@ -19,6 +20,7 @@ from tests.fakes import FakePane, FakeTmux
 from tests.test_stop_escalation import PANE_PID, FakeReaper, _escalating
 from tests.test_submit import Clock, after, box, given_up, launch
 from tests.test_suggestion import PLAIN
+from tests.test_typed_answers import LONG, SNACK, Dialog
 
 SOCKET = "muxtower"
 WORDS = SendInput(text="Fix it.", enter=True)
@@ -201,6 +203,58 @@ def test_no_key_follows_once_its_pane_goes_while_its_dialog_is_read(
     _forbid(tmux, monkeypatch)
     with pytest.raises(Conflict, match="its agent has ended"):
         app.state.approvals.approve(sid, "1")
+
+
+@pytest.mark.parametrize("words", ["fig jam", LONG])  # typed, pasted
+@pytest.mark.parametrize("gone", ["", *GONE])
+def test_the_owners_words_are_not_typed_once_its_pane_goes_while_its_question_is_read(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, started: tuple[str, FakePane],
+    monkeypatch: pytest.MonkeyPatch, gone: str, words: str,
+) -> None:  # fmt: skip
+    sid, pane = started
+    dialog = Dialog([SNACK])
+    asked = {"question": SNACK.question, "header": SNACK.header, "options": [{"label": o.label} for o in SNACK.options]}
+    hook = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": sid}
+    body = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": [asked]}}
+    assert client.post("/v1/hooks/claude-code", json=body, headers=hook).status_code == 200
+    expected = client.get(f"/v1/sessions/{sid}", headers=auth).json()["pending"]["request_id"]
+
+    def press(_: PaneRef, key: str) -> None:
+        dialog.key(Step(key=key))
+        if gone and dialog.cursor == len(SNACK.options):  # on the row the words go into, looked for before them
+            _lose(tmux, pane, gone)
+            _forbid(tmux, monkeypatch)
+
+    monkeypatch.setattr(tmux, "capture", lambda *_, **__: dialog.screen())
+    monkeypatch.setattr(tmux, "send_key", press)
+    for write in ("send_text", "paste"):
+        monkeypatch.setattr(tmux, write, lambda _, text: dialog.write(text))
+    answer = {"typed": [words], "expected": expected}
+    said = client.post(f"/v1/sessions/{sid}/approve", json=answer, headers=auth)
+    if gone:
+        assert said.status_code == 409 and "its agent has ended" in said.json()["detail"]
+        assert dialog.keys == ["Down"] * 3
+    else:
+        assert said.status_code == 200 and dialog.sent == [[words]]
+
+
+@pytest.mark.parametrize("gone", ["", *GONE])
+def test_only_its_own_pane_is_resized(
+    client: TestClient, auth: dict[str, str], tmux: FakeTmux, started: tuple[str, FakePane], gone: str
+) -> None:
+    sid, pane = started
+    if gone:
+        _lose(tmux, pane, gone)
+    there = tmux.panes[(SOCKET, pane.info.pane_id)]
+    there.sent.clear()
+    fitted = client.post(f"/v1/sessions/{sid}/resize", json={"cols": 60, "rows": 40}, headers=auth)
+    released = client.post(f"/v1/sessions/{sid}/resize/release", headers=auth)
+    assert released.status_code == 204  # a viewer that leaves has nothing to be told
+    if gone:
+        assert fitted.status_code == 409 and "its agent has ended" in fitted.json()["detail"]
+        assert there.sent == []
+    else:
+        assert fitted.status_code == 204 and [kind for kind, _ in there.sent] == ["resize", "release"]
 
 
 @pytest.mark.parametrize("escalate", [False, True])
