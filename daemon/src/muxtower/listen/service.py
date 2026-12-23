@@ -108,8 +108,8 @@ class ListenService:
         self._kept: dict[str, deque[Spoken]] = {}
         self.tts: Any = None  # the hub's voice (`tts/`): a summary is said with it as soon as it is made
         self._told_cap: str | None = None
-        # Play's summary being made, by session and reply: a second Play waits for it rather than making another
-        # (counted) call; never held across the call.
+        # The summary being made, by session and reply, for Play or the turn watcher: whoever asks meanwhile waits for
+        # it rather than making another (counted) call; the lock is never held across the call.
         self._making: dict[tuple[str, str], Future[Spoken | SpokenFrame | None]] = {}
         self._making_lock = threading.Lock()
 
@@ -257,17 +257,39 @@ class ListenService:
         summarizer call, counted against the cap): Play always has something to say. A frame saying why
         not when it cannot; None without a reply. Asked again while that reply's summary is being made, it waits
         for that one: one call per reply, however many ask."""
+        made, joined = self._once(session_id, pressed=True)
+        if made is None and joined:  # the watcher's, quiet past the cap once it was told: a press is told every time
+            made, _ = self._once(session_id, pressed=True)
+        return made
+
+    def ended(self, session_id: str, since: datetime) -> SpokenFrame | None:
+        """Blocking: what the turn watcher tells of a turn found to have ended (`due`) at `since` or right after. The
+        summary a Play of that reply is making, or has made since, is told rather than another one made; not one made
+        before: another turn's reply can read the same."""
+        made, joined = self._once(session_id, pressed=False, since=since)
+        if isinstance(made, Spoken):
+            return SpokenFrame(session_id=session_id, text=made.text, reply=made.reply, language=made.language)
+        if made is not None and joined and made.error == "limit":
+            return None  # the press was told today's are used up
+        return made
+
+    def _once(
+        self, session_id: str, pressed: bool, since: datetime | None = None
+    ) -> tuple[Spoken | SpokenFrame | None, bool]:
+        """The summary of the session's latest reply: one kept (made at `since` or later, when given), the one being
+        made for someone else (then also True), or one made now."""
         session = self.directory.find(session_id)
         current = _hash(session.last_message) if session else None
         if current is None:
-            return None
+            return None, False
         key = (session_id, current)
         with self._making_lock:
             # Of this reply, wherever it is among those kept: two made at once may end in either order.
             # A copy: speak() may append from another thread.
-            found = next((k for k in reversed(list(self._kept.get(session_id, ()))) if k.reply_hash == current), None)
+            kept = list(self._kept.get(session_id, ()))
+            found = next((k for k in reversed(kept) if k.reply_hash == current and (not since or k.at >= since)), None)
             if found is not None:
-                return found
+                return found, False
             making = self._making.get(key)
             if making is None:
                 making = self._making[key] = Future()
@@ -275,41 +297,44 @@ class ListenService:
             else:
                 mine = False
         if not mine:
-            # Another Play is making this very reply's summary (one that gave up may have left it running):
+            # This very reply's summary is being made (a Play that gave up may have left it running):
             # its result, a failure too. No limit of its own: the summarizer's call is cut on its own.
-            return making.result()
+            return making.result(), True
+        made: Spoken | SpokenFrame | None = None
+        failed: BaseException | None = None
         try:
-            entry = self._listened.setdefault(session_id, _Listened())
-            entry.seen = current  # said now: the turn watcher does not say it again
-            frame = self.speak(session_id, pressed=True)
-            made: Spoken | SpokenFrame | None = frame
-            if frame is not None and not frame.error:
+            # Said now: the turn watcher does not say it again (nor one that came while its session waited its turn).
+            self._listened.setdefault(session_id, _Listened()).seen = current
+            made = self.speak(session_id, pressed=pressed)
+            if made is not None and not made.error:
                 kept = list(self._kept[session_id])  # a newer reply may have come before its context was read: the last
                 made = next((k for k in reversed(kept) if k.reply_hash == current), kept[-1])
         except BaseException as exc:
-            making.set_exception(exc)
+            failed = exc
             raise
-        else:
-            making.set_result(made)
-            return made
         finally:
             with self._making_lock:
-                del self._making[key]
+                del self._making[key]  # before it is told: who asks again on hearing it must not find it here
+            if failed is not None:
+                making.set_exception(failed)
+            else:
+                making.set_result(made)
+        return made, False
 
     async def run_loop(self, bus: EventBus) -> None:
         """On every change of the sessions (and every second), a summary for each listened turn that ended,
         one at a time; a newer turn of the same session replaces one still waiting."""
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         bus.subscribe("sessions", queue)
-        waiting: dict[str, None] = {}
+        waiting: dict[str, datetime] = {}  # session -> when its turn was found to have ended
         while True:
             try:
+                looked = datetime.now(UTC)
                 for sid in await asyncio.to_thread(self.due, time.monotonic()):
-                    waiting[sid] = None
+                    waiting[sid] = looked
                 while waiting:
                     sid = next(iter(waiting))
-                    del waiting[sid]
-                    frame = await asyncio.to_thread(self.speak, sid)
+                    frame = await asyncio.to_thread(self.ended, sid, waiting.pop(sid))
                     if frame is not None:
                         bus.publish(f"spoken:{sid}", frame)
             except Exception:

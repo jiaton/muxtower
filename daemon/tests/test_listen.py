@@ -2,18 +2,21 @@
 summarizer call with bounded, rolling context; nothing for sessions nobody listens to, nothing said twice,
 at most so many a day; the target goes with the phone's connection."""
 
+import asyncio
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.config import DEFAULT_LISTEN_PROMPT
-from muxtower.listen.service import ListenService, instructions
+from muxtower.infra.bus import EventBus
+from muxtower.listen.service import ListenService, Spoken, SpokenFrame, instructions
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, StateSource
 
@@ -223,14 +226,26 @@ class Joined(dict[Any, Any]):
         return found
 
 
-def _together(listen: ListenService, s: Held, then: Callable[[], None] = lambda: None, joins: bool = True) -> list[Any]:
-    """Two Plays of s1: the second asks while the first's summarizer call runs."""
+def _watcher(listen: ListenService) -> SpokenFrame | None:
+    """What the turn watcher tells of s1, its turn just found to have ended."""
+    return listen.ended("s1", datetime.now(UTC))
+
+
+def _press(listen: ListenService) -> Spoken | SpokenFrame | None:
+    return listen.latest("s1")
+
+
+def _together(
+    listen: ListenService, s: Held, then: Callable[[], None] = lambda: None, joins: bool = True,
+    asks: tuple[Callable[[ListenService], Any], Callable[[ListenService], Any]] = (_press, _press),
+) -> list[Any]:  # fmt: skip
+    """Two ask for s1's summary (Plays, unless `asks` says): the second while the first's summarizer call runs."""
     making = listen._making = Joined()
     with ThreadPoolExecutor(2) as pool:
-        first = pool.submit(listen.latest, "s1")
+        first = pool.submit(asks[0], listen)
         assert s.started.wait(10)
         then()
-        second = pool.submit(listen.latest, "s1")
+        second = pool.submit(asks[1], listen)
         assert making.joined.wait(1) is joins
         s.go.set()
         return [f.exception(10) or f.result(10) for f in (first, second)]
@@ -313,3 +328,112 @@ def test_play_past_today_s_cap_is_told_so_every_time() -> None:
     listen.listen("s1")
     d.turn("p9", "r9")
     assert listen.speak("s1") is None  # the watcher stays quiet once it was told today
+
+
+BOTH_ORDERS = pytest.mark.parametrize(
+    "asks", [(_watcher, _press), (_press, _watcher)], ids=["watcher first", "press first"]
+)
+
+
+@BOTH_ORDERS
+def test_the_watcher_and_a_press_on_one_reply_make_one_call_and_both_get_it(asks: Any) -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    told = _together(listen, s, asks=asks)
+    assert [(t.text, t.reply, t.language) for t in told] == [("说法 1", "reply one", "en")] * 2
+    assert {type(t) for t in told} == {Spoken, SpokenFrame}  # each in its own form: kept for Play, a frame to stream
+    assert len(s.asked) == 1 and listen._day[1] == 1 and len(listen.kept("s1")) == 1
+    assert listen._making == {}
+
+
+@BOTH_ORDERS
+def test_the_watcher_and_a_press_on_different_replies_make_their_own(asks: Any) -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    told = _together(listen, s, then=lambda: d.turn("second", "reply two"), joins=False, asks=asks)
+    assert [t.reply for t in told] == ["reply one", "reply two"]
+    assert len(s.asked) == 2 and listen._day[1] == 2
+
+
+@BOTH_ORDERS
+def test_a_failure_the_watcher_and_a_press_share_does_not_reach_the_next(asks: Any) -> None:
+    d, s = Directory(), Held(fails=RuntimeError("cut at 90 s"))
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    assert [t.error for t in _together(listen, s, asks=asks)] == ["failed", "failed"]
+    assert len(s.asked) == 1 and listen._making == {}
+    s.fails = None
+    assert getattr(_press(listen), "text", None) == "说法 2"  # the same reply, asked again: made now
+    d.turn("second", "reply two")
+    assert getattr(_watcher(listen), "text", None) == "说法 3"
+
+
+def test_past_the_cap_a_press_that_waited_for_the_quiet_watcher_is_still_told_the_limit() -> None:
+    d, s = Directory(), Held()
+    listen = _service(d, s, cap=0)
+    d.turn("first", "reply one")
+    assert getattr(_watcher(listen), "error", None) == "limit"  # told once today
+    d.turn("second", "reply two")
+    read = d.conversation
+
+    def slow(sid: str, after: int, limit: int) -> Any:
+        s.started.set()
+        assert s.go.wait(10)
+        return read(sid, after, limit)
+
+    d.conversation = slow  # type: ignore[method-assign]
+    watcher, press = _together(listen, s, asks=(_watcher, _press))
+    assert watcher is None and getattr(press, "error", None) == "limit"
+    assert s.asked == []
+
+
+def test_the_watcher_tells_a_summary_made_since_the_turn_ended_not_one_of_an_earlier_turn_that_read_the_same() -> None:
+    d, s = Directory(), Summarizer()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "Done.")
+    ended = datetime.now(UTC)
+    pressed = _press(listen)  # between the turn being found to have ended and the watcher coming to it
+    told = listen.ended("s1", ended)
+    assert told is not None and told.text == getattr(pressed, "text", None) == "说法 1" and len(s.asked) == 1
+    d.turn("second", "Done.")  # another turn, the same words
+    told = listen.ended("s1", listen.kept("s1")[-1].at + timedelta(microseconds=1))
+    assert told is not None and told.text == "说法 2" and "User: second" in s.asked[-1][1]
+
+
+def test_a_newer_reply_said_in_place_of_one_that_waited_is_not_said_again() -> None:
+    d, s = Directory(), Summarizer()
+    listen = _service(d, s, cap=10)
+    listen.listen("s1")
+    d.turn("first", "reply one")
+    listen.due(0)
+    assert listen.due(1) == ["s1"]
+    d.turn("second", "reply two")  # while the watcher was busy with another session
+    told = _watcher(listen)
+    assert told is not None and told.reply == "reply two"
+    assert listen.due(2) == [] and listen.due(10) == [] and len(s.asked) == 1
+
+
+async def test_the_turn_watcher_s_loop_joins_the_press() -> None:
+    d, s = Directory(), Held()
+    listen, bus = _service(d, s, cap=10), EventBus()
+    joined = listen._making = Joined()
+    listen.listen("s1")
+    d.turn("first", "reply one")
+    d.session.needs_attention = True  # told at once, without the settling time
+    phone: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    bus.subscribe("spoken:s1", phone)
+    loop = asyncio.create_task(listen.run_loop(bus))
+    try:
+        assert await asyncio.to_thread(s.started.wait, 10)  # the watcher's call runs
+        press = asyncio.create_task(asyncio.to_thread(_press, listen))
+        assert await asyncio.to_thread(joined.joined.wait, 10)
+        s.go.set()
+        _, frame = await asyncio.wait_for(phone.get(), 10)
+        assert frame.text == getattr(await press, "text", None) == "说法 1"
+        assert len(s.asked) == 1
+    finally:
+        s.go.set()
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
