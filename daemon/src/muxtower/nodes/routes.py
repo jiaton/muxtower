@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from muxtower import __version__
 from muxtower.agents.account_models import AccountInfo
 from muxtower.auth.confirm import CliAction
-from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice
+from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, is_cli
 from muxtower.auth.failed import FailedTokens
 from muxtower.auth.presented import offered_protocols, subprotocol_token
 from muxtower.auth.routes import ASKS, Audit, waits
@@ -26,6 +26,7 @@ from muxtower.nodes.hub import Nodes
 from muxtower.nodes.labels import MAX_LABEL, MachineLabels
 from muxtower.nodes.link import NodeLink, parse
 from muxtower.nodes.models import HubStatus, JoinHub, NodeClaim, NodeClaimResult, NodeInfo
+from muxtower.offers.models import without_addresses
 from muxtower.security.middleware import mark
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.triggers import routes as trigger_routes
@@ -60,9 +61,18 @@ def claim_node(body: NodeClaim, request: Request, nodes: NodesDep, audit: Audit)
 
 
 @router.get("/nodes")
-def list_nodes(request: Request, _: CurrentDevice, nodes: NodesDep) -> list[NodeInfo]:
+def list_nodes(request: Request, device: CurrentDevice, nodes: NodesDep) -> list[NodeInfo]:
     labels: MachineLabels = request.app.state.machine_labels
-    return [n.model_copy(update={"label": labels.label(n.name)}) for n in nodes.infos()]
+    cli = is_cli(device)  # shown no address, as on GET /v1/connection
+    return [
+        n.model_copy(
+            update={
+                "label": labels.label(n.name),
+                "offers": without_addresses(n.offers) if cli and n.offers else n.offers,
+            }
+        )
+        for n in nodes.infos()
+    ]
 
 
 class MachineLabel(BaseModel):

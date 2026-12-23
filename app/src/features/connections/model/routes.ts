@@ -46,7 +46,11 @@ export function routesOf(offers: Offers, { using, ownerUrl }: { using?: string; 
     return {
       key: `${o.kind}-${o.url ?? i}`,
       title: everywhere ? 'Every network it is on' : (TITLE[o.kind] ?? 'Another way'),
-      sub: REACH[o.reach] ?? REACH.unknown,
+      sub: everywhere
+        ? 'Whoever reaches that computer’s networks'
+        : o.kind === 'tailscale'
+          ? 'Your tailnet’s devices'
+          : (REACH[o.reach] ?? REACH.unknown),
       url: o.kind === 'loopback' ? null : o.url,
       copy: o.kind === 'loopback' ? null : o.url,
       public: o.reach === 'public',

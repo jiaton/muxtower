@@ -22,11 +22,11 @@ from muxtower.connection.models import (
     TurnOffError,
     TurnOffState,
 )
-from muxtower.connection.offers import offers_of, without_addresses
+from muxtower.connection.offers import offers_of
 from muxtower.connection.ports import TailscalePort, TailscaleUnread
 from muxtower.connection.serve_config import ServedPort, TailnetState, floor
 from muxtower.errors import Conflict
-from muxtower.offers.models import Offers
+from muxtower.offers.models import Offers, without_addresses
 
 logger = logging.getLogger("muxtower.connection")
 

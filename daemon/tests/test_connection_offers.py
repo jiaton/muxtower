@@ -72,12 +72,51 @@ def test_listeners_and_lan_mode_as_held_now() -> None:
     offers = offers_of("0.0.0.0", PORT, ["100.64.0.10", "10.0.0.5"], ["192.168.50.20"], None, tailnet(False))  # noqa: S104
     assert shown(offers) == [
         ("loopback", f"http://127.0.0.1:{PORT}", "local"),
-        ("network", None, "network"),
+        ("network", None, "unknown"),  # every interface: a public address may be among them
         ("tailscale", f"http://100.64.0.10:{PORT}", "network"),
         ("network", f"http://10.0.0.5:{PORT}", "network"),
         ("lan", f"http://192.168.50.20:{PORT}", "network"),
         ("tailscale", f"https://{NAME}", "network"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("host", "reach"),
+    [
+        ("0.0.0.0", None),  # noqa: S104
+        ("::", None),
+        ("192.168.50.20", "network"),
+        ("fd00::20", "network"),
+        ("100.64.0.10", "network"),
+        ("fd7a:115c:a1e0::10", "network"),
+        ("203.0.113.40", "unknown"),
+        ("2001:db8::40", "unknown"),
+        ("box.example.com", "unknown"),
+    ],
+)
+def test_only_private_and_tailnet_addresses_read_as_your_networks(host: str, reach: str | None) -> None:
+    """A rented server's public address, a name or every interface may be on the internet, or behind a firewall."""
+    items = offers_of(host, PORT, [], [], None, None).items
+    if reach is None:
+        assert ("network", None, "unknown") in shown(Offers(items=items, tailscale_read=False))
+    else:
+        assert [(o.kind.value, o.reach.value) for o in items] == [("network", reach)]
+    assert not any(o.reach.value == "public" for o in items)
+
+
+@pytest.mark.parametrize(
+    ("given", "offered"),
+    [
+        ("https://me:secret@agents.example.com/mux/?key=abc#top", "https://agents.example.com/mux"),
+        ("https://agents.example.com:8443/", "https://agents.example.com:8443"),
+        ("https://[2001:db8::40]/", "https://[2001:db8::40]"),
+        ("agents.example.com", None),  # no scheme
+        ("https://agents.example.com:99999", None),  # a bad port
+    ],
+)
+def test_public_url_is_offered_without_userinfo_query_or_fragment(given: str, offered: str | None) -> None:
+    urls = [o.url for o in offers_of("127.0.0.1", PORT, [], [], given, None).items if o.kind.value == "public_url"]
+    assert urls == ([offered] if offered else [])
 
 
 # --- GET /v1/connection ---------------------------------------------------------------------------------------
@@ -151,6 +190,16 @@ async def test_the_hub_keeps_what_it_reads_and_drops_the_rest_entry_by_entry(
     assert len(_listed(hub)["offers"]["items"]) == MAX_TOLD and _listed(hub)["offers"]["tailscale_read"] is False
     hub.state.nodes.on_event(name, "offers", ["not", "a", "report"])
     assert _listed(hub)["offers"] is None
+
+
+async def test_the_command_s_token_is_shown_no_node_address(make_app: Callable[..., FastAPI]) -> None:
+    hub = make_app()
+    name, _ = hub.state.nodes.claim("studio-mini")
+    _linked(hub, name)
+    hub.state.nodes.on_event(name, "offers", {"items": [ROUTE], "tailscale_read": True})
+    listed = TestClient(hub).get("/v1/nodes", headers=cli_auth(hub)).json()[0]
+    assert listed["offers"] == {"items": [{**ROUTE, "url": None}], "tailscale_read": True}
+    assert _listed(hub)["offers"]["items"] == [ROUTE]  # a device's token still sees it
 
 
 async def test_an_offline_node_shows_none(make_app: Callable[..., FastAPI]) -> None:

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it } from 'vitest'
 import { cloudflarePath, funnelPath, LAN_EVERYWHERE, lanPath, proxyPath, tailscalePath, TAILNET_URL } from '@/fixtures/connection'
-import type { ConnectionPath } from '@/lib/api/types'
+import type { ConnectionPath, Offers } from '@/lib/api/types'
 import { useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
@@ -162,6 +162,27 @@ it('says what is not known of a joined computer, never that it has no public rou
   expect(owner).toHaveTextContent('Can’t tell who reaches it')
 })
 
+it('says who reaches a listener only as far as its address tells', async () => {
+  const listeners: Offers = {
+    items: [
+      { kind: 'network', url: null, reach: 'unknown' },
+      { kind: 'network', url: 'http://203.0.113.40:8731', reach: 'unknown' },
+      { kind: 'lan', url: 'http://192.168.1.20:8731', reach: 'network' },
+    ],
+    tailscale_read: true,
+  }
+  server.use(answers(LAN, lanPath({ offers: listeners })))
+  show(daemon('desk-mini', LAN))
+  await verdict('desk-mini', 'unencrypted')
+  fireEvent.click(within(row('desk-mini')).getAllByRole('button')[0])
+  const ways = within(screen.getByRole('list', { name: 'Other ways to desk-mini' })).getAllByRole('listitem')
+  expect(ways.map((w) => w.textContent)).toEqual([
+    'Every network it is onWhoever reaches that computer’s networks',
+    'Another addressCan’t tell who reaches ithttp://203.0.113.40:8731',
+    'Your network (LAN mode) · this device uses itYour networkshttp://192.168.1.20:8731',
+  ])
+})
+
 it('lists every other way a daemon answers, the one this device uses marked', async () => {
   server.use(answers(TAILNET_URL, tailscalePath()))
   show(daemon('acme-vps', TAILNET_URL))
@@ -170,7 +191,7 @@ it('lists every other way a daemon answers, the one this device uses marked', as
   const ways = within(screen.getByRole('list', { name: 'Other ways to acme-vps' })).getAllByRole('listitem')
   expect(ways.map((w) => w.textContent)).toEqual([
     'On that computer itselfOnly that computer',
-    `Your tailnet · this device uses itYour networks${TAILNET_URL}`,
+    `Your tailnet · this device uses itYour tailnet’s devices${TAILNET_URL}`,
   ])
 })
 

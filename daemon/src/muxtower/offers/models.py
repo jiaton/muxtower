@@ -61,3 +61,8 @@ def told(data: Any) -> Offers | None:
         if offer.url is None or len(offer.url) <= MAX_URL:
             items.append(offer)
     return Offers(items=items, tailscale_read=data.get("tailscale_read") is True)
+
+
+def without_addresses(offers: Offers) -> Offers:
+    """For the muxtower command's token, which is shown no address (as `funnel_url`): this daemon's, or a node's."""
+    return offers.model_copy(update={"items": [o.model_copy(update={"url": None}) for o in offers.items]})
