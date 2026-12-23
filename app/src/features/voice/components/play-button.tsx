@@ -2,8 +2,8 @@ import { Square, Volume2 } from 'lucide-react'
 import { useEffect } from 'react'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { playSession, stopPlaying } from '../live/play'
-import { dismissTrouble, useSpeech } from '../live/speech'
+import { playSession } from '../live/play'
+import { dismissTrouble, stopSpeaking, useSpeech } from '../live/speech'
 import { ReadAloudCaption } from './read-aloud-caption'
 import { VoiceGuide } from './voice-guide'
 
@@ -23,7 +23,7 @@ export function useReadAloud({ daemonId, sessionId, reply, name }: ReadAloudOf) 
   return {
     reading,
     label: reading ? 'Stop reading' : 'Read the last reply aloud',
-    toggle: () => (reading ? stopPlaying() : reply ? void playSession({ daemonId, sessionId, name, reply }) : undefined),
+    toggle: () => (reading ? stopSpeaking() : reply ? void playSession({ daemonId, sessionId, name, reply }) : undefined),
   }
 }
 

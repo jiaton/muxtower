@@ -4,7 +4,19 @@ import { entryKey } from '@/features/sessions/model/facets'
 import { languageOf } from './packs'
 import { setMediaActions } from './media'
 import { errorFields, logMedia } from './media-log'
-import { findVoice, nothingSaid, noVoice, problemSaid, readAll, sayFound, speak, stopSpeaking, useSpeech, type Trigger } from './speech'
+import {
+  findVoice,
+  nothingSaid,
+  noVoice,
+  problemSaid,
+  newAsk,
+  readAll,
+  sayFound,
+  speak,
+  stopSpeaking,
+  useSpeech,
+  type Trigger,
+} from './speech'
 
 /** Play: the summary of the latest reply of the session in front, said now: kept on the hub, or made there
  *  at once (one summarizer call) when that reply has none yet; the hub answers a kept one without a call.
@@ -12,11 +24,11 @@ import { findVoice, nothingSaid, noVoice, problemSaid, readAll, sayFound, speak,
  *  when the summary cannot be made. */
 export async function play(
   target: { daemonId: string; sessionId: string } | null,
-  /** `trigger`: what asked; `current`: false once stopped meanwhile, and then nothing is said; `found`: told
-   *  what the hub answered. */
+  /** `trigger`: what asked; `current`: whether it is still wanted (`newAsk`, the caller's when it needs to know
+   *  too): stopped, or something else asked for meanwhile, nothing is said; `found`: told what the hub answered. */
   {
     trigger,
-    current = () => true,
+    current = newAsk(),
     found: keep,
     failed,
   }: {
@@ -60,36 +72,27 @@ export async function play(
  *  as it is while that reply is still the latest, without asking the hub. */
 const said = new Map<string, { reply: string; text: string; found: string; language?: string }>()
 
-let asked = 0 // each Play from the header: one stopped before its summary came says nothing
+let header: (() => boolean) | null = null // the last Play from the header, until it is done
 
 /** Play from the session's header, Live on or off: the summary of `reply` (the session's latest), said in
  *  the hub's voice, with the caption and the media controls. Made only
  *  now, on this press: the one already said for this same reply is said again without asking; else the
- *  hub's kept one, or made there (`play`). A tap while it asks or speaks stops it (`stopPlaying`). */
+ *  hub's kept one, or made there (`play`). A tap while it asks or speaks stops it (`stopSpeaking`). */
 export async function playSession(session: { daemonId: string; sessionId: string; name: string; reply: string }): Promise<boolean> {
   const { daemonId, sessionId, name, reply } = session
   const key = entryKey(daemonId, sessionId)
-  const mine = ++asked
+  const current = newAsk()
+  header = current
   useSpeech.setState({ front: { key, daemonId, sessionId, name, reply }, asking: key })
   const kept = said.get(key)
   try {
     if (kept && kept.reply === reply) {
       return await sayFound(key, { ...kept, reply: kept.found }, { trigger: 'play', daemonId })
     }
-    return await play(
-      { daemonId, sessionId },
-      { trigger: 'play', current: () => mine === asked, found: (f) => said.set(key, { ...f, reply }) },
-    )
+    return await play({ daemonId, sessionId }, { trigger: 'play', current, found: (f) => said.set(key, { ...f, reply }) })
   } finally {
-    if (mine === asked) useSpeech.setState({ asking: null })
+    if (header === current) useSpeech.setState({ asking: null })
   }
-}
-
-/** Stops Play: its summary, if still being asked for, is not said; what is being said stops. */
-export function stopPlaying() {
-  asked += 1
-  useSpeech.setState({ asking: null })
-  stopSpeaking()
 }
 
 /** The session in front, as Play needs it. */
@@ -98,8 +101,7 @@ function frontTarget() {
   return front?.daemonId && front.sessionId ? { daemonId: front.daemonId, sessionId: front.sessionId } : null
 }
 
-let media = 0 // each media Play: one stopped (or replaced) before its summary came says nothing
-let mediaAsking = false
+let media: (() => boolean) | null = null // a media button's Play, until its summary came
 
 /** A media button's Play: the latest summary of the session in front, or, when there is nothing to play,
  *  said so briefly ("Nothing to read yet"); a failure is said too (`play`). Never silent. */
@@ -107,19 +109,19 @@ async function playFromMedia(): Promise<string> {
   const target = frontTarget()
   if (!target) return nothingNow('no session in front')
   if (!useDaemonsStore.getState().daemons.some((d) => d.id === target.daemonId)) return nothingNow('no daemon')
-  const mine = ++media
-  mediaAsking = true
+  const current = newAsk()
+  media = current
   let why: unknown = null
   try {
-    const ok = await play(target, { trigger: 'media-key', current: () => mine === media, failed: (e) => (why = e) })
+    const ok = await play(target, { trigger: 'media-key', current, failed: (e) => (why = e) })
     if (ok) return 'played'
     if (why) {
       logMedia('play-failed', errorFields(why))
       return `failed: ${errorFields(why).message}`
     }
-    return mine === media ? 'nothing' : 'stopped meanwhile'
+    return current() ? 'nothing' : 'stopped meanwhile'
   } finally {
-    if (mine === media) mediaAsking = false
+    if (media === current) media = null
   }
 }
 
@@ -132,18 +134,14 @@ function nothingNow(why: string): string {
 // play its summary), stop, read it all, play it again.
 setMediaActions({
   toggle: () => {
-    if (useSpeech.getState().speaking || mediaAsking) {
-      media += 1
-      mediaAsking = false
-      stopPlaying()
+    if (useSpeech.getState().speaking || media?.()) {
+      stopSpeaking()
       return 'stopped'
     }
     return playFromMedia()
   },
   stop: () => {
-    media += 1
-    mediaAsking = false
-    stopPlaying()
+    stopSpeaking()
     return 'stopped'
   },
   next: () => (readAll('media-key') ? 'read all' : nothingNow('no reply')),

@@ -87,7 +87,7 @@ export interface Trouble {
 export type Trigger = 'summary' | 'play' | 'read-all' | 'media-key' | 'voice-command'
 
 /** Why a summary that came is not said (it is marked new instead). */
-type Unwanted = 'live not listening' | 'read aloud off' | 'not in front' | 'page hidden'
+type Unwanted = 'live not listening' | 'read aloud off' | 'not in front' | 'page hidden' | 'saying what was asked for'
 
 const CAPTION_MS = 4000 // the caption stays this long after the speaking ends (unless kept)
 
@@ -161,7 +161,15 @@ export function pieces(text: string, size = PIECE): string[] {
 }
 
 let run = 0 // each new speech: the ones before it stop
-let unasked = false // what is being said is a turn's summary, not something asked for
+let saying: Trigger | null = null // what asked for the speech under way, from its asking for a voice to its end
+
+let asks = 0 // each thing asked for whose words are still to come (a summary being made), and each Stop
+/** Something is asked for whose words come later (Play): what it returns is false once anything stopped speech
+ *  (a Stop, Live or Read aloud turned off) or something else was asked for since, and then it is not said. */
+export function newAsk(): () => boolean {
+  const mine = ++asks
+  return () => mine === asks
+}
 
 /** Where the voice comes from: the hub (`hub-voice.ts`). Tests give their own. */
 let voiceFor: (daemonId: string | null) => Promise<FoundVoice> = hubVoiceFor
@@ -306,14 +314,16 @@ export function dismissTrouble() {
  */
 export async function speak(text: string, about: About): Promise<boolean> {
   if (!text.trim()) return false
-  if (useSpeech.getState().speaking) stopSpeaking()
+  if (useSpeech.getState().speaking) silence()
   const mine = ++run
   const { trigger } = about
+  saying = trigger
   const daemonId = daemonOf(about)
   const log = (outcome: string, why?: string) => logSpeech(daemonId, { trigger, outcome, why })
   const voice = await findVoice(daemonId)
   if (mine !== run) return false
   if ('why' in voice) {
+    saying = null
     noVoice(voice.why, about)
     return false
   }
@@ -322,11 +332,11 @@ export async function speak(text: string, about: About): Promise<boolean> {
   const fetchOf = (piece: string | undefined): Promise<Blob | VoiceError> | null =>
     piece ? voice.say(piece, language).catch((e: unknown) => (e instanceof VoiceError ? e : new VoiceError('failed'))) : null
   began()
-  unasked = trigger === 'summary'
   clearTimeout(captionTimer)
   const caption: Caption = { title: about.title ?? '', kind: about.kind ?? 'summary', pieces: queue, at: 0, done: false }
   useSpeech.setState({ speaking: true, caption, trouble: null })
   const over = () => {
+    saying = null
     ended()
     showMedia(null)
     useSpeech.setState({ speaking: false })
@@ -383,8 +393,17 @@ export async function speak(text: string, about: About): Promise<boolean> {
   return true
 }
 
+/** Stops what is being said, and whatever was asked for and is not said yet. */
 export function stopSpeaking() {
+  asks += 1
+  silence()
+  useSpeech.setState({ asking: null })
+}
+
+/** Ends what is being said; something asked for and still being made is said when it comes. */
+function silence() {
   run += 1
+  saying = null
   callPlayer?.()?.stop()
   playing?.pause()
   playing = null
@@ -396,7 +415,7 @@ export function stopSpeaking() {
 
 /** Live no longer listens: a turn's summary being said stops; what was asked for goes on. */
 export function stopUnasked() {
-  if (unasked && useSpeech.getState().speaking) stopSpeaking()
+  if (saying === 'summary' && useSpeech.getState().speaking) silence()
 }
 
 function markNew(key: string) {
@@ -405,14 +424,16 @@ function markNew(key: string) {
 
 /** A spoken summary came (`spoken` stream frame), of `daemonId`'s hub: kept, and said when Live listens,
  *  Read aloud is on and it is about the session in front, now and still once its sound is there (it may come
- *  long after its turn, or as Live goes off). Else it is marked new, for Play. A summary that could not be
- *  made says why, then the reply's start. */
+ *  long after its turn, or as Live goes off), and never over something that was asked for. Else it is marked
+ *  new, for Play. Only a summary that comes marks anything: with Live paused or off the page asks for none, so
+ *  a turn that ends then is not marked. One that could not be made says why, then the reply's start. */
 export async function heardSummary(said: Said & { error?: Problem | null }, daemonId: string, inFront: () => string | null) {
   useSpeech.setState({ last: { key: said.key, text: said.text, reply: said.reply, language: said.language } })
   const unwanted = (): Unwanted | null => {
     if (!liveListening()) return 'live not listening'
     if (!useSpeech.getState().readAloud) return 'read aloud off'
     if (said.key !== inFront()) return 'not in front'
+    if (saying && saying !== 'summary') return 'saying what was asked for'
     return typeof document !== 'undefined' && document.visibilityState === 'hidden' ? 'page hidden' : null
   }
   const why = unwanted()
@@ -470,6 +491,7 @@ export function readAll(trigger: Trigger): boolean {
   const reply = front?.reply ?? (last && last.key === front?.key ? last.reply : null)
   if (!reply) return false
   const language = languageOf(reply)
+  newAsk() // a summary still being made for Play does not cut this off
   void speak(speakable(reply, language), { trigger, title: front?.name ?? '', kind: 'reply', language }).then((sounds) => {
     if (sounds && front) heardNow(front.key)
   })

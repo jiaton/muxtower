@@ -3,8 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { addDaemon } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { stopPlaying } from '../live/play'
-import { setCallPlayer, setVoiceSource, useSpeech } from '../live/speech'
+import { setCallPlayer, setVoiceSource, stopSpeaking, useSpeech } from '../live/speech'
 import { PlayButton, ReadAloudDock } from './play-button'
 
 // The hub's voice: what it was asked for; it speaks until told to stop (no end comes by itself).
@@ -19,7 +18,7 @@ beforeEach(() => {
   setCallPlayer(() => ({ play: () => new Promise<void>(() => {}), stop: cancel }))
 })
 afterEach(() => {
-  act(() => stopPlaying())
+  act(() => stopSpeaking())
   useSpeech.setState({ caption: null, front: null, last: null, asking: null, trouble: null })
   setVoiceSource(null)
   setCallPlayer(null)

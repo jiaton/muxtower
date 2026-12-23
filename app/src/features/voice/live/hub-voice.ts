@@ -4,6 +4,9 @@ import { daemonKey, queryClient } from '@/lib/query'
 
 const ANSWER_MS = 3000 // the voice's status, or a piece's audio: at most this long coming
 const STATUS_MS = 60_000
+/** Its status is asked for offline too, and fails then: the default would hold the question until the network is
+ *  back, and what waited for it would be said long after. All who ask share one fetch, so all say so. */
+export const VOICE_NETWORK = 'always'
 
 /** Why there is no voice: the hub's own reasons (`tts/service.py`: off, key, cap, quota, failed), it did not
  *  answer (unreachable), or this browser would not play the sound (unplayed). */
@@ -37,6 +40,21 @@ export async function fetchVoiceStatus(daemonId: string) {
 export const noVoiceOf = (status: { available: boolean; why_not?: string | null }): NoVoice | null =>
   status.available ? null : reason(status.why_not ?? 'off')
 
+/** Why the hub says it has no voice, which lasts (off, no key, over its cap or Azure's quota); null while it has
+ *  one, has not said, or a check just failed. */
+export function voiceOut(daemonId: string | undefined): NoVoice | null {
+  const status = daemonId && queryClient.getQueryData<Awaited<ReturnType<typeof fetchVoiceStatus>>>(voiceStatusKey(daemonId))
+  const why = status ? noVoiceOf(status) : null
+  return why && HUB_SAYS.includes(why) ? why : null
+}
+
+/** `promise`, or a failure once `ms` have passed, whatever holds it. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('too late')), ms)))
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 /**
  * The only voice Read aloud has (`tts/`: made on the hub `daemonId`), or why there is none: never the
  * browser's own. Waits for the hub to say (three seconds at most); a voice it has is believed for a minute,
@@ -46,12 +64,14 @@ export async function hubVoiceFor(daemonId: string | null): Promise<FoundVoice> 
   const daemon = useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)
   if (!daemon) return { why: 'unreachable' }
   try {
-    const status = await queryClient.fetchQuery({
+    const asked = queryClient.fetchQuery({
       queryKey: voiceStatusKey(daemon.id),
       queryFn: () => fetchVoiceStatus(daemon.id),
       retry: false,
+      networkMode: VOICE_NETWORK,
       staleTime: (query) => (query.state.data?.available ? STATUS_MS : 0),
     })
+    const status = await within(asked, ANSWER_MS)
     const why = noVoiceOf(status)
     if (why) return { why }
   } catch {

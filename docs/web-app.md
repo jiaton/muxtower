@@ -48,7 +48,7 @@ Adding `"token"` to an entry skips pairing entirely, but anyone who can load the
 
 - **Voice processing off** first. With it on, Chrome on Android puts the phone in call mode whichever microphone listens; off, the car may stay on media. More of the car's own sound is picked up (Read aloud is never heard: Live does not listen while it speaks).
 - **Microphone**: *Phone microphone* keeps the car's microphone (and its call profile) out of it; *Bluetooth / car microphone* uses the car's. When the one chosen is not there, Live uses the default and says so.
-- While Live and Read aloud are both on, the phone's media controls stay with muxtower: play says the latest summary, pause stops, ⏮ says it again, ⏭ reads the whole reply (or, if chosen, sends what you said). Turning either off, or pausing Live, gives the controls back to the car's own music.
+- While Live and Read aloud are both on, the phone's media controls stay with muxtower: play says the latest summary, pause stops, ⏮ says it again, ⏭ reads the whole reply (or, if chosen, sends what you said). Turning either off, pausing Live, or a hub with no voice to read with, gives the controls back to the car's own music.
 
 ## On Even Realities G2 glasses
 

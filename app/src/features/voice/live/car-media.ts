@@ -1,7 +1,10 @@
 import type { StoreApi, UseBoundStore } from 'zustand'
+import { hashKey } from '@tanstack/react-query'
+import { queryClient } from '@/lib/query'
 import { useLiveAudio } from './audio-prefs'
 import { holdMedia, reassertMedia, runMediaAction, setMediaKeeper } from './media'
 import { errorFields, logMedia, logTo, startMediaLog, stopMediaLog } from './media-log'
+import { voiceOut, voiceStatusKey } from './hub-voice'
 import { useSpeech } from './speech'
 import { useAudioStatus } from './status'
 import { useCallRoute } from './call-audio'
@@ -182,8 +185,8 @@ let wired: Wiring | null = null
 let shown: string | null = null // what was last held: the same again is not told the phone again
 
 /**
- * Holds the media controls while Live and Read aloud are on; lets them go when either is off, or Live is
- * paused. Not while
+ * Holds the media controls while Live and Read aloud are on; lets them go when either is off, Live is
+ * paused, or the hub says it has no voice (`voiceOut`: the buttons would say nothing), until it has one. Not while
  * Live's call path is open (`call-audio.ts`): then nothing of this page is media (the silent loop would be
  * an element playing as media, against the phone's hands-free mode), and the car shows the call. The media
  * log runs while Live is on, either way.
@@ -201,6 +204,7 @@ export function syncCarMedia() {
   const on =
     (phase === 'listening' || phase === 'starting') &&
     readAloud &&
+    !voiceOut(front?.daemonId) &&
     !useCallRoute.getState().open &&
     typeof navigator !== 'undefined' &&
     'mediaSession' in navigator
@@ -232,5 +236,9 @@ export function wireCarMedia(wiring: Wiring) {
   useSpeech.subscribe(syncCarMedia)
   useLiveAudio.subscribe(syncCarMedia)
   useCallRoute.subscribe(syncCarMedia)
+  queryClient.getQueryCache().subscribe(({ type, query }) => {
+    const daemonId = useSpeech.getState().front?.daemonId
+    if (type === 'updated' && daemonId && query.queryHash === hashKey(voiceStatusKey(daemonId))) syncCarMedia()
+  })
   syncCarMedia()
 }

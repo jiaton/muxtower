@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ink } from '@/components/ui/intents'
 import { createDaemonClient } from '@/lib/api/client'
 import { useDaemon } from '@/lib/daemons/store'
-import { fetchVoiceStatus, voiceStatusKey } from '../live/hub-voice'
+import { fetchVoiceStatus, VOICE_NETWORK, voiceStatusKey } from '../live/hub-voice'
 
 const WHY: Record<string, string> = {
   off: 'Off: Read aloud says nothing.',
@@ -33,6 +33,7 @@ export function TtsSettings({ daemonId }: { daemonId: string }) {
     queryKey: voiceStatusKey(daemonId),
     queryFn: () => fetchVoiceStatus(daemonId),
     retry: false,
+    networkMode: VOICE_NETWORK,
     enabled: !!daemon,
     refetchInterval: 15_000,
   })
