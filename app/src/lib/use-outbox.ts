@@ -92,7 +92,8 @@ export function useOutgoing(
   const next = due.length ? Math.min(...due) : null
   useEffect(() => {
     if (next === null) return
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()))
+    // A timer may fire a millisecond before the clock shows its time: it is `next` then, or nothing would look again.
+    const timer = setTimeout(() => setNow(Math.max(next, Date.now())), Math.max(0, next - Date.now()))
     return () => clearTimeout(timer)
   }, [next])
 

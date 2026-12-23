@@ -201,3 +201,20 @@ it('waits for a command sent with a picture or a file: to the agent it is a prom
   act(() => result.current.track!('!ls', { images: [{ id: 'p', blob: new Blob(['png']), type: 'image/png' }] }).sent())
   expect(result.current.pending.map((m) => m.state)).toEqual(['waiting', 'waiting'])
 })
+
+it('says one did not go in, or waits too long, also when its timer fires a moment before the clock is there', () => {
+  // Real timers do: a millisecond early, once in some sixty.
+  const early = (ms: number) => {
+    vi.setSystemTime(Date.now() - 1)
+    act(() => vi.advanceTimersByTime(ms))
+  }
+  const idle = renderHook(() => useOutgoing('nas', 's1', [], false))
+  act(() => idle.result.current.track!('look').sent())
+  early(GRACE_MS)
+  expect(idle.result.current.pending.map((m) => m.state)).toEqual(['undelivered'])
+
+  const working = renderHook(() => useOutgoing('nas', 's2', [], true))
+  act(() => useOutbox.getState().settle('nas/s2', useOutbox.getState().add('nas/s2', 'look', -1)))
+  early(CONFIRM_MS)
+  expect(working.result.current.pending.map((m) => m.state)).toEqual(['unconfirmed'])
+})
