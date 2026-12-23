@@ -1,9 +1,11 @@
 import { Square, Volume2 } from 'lucide-react'
+import { useEffect } from 'react'
 import { Button, ICON_BUTTON_SIZE, type ControlSize } from '@/components/ui/button'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { playSession, stopPlaying } from '../live/play'
-import { useSpeech } from '../live/speech'
+import { dismissTrouble, useSpeech } from '../live/speech'
 import { ReadAloudCaption } from './read-aloud-caption'
+import { VoiceGuide } from './voice-guide'
 
 /** What Play reads: a session's latest reply, said by its name. */
 interface ReadAloudOf {
@@ -27,7 +29,7 @@ export function useReadAloud({ daemonId, sessionId, reply, name }: ReadAloudOf) 
 
 /**
  * Play, in a session's header, Live on or off: its latest reply's spoken summary, said in the hub's voice
- * (or the phone's), with the caption and the phone's media controls. The summary is made only on this
+ * (without one, the page says how to set it up: `VoiceGuide`), with the caption and the phone's media controls. The summary is made only on this
  * press (the hub keeps it per reply: a second press costs nothing). While it is asked for or said, the same
  * button stops it. Shown only once the session has a reply.
  */
@@ -61,11 +63,20 @@ export function PlayMenuItem(props: ReadAloudOf) {
 }
 
 /** Where what is read aloud shows: a line at the bottom of the session page, the caption floating above it
- *  (out of the flow: nothing moves). */
+ *  (out of the flow: nothing moves), or in its place why nothing is said,
+ *  until the session is left (keyed by it). */
 export function ReadAloudDock() {
+  const trouble = useSpeech((s) => s.trouble !== null)
+  useEffect(() => dismissTrouble, [])
   return (
     <div className="relative">
-      <ReadAloudCaption />
+      {trouble ? (
+        <div className="absolute inset-x-2 bottom-full z-20 mb-2">
+          <VoiceGuide />
+        </div>
+      ) : (
+        <ReadAloudCaption />
+      )}
     </div>
   )
 }

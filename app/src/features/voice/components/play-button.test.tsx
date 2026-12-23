@@ -1,29 +1,28 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { addDaemon } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { recheckHubVoice } from '../live/hub-voice'
 import { stopPlaying } from '../live/play'
-import { useSpeech } from '../live/speech'
+import { setCallPlayer, setVoiceSource, useSpeech } from '../live/speech'
 import { PlayButton, ReadAloudDock } from './play-button'
 
-// The phone's own voice: what it was given; it speaks until told to stop (no end comes by itself).
+// The hub's voice: what it was asked for; it speaks until told to stop (no end comes by itself).
 const said: string[] = []
 const cancel = vi.fn()
+const navigate = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }))
 beforeEach(() => {
   said.length = 0
   cancel.mockClear()
-  recheckHubVoice()
-  vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
-    this.text = text
-  })
-  vi.stubGlobal('speechSynthesis', { getVoices: () => [], cancel, speak: (u: { text: string }) => said.push(u.text) })
-  server.use(http.get(`${DAEMON_URL}/v1/tts`, () => HttpResponse.json({ available: false, why_not: 'off' })))
+  setVoiceSource(async () => ({ say: async (text) => (said.push(text), new Blob(['mp3'])) }))
+  setCallPlayer(() => ({ play: () => new Promise<void>(() => {}), stop: cancel }))
 })
 afterEach(() => {
   act(() => stopPlaying())
-  useSpeech.setState({ caption: null, front: null, last: null, asking: null })
+  useSpeech.setState({ caption: null, front: null, last: null, asking: null, trouble: null })
+  setVoiceSource(null)
+  setCallPlayer(null)
   vi.unstubAllGlobals()
 })
 
@@ -128,7 +127,35 @@ it('says the hub could not be reached when it is down', async () => {
   await waitFor(() => expect(said).toHaveLength(1))
 })
 
-it("speaks in the hub's voice when it has one", async () => {
+it('with no voice on the hub: says nothing, but why, and leads to the setting', async () => {
+  setVoiceSource(async () => ({ why: 'off' }))
+  const asked = hub('nv', { text: 'Merged.' })
+  page('nv', 'Merged the branch.')
+  fireEvent.click(screen.getByRole('button', { name: 'Read the last reply aloud' }))
+  expect(await screen.findByText('Read aloud needs a voice, and none is set up on the hub.')).toBeInTheDocument()
+  expect([said, asked.n]).toEqual([[], 0]) // nor is a summary made for it
+  fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+  expect(navigate).toHaveBeenCalledWith({ to: '/settings/$category', params: { category: 'voice' }, search: { focus: 'tts.provider' } })
+  expect(screen.queryByText(/needs a voice/)).toBeNull()
+})
+
+it('a voice that failed for no setting says so without a way to one, and is put away', async () => {
+  setVoiceSource(async () => ({ why: 'unreachable' }))
+  page('ur', 'Merged the branch.')
+  fireEvent.click(screen.getByRole('button', { name: 'Read the last reply aloud' }))
+  expect(await screen.findByText(/The hub did not answer/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/The hub did not answer/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Read the last reply aloud' }))
+  await screen.findByText(/The hub did not answer/)
+  cleanup() // the session left: the next one does not show it
+  expect(useSpeech.getState().trouble).toBeNull()
+})
+
+it('speaks in the voice the hub says it has', async () => {
+  setVoiceSource(null)
+  setCallPlayer(null)
   const played: string[] = []
   vi.stubGlobal(
     'Audio',

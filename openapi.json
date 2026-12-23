@@ -9483,7 +9483,7 @@
       "TtsStatus": {
         "properties": {
           "available": {
-            "description": "Read aloud uses the hub's voice now (else the phone's)",
+            "description": "Read aloud has a voice now (else it says nothing)",
             "title": "Available",
             "type": "boolean"
           },
@@ -17114,7 +17114,7 @@
         ]
       },
       "post": {
-        "description": "The text said in the hub's voice, mp3; 503 says why not (off, key, cap, quota, timeout, failed):\nthe phone then speaks it itself.",
+        "description": "The text said in the hub's voice, mp3; 503 says why not (off, key, cap, quota, timeout, failed):\nnothing is said then, and the page says why.",
         "operationId": "tts_say_v1_tts_post",
         "requestBody": {
           "content": {

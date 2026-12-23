@@ -1,19 +1,22 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { mergeWithDefaults } from '@/lib/persist-merge'
+import { hubVoiceFor, VoiceError, type FoundVoice, type NoVoice } from './hub-voice'
 import { afterOwnAudio, showSaying } from './media'
-import { errorFields, logMedia } from './media-log'
+import { errorFields, logMedia, logSpeech } from './media-log'
 import { languageOf, spokenIn } from './packs'
 
 /**
  * Live's Read aloud: a listened session's turns said in a few words when they end (the daemon's spoken
- * summaries, `listen/`), its full reply on asking, in the hub's voice or the browser's own, in the language
- * of what is said (its own words, such as "a block of code", from its language's pack). Long text goes in pieces (a browser stops a long utterance). While it speaks, Live writes nothing:
+ * summaries, `listen/`), its full reply on asking, in the hub's voice, in the language
+ * of what is said (its own words, such as "a block of code", from its language's pack). Never in the browser's
+ * own voice: with no voice on the hub nothing is said, and the page says why (`trouble`, `VoiceGuide`).
+ * Everything said goes through `speak`, which is told what asked for it (`Trigger`). Long text goes in pieces. While it speaks, Live writes nothing:
  * it hears nothing at all, nor for a moment after (`TAIL_MS`), and drops anything it heard that overlapped
  * that time (`pipeline.ts`, `engine.ts`): "stop" is the button then; the spoken commands work once it is done.
  */
 
-const PIECE = 180 // characters an utterance holds at most
+const PIECE = 180 // characters asked of the hub's voice at once, at most
 /** After speaking, how long Live still hears nothing: the last of it echoing in the room or the car. */
 export const TAIL_MS = 600
 
@@ -74,6 +77,18 @@ export interface Caption {
   done: boolean
 }
 
+/** The hub's voice missing or failing, and whose hub. */
+export interface Trouble {
+  why: NoVoice
+  daemonId: string | null
+}
+
+/** What asked for speech: a turn that ended (unasked), or the owner, by a button, a media key or a command. */
+export type Trigger = 'summary' | 'play' | 'read-all' | 'media-key' | 'voice-command'
+
+/** Why a summary that came is not said (it is marked new instead). */
+type Unwanted = 'live not listening' | 'read aloud off' | 'not in front' | 'page hidden'
+
 const CAPTION_MS = 4000 // the caption stays this long after the speaking ends (unless kept)
 
 interface SpeechState {
@@ -93,8 +108,8 @@ interface SpeechState {
   captionKept: boolean
   /** The session (`entryKey`) whose summary Play is asking for, until it comes (or fails). */
   asking: string | null
-  /** Said once in Live's bar: why it speaks as it does ("using the phone's voice"). */
-  note: string | null
+  /** Why the last thing asked for was not said, or not to its end (`VoiceGuide`), until put away. */
+  trouble: Trouble | null
 }
 
 export const useSpeech = create<SpeechState>()(
@@ -109,7 +124,7 @@ export const useSpeech = create<SpeechState>()(
       last: null,
       unheard: {},
       front: null,
-      note: null,
+      trouble: null,
       asking: null,
       caption: null,
       captionKept: false,
@@ -117,8 +132,6 @@ export const useSpeech = create<SpeechState>()(
     { name: 'muxtower.read-aloud', version: 1, merge: mergeWithDefaults, partialize: (s) => ({ readAloud: s.readAloud }) },
   ),
 )
-
-const synth = () => (typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null)
 
 /** What is said of a reply read whole: no code read out (named, in its language), nor markdown's marks. */
 export function speakable(reply: string, language = languageOf(reply)): string {
@@ -131,7 +144,7 @@ export function speakable(reply: string, language = languageOf(reply)): string {
     .trim()
 }
 
-/** Text in pieces a browser says whole: at the end of a sentence where it can, else at a comma, else cut. */
+/** Text in pieces, each asked of the hub on its own: at the end of a sentence where it can, else at a comma, else cut. */
 export function pieces(text: string, size = PIECE): string[] {
   const out: string[] = []
   let rest = text.trim()
@@ -147,22 +160,21 @@ export function pieces(text: string, size = PIECE): string[] {
   return out
 }
 
-/** The phone's own voice for a language (`voiceTag`, e.g. zh-CN): that exact one, else any of it. */
-function voiceFor(tag: string): SpeechSynthesisVoice | null {
-  const voices = synth()?.getVoices() ?? []
-  const lang = tag.split('-')[0]!
-  return voices.find((v) => v.lang === tag) ?? voices.find((v) => v.lang.toLowerCase().startsWith(lang)) ?? null
-}
-
 let run = 0 // each new speech: the ones before it stop
+let unasked = false // what is being said is a turn's summary, not something asked for
 
-/** Says the text (cutting off whatever was being said), in pieces. */
-/** Where a piece's audio is made, when the hub has a voice (`hub-voice.ts`): its mp3, or a refusal (the
- *  phone's own voice says it then). None: the phone's voice. */
-type HubVoice = (text: string, language: string) => Promise<Blob>
-let hubVoice: HubVoice | null = null
-export function setHubVoice(voice: HubVoice | null) {
-  hubVoice = voice
+/** Where the voice comes from: the hub (`hub-voice.ts`). Tests give their own. */
+let voiceFor: (daemonId: string | null) => Promise<FoundVoice> = hubVoiceFor
+export function setVoiceSource(source: ((daemonId: string | null) => Promise<FoundVoice>) | null) {
+  voiceFor = source ?? hubVoiceFor
+}
+/** The voice of a daemon's hub, or why there is none. */
+export const findVoice = (daemonId: string | null) => voiceFor(daemonId)
+
+/** Whether Live is on and writing (not paused, starting or going off): `engine.ts`, which owns it, says. */
+let liveListening = () => false
+export function setLiveListening(listening: () => boolean) {
+  liveListening = listening
 }
 
 let playing: HTMLAudioElement | null = null
@@ -178,8 +190,7 @@ export function setCallPlayer(player: (() => CallPlayer | null) | null) {
   callPlayer = player
 }
 
-/** The phone's media controls while the hub's voice plays (`media.ts`): what is said, by which session.
- *  Only for the hub's audio: the phone's own voice is no media the system shows. */
+/** The phone's media controls while the hub's voice plays (`media.ts`): what is said, by which session. */
 function showMedia(caption: Caption | null) {
   if (!caption) return showSaying(null)
   const first = caption.pieces[0] ?? ''
@@ -262,109 +273,118 @@ function playAudio(blob: Blob): Promise<void> {
   })
 }
 
-let phoneVoice = false
-
-/** Whether the phone's own voice (speechSynthesis) is speaking: it has no media element, so while it does
- *  only the hold's silent loop keeps this page the phone's media (`car-media.ts`). */
-export function phoneVoiceSpeaking(): boolean {
-  return phoneVoice
+interface About {
+  trigger: Trigger
+  /** Whose hub's voice; the session in front's when not given. */
+  daemonId?: string | null
+  title?: string
+  kind?: Caption['kind']
+  language?: string
+  /** Asked again just before the sound: why it is no longer wanted, or null. */
+  unwanted?: () => Unwanted | null
 }
 
-function phoneVoiceDone(ev: string, fields: Record<string, string> = {}) {
-  if (!phoneVoice) return
-  phoneVoice = false
-  logMedia('local-voice', { ev, ...fields })
-  afterOwnAudio('phone voice ended')
+const daemonOf = (about: Pick<About, 'daemonId'>) => about.daemonId ?? useSpeech.getState().front?.daemonId ?? null
+
+/** Nothing is said, for want of a voice: the page says why, and the log what asked for it. */
+export function noVoice(why: NoVoice, about: Pick<About, 'trigger' | 'daemonId'>) {
+  const daemonId = daemonOf(about)
+  useSpeech.setState({ trouble: { why, daemonId } })
+  logSpeech(daemonId, { trigger: about.trigger, outcome: 'blocked', why })
 }
 
-function sayLocally(piece: string, language: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const s = synth()
-    if (!s) return reject(new Error('no voice'))
-    const u = new SpeechSynthesisUtterance(piece)
-    const tag = spokenIn(language).voiceTag
-    const voice = voiceFor(tag)
-    if (voice) u.voice = voice
-    u.lang = voice?.lang ?? tag
-    u.onend = () => {
-      phoneVoiceDone('end')
-      resolve()
-    }
-    u.onerror = (e) => {
-      phoneVoiceDone('error', { error: (e as SpeechSynthesisErrorEvent | undefined)?.error ?? 'unknown' })
-      reject(new Error('could not say'))
-    }
-    phoneVoice = true
-    logMedia('local-voice', { ev: 'start' })
-    s.speak(u)
-  })
+/** Puts away why something was not said. */
+export function dismissTrouble() {
+  useSpeech.setState({ trouble: null })
 }
 
-/** Says the text (cutting off whatever was being said), in pieces: in the hub's voice when it has one, the
- *  next piece fetched while one plays; in the phone's own voice when it has none, or does not answer (said
- *  once: "using the phone's voice"). */
-export function speak(text: string, about: { title?: string; kind?: Caption['kind']; language?: string } = {}) {
-  if (!text.trim() || (!hubVoice && !synth())) return
-  synth()?.cancel()
-  playing?.pause()
-  callPlayer?.()?.stop()
+/**
+ * Says the text (cutting off whatever was being said), in the hub's voice, in pieces, the next one fetched
+ * while one plays. The one way to any speech: without a voice on the hub nothing is said and the page says
+ * why, and a voice that fails midway stops there, never carried on in another. True once it sounds; false
+ * when it does not (no voice, no longer wanted, or stopped meanwhile).
+ */
+export async function speak(text: string, about: About): Promise<boolean> {
+  if (!text.trim()) return false
+  if (useSpeech.getState().speaking) stopSpeaking()
   const mine = ++run
+  const { trigger } = about
+  const daemonId = daemonOf(about)
+  const log = (outcome: string, why?: string) => logSpeech(daemonId, { trigger, outcome, why })
+  const voice = await findVoice(daemonId)
+  if (mine !== run) return false
+  if ('why' in voice) {
+    noVoice(voice.why, about)
+    return false
+  }
   const queue = pieces(text)
   const language = about.language ?? languageOf(text)
+  const fetchOf = (piece: string | undefined): Promise<Blob | VoiceError> | null =>
+    piece ? voice.say(piece, language).catch((e: unknown) => (e instanceof VoiceError ? e : new VoiceError('failed'))) : null
   began()
+  unasked = trigger === 'summary'
   clearTimeout(captionTimer)
   const caption: Caption = { title: about.title ?? '', kind: about.kind ?? 'summary', pieces: queue, at: 0, done: false }
-  useSpeech.setState({ speaking: true, caption })
-  const fetchOf = (piece: string | undefined) => (piece && hubVoice ? hubVoice(piece, language).catch(() => null) : Promise.resolve(null))
+  useSpeech.setState({ speaking: true, caption, trouble: null })
+  const over = () => {
+    ended()
+    showMedia(null)
+    useSpeech.setState({ speaking: false })
+    captionDone()
+  }
+  /** Stops here: the voice failed. */
+  const fail = (why: NoVoice, sounded: boolean) => {
+    over()
+    useSpeech.setState({ trouble: { why, daemonId }, caption: null })
+    log(sounded ? 'failed' : 'blocked', why)
+  }
+  let next = fetchOf(queue[0])
+  const first = await next
+  if (mine !== run) return false
+  if (first instanceof VoiceError) {
+    fail(first.why, false)
+    return false
+  }
+  const unwanted = about.unwanted?.()
+  if (unwanted) {
+    over()
+    dismissCaption()
+    log('blocked', unwanted)
+    return false
+  }
+  log('playing')
   void (async () => {
-    let next = fetchOf(queue[0])
-    let local = !hubVoice
     for (let i = 0; i < queue.length; i++) {
-      if (mine !== run) return
-      const piece = queue[i]!
       const shown = useSpeech.getState().caption
       if (shown) useSpeech.setState({ caption: { ...shown, at: i } })
-      const audio = local ? null : await next
-      next = local ? Promise.resolve(null) : fetchOf(queue[i + 1]) // fetched while this one plays
+      const audio = await next!
       if (mine !== run) return
+      if (audio instanceof VoiceError) return fail(audio.why, true)
+      next = fetchOf(queue[i + 1]) // fetched while this one plays
       try {
-        const call = audio ? (callPlayer?.() ?? null) : null
-        if (audio && call) {
+        const call = callPlayer?.() ?? null
+        if (call) {
           // Live's call path: no media, no media controls; the phone stays in hands-free mode.
           if (i === 0) logMedia('route', { ev: 'say', path: 'webrtc', pieces: queue.length })
           await call.play(audio)
-        } else if (audio) {
+        } else {
           if (i === 0) logMedia('route', { ev: 'say', path: 'media', pieces: queue.length })
           if (i === 0) showMedia(caption)
           await playAudio(audio)
-        } else {
-          // The phone's own voice: Android's TTS plays it as it will, which the page cannot route (logged).
-          if (i === 0) logMedia('route', { ev: 'say', path: 'phone-voice', pieces: queue.length })
-          showMedia(null) // the phone's own voice: nothing for the system to show
-          if (!local && hubVoice) {
-            local = true // the hub did not answer: the phone's voice from here on
-            useSpeech.setState({ note: spokenIn(language).phoneVoice })
-          }
-          await sayLocally(piece, language)
         }
       } catch {
-        if (mine !== run) return
-        await sayLocally(piece, language).catch(() => undefined)
+        if (mine === run) fail('unplayed', true)
+        return
       }
+      if (mine !== run) return
     }
-    if (mine === run) {
-      ended()
-      showMedia(null)
-      useSpeech.setState({ speaking: false })
-      captionDone()
-    }
+    over()
   })()
+  return true
 }
 
 export function stopSpeaking() {
   run += 1
-  synth()?.cancel()
-  phoneVoiceDone('cancelled')
   callPlayer?.()?.stop()
   playing?.pause()
   playing = null
@@ -374,23 +394,40 @@ export function stopSpeaking() {
   captionDone()
 }
 
-/** A spoken summary came (`spoken` stream frame): kept, and said when Read aloud is on and it is about the
- *  session in front. A summary that could not be made says why, then the reply's start. */
-export function heardSummary(said: Said & { error?: Problem | null }, inFront: string | null) {
-  const { readAloud, unheard } = useSpeech.getState()
+/** Live no longer listens: a turn's summary being said stops; what was asked for goes on. */
+export function stopUnasked() {
+  if (unasked && useSpeech.getState().speaking) stopSpeaking()
+}
+
+function markNew(key: string) {
+  useSpeech.setState({ unheard: { ...useSpeech.getState().unheard, [key]: true } })
+}
+
+/** A spoken summary came (`spoken` stream frame), of `daemonId`'s hub: kept, and said when Live listens,
+ *  Read aloud is on and it is about the session in front, now and still once its sound is there (it may come
+ *  long after its turn, or as Live goes off). Else it is marked new, for Play. A summary that could not be
+ *  made says why, then the reply's start. */
+export async function heardSummary(said: Said & { error?: Problem | null }, daemonId: string, inFront: () => string | null) {
   useSpeech.setState({ last: { key: said.key, text: said.text, reply: said.reply, language: said.language } })
-  const away = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-  if (!readAloud || said.key !== inFront || away) {
-    // Not said later unasked: Play marks it new.
-    if (said.text) useSpeech.setState({ unheard: { ...unheard, [said.key]: true } })
+  const unwanted = (): Unwanted | null => {
+    if (!liveListening()) return 'live not listening'
+    if (!useSpeech.getState().readAloud) return 'read aloud off'
+    if (said.key !== inFront()) return 'not in front'
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden' ? 'page hidden' : null
+  }
+  const why = unwanted()
+  if (why) {
+    logSpeech(daemonId, { trigger: 'summary', outcome: 'blocked', why })
+    if (said.text) markNew(said.key)
     return
   }
-  heardNow(said.key)
-  const title = nameOf(said.key)
   const language = said.language ?? languageOf(said.text ?? said.reply ?? '')
-  if (said.text) speak(said.text, { title, language })
-  else if (said.error)
-    speak(`${problemSaid(said.error, language)}. ${speakable(said.reply ?? '', language).slice(0, PIECE)}`, { title, language })
+  const about: About = { trigger: 'summary', daemonId, title: nameOf(said.key), language, unwanted }
+  if (said.text) {
+    if (await speak(said.text, about)) heardNow(said.key)
+    else markNew(said.key)
+  } else if (said.error)
+    await speak(`${problemSaid(said.error, language)}. ${speakable(said.reply ?? '', language).slice(0, PIECE)}`, about)
 }
 
 /** There is nothing to read yet, said in the language of `about` (what is in front, if anything). */
@@ -415,19 +452,26 @@ function heardNow(key: string) {
 }
 
 /** Says a summary of the session in front (Play), as `play.ts` found or made it. */
-export function sayFound(key: string, text: string, reply: string, language?: string) {
+export async function sayFound(
+  key: string,
+  found: { text: string; reply: string; language?: string },
+  about: { trigger: Trigger; daemonId: string },
+): Promise<boolean> {
+  const { text, reply, language } = found
   useSpeech.setState({ last: { key, text, reply, language } })
-  heardNow(key)
-  speak(text, { title: nameOf(key), language })
+  const sounds = await speak(text, { ...about, title: nameOf(key), language })
+  if (sounds) heardNow(key)
+  return sounds
 }
 
-/** "Read all": the latest reply of the session in front, whole (no code read out). */
-export function readAll(): boolean {
+/** "Read all": the latest reply of the session in front, whole (no code read out). False without one. */
+export function readAll(trigger: Trigger): boolean {
   const { front, last } = useSpeech.getState()
   const reply = front?.reply ?? (last && last.key === front?.key ? last.reply : null)
   if (!reply) return false
-  if (front) heardNow(front.key)
   const language = languageOf(reply)
-  speak(speakable(reply, language), { title: front?.name ?? '', kind: 'reply', language })
+  void speak(speakable(reply, language), { trigger, title: front?.name ?? '', kind: 'reply', language }).then((sounds) => {
+    if (sounds && front) heardNow(front.key)
+  })
   return true
 }

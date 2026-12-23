@@ -32,8 +32,6 @@ export interface CommandPack {
 }
 
 export interface SpokenWords {
-  /** The phone's voice for it (a BCP 47 tag, e.g. zh-CN). */
-  voiceTag: string
   /** No summarizer is set up on the hub. */
   unavailable: string
   /** Today's spoken summaries are used up. */
@@ -44,6 +42,4 @@ export interface SpokenWords {
   code: string
   /** A media button asked for something to read, and there is nothing yet. */
   nothing: string
-  /** The hub's voice did not answer: the phone speaks itself. */
-  phoneVoice: string
 }

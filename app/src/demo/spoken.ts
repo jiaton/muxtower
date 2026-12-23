@@ -6,7 +6,7 @@ type Spoken = components['schemas']['Spoken']
 /**
  * Play in the demo: a made-up spoken summary per session, as the hub would make it (`POST
  * /v1/sessions/{id}/spoken`), kept per reply so a second press is the same one. No summarizer and no hub
- * voice here: the browser says it with its own voice.
+ * voice here (`voiceStatus`): the page says how one is set up instead of saying it.
  */
 /** Made-up summaries of the scenes' replies, by how each reply starts. */
 const SAID: [string, string][] = [
@@ -60,3 +60,21 @@ export function keptSpoken(world: World, id: string): Spoken[] {
   const kept = keptOf(world).get(id)
   return kept ? [kept] : []
 }
+
+/** `GET /v1/tts`: no voice here: off, or, turned on, no key for it. */
+export const voiceStatus = (on: boolean): components['schemas']['TtsStatus'] => ({
+  provider: on ? 'azure' : 'off',
+  available: false,
+  why_not: on ? 'key' : 'off',
+  region: 'eastus',
+  voice: '',
+  voice_for: {},
+  style: '',
+  key_present: false,
+  month: new Date().toISOString().slice(0, 7),
+  characters: 0,
+  soft_cap: 450_000,
+  free_tier: 500_000,
+  voices: [],
+  styles: [],
+})

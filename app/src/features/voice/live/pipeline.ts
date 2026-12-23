@@ -204,13 +204,13 @@ export class LivePipeline {
       this.deps.heard?.({ kind: 'ignored', why: 'speaking' }) // nothing is heard while it speaks
       return this.applied
     }
+    if (this.state === 'paused' && command !== 'resume') {
+      this.deps.heard?.({ kind: 'ignored', why: 'paused' })
+      return this.applied
+    }
     if (SPEECH_COMMANDS.includes(command)) {
       // Read aloud's (it is not speaking now): at once, nothing to wait for.
       this.act(command, target ?? { daemonId: '', sessionId: '' }, 'on device')
-      return this.applied
-    }
-    if (this.state === 'paused' && command !== 'resume') {
-      this.deps.heard?.({ kind: 'ignored', why: 'paused' })
       return this.applied
     }
     if (!target && command !== 'pause' && command !== 'resume') {

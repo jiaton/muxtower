@@ -12,6 +12,7 @@ const GROUP: Record<string, string> = {
   'concierge.remote_control': 'teams.concierge',
   'summaries.provider': 'voice.read_aloud',
   'summaries.min_chars': 'voice.read_aloud',
+  'tts.provider': 'voice.read_aloud',
   'asr.provider': 'voice.dictation',
   'asr.language': 'voice.dictation',
   'usage.cpu_percent': 'advanced.alerts',
@@ -63,6 +64,10 @@ const ROWS: Row[] = [
     switch_on: 'claude-code',
     value: 'claude-code',
     file: true,
+  }),
+  row('tts.provider', 'Read aloud voice', 'Voice made by', 'choice', 'now', 'off', {
+    choices: ['off', 'azure'],
+    help: "azure: Azure's neural voices, made on the hub (its key in the config file, tts.api_key_file); " + 'off: nothing is read aloud',
   }),
   row('summaries.min_chars', 'Summaries', 'Summarize replies longer than (characters)', 'number', 'restart', 400, { more: true }),
   row('asr.provider', 'Voice input', 'Speech recognition', 'choice', 'restart', 'off', {

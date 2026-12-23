@@ -8,6 +8,8 @@ import { publishLevel } from '../live/level'
 import { LiveBar, LiveButton, LiveChip, sendKey, useLiveChipShown, waveState } from './live'
 
 const summaries = vi.hoisted(() => ({ off: false, navigate: vi.fn() }))
+const voice = vi.hoisted(() => ({ why: null as string | null }))
+vi.mock('../api/use-no-voice', () => ({ VOICE_SETTING: 'tts.provider', useNoVoice: () => voice.why }))
 vi.mock('../api/use-summaries-off', () => ({ SUMMARIES_SETTING: 'summaries.provider', useSummariesOff: () => summaries.off }))
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => summaries.navigate }))
 
@@ -281,4 +283,23 @@ it('a long wait: in hours, and with its day for a screen reader', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('try again in 11 h 5 min.')
   expect(screen.getByText(/try again: tomorrow 09:05\./)).toBeInTheDocument()
   vi.useRealTimers()
+})
+
+it('Read aloud with no voice on the hub: whatever was chosen before, a tap says why, and no controls that say nothing', async () => {
+  const { useSpeech } = await import('../live/speech')
+  voice.why = 'key'
+  useSpeech.setState({ readAloud: true, trouble: null })
+  useLive.setState({ phase: 'listening', commands: { state: 'ready' } })
+  render(
+    <>
+      <LiveBar daemonId="d" sessionId="s" reply="Done." />
+      <LiveChip />
+    </>,
+  )
+  expect(screen.queryByRole('group', { name: 'Read aloud' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Read aloud: on/ })).toBeNull()
+  act(() => screen.getByRole('button', { name: 'Read aloud needs a voice: how to set one up' }).click())
+  expect(useSpeech.getState().trouble).toEqual({ why: 'key', daemonId: 'd' })
+  voice.why = null
+  useSpeech.setState({ readAloud: false, trouble: null })
 })

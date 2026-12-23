@@ -4,7 +4,7 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 /**
  * A log of what the phone's media controls do while Live and Read aloud hold them (`car-media.ts`), told
  * to the hub (POST /v1/diagnostics, source `media`: `<state_dir>/diagnostics/media.jsonl`), so what a
- * car's buttons did can be read there afterwards. Events only: action names, states, timings, error names
+ * car's buttons did, and what made it speak (`logSpeech`, Live on or off), can be read there afterwards. Events only: action names, states, timings, error names
  * and messages; never what is said, a summary, a reply or a session's name.
  *
  * Each entry: `run` (random, one per hold: not a muxtower session), `t` (ms since the hold began), `e`
@@ -90,6 +90,15 @@ export function logMedia(event: string, fields: Record<string, Field> = {}) {
   }
   if (queue.length >= FLUSH_AT) void flushMediaLog()
   else if (timer === undefined) timer = setTimeout(() => void flushMediaLog(), FLUSH_MS)
+}
+
+/** What asked for speech and what came of it (said, or why not), never what was to be said. Logged with Live
+ *  off too (Play in a session's header): as a run of its own then. */
+export function logSpeech(daemonId: string | null, fields: { trigger: string; outcome: string; why?: string }) {
+  if (run) return logMedia('speech', fields)
+  startMediaLog(daemonId)
+  logMedia('speech', fields)
+  stopMediaLog()
 }
 
 /** An error, as the log keeps it: its name and message (a DOMException's: NotAllowedError…). */

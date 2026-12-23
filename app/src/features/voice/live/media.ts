@@ -77,8 +77,8 @@ export function reassertMedia(why: string) {
   apply()
 }
 
-/** The hub's mp3 or the phone's own voice finished: the loop played again if something paused it meanwhile
- *  (Android may pause it while the phone's voice has the audio), and the handlers and state set again. */
+/** The hub's mp3 finished: the loop played again if something paused it meanwhile, and the handlers and state
+ *  set again. */
 export function afterOwnAudio(why: string) {
   keeper?.(why)
   reassertMedia(why)

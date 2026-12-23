@@ -21,9 +21,9 @@ function show(body: object) {
   )
 }
 
-it("says the key is missing (never showing a key) and that the phone's voice is used", async () => {
+it('says the key is missing (never showing a key) and that nothing is read aloud', async () => {
   show(status({}))
-  expect(await screen.findByText(/No key, or Azure refused it/)).toBeInTheDocument()
+  expect(await screen.findByText(/No key, or Azure refused it: Read aloud says nothing/)).toBeInTheDocument()
   expect(screen.getByText(/Key file: missing/)).toBeInTheDocument()
   expect(screen.getByText(/450,000 cap · Azure's free tier: 500,000 a month/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /Preview/ })).toBeDisabled()

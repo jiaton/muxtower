@@ -1,4 +1,4 @@
-import { forgetVoiceElement } from './speech'
+import { forgetVoiceElement, setVoiceSource } from './speech'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { addDaemon } from '@/test/render'
@@ -72,7 +72,6 @@ const loops = () => audios.filter((a) => a.loop)
 let logged: Record<string, unknown>[] = []
 let posts: string[] = []
 const said: string[] = []
-const utterances: { text: string; onend?: () => void }[] = []
 
 beforeEach(() => {
   forgetVoiceElement()
@@ -87,17 +86,7 @@ beforeEach(() => {
       }
     },
   )
-  vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
-    this.text = text
-  })
-  vi.stubGlobal('speechSynthesis', {
-    getVoices: () => [],
-    cancel: vi.fn(),
-    speak: (u: { text: string; onend?: () => void }) => {
-      said.push(u.text)
-      utterances.push(u)
-    },
-  })
+  setVoiceSource(async () => ({ say: async (text) => (said.push(text), new Blob(['mp3'])) }))
   server.use(
     http.post(`${DAEMON_URL}/v1/diagnostics`, async ({ request }) => {
       const body = await request.text()
@@ -113,12 +102,12 @@ beforeEach(() => {
 
 const load = async () => {
   const engine = await import('./engine')
-  const { useSpeech, setHubVoice, speak } = await import('./speech')
+  const { useSpeech, setVoiceSource, speak } = await import('./speech')
   const { useLiveAudio } = await import('./audio-prefs')
   const { useAudioStatus } = await import('./status')
   const { silentWav } = await import('./car-media')
   const { flushMediaLog, resetMediaLog } = await import('./media-log')
-  return { ...engine, useSpeech, setHubVoice, speak, useLiveAudio, useAudioStatus, silentWav, flushMediaLog, resetMediaLog }
+  return { ...engine, useSpeech, setVoiceSource, speak, useLiveAudio, useAudioStatus, silentWav, flushMediaLog, resetMediaLog }
 }
 
 /** What the hub was told so far: the event names, in order. */
@@ -129,22 +118,21 @@ const events = async () => {
 }
 
 afterEach(async () => {
-  const { useLive, useSpeech, useLiveAudio, setHubVoice, resetMediaLog, flushMediaLog } = await load()
-  ;(await import('./speech')).stopSpeaking() // a phone voice left speaking: cancelled, as Chrome does
+  const { useLive, useSpeech, useLiveAudio, setVoiceSource, resetMediaLog, flushMediaLog } = await load()
+  ;(await import('./speech')).stopSpeaking()
   holdPlays = false
   refusePlays = false
   release()
   useLive.setState({ phase: 'off' })
   useSpeech.setState({ readAloud: false, speaking: false, front: null, caption: null })
   useLiveAudio.setState({ nextTrack: 'read' })
-  setHubVoice(null)
+  setVoiceSource(null)
   await flushMediaLog() // what this test logged lands here, not in the next one's
   resetMediaLog()
   audios = []
   logged = []
   posts = []
   said.length = 0
-  utterances.length = 0
   vi.unstubAllGlobals()
 })
 
@@ -233,7 +221,7 @@ it('play/pause stops what is said, else plays the latest; ⏭ reads all, or send
   expect(useSpeech.getState().speaking).toBe(false)
 
   handlers.nexttrack!() // Read all: the reply in front, said whole
-  expect(useSpeech.getState().caption).toMatchObject({ kind: 'reply', title: 'web-app' })
+  await vi.waitFor(() => expect(useSpeech.getState().caption).toMatchObject({ kind: 'reply', title: 'web-app' }))
   expect(sent).not.toHaveBeenCalled()
 
   useLiveAudio.getState().setNextTrack('send')
@@ -246,12 +234,11 @@ it('play/pause stops what is said, else plays the latest; ⏭ reads all, or send
 })
 
 it("sets the handlers again after each of the hub's mp3s ends", async () => {
-  const { useLive, useSpeech, setHubVoice, speak } = await load()
+  const { useLive, useSpeech, speak } = await load()
   useSpeech.setState({ readAloud: true, front: { key: 'd/s', name: 'api', reply: null } })
   useLive.setState({ phase: 'listening' })
   await vi.waitFor(() => expect(handlers.play).toBeTypeOf('function'))
-  setHubVoice(async () => new Blob(['mp3']))
-  speak('Tests pass.')
+  await speak('Tests pass.', { trigger: 'summary' })
   await vi.waitFor(() => expect(audios.filter((a) => !a.loop)).toHaveLength(1))
   const mp3 = audios.find((a) => !a.loop)!
   await vi.waitFor(() => expect(session.metadata).toMatchObject({ title: 'Tests pass.' }))
@@ -318,52 +305,28 @@ it('a button with nothing to play says so, and a failure is said and logged: nev
 })
 
 it("logs an mp3 the browser refuses to play, by the error's name", async () => {
-  const { useLive, useSpeech, setHubVoice, speak } = await load()
+  const { useLive, useSpeech, speak } = await load()
   useSpeech.setState({ readAloud: true, front: { key: 'd/s', name: 'api', reply: null } })
   useLive.setState({ phase: 'listening' })
   await vi.waitFor(() => expect(handlers.play).toBeTypeOf('function'))
-  setHubVoice(async () => new Blob(['mp3']))
   refusePlays = true
-  speak('Tests pass.')
+  await speak('Tests pass.', { trigger: 'summary' })
   await vi.waitFor(async () => expect(await events()).toContain('mp3'))
   expect(logged.find((e) => e.e === 'mp3')).toMatchObject({ ev: 'play-rejected', error: 'NotAllowedError' })
 })
 
 it('tells the hub no content: no session names, summaries or replies', async () => {
-  const { useLive, useSpeech, setHubVoice, speak } = await load()
+  const { useLive, useSpeech, speak } = await load()
   useSpeech.setState({ readAloud: true, front: { key: 'd/s', name: 'secret-project', reply: 'Private reply text.' } })
   useLive.setState({ phase: 'listening' })
   await vi.waitFor(() => expect(handlers.play).toBeTypeOf('function'))
-  setHubVoice(async () => new Blob(['mp3']))
-  speak('A private summary.', { title: 'secret-project' })
+  await speak('A private summary.', { trigger: 'summary', title: 'secret-project' })
   await vi.waitFor(() => expect(audios.some((a) => !a.loop)).toBe(true))
   audios.find((a) => !a.loop)!.fire('ended')
   handlers.nexttrack!()
   await events()
   expect(posts.length).toBeGreaterThan(0)
   for (const body of posts) expect(body).not.toMatch(/secret-project|Private reply|private summary|Tests pass/i)
-})
-
-it("while the phone's own voice speaks (no media element), a pause of the loop does not stop it; the loop plays again after", async () => {
-  const { useLive, useSpeech, speak } = await load()
-  useSpeech.setState({ readAloud: true, front: { key: 'd/s', name: 'api', reply: null } })
-  useLive.setState({ phase: 'listening' })
-  await vi.waitFor(() => expect(handlers.play).toBeTypeOf('function'))
-  speak('Tests pass.') // no hub voice: the phone's
-  await vi.waitFor(() => expect(utterances).toHaveLength(1))
-  expect(audios.filter((a) => !a.loop)).toHaveLength(0) // nothing but the loop carries the session
-  const loop = loops()[0]!
-  expect(loop.paused).toBe(false)
-  loop.pause() // Android giving the phone's voice the audio
-  expect(useSpeech.getState().speaking).toBe(true) // not taken for the user's pause
-  utterances[0]!.onend!()
-  await vi.waitFor(() => expect(loop.paused).toBe(false))
-  await vi.waitFor(() => expect(useSpeech.getState().speaking).toBe(false))
-  await events()
-  expect(logged.find((e) => e.e === 'loop-paused-unasked')).toMatchObject({ during: 'phone voice' })
-  expect(logged.find((e) => e.e === 'loop-resume')).toMatchObject({ why: 'phone voice ended' })
-  expect(logged.filter((e) => e.e === 'local-voice').map((e) => e.ev)).toEqual(['start', 'end'])
-  expect(logged.find((e) => e.e === 'action')).toBeUndefined()
 })
 
 it("makes ten seconds of a 25 Hz tone at -60 dBFS: over Chrome's audible threshold (-72.25), no click at the loop", async () => {
@@ -384,15 +347,14 @@ it("makes ten seconds of a 25 Hz tone at -60 dBFS: over Chrome's audible thresho
 })
 
 it('the hub voice plays every piece through one element: a car follows one player', async () => {
-  const { useLive, useSpeech, setHubVoice, speak } = await load()
+  const { useLive, useSpeech, speak } = await load()
   useSpeech.setState({ readAloud: true, front: { key: 'd/s', name: 'a session', reply: 'A reply.' } })
   useLive.setState({ phase: 'listening' })
   await vi.waitFor(() => expect(handlers.play).toBeTypeOf('function'))
-  setHubVoice(async () => new Blob(['mp3']))
-  speak('First summary.', { title: 'a' })
+  await speak('First summary.', { trigger: 'summary', title: 'a' })
   await vi.waitFor(() => expect(audios.some((a) => !a.loop)).toBe(true))
   audios.find((a) => !a.loop)!.fire('ended')
-  speak('Second summary.', { title: 'b' })
+  await speak('Second summary.', { trigger: 'summary', title: 'b' })
   await events()
   await new Promise((r) => setTimeout(r, 50))
   expect(audios.filter((a) => !a.loop)).toHaveLength(1) // the same player, its source changed

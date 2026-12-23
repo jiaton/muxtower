@@ -26,7 +26,7 @@ def tts_status(request: Request, _: CurrentDevice) -> TtsStatus:
 @router.post("/tts", response_class=Response, responses={200: {"content": {"audio/mpeg": {}}}})
 def tts_say(body: Say, request: Request, _: CurrentDevice) -> Response:
     """The text said in the hub's voice, mp3; 503 says why not (off, key, cap, quota, timeout, failed):
-    the phone then speaks it itself."""
+    nothing is said then, and the page says why."""
     service: TtsService = request.app.state.tts
     audio = service.speak(body.text, body.voice, body.style, body.language)
     return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})

@@ -4,16 +4,15 @@ import { useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink } from '@/components/ui/intents'
-import { createDaemonClient, unwrap } from '@/lib/api/client'
+import { createDaemonClient } from '@/lib/api/client'
 import { useDaemon } from '@/lib/daemons/store'
-import { daemonKey } from '@/lib/query'
-import { recheckHubVoice } from '../live/hub-voice'
+import { fetchVoiceStatus, voiceStatusKey } from '../live/hub-voice'
 
 const WHY: Record<string, string> = {
-  off: "Off: Read aloud uses the phone's voice.",
-  key: "No key, or Azure refused it: Read aloud uses the phone's voice. Set tts.api_key_file (a 0600 file) in the config.",
-  cap: "This month's cap is reached: the phone's voice until the month turns.",
-  quota: "Azure's quota is used up: the phone's voice for now.",
+  off: 'Off: Read aloud says nothing.',
+  key: 'No key, or Azure refused it: Read aloud says nothing. Set tts.api_key_file (a 0600 file) in the config.',
+  cap: "This month's cap is reached: Read aloud says nothing until the month turns.",
+  quota: "Azure's quota is used up: Read aloud says nothing for now.",
 }
 // A sample in the voice's language (by its name, e.g. zh-CN-…; none set: the English voice's).
 const SAMPLES: Record<string, string> = {
@@ -31,14 +30,11 @@ const count = (n: number) => n.toLocaleString('en-US')
 export function TtsSettings({ daemonId }: { daemonId: string }) {
   const daemon = useDaemon(daemonId)
   const status = useQuery({
-    queryKey: daemonKey(daemonId, 'tts'),
-    enabled: !!daemon,
+    queryKey: voiceStatusKey(daemonId),
+    queryFn: () => fetchVoiceStatus(daemonId),
     retry: false,
+    enabled: !!daemon,
     refetchInterval: 15_000,
-    queryFn: async () => {
-      recheckHubVoice()
-      return unwrap(await createDaemonClient(daemon!).GET('/v1/tts'))
-    },
   })
   const [preview, setPreview] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null })
   const s = status.data

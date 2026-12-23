@@ -73,7 +73,7 @@ FIELDS: tuple[Field, ...] = (
           group="voice.read_aloud", more=True),
     Field("tts.provider", "Read aloud voice", "Voice made by", "choice", "now",
           "azure: Azure's neural voices, made on the hub (its key in the config file, tts.api_key_file); "
-          "off: the phone's own voice", ("off", "azure"), group="voice.read_aloud"),
+          "off: nothing is read aloud", ("off", "azure"), group="voice.read_aloud"),
     Field("tts.region", "Read aloud voice", "Azure region", "text", "now", "The Speech resource's, e.g. eastus",
           group="voice.read_aloud", more=True),
     Field("tts.voice", "Read aloud voice", "Voice", "choice", "now",
@@ -93,7 +93,7 @@ FIELDS: tuple[Field, ...] = (
           ("", "chat", "assistant", "customerservice", "cheerful", "calm", "gentle", "newscast"),
           group="voice.read_aloud", more=True),
     Field("tts.monthly_soft_cap", "Read aloud voice", "Characters a month, at most", "number", "now",
-          "Then the phone's voice until the month turns (Azure's free tier: 500,000)",
+          "Then nothing is read aloud until the month turns (Azure's free tier: 500,000)",
           group="voice.read_aloud", more=True),
     Field("writes.window_minutes", "Teams", "Two sessions writing in one worktree: count writes of the last (minutes)",
           "number", "now", "File-editing tools only, not Bash", group="teams.together", more=True),

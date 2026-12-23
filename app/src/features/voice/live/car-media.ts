@@ -2,7 +2,7 @@ import type { StoreApi, UseBoundStore } from 'zustand'
 import { useLiveAudio } from './audio-prefs'
 import { holdMedia, reassertMedia, runMediaAction, setMediaKeeper } from './media'
 import { errorFields, logMedia, logTo, startMediaLog, stopMediaLog } from './media-log'
-import { phoneVoiceSpeaking, useSpeech } from './speech'
+import { useSpeech } from './speech'
 import { useAudioStatus } from './status'
 import { useCallRoute } from './call-audio'
 
@@ -22,7 +22,7 @@ import { useCallRoute } from './call-audio'
  * of cycles in ten seconds, so the loop has no click. The controls are held only once it plays
  * (its play() resolved), so Chrome has a playing session to give them to. It keeps playing
  * under the hub's voice (the same page's media; a gap would hand the controls back to the phone for a
- * moment), and stops, with the metadata and every handler, as soon as Live or Read aloud is off: the
+ * moment), and stops, with the metadata and every handler, as soon as Live or Read aloud is off, or Live is paused: the
  * car's own music and its controls come back.
  *
  * A pause of the loop that this page did not make (the car's or the phone's own, which may pause the
@@ -127,12 +127,6 @@ function onLoopEvent(of: Loop, ev: (typeof EVENTS)[number]) {
 /** The loop paused, not by this page: the car's or the phone's pause, taken as the user's (what is said
  *  stops), then the loop played again so the controls stay. */
 function pausedUnasked(of: Loop) {
-  if (phoneVoiceSpeaking()) {
-    // Android may pause it while the phone's own voice has the audio: not the user's pause. Played again
-    // once that voice is done (`afterOwnAudio`).
-    logMedia('loop-paused-unasked', { during: 'phone voice', ...snapshot(of.audio) })
-    return
-  }
   logMedia('loop-paused-unasked', snapshot(of.audio))
   runMediaAction('stop', 'loop paused')
   setTimeout(() => keepLoop('paused unasked'), 300)
@@ -188,7 +182,8 @@ let wired: Wiring | null = null
 let shown: string | null = null // what was last held: the same again is not told the phone again
 
 /**
- * Holds the media controls while Live and Read aloud are on; lets them go when either is off. Not while
+ * Holds the media controls while Live and Read aloud are on; lets them go when either is off, or Live is
+ * paused. Not while
  * Live's call path is open (`call-audio.ts`): then nothing of this page is media (the silent loop would be
  * an element playing as media, against the phone's hands-free mode), and the car shows the call. The media
  * log runs while Live is on, either way.
@@ -202,7 +197,13 @@ export function syncCarMedia() {
     startMediaLog(front?.daemonId ?? null)
     logTo(front?.daemonId ?? null)
   }
-  const on = live && readAloud && !useCallRoute.getState().open && typeof navigator !== 'undefined' && 'mediaSession' in navigator
+  // Paused, Live only waits for "resume": the buttons are the phone's again.
+  const on =
+    (phase === 'listening' || phase === 'starting') &&
+    readAloud &&
+    !useCallRoute.getState().open &&
+    typeof navigator !== 'undefined' &&
+    'mediaSession' in navigator
   if (!on) {
     stopLoop()
     setMediaKeeper(null)

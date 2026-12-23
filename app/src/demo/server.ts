@@ -17,7 +17,7 @@ import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
-import { keptSpoken, speakLatest } from './spoken'
+import { keptSpoken, speakLatest, voiceStatus } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
 import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
@@ -371,6 +371,7 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   },
   'GET /v1/plan-usage': (world) => json(planUsage(world, SETTINGS.value('plan_usage.enabled') !== false)),
   // The demo's daemon is always current, and looked on PyPI a moment ago ("Check for updates" says so again).
+  'GET /v1/tts': () => json(voiceStatus(SETTINGS.value('tts.provider') !== 'off')),
   'GET /v1/update': () => json(demoUpdate()),
   'POST /v1/update/check': () => json(demoUpdate()),
   'GET /v1/project-order': (world) => json({ projects: projectOrder(world) }),

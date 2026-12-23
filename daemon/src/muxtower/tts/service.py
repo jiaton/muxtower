@@ -1,7 +1,7 @@
 """The voice Read aloud speaks in, made on the hub: Azure's neural voices through its official Speech REST
 API (the key stays on the hub), mp3. Made once per text and voice, kept on disk (bounded); characters
 counted per month against a soft cap (Azure's free tier is 500,000 neural characters a month). When it is
-off, has no key, is over the cap or Azure refuses or is slow, the phone speaks with its own voice."""
+off, has no key, is over the cap or Azure refuses or is slow, nothing is said and the page says why."""
 
 import hashlib
 import json
@@ -23,7 +23,7 @@ from muxtower.errors import Unavailable
 logger = logging.getLogger("muxtower.tts")
 
 FORMAT = "audio-24khz-48kbitrate-mono-mp3"
-TIMEOUT_SECONDS = 3.0  # then the phone's voice: a slow answer is no answer while driving
+TIMEOUT_SECONDS = 3.0  # then nothing is said: a slow answer is no answer while driving
 MAX_TEXT = 1000  # characters in one request (Read all sends a reply in pieces)
 CACHE_BYTES = 64 * 1024 * 1024
 FREE_TIER = 500_000
@@ -113,7 +113,7 @@ def ssml(text: str, voice: str, style: str = "") -> str:
 
 class TtsStatus(BaseModel):
     provider: str
-    available: bool = Field(description="Read aloud uses the hub's voice now (else the phone's)")
+    available: bool = Field(description="Read aloud has a voice now (else it says nothing)")
     why_not: str | None = Field(default=None, description="off, key (missing or refused), cap, quota")
     region: str
     voice: str = Field(description="the voice set; empty: by the language spoken (voice_for)")
@@ -182,7 +182,7 @@ class TtsService:
         self, text: str, voice: str | None = None, style: str | None = None, language: str | None = None
     ) -> bytes:
         """Blocking: the text said, mp3. Kept and reused; a new one counted. Refused (Unavailable) when
-        the hub cannot say it now: then the phone does."""
+        the hub cannot say it now: nothing is said then."""
         s = self.settings()
         text = text.strip()[:MAX_TEXT]
         if not text:

@@ -5,7 +5,18 @@ import { TOUCH_QUERY } from '@/lib/use-media-query'
 import type { Command } from './commands'
 import { chosenLanguages, startSpotter, type Spotter } from './kws'
 import { enabledPacks } from './packs'
-import { heardSummary, overlapsSpeech, quiet, readAll, setCallPlayer, stopSpeaking, TAIL_MS, useSpeech } from './speech'
+import {
+  heardSummary,
+  overlapsSpeech,
+  quiet,
+  readAll,
+  setCallPlayer,
+  setLiveListening,
+  stopSpeaking,
+  stopUnasked,
+  TAIL_MS,
+  useSpeech,
+} from './speech'
 import { callAudio, liveChanged, useCallRoute } from './call-audio'
 import { logMedia } from './media-log'
 import { play } from './play'
@@ -105,18 +116,28 @@ useSpeech.subscribe((now, was) => {
   }, TAIL_MS)
 })
 
+// Read aloud says a turn's summary only while Live listens: not paused, nor from the moment it is turned off
+// (its microphone and models take a while to go, and a summary may land in between).
+let leaving = false
+setLiveListening(() => useLive.getState().phase === 'listening' && !leaving)
+useLive.subscribe((now, was) => {
+  if (was.phase === 'listening' && now.phase !== 'listening') stopUnasked()
+})
+
 // A listened session's spoken summary: said when it is the one in front (`speech.ts`).
-spokenListeners.add((daemonId, frame) =>
-  heardSummary(
-    {
-      key: entryKey(daemonId, frame.session_id),
-      text: frame.text ?? null,
-      reply: frame.reply ?? null,
-      error: frame.error,
-      language: frame.language,
-    },
-    target ? entryKey(target.daemonId, target.sessionId) : null,
-  ),
+spokenListeners.add(
+  (daemonId, frame) =>
+    void heardSummary(
+      {
+        key: entryKey(daemonId, frame.session_id),
+        text: frame.text ?? null,
+        reply: frame.reply ?? null,
+        error: frame.error,
+        language: frame.language,
+      },
+      daemonId,
+      () => (target ? entryKey(target.daemonId, target.sessionId) : null),
+    ),
 )
 
 export function setLiveOps(next: BoxOps) {
@@ -132,7 +153,12 @@ const pipeline = new LivePipeline({
   hearing: () => useLive.getState().speaking,
   speaking: () => useSpeech.getState().speaking || quiet(),
   overlapsSpeech,
-  speech: (command) => (command === 'stop' ? (stopSpeaking(), true) : command === 'repeat' ? (void play(target), true) : readAll()),
+  speech: (command) =>
+    command === 'stop'
+      ? (stopSpeaking(), true)
+      : command === 'repeat'
+        ? (void play(target, { trigger: 'voice-command' }), true)
+        : readAll('voice-command'),
   changed: () =>
     useLive.setState((s) => ({
       pending: pipeline.pending,
@@ -170,6 +196,7 @@ async function transcribe(where: Target, audio: Blob, ask: Ask): Promise<{ text:
 export async function toggleLive() {
   if (useLive.getState().phase !== 'off') return stopLive()
   unlockCues()
+  leaving = false
   useLive.setState({ phase: 'starting', error: null })
   void loadCommands()
   const run = ++runs // turned off (and maybe on again) before it started: this start is dropped
@@ -277,6 +304,7 @@ export async function toggleLive() {
 
 export async function stopLive() {
   runs += 1
+  leaving = true
   pipeline.off() // a ⌘↵ waiting for speech, and speech kept to send again, go with Live
   stopSpeaking() // Read aloud goes with Live
   const was = vad
@@ -294,6 +322,7 @@ export async function stopLive() {
   logMedia('live', { ev: 'stop' })
   publishLevel(0)
   useLive.setState({ phase: 'off', speaking: false })
+  leaving = false
 }
 
 // Read aloud's hub voice goes through Live's call path while it is open (`call-audio.ts`).

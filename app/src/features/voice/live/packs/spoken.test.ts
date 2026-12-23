@@ -6,7 +6,7 @@ it("every language pack has Read aloud's own words, and English answers for any 
     for (const [word, said] of Object.entries(pack.spoken)) expect(said, `${pack.id}.${word}`).toBeTruthy()
   }
   expect(spokenIn('zh').code).toBe('一段代码')
-  expect(spokenIn('zh-CN').voiceTag).toBe('zh-CN')
+  expect(spokenIn('zh-CN')).toBe(spokenIn('zh'))
   expect(spokenIn('en').code).toBe('a block of code')
   expect(spokenIn('sv')).toBe(spokenIn('en')) // no pack: English
 })

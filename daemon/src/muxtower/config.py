@@ -123,7 +123,7 @@ class AsrSettings(BaseModel):
 
 
 class TtsSettings(BaseModel):
-    """`[tts]`: the voice Read aloud speaks in, made on the hub (`tts/`). Off: the phone's own voice."""
+    """`[tts]`: the voice Read aloud speaks in, made on the hub (`tts/`). Off: nothing is read aloud."""
 
     provider: Literal["off", "azure"] = "off"
     region: str = "eastus"  # the Azure Speech resource's region
@@ -131,7 +131,7 @@ class TtsSettings(BaseModel):
     style: str = ""  # an Azure speaking style (e.g. "chat", "assistant"); empty: the voice's own
     api_key: str | None = None  # or api_key_file (0600); env MUXTOWER_TTS_API_KEY
     api_key_file: Path | None = None
-    monthly_soft_cap: int = Field(default=450_000, ge=0)  # characters a month; then the phone's voice (F0: 500k)
+    monthly_soft_cap: int = Field(default=450_000, ge=0)  # characters a month; then nothing is said (F0: 500k)
 
     def key(self) -> str | None:
         if self.api_key:

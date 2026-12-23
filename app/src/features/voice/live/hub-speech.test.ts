@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { setHubVoice, speak, stopSpeaking, useSpeech } from './speech'
+import { VoiceError, type HubVoice } from './hub-voice'
+import { forgetVoiceElement, setVoiceSource, speak, stopSpeaking, useSpeech } from './speech'
 
 const played: string[] = []
-const local: string[] = []
 let finishAudio: (() => void) | null = null
 
 beforeEach(() => {
   played.length = 0
-  local.length = 0
   vi.stubGlobal(
     'URL',
     Object.assign(URL, { createObjectURL: (b: Blob & { label?: string }) => `blob:${b.label}`, revokeObjectURL: () => {} }),
@@ -32,28 +31,21 @@ beforeEach(() => {
       }
     },
   )
-  vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
-    this.text = text
-  })
-  vi.stubGlobal('speechSynthesis', {
-    getVoices: () => [],
-    cancel: vi.fn(),
-    speak: (u: { text: string; onend?: () => void }) => (local.push(u.text), u.onend?.()),
-  })
-  useSpeech.setState({ speaking: false, note: null })
+  useSpeech.setState({ speaking: false, trouble: null })
 })
 afterEach(() => {
-  setHubVoice(null)
+  setVoiceSource(null)
   vi.unstubAllGlobals()
 })
 
 const blob = (label: string) => Object.assign(new Blob(['mp3']), { label })
+const useVoice = (say: HubVoice) => setVoiceSource(async () => ({ say }))
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 it("speaks in the hub's voice, the next piece fetched while one plays", async () => {
   const asked: string[] = []
-  setHubVoice(async (text) => (asked.push(text), blob(text.slice(0, 4))))
-  speak('第一句话。'.repeat(40) + '最后一句。') // more than one piece
+  useVoice(async (text) => (asked.push(text), blob(text.slice(0, 4))))
+  await speak('第一句话。'.repeat(40) + '最后一句。', { trigger: 'play' }) // more than one piece
   await settle()
   expect(played).toHaveLength(1)
   expect(asked).toHaveLength(2) // the second asked before the first finished
@@ -63,28 +55,44 @@ it("speaks in the hub's voice, the next piece fetched while one plays", async ()
     await settle()
   }
   expect(played.length).toBe(asked.length)
-  expect(local).toEqual([])
 })
 
-it("falls back to the phone's voice when the hub does not answer, and says so once", async () => {
-  setHubVoice(async () => {
-    throw new Error('503')
-  })
-  speak('部署好了。')
-  await settle()
-  await settle()
-  expect(local).toEqual(['部署好了。'])
-  expect(useSpeech.getState().note).toBe('正在用手机的声音') // in the language of what is said
+it('says nothing when the hub makes no audio, and keeps why until something is said', async () => {
+  useVoice(() => Promise.reject(new VoiceError('quota')))
+  expect(await speak('部署好了。', { trigger: 'play', daemonId: 'd' })).toBe(false)
+  expect(played).toEqual([])
+  expect(useSpeech.getState().trouble).toEqual({ why: 'quota', daemonId: 'd' })
+  expect(useSpeech.getState().caption).toBeNull()
+  useVoice(async (text) => blob(text))
+  expect(await speak('部署好了。', { trigger: 'play', daemonId: 'd' })).toBe(true)
+  expect(useSpeech.getState().trouble).toBeNull()
+  stopSpeaking()
   expect(useSpeech.getState().speaking).toBe(false)
 })
 
 it('stop cuts it off', async () => {
-  setHubVoice(async (text) => blob(text))
-  speak('一句话')
+  useVoice(async (text) => blob(text))
+  await speak('一句话', { trigger: 'play' })
   await settle()
   stopSpeaking()
   expect(useSpeech.getState().speaking).toBe(false)
   finishAudio?.()
   await settle()
   expect(played).toHaveLength(1) // nothing more after stop
+})
+
+it('a sound the browser refuses to play stops there, and says so', async () => {
+  useVoice(async (text) => blob(text))
+  vi.stubGlobal(
+    'Audio',
+    class {
+      play = () => Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'))
+      pause() {}
+    },
+  )
+  forgetVoiceElement()
+  await speak('一句话', { trigger: 'summary' })
+  await settle()
+  expect(useSpeech.getState()).toMatchObject({ speaking: false, trouble: { why: 'unplayed' } })
+  forgetVoiceElement()
 })

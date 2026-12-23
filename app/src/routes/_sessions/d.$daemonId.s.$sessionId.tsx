@@ -62,6 +62,7 @@ import { useLive } from '@/features/voice/live/engine'
 import { setLiveOps, setLiveTarget } from '@/features/voice/live/engine'
 import { useJump } from '@/features/conversation/jump'
 import { useStreamSubscription } from '@/lib/api/streams'
+import { useNoVoice } from '@/features/voice/api/use-no-voice'
 import { useSpeech } from '@/features/voice/live/speech'
 import { draftBox } from '@/features/terminal/draft-box'
 import { VoiceBar } from '@/features/voice/components/voice-bar'
@@ -144,9 +145,12 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // While Live is on, a word selected on screen can be added to the voice dictionary (`DictionaryQuickAdd`).
   const liveOn = useLive((s) => s.phase !== 'off' && s.phase !== 'error')
   const liveBusyNow = useLive((s) => s.speaking || s.pending > 0) // hearing or writing what is said
-  // Read aloud: this session's turns, said when they end (the daemon summarizes only what is listened to).
+  // Read aloud: this session's turns, said when they end (the daemon summarizes only what is listened to):
+  // only while Live listens, not paused, and unless the hub has no voice to say them in.
   const readAloud = useSpeech((s) => s.readAloud)
-  useStreamSubscription(daemonId, liveOn && readAloud ? { type: 'subscribe', topic: 'spoken', session_id: session.id, history: 0 } : null)
+  const listens = useLive((s) => s.phase === 'listening') && readAloud
+  const noVoice = useNoVoice(daemonId, listens)
+  useStreamSubscription(daemonId, listens && !noVoice ? { type: 'subscribe', topic: 'spoken', session_id: session.id, history: 0 } : null)
   const [dictionaryWord, setDictionaryWord] = useState<string | null>(null)
   const key = entryKey(daemonId, session.id)
   const chosen = useSessionViews((s) => s.views[key])
@@ -471,7 +475,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       </div>
 
       {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
-      <ReadAloudDock />
+      <ReadAloudDock key={`${daemonId}/${session.id}`} />
 
       {docked && !aside ? (
         <DockedPrompt

@@ -2495,7 +2495,7 @@ export interface paths {
         /**
          * Tts Say
          * @description The text said in the hub's voice, mp3; 503 says why not (off, key, cap, quota, timeout, failed):
-         *     the phone then speaks it itself.
+         *     nothing is said then, and the page says why.
          */
         post: operations["tts_say_v1_tts_post"];
         delete?: never;
@@ -7058,7 +7058,7 @@ export interface components {
         TtsStatus: {
             /**
              * Available
-             * @description Read aloud uses the hub's voice now (else the phone's)
+             * @description Read aloud has a voice now (else it says nothing)
              */
             available: boolean;
             /**

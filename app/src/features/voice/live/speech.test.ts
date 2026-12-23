@@ -6,30 +6,31 @@ import {
   readAll,
   sayFound,
   setCallPlayer,
-  setHubVoice,
+  setLiveListening,
+  setVoiceSource,
   speak,
   speakable,
   stopSpeaking,
   useSpeech,
 } from './speech'
 
+// What the hub's voice was asked to say; it plays over Live's call path here, each piece done at once.
 const said: string[] = []
+const say = async (text: string) => (said.push(text), new Blob(['mp3']))
 beforeEach(() => {
   said.length = 0
-  vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
-    this.text = text
-  })
-  vi.stubGlobal('speechSynthesis', {
-    getVoices: () => [{ lang: 'zh-CN', name: 'zh' }],
-    cancel: vi.fn(),
-    speak: (u: { text: string; onend?: () => void }) => {
-      said.push(u.text)
-      u.onend?.()
-    },
-  })
+  setVoiceSource(async () => ({ say }))
+  setCallPlayer(() => ({ play: async () => {}, stop: () => {} }))
+  setLiveListening(() => true)
   useSpeech.setState({ readAloud: true, speaking: false, last: null, unheard: {}, front: null })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  stopSpeaking()
+  setVoiceSource(null)
+  setCallPlayer(null)
+  setLiveListening(() => false)
+  vi.unstubAllGlobals()
+})
 
 it('says a long text in pieces, at sentence ends where it can', () => {
   const text = '第一句话说完了。'.repeat(30)
@@ -45,27 +46,28 @@ it('reads a reply whole without its code or markdown marks', () => {
   )
 })
 
-it('says a summary of the session in front only; one that came while away is marked new, not said later', () => {
-  heardSummary({ key: 'd/other', text: '别的会话做完了', reply: 'r' }, 'd/s1')
+it('says a summary of the session in front only; one that came while away is marked new, not said later', async () => {
+  const inFront = () => 'd/s1'
+  await heardSummary({ key: 'd/other', text: '别的会话做完了', reply: 'r' }, 'd', inFront)
   expect(said).toEqual([]) // not the one in front: not said
   expect(useSpeech.getState().unheard).toEqual({ 'd/other': true }) // Play shows it new
-  heardSummary({ key: 'd/s1', text: '测试修好了，等你确认', reply: 'Fixed it.\n```\ncode\n```' }, 'd/s1')
+  await heardSummary({ key: 'd/s1', text: '测试修好了，等你确认', reply: 'Fixed it.\n```\ncode\n```' }, 'd', inFront)
   expect(said).toEqual(['测试修好了，等你确认'])
   Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
-  heardSummary({ key: 'd/s1', text: '又一轮', reply: 'r' }, 'd/s1')
+  await heardSummary({ key: 'd/s1', text: '又一轮', reply: 'r' }, 'd', inFront)
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
   expect(said).toHaveLength(1) // the page hidden: not said
   expect(useSpeech.getState().unheard['d/s1']).toBe(true)
-  sayFound('d/s1', '又一轮', 'r') // played
+  await sayFound('d/s1', { text: '又一轮', reply: 'r' }, { trigger: 'play', daemonId: 'd' }) // played
   expect(said.at(-1)).toBe('又一轮')
   expect(useSpeech.getState().unheard['d/s1']).toBeUndefined()
   useSpeech.setState({ front: { key: 'd/s1', reply: 'Fixed it.\n```\ncode\n```' } })
-  expect(readAll()).toBe(true) // the latest reply of the session in front
-  expect(said.at(-1)).toBe('Fixed it. a block of code.')
+  expect(readAll('read-all')).toBe(true) // the latest reply of the session in front
+  await vi.waitFor(() => expect(said.at(-1)).toBe('Fixed it. a block of code.'))
 })
 
-it('a summary that could not be made says why, then the start of the reply', () => {
-  heardSummary({ key: 'd/s1', text: null, reply: 'The build is green.', error: 'failed', language: 'en' }, 'd/s1')
+it('a summary that could not be made says why, then the start of the reply', async () => {
+  await heardSummary({ key: 'd/s1', text: null, reply: 'The build is green.', error: 'failed', language: 'en' }, 'd', () => 'd/s1')
   expect(said).toEqual(['The summary could not be made. The build is green.'])
   stopSpeaking()
   expect(useSpeech.getState().speaking).toBe(false)
@@ -76,12 +78,8 @@ it('is quiet while it speaks and for a tail after, and knows what overlapped tha
   vi.useFakeTimers()
   vi.setSystemTime(10_000)
   let finish: (() => void) | undefined
-  vi.stubGlobal('speechSynthesis', {
-    getVoices: () => [],
-    cancel: vi.fn(),
-    speak: (u: { onend?: () => void }) => (finish = u.onend),
-  })
-  speak('一句话')
+  setCallPlayer(() => ({ play: () => new Promise<void>((done) => (finish = done)), stop: () => {} }))
+  await speak('一句话', { trigger: 'play' })
   expect(quiet()).toBe(true)
   vi.setSystemTime(12_000)
   finish?.() // done speaking at 12000
@@ -120,18 +118,13 @@ describe("the hub's voice in Live", () => {
         }
       },
     )
-    setHubVoice(async () => new Blob([new Uint8Array([1])], { type: 'audio/mpeg' }))
-  })
-  afterEach(() => {
-    setHubVoice(null)
-    setCallPlayer(null)
   })
 
   it("plays through Live's call path while it is open: no media element; stopping stops it", async () => {
     const played: Blob[] = []
     const player = { play: vi.fn(async (b: Blob) => void played.push(b)), stop: vi.fn() }
     setCallPlayer(() => player)
-    speak('Done. Both tests pass.')
+    await speak('Done. Both tests pass.', { trigger: 'play' })
     await vi.waitFor(() => expect(useSpeech.getState().speaking).toBe(false))
     expect(played).toHaveLength(1)
     expect(audios).toEqual([]) // never an <audio> element: nothing played as media
@@ -141,7 +134,7 @@ describe("the hub's voice in Live", () => {
 
   it('plays as media through its <audio> element when the call path is not open (outside Live, or turned off)', async () => {
     setCallPlayer(() => null)
-    speak('Done. Both tests pass.')
+    await speak('Done. Both tests pass.', { trigger: 'play' })
     await vi.waitFor(() => expect(useSpeech.getState().speaking).toBe(false))
     expect(audios).toEqual(['made'])
   })

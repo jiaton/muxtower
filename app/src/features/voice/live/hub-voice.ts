@@ -1,54 +1,72 @@
-import { createDaemonClient } from '@/lib/api/client'
+import { createDaemonClient, unwrap } from '@/lib/api/client'
 import { useDaemonsStore } from '@/lib/daemons/store'
-import { languageOf, spokenIn } from './packs'
-import { setHubVoice, useSpeech } from './speech'
+import { daemonKey, queryClient } from '@/lib/query'
 
-const ANSWER_MS = 3000 // a piece's audio, at most this long coming: else the phone's voice
+const ANSWER_MS = 3000 // the voice's status, or a piece's audio: at most this long coming
 const STATUS_MS = 60_000
 
-/**
- * The hub's voice for Read aloud (`tts/`: Azure's, made on the hub): a piece's mp3 asked of the daemon the
- * session in front is listed under, within three seconds. Used only while that daemon says it has a voice
- * (asked once a minute); otherwise, and on any failure, the phone speaks with its own voice.
- */
-let known: { daemonId: string; available: boolean; at: number } | null = null
+/** Why there is no voice: the hub's own reasons (`tts/service.py`: off, key, cap, quota, failed), it did not
+ *  answer (unreachable), or this browser would not play the sound (unplayed). */
+export type NoVoice = 'off' | 'key' | 'cap' | 'quota' | 'failed' | 'unreachable' | 'unplayed'
+const HUB_SAYS: readonly string[] = ['off', 'key', 'cap', 'quota']
+const reason = (why: unknown): NoVoice => (HUB_SAYS.includes(String(why)) ? (why as NoVoice) : 'failed')
 
-async function available(daemonId: string): Promise<boolean> {
-  if (known && known.daemonId === daemonId && Date.now() - known.at < STATUS_MS) return known.available
-  const daemon = useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)
-  let ok = false
-  if (daemon) {
-    try {
-      const res = await createDaemonClient(daemon).GET('/v1/tts', { signal: AbortSignal.timeout(ANSWER_MS) })
-      ok = Boolean(res.data?.available)
-      if (res.data && !ok && res.data.why_not && res.data.why_not !== 'off')
-        useSpeech.setState({ note: spokenIn(languageOf(useSpeech.getState().front?.reply ?? '')).phoneVoice })
-    } catch {
-      ok = false
-    }
+/** A piece the hub gave no audio for. */
+export class VoiceError extends Error {
+  readonly why: NoVoice
+  constructor(why: NoVoice) {
+    super(why)
+    this.why = why
   }
-  known = { daemonId, available: ok, at: Date.now() }
-  return ok
 }
 
-/** Speaks through the hub of `daemonId` (the session in front's) from now on, when it has a voice. */
-export async function chooseHubVoice(daemonId: string | null) {
-  if (!daemonId || !(await available(daemonId))) return setHubVoice(null)
+/** A piece's audio, made on the hub (mp3); a `VoiceError` when it gives none. */
+export type HubVoice = (text: string, language: string) => Promise<Blob>
+export type FoundVoice = { say: HubVoice } | { why: NoVoice }
+
+/** The hub's voice as it stands (`GET /v1/tts`), under one key for all who ask: Read aloud, its toggle and
+ *  Settings › Voice. A failed check is not kept: the next one asks again. */
+export const voiceStatusKey = (daemonId: string) => daemonKey(daemonId, 'tts')
+export async function fetchVoiceStatus(daemonId: string) {
   const daemon = useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)
-  if (!daemon) return setHubVoice(null)
-  useSpeech.setState({ note: null })
-  setHubVoice(async (text, language) => {
-    const res = await createDaemonClient(daemon).POST('/v1/tts', {
-      body: { text, language },
-      parseAs: 'blob',
-      signal: AbortSignal.timeout(ANSWER_MS),
-    })
-    if (!res.data) throw new Error('no voice from the hub')
-    return res.data as Blob
-  })
+  if (!daemon) throw new Error('that daemon is gone')
+  return unwrap(await createDaemonClient(daemon).GET('/v1/tts', { signal: AbortSignal.timeout(ANSWER_MS) }))
 }
 
-/** Forgets what the hub said of its voice (a setting changed). */
-export function recheckHubVoice() {
-  known = null
+/** Why a status means no voice; null when there is one. */
+export const noVoiceOf = (status: { available: boolean; why_not?: string | null }): NoVoice | null =>
+  status.available ? null : reason(status.why_not ?? 'off')
+
+/**
+ * The only voice Read aloud has (`tts/`: made on the hub `daemonId`), or why there is none: never the
+ * browser's own. Waits for the hub to say (three seconds at most); a voice it has is believed for a minute,
+ * none is asked about again each time, as it may just have been set up.
+ */
+export async function hubVoiceFor(daemonId: string | null): Promise<FoundVoice> {
+  const daemon = useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)
+  if (!daemon) return { why: 'unreachable' }
+  try {
+    const status = await queryClient.fetchQuery({
+      queryKey: voiceStatusKey(daemon.id),
+      queryFn: () => fetchVoiceStatus(daemon.id),
+      retry: false,
+      staleTime: (query) => (query.state.data?.available ? STATUS_MS : 0),
+    })
+    const why = noVoiceOf(status)
+    if (why) return { why }
+  } catch {
+    return { why: 'unreachable' }
+  }
+  return {
+    say: async (text, language) => {
+      const res = await createDaemonClient(daemon)
+        .POST('/v1/tts', { body: { text, language }, parseAs: 'blob', signal: AbortSignal.timeout(ANSWER_MS) })
+        .catch(() => null)
+      if (res?.data) return res.data as Blob
+      const why = res ? reason((res.error as { detail?: unknown } | undefined)?.detail) : 'unreachable'
+      // It has just said the voice is not there: whoever shows its status asks again.
+      if (HUB_SAYS.includes(why)) void queryClient.invalidateQueries({ queryKey: voiceStatusKey(daemon.id) })
+      throw new VoiceError(why)
+    },
+  }
 }

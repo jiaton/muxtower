@@ -1,6 +1,7 @@
 import { AudioLines, BookOpenText, Ear, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { keysOf, matches, overlayOpen } from '@/lib/shortcuts'
+import { useNoVoice } from '../api/use-no-voice'
 import { SUMMARIES_SETTING, useSummariesOff } from '../api/use-summaries-off'
 import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
@@ -13,7 +14,7 @@ import { LiveFailure } from './live-failure'
 import { feedbackOf, liveDetails } from '../live/feedback'
 import { readAll, stopSpeaking, useSpeech } from '../live/speech'
 import { play } from '../live/play'
-import { chooseHubVoice } from '../live/hub-voice'
+import type { NoVoice } from '../live/hub-voice'
 import type { Command } from '../live/commands'
 import { enabledPacks } from '../live/packs'
 import { ChipButton, ToolbarButton, ToolbarChip, ToolbarSlot } from '@/components/ui/composer-toolbar'
@@ -24,7 +25,7 @@ import { PRESENCE_MS } from '@/components/ui/presence'
 import { useLingering } from '@/lib/use-lingering'
 import type { WaveState } from '@/lib/wave-motion'
 import { micLevel } from '../live/level'
-import { ink, look } from '@/components/ui/intents'
+import { look } from '@/components/ui/intents'
 import { keepFocus } from '@/components/ui/gesture'
 
 const FEEDBACK_MS = 2000 // how long what became of the last thing heard stays in place of the hint
@@ -185,6 +186,22 @@ function SummariesOffButton() {
   )
 }
 
+/** Read aloud's place in the chip while the hub has no voice: nothing can be said, whatever was chosen before,
+ *  so a tap says why and leads to the setting (`VoiceGuide`). */
+function NoVoiceButton({ why, daemonId }: { why: NoVoice; daemonId?: string }) {
+  return (
+    <ChipButton
+      icon
+      aria-label="Read aloud needs a voice: how to set one up"
+      title="Read aloud needs a voice, and the hub has none now: how to set one up"
+      onPointerDown={keepFocus}
+      onClick={() => useSpeech.setState({ trouble: { why, daemonId: daemonId ?? null } })}
+    >
+      <VolumeX />
+    </ChipButton>
+  )
+}
+
 /** The wave's state: flat in the idle tone while starting, paused, leaving, or while Read aloud speaks (the
  *  microphone is not listened to then); else the microphone's level, in the accent once speech is heard. */
 export function waveState(phase: Phase, speaking: boolean, readingAloud: boolean): WaveState {
@@ -203,11 +220,13 @@ export function LiveChip() {
   const live = useLiveStatus()
   const readAloud = useSpeech((s) => s.readAloud)
   const setReadAloud = useSpeech((s) => s.setReadAloud)
-  const summariesOff = useSummariesOff(useSpeech((s) => s.front?.daemonId))
+  const daemonId = useSpeech((s) => s.front?.daemonId)
+  const summariesOff = useSummariesOff(daemonId)
   const talking = useSpeech((s) => s.speaking)
   // Leaving (Live off), it fades out as it last was.
   const last = useRef(live)
   const leaving = live.phase === 'off' || live.phase === 'error'
+  const noVoice = useNoVoice(daemonId, !leaving)
   if (!leaving) last.current = live
   const { phase, paused, speaking, commands, title, hint, feedback, label, shortLabel } = leaving ? last.current : live
   // Live just turned on (it starts first): the chip comes in. A page opened with Live on shows it at once.
@@ -240,6 +259,8 @@ export function LiveChip() {
         <>
           {summariesOff && !readAloud ? (
             <SummariesOffButton />
+          ) : noVoice ? (
+            <NoVoiceButton why={noVoice} daemonId={daemonId} />
           ) : (
             <ChipButton
               icon
@@ -303,11 +324,6 @@ export function LiveBar({
   const talking = useSpeech((s) => s.speaking)
   const key = `${daemonId}/${sessionId}`
   const isNew = useSpeech((s) => Boolean(s.unheard[key]))
-  const voiceNote = useSpeech((s) => s.note)
-  // Whose voice: the hub's (its daemon's, when it has one), else the phone's.
-  useEffect(() => {
-    if (readAloud) void chooseHubVoice(daemonId || null)
-  }, [readAloud, daemonId])
   // The session in front and its latest reply: what Play and Read all are about.
   useEffect(() => {
     useSpeech.setState({ front: { key, daemonId, sessionId, name, reply: reply ?? null } })
@@ -315,7 +331,8 @@ export function LiveBar({
       useSpeech.setState({ front: null })
     }
   }, [key, reply, daemonId, sessionId, name])
-  const big = readAloud && phase !== 'starting'
+  const noVoice = useNoVoice(daemonId, readAloud && phase !== 'off' && phase !== 'error')
+  const big = readAloud && !noVoice && phase !== 'starting'
   const phone = useMediaQuery(TOUCH_QUERY)
   const [tip, dismiss] = useFirstUseTip('live')
   useEffect(() => () => void (useLive.getState().phase === 'error' && stopLive()), [])
@@ -350,18 +367,24 @@ export function LiveBar({
       {big ? (
         // Read aloud: what it can do, big enough to hit without looking long.
         <div className="flex flex-wrap gap-2 px-2 pb-1" role="group" aria-label="Read aloud">
-          {voiceNote ? <p className={`${ink.meta} w-full`}>{voiceNote}</p> : null}
           <Button
             variant="secondary"
             size="lg"
             className="flex-1"
             disabled={!reply}
-            onClick={() => void play({ daemonId, sessionId })}
+            onClick={() => void play({ daemonId, sessionId }, { trigger: 'play' })}
             onPointerDown={keepFocus}
           >
             <Play /> Play{isNew ? <span className={look.tag}>new</span> : null}
           </Button>
-          <Button variant="secondary" size="lg" className="flex-1" disabled={!reply} onClick={readAll} onPointerDown={keepFocus}>
+          <Button
+            variant="secondary"
+            size="lg"
+            className="flex-1"
+            disabled={!reply}
+            onClick={() => readAll('read-all')}
+            onPointerDown={keepFocus}
+          >
             <BookOpenText /> Read all
           </Button>
           <Button variant="secondary" size="lg" className="flex-1" disabled={!talking} onClick={stopSpeaking} onPointerDown={keepFocus}>
