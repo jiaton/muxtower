@@ -70,6 +70,10 @@ class TurnError(BaseModel):
         return kind if not isinstance(kind, str) or kind in set(ErrorKind) else ErrorKind.UNKNOWN
 
 
+# Said after the options where words tell of them (agents, the concierge, listen), with `PendingAction.more_choices`.
+MORE_CHOICES = "(more on its screen)"
+
+
 class PendingAction(BaseModel):
     """What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen."""
 
@@ -106,6 +110,12 @@ class PendingAction(BaseModel):
     )
     takes_text: bool | None = Field(default=None, description="the dialog has a focused text field")
     login: bool | None = Field(default=None, description="the dialog belongs to an authentication flow")
+    more_choices: bool | None = Field(
+        default=None,
+        description="true: the agent's list goes on beyond `options`, or could not be read whole (then `options` is "
+        "empty): the rest is on its screen. None is recommended then, and approve without an option is refused (409). "
+        "null: not known to, or from a node older than this field",
+    )
     request_id: str | None = Field(
         default=None,
         description="the id of this request, where it has one (a linked server's own, or one made of a "
@@ -121,6 +131,7 @@ class PendingAction(BaseModel):
         if self.options and self.state not in APPROVABLE_STATES:
             self.options = []
             self.recommended = None
+            self.more_choices = None
         return self
 
 

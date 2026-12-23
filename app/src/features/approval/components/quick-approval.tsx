@@ -10,7 +10,7 @@ export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: stri
   const approve = useApprove(daemonId, sessionId, pending.request_id)
   const deny = useDeny(daemonId, sessionId, pending.request_id)
   const choice = pending.options?.find((o) => o.key === pending.recommended)
-  if (!choice) return null
+  if (!choice || pending.more_choices) return null // never picked for the owner from a part of the list
   const busy = approve.isPending || deny.isPending
   return (
     <div className="flex flex-wrap items-center gap-2">

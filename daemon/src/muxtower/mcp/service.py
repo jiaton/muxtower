@@ -23,7 +23,7 @@ from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import failure_said
 from muxtower.sessions.launcher import Launcher
-from muxtower.sessions.models import ConversationItemKind, ItemStatus, Listing, Session
+from muxtower.sessions.models import MORE_CHOICES, ConversationItemKind, ItemStatus, Listing, Session
 from muxtower.sessions.watches import SessionWatches
 from muxtower.shared.tool import ShareTool
 from muxtower.teams.service import NOTE_CHARS, TeamService
@@ -198,6 +198,8 @@ class McpTools:
             out.append(f"TURN FAILED: {failure_said(s)}: {(s.pending.detail if s.pending else None) or '-'}")
         elif s.needs_attention and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
+            if s.pending.more_choices:
+                options += f" {MORE_CHOICES}"
             out.append(f"PENDING {s.pending.tool_name or s.state.value}: {s.pending.detail or ''} | options: {options}")
             if s.pending.request_id:  # approve/deny with expected= answer only this one
                 out.append(f"REQUEST {s.pending.request_id}")

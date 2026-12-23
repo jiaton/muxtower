@@ -144,6 +144,70 @@ it('a trust prompt muxtower left to the owner says why, with the choices as on s
   expect(screen.getByRole('button', { name: /Yes, I trust this folder/ })).toBeInTheDocument()
 })
 
+describe('a list of choices that goes on in the terminal', () => {
+  const part: PendingAction = {
+    state: 'needs_permission',
+    detail: 'npm test',
+    tool_name: 'Bash',
+    recommended: null,
+    questions: [],
+    more_choices: true,
+    options: [
+      { key: '4', label: 'Yes' },
+      { key: '5', label: 'Yes, for this folder' },
+    ],
+  }
+  const LINE = 'More choices in the terminal'
+  const show = (pending: PendingAction) => {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} />
+        <div data-testid="row">
+          <QuickApproval daemonId={id} sessionId="s1" pending={pending} />
+        </div>
+      </Wrapper>,
+    )
+  }
+
+  it('says so under the choices it shows, which can be picked by their own key', async () => {
+    const picked: unknown[] = []
+    server.use(
+      http.post(`${DAEMON_URL}/v1/sessions/s1/approve`, async ({ request }) => {
+        picked.push(await request.json())
+        return HttpResponse.json({ session_id: 's1', state: 'needs_permission', option: '5' })
+      }),
+      http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    )
+    show(part)
+    const last = screen.getByRole('button', { name: /Yes, for this folder/ })
+    expect(last.compareDocumentPosition(screen.getByText(LINE)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(last)
+    await waitFor(() => expect(picked).toEqual([{ option: '5', expected: null }]))
+  })
+
+  it('is never approved from the list row, whatever is recommended', () => {
+    show({ ...part, recommended: '4' })
+    expect(screen.getByTestId('row')).toBeEmptyDOMElement()
+  })
+
+  it('with none it could read, sends the owner to the screen instead of waiting for them', () => {
+    show({ ...part, options: [] })
+    expect(screen.getByText('Answer it on the screen, with the keys there.')).toBeInTheDocument()
+    expect(screen.queryByText(LINE)).toBeNull()
+  })
+
+  it.each([
+    ['null', null],
+    ['no such field', undefined],
+  ])('says nothing for an older daemon (%s)', (_, more_choices) => {
+    show({ ...part, recommended: '4', more_choices })
+    expect(screen.queryByText(LINE)).toBeNull()
+    expect(screen.getByTestId('row')).not.toBeEmptyDOMElement()
+  })
+})
+
 describe('a usage limit the agent shows', () => {
   const NOW = Date.parse('2026-12-20T20:11:00Z')
   const quota: PendingAction = {

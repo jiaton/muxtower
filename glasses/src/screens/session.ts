@@ -43,6 +43,7 @@ function promptLayout(pending: PendingAction, session: Session) {
     choices.push({ key: option.key, label: option.label, line: lines.length })
     lines.push(fit(option.label, room) + (suggested ? SUGGESTED : ''))
   }
+  if (pending.more_choices) lines.push('More choices in the terminal')
   return { lines, choices }
 }
 

@@ -4960,6 +4960,11 @@ export interface components {
              */
             login?: boolean | null;
             /**
+             * More Choices
+             * @description true: the agent's list goes on beyond `options`, or could not be read whole (then `options` is empty): the rest is on its screen. None is recommended then, and approve without an option is refused (409). null: not known to, or from a node older than this field
+             */
+            more_choices?: boolean | null;
+            /**
              * Note
              * @description why muxtower did not answer it for the owner, where it could have (team trust: a folder of the team's own repository, `teamtrust/`)
              */

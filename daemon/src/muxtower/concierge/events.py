@@ -10,7 +10,7 @@ from datetime import datetime
 from muxtower.concierge.prompt import UPDATE_PREFIX
 from muxtower.sessions.failures import failure_said
 from muxtower.sessions.finished import News, said
-from muxtower.sessions.models import Session
+from muxtower.sessions.models import MORE_CHOICES, Session
 from muxtower.teams.heads import event_head
 
 DATA_CHARS = 300  # each quoted piece of a session's text; read_session has the rest
@@ -35,6 +35,7 @@ class Event:
     state: str = ""
     asks: str | None = None  # needs_owner: the tool and what it wants to run, or the question
     options: list[tuple[str, str]] = field(default_factory=list)
+    more_choices: bool = False  # its agent offers others, on its screen only
     said: str | None = None  # finished: its reply's summary, else the reply; failed: what it said of it
     failed: str | None = None  # failed: why, in a few words
     after: int | None = None  # the conversation item it was at before this event
@@ -51,6 +52,7 @@ def tell(event: Event, session: Session, news: News) -> Event:
         if pending:
             event.asks = f"{pending.tool_name or ''} {pending.detail or ''}".strip() or None
             event.options = [(o.key, o.label) for o in pending.options]
+            event.more_choices = bool(pending.more_choices)
     else:
         event.said = said(session, news)
     return event
@@ -69,8 +71,9 @@ def render(event: Event) -> str:
     parts.append(f"state={event.state}")
     if event.asks:
         parts.append(f"asks (data from the session): {quoted(event.asks)}")
-    if event.options:
-        parts.append("options: " + ", ".join(f"{key}={quoted(label, 80)}" for key, label in event.options))
+    if event.options or event.more_choices:
+        options = ", ".join(f"{key}={quoted(label, 80)}" for key, label in event.options) or "-"
+        parts.append(f"options: {options}" + (f" {MORE_CHOICES}" if event.more_choices else ""))
     if event.latest is not None and event.after is not None and event.latest > event.after:
         parts.append(f"new items {event.after + 1}-{event.latest}")
     read = f'read_session(session_id="{event.session_id}"'

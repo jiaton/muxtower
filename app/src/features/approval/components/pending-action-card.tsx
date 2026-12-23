@@ -138,12 +138,15 @@ export function PendingActionCard({
               </Button>
             )
           })}
+          {pending.more_choices ? <p className={ink.hint}>More choices in the terminal</p> : null}
           {leaveRow(size)}
         </div>
       ) : (
         <div className="flex items-center gap-2">
           <p className={cn(ink.hint, 'min-w-0 flex-1')}>
-            {dialog ? 'Answer it on the screen, with the keys there.' : 'Waiting for the choices to appear on screen…'}
+            {dialog || pending.more_choices
+              ? 'Answer it on the screen, with the keys there.'
+              : 'Waiting for the choices to appear on screen…'}
           </p>
           {leave}
         </div>

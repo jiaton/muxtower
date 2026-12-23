@@ -28,7 +28,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         return interrupted_view(record).model_copy(update={"account": account})
     live = svc.live_of(record.id)
     eff = svc.effective(record)
-    if eff.pending is not None and runtime is not None and eff.pending.options:
+    if eff.pending is not None and runtime is not None and eff.pending.options and not eff.pending.more_choices:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options, svc.plan_pick())
     pending = eff.pending
     if pending is not None and live.shared:

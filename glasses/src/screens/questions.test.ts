@@ -33,6 +33,15 @@ it('a permission prompt shows the tool and what it runs, the suggested option ma
   expect(lines).toContain('The build folder is stale.')
 })
 
+it('a list that goes on in the terminal says so under its choices, and an older hub says nothing', () => {
+  const s = waiting('a', '2026-10-18T11:00:00Z')
+  const part = { ...s, pending: { ...s.pending!, recommended: null, more_choices: true } }
+  const { lines, choices } = layout(part)
+  expect(lines.slice(1, 4)).toEqual(['Yes', 'No', 'More choices in the terminal'])
+  expect(choices.map((c) => c.key)).toEqual(['allow', 'deny'])
+  expect(layout(s).lines).not.toContain('More choices in the terminal')
+})
+
 it('questions are asked one at a time and sent together', () => {
   let state = opened(asking(QUESTIONS))
   let view = sessionView(state, 'a', NOW)

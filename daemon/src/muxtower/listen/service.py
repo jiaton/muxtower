@@ -28,7 +28,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.listen.language import language_of, named
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.failures import failure_said
-from muxtower.sessions.models import ConversationItemKind, StateSource
+from muxtower.sessions.models import MORE_CHOICES, ConversationItemKind, StateSource
 
 logger = logging.getLogger("muxtower.listen")
 
@@ -189,6 +189,8 @@ class ListenService:
         elif session.needs_attention and session.pending:
             pending = session.pending
             options = " / ".join(o.label for o in pending.options)
+            if pending.more_choices:
+                options = f"{options} {MORE_CHOICES}".strip()
             asked = " ".join(filter(None, [pending.tool_name, pending.detail]))
             lines.append(f"Waiting for: {asked} {('Options: ' + options) if options else ''}".strip())
         return "\n".join(lines), prompt, reply, reply_hash

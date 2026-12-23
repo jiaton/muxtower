@@ -11,7 +11,7 @@ import re
 import time
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
@@ -236,6 +236,20 @@ class MenuConfig(BaseModel):
             r"^[⌕🔍]",
         ]
     )
+    # A line right above or below a list that says it goes on out of sight (searched in the stripped line; never a
+    # choice). The group with its count says where: `above`, `below`, `some` (not said which), or `lines`, which tells
+    # it only under the list. "↑ 9 more lines" is none: Claude Code counts so the lines of a tall dialog's text that
+    # scrolled off, right under choices that all show.
+    hidden_choices: Annotated[list[str], MERGE_SET] = Field(
+        default_factory=lambda: [
+            r"^[↑▲⬆][ \t]*(?P<above>\d+)[ \t]+more\b(?![ \t]+lines?$)",
+            r"^(?P<above>\d+)[ \t]+more[ \t]+above\b",
+            r"^[↓▼⬇][ \t]*(?P<below>\d+)[ \t]+more\b(?![ \t]+lines?$)",
+            r"^(?P<below>\d+)[ \t]+more[ \t]+below\b",
+            r"^[↓▼⬇][ \t]*(?P<lines>\d+)[ \t]+more[ \t]+lines?$",
+            r"^\+(?P<some>\d+)[ \t]+more[ \t]+(?:options?|choices?)$",
+        ]
+    )
 
     # The checkbox a choice of a list to tick starts with ("[ ] ", "[✔] ", "◯ "), matched at the choice's text,
     # its whole match the checkbox: the label starts where it ends. In such a list a line indented deeper than
@@ -249,7 +263,7 @@ class MenuConfig(BaseModel):
     # this agent has no such row, and its questions offer none.
     free_text: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
 
-    @field_validator("not_choices", "checkboxes", "free_text")
+    @field_validator("not_choices", "hidden_choices", "checkboxes", "free_text")
     @classmethod
     def anchored_patterns(cls, patterns: list[str]) -> list[str]:
         return [_anchored(p) for p in patterns]
@@ -789,6 +803,10 @@ class Menu:
     cursor: int  # index of the highlighted option
     end: int = -1  # the block's last line, in the lines it was read from (-1: not said)
     first: int = -1  # and its first
+    goes_on: bool = False  # it says, right above or below, that it has more choices than these
+    # The place of its first choice in the whole list, which keys a choice without a number: 1, or on from those hidden
+    # above. None: choices are hidden and it is not said on which side, so no such key would be known to mean one.
+    start: int | None = 1
 
 
 @dataclass
@@ -819,6 +837,9 @@ class Classification:
     live_choices: bool = False
     # It is a dialog whose choices are not all on the screen: none are given, and none may be read off it another way.
     cut: bool = False
+    # It shows one choice of a list that goes on (a short pane): none are given either, but the owner's answers to a
+    # question its hook told are still taken to it.
+    goes_on: bool = False
     # A dialog whose opening line is not known to be on the screen (taller than the pane, or resized and not drawn
     # again): what it is about is not said then, which makes it no other dialog than one that says it (`asks`).
     part: bool = False
@@ -829,6 +850,11 @@ class Classification:
     @property
     def options(self) -> list[Option]:
         return self.menu.options if self.menu else []
+
+    @property
+    def more_choices(self) -> bool:
+        """Its agent offers more than `options`: none could be given (`cut`), or the list says it goes on."""
+        return self.cut or self.goes_on or (self.menu is not None and self.menu.goes_on)
 
 
 @dataclass(frozen=True)
@@ -849,6 +875,7 @@ class Place:
     # The first line that took a list away (`Runtime._whole`), and what would have been `own` with it: whole, up to that
     # line, and above it (a rule may want its dialog's footer last).
     unknown: tuple[str, list[list[str]]] | None = None
+    goes_on: bool = False  # `Classification.goes_on`
 
 
 NEW_HINTS_LOGGED = 50  # a runtime: no log grows with what screens say
@@ -866,11 +893,15 @@ def _shape(line: str) -> str:
 
 
 def _from_one(menu: Menu) -> bool:
-    """No choice is missing: numbered ones run from 1 (one without a number is keyed by its place)."""
-    return [o.key for o in menu.options] == [str(n) for n in range(1, len(menu.options) + 1)]
+    """None is missing that is not said to be: numbered ones run from 1, one without a number is keyed by its place
+    (`Menu.start`)."""
+    return menu.start is not None and [o.key for o in menu.options] == [
+        str(n) for n in range(menu.start, menu.start + len(menu.options))
+    ]
 
 
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
+_ARROWED_CHOICE = re.compile(r"[ \t]*[↑↓▲▼⬆⬇][ \t]*(?P<number>\d+)\.[ \t]")
 _NUMBER_HEAD = re.compile(r"\d+\.[ \t]+")
 
 
@@ -1003,6 +1034,7 @@ class Runtime:
         self.context_stop = maybe("context.tool_stop", context.tool_stop)
         self.context_detail = each("context.detail", context.detail)
         self.not_choices = each("menu.not_choices", config.menu.not_choices)
+        self.hidden_choices = each("menu.hidden_choices", config.menu.hidden_choices)
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
         self.free_text = each("menu.free_text", config.menu.free_text)
         self.layout = Layout(config.name, config.layout) if config.layout else None
@@ -1260,6 +1292,7 @@ class Runtime:
                         sender,
                         deliver_after=rule.deliver_after and not (here is not None and here.cut),
                         cut=here is not None and here.cut,
+                        goes_on=here is not None and here.goes_on,
                         part=whose is not None and not whose.whole,
                         asks=whose.asks if whose is not None else None,
                         box_missing=missing,
@@ -1362,13 +1395,50 @@ class Runtime:
             unknown = self._unknown_under(shown, menu)
             if unknown is not None:
                 menu = None  # quoted: the dialog goes on under it
+        goes_on = menu is None and self._ends_with_an_arrow(shown)
+        if goes_on:
+            unknown = None  # no line to name in `under_choices`: a choice of its own
+        goes_on = goes_on or (menu is None and unknown is None and self._shows_one_of_more(shown))
         cut = menu is not None and not _from_one(menu)
         own = [] if menu is None or cut else self._own_words(shown, menu)
-        return Place(lines, True, None if cut else menu, cut, item, lines, asks, own, unknown)
+        return Place(lines, True, None if cut else menu, cut, item, lines, asks, own, unknown, goes_on)
+
+    def _shows_one_of_more(self, lines: list[str]) -> bool:
+        """The lowest cursor is on a numbered choice alone, and right next to it a line says the list goes on, or is
+        the next choice, drawn with a scroll arrow ("  ↓ 2. No": the last one a short pane shows)."""
+        at = next((i for i in range(len(lines) - 1, -1, -1) if self._is_choice(lines[i])), None)
+        if at is None:
+            return False
+        text = lines[at].lstrip()
+        cursor = next(c for c in (self.config.menu.cursor, *self.config.menu.other_cursors) if text.startswith(c))
+        menu = self._menu_at(lines, at, cursor)
+        if menu is None or len(menu.options) != 1:
+            return False
+        beside = [lines[i] for i in (menu.first - 1, menu.end + 1) if 0 <= i < len(lines)]
+        return menu.goes_on or any(_ARROWED_CHOICE.match(line) for line in beside)
+
+    def _ends_with_an_arrow(self, lines: list[str]) -> bool:
+        """The last choice a numbered list shows has a scroll arrow ("  ↓ 3. No"), and only what its dialog draws is
+        under it: no such list is read, as more of it is out of sight."""
+        menu = self._own_menu(lines)
+        if menu is None or menu.end + 1 >= len(lines):
+            return False
+        arrowed = _ARROWED_CHOICE.match(lines[menu.end + 1])
+        if arrowed is None or not menu.options[-1].key.isdecimal():
+            return False
+        number = arrowed.group("number")
+        end, column = menu.end + 1, arrowed.start("number")
+        while end + 1 < len(lines) and lines[end + 1][: column + 1].isspace() and lines[end + 1].strip():
+            end += 1  # its label wrapped, or its description
+        follows = int(number) == int(menu.options[-1].key) + 1
+        return follows and self._unknown_under(lines, replace(menu, end=end, goes_on=True)) is None
 
     def _unknown_under(self, lines: list[str], menu: Menu) -> tuple[str, list[list[str]]] | None:
         """`Place.unknown`: None when nothing is under a list but what its dialog draws there."""
-        under = self.interaction.without_own(lines[menu.end + 1 :])
+        after = lines[menu.end + 1 :]
+        if menu.goes_on and after and self._hidden(after[0]) is not None:
+            after = after[1:]
+        under = self.interaction.without_own(after)
         widest = max(map(_cells, lines))
         if self._nothing_after(under, -1, widest):
             return None
@@ -1376,7 +1446,7 @@ class Runtime:
             self._log_new_hints(new)
             return None
         at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1, widest))
-        end = lines.index(under[at], menu.end + 1)
+        end = lines.index(under[at], len(lines) - len(after))
         return under[at].strip(), [self._own_words(shown, menu) for shown in (lines, lines[: end + 1], lines[:end])]
 
     def _own_words(self, lines: list[str], menu: Menu) -> list[str]:
@@ -1513,9 +1583,12 @@ class Runtime:
             if not (_NUMBERED.match(text) or self._checkbox(text) is not None):
                 return None
             menu = self._menu_at(lines, at, cursor)
-            if menu is None or len(menu.options) < 2 or not self.interaction.ends_at_bottom(lines, menu.end):
+            if menu is None or len(menu.options) < 2 or menu.start is None:
                 return None
-            return menu
+            end = menu.end
+            if menu.goes_on and end + 1 < len(lines) and self._hidden(lines[end + 1]) is not None:
+                end += 1
+            return menu if self.interaction.ends_at_bottom(lines, end) else None
         return None
 
     def _footer_under_box(self, after: list[str]) -> bool:
@@ -1827,7 +1900,7 @@ class Runtime:
                     if menu is not None and choice_lines > 1:
                         return _paired(menu, choice_lines)
                     if menu is not None and len(menu.options) >= 2:
-                        return menu
+                        return menu if menu.start is not None else None
         return None
 
     def _menu_at(self, lines: list[str], at: int, cursor: str, notes: bool = False) -> Menu | None:
@@ -1863,7 +1936,8 @@ class Runtime:
                 return "rule"  # a rule between numbered choices ("Chat about this" under its own)
             if not body.strip() or head.replace(cursor, "").replace(CHOSEN, "").strip():
                 return None
-            if self._not_a_choice(body.strip()):  # a scroll hint, a search field: the list ends there
+            if self._not_a_choice(body.strip()) or self._hidden(body) is not None:
+                # A scroll hint, a search field: the list ends there.
                 return None
             if body[:1].isspace():
                 return "more"
@@ -1933,12 +2007,40 @@ class Runtime:
             box = self._boxed(lines[i][column:]) if i != action_at else None
             label_at = None if box is None else column + box
             labels.append(text)
+        goes_on, start = self._goes_on(lines, first, last, numbered_menu)
         options = []
-        for position, label in enumerate(labels, 1):
+        for position, label in enumerate(labels, start or 1):
             numbered = _NUMBERED.match(label)
             key, text = (numbered.group(1), numbered.group(2)) if numbered else (str(position), label)
             options.append(Option(key=key, label=text.strip()))
-        return Menu(options=options, cursor=cursor_index, end=last, first=first)
+        return Menu(options=options, cursor=cursor_index, end=last, first=first, goes_on=goes_on, start=start)
+
+    def _hidden(self, line: str) -> tuple[str, int] | None:
+        """Where a line says that choices are out of sight (`MenuConfig.hidden_choices`: the group's name), and how
+        many; None when it says no such thing."""
+        text = line.strip()
+        for pattern in self.hidden_choices:
+            found = pattern.match(text)
+            if found is not None and found is not TIMED_OUT:
+                for where, count in found.groupdict().items():
+                    if count is not None and count.isdecimal():
+                        return where, int(count)
+                return "some", 0
+        return None
+
+    def _goes_on(self, lines: list[str], first: int, last: int, numbered: bool) -> tuple[bool, int | None]:
+        """`Menu.goes_on` and `Menu.start` of the list on lines `first` to `last`, by the lines right next to it."""
+        above = self._hidden(lines[first - 1]) if first > 0 else None
+        below = self._hidden(lines[last + 1]) if last + 1 < len(lines) else None
+        if above is not None and above[0] == "lines":  # of the text above it
+            above = None
+        if above is None and below is None:
+            return False, 1
+        if numbered:
+            return True, 1
+        if above is not None and above[0] == "above":
+            return True, above[1] + 1
+        return True, 1 if above is None and below is not None and below[0] == "below" else None
 
     def _boxed(self, text: str) -> int | None:
         """Where the label of a choice with a checkbox starts in `text` (after its number, "4. [ ] …"); None
@@ -2034,19 +2136,25 @@ def _described(menu: Menu, rows: list[str], choice_lines: int) -> Menu:
     for n, option in enumerate(menu.options):
         said = [r.strip() for r in rows[n * choice_lines + 1 : (n + 1) * choice_lines] if r.strip()]
         options.append(Option(key=option.key, label=" · ".join([option.label, *said])))
-    return Menu(options=options, cursor=menu.cursor)
+    return Menu(options=options, cursor=menu.cursor, goes_on=menu.goes_on)
 
 
 def _paired(menu: Menu, choice_lines: int) -> Menu | None:
     """A menu whose every `choice_lines` options are one choice (its label, then its description, read as
-    options of their own because they share its column): None unless they come whole and the cursor is on a label."""
-    if len(menu.options) % choice_lines or menu.cursor % choice_lines or len(menu.options) < 2 * choice_lines:
+    options of their own because they share its column): None unless they come whole and the cursor is on a label, and
+    from the first (how many lines are hidden above is not how many choices)."""
+    if (
+        menu.start != 1
+        or len(menu.options) % choice_lines
+        or menu.cursor % choice_lines
+        or len(menu.options) < 2 * choice_lines
+    ):
         return None
     options: list[Option] = []
     for start in range(0, len(menu.options), choice_lines):
         group = menu.options[start : start + choice_lines]
         options.append(Option(key=str(len(options) + 1), label=" · ".join(o.label for o in group)))
-    return Menu(options=options, cursor=menu.cursor // choice_lines)
+    return Menu(options=options, cursor=menu.cursor // choice_lines, goes_on=menu.goes_on)
 
 
 def inherited_fields() -> list[str]:

@@ -21,6 +21,8 @@ from muxtower.terminal.ports import PaneRef, TmuxPort
 logger = logging.getLogger("muxtower.approval")
 
 NOT_ALL_SHOWN = "the dialog's choices are not all on the screen: answer it on the screen"
+PICK_ONE = "the dialog has more choices than its screen shows: pick one of those shown, or answer it on the screen"
+MORE_UNREAD = "the dialog has more choices than its screen shows, and none can be picked here: answer it on the screen"
 
 # Hooks fire before the dialog is drawn. When no screen rule recognises the dialog (custom theme, new
 # agent version), a hook-reported dialog is trusted only after it has had time to render.
@@ -119,7 +121,7 @@ class ApprovalService:
         rule = next((r for r in runtime.config.rules if r.name == screen.classification.rule), None)
         if rule is None or not rule.team_trust:
             raise Unavailable("the dialog on screen is not the workspace trust dialog")
-        if screen.classification.part or screen.classification.cut:
+        if screen.classification.part or screen.classification.more_choices:
             raise Unavailable("the dialog is not all on the screen")
         detail = (screen.classification.detail or "").strip()
         if not detail or "…" in detail or "\n" in detail or not detail.startswith(("/", "~")):
@@ -187,9 +189,13 @@ class ApprovalService:
             return ApprovalResult(session_id=session_id, state=state, option="answers")
         menu = _choices(runtime, screen)
         if menu is None or not menu.options:
+            if screen.classification.more_choices:
+                raise Conflict(MORE_UNREAD)
             raise Conflict("cannot read the choices on screen; answer from the terminal view")
         if option is not None and option not in {o.key for o in menu.options}:
             raise Invalid(f"no option {option!r} on screen")
+        if option is None and (menu.goes_on or screen.classification.more_choices):
+            raise Conflict(PICK_ONE)  # nobody picks for the owner from a part of the list
         chosen = option or runtime.choose_option(state, menu.options, self.sessions.plan_pick())
         if chosen is None:
             raise Conflict("no approving choice on screen; pick an option")

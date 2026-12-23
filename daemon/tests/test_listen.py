@@ -95,9 +95,14 @@ def test_a_reply_read_off_a_screen_settles_longer_and_one_waiting_on_the_owner_a
     assert listen.due(0) == [] and listen.due(2) == [] and listen.due(4.5) == ["s1"]
     d.turn("again", "which one?")
     d.session.needs_attention = True
-    d.session.pending = SimpleNamespace(tool_name="Bash", detail="rm -rf build", options=[SimpleNamespace(label="Yes")])
+    d.session.pending = SimpleNamespace(
+        tool_name="Bash", detail="rm -rf build", options=[SimpleNamespace(label="Yes")], more_choices=None
+    )
     assert listen.due(10) == ["s1"]
-    assert "Waiting for: Bash rm -rf build Options: Yes" in (listen.context("s1") or ("",))[0]
+    said = (listen.context("s1") or ("",))[0]
+    assert "Waiting for: Bash rm -rf build Options: Yes" in said and "more on its screen" not in said
+    d.session.pending.more_choices = True
+    assert "Options: Yes (more on its screen)" in (listen.context("s1") or ("",))[0]
 
 
 def test_a_daily_cap_and_no_summarizer_are_said_once() -> None:

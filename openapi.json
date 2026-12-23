@@ -4977,6 +4977,18 @@
             "description": "the dialog belongs to an authentication flow",
             "title": "Login"
           },
+          "more_choices": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: the agent's list goes on beyond `options`, or could not be read whole (then `options` is empty): the rest is on its screen. None is recommended then, and approve without an option is refused (409). null: not known to, or from a node older than this field",
+            "title": "More Choices"
+          },
           "note": {
             "anyOf": [
               {

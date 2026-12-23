@@ -387,6 +387,7 @@ def merge(
     failure = after_screen(failure, hook, screen, None, now)
     screen_state = screen.classification.state if screen else AgentState.UNKNOWN
     options: list[Option] = screen.classification.options if screen else []
+    more = (screen.classification.more_choices or None) if screen else None
     rule = screen.classification.rule if screen else None
 
     if screen is not None and (screen.classification.takes_text or screen.classification.login):
@@ -401,6 +402,7 @@ def merge(
                 options=options,
                 takes_text=c.takes_text,
                 login=c.login,
+                more_choices=more,
             ),
         )
 
@@ -429,6 +431,7 @@ def merge(
                 kind=kind,
                 sender=shown.classification.sender if shown else None,
                 resets_at=shown.classification.resets_at if shown else None,
+                more_choices=more if shown else None,
             )
             return Effective(hook.state, StateSource.HOOK, rule, pending)
 
@@ -444,6 +447,7 @@ def merge(
             kind=c.kind,
             sender=c.sender,
             resets_at=c.resets_at,
+            more_choices=more,
         )
         return Effective(screen_state, StateSource.SCREEN, rule, pending)
 

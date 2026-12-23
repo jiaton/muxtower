@@ -296,7 +296,9 @@ def read(cases: list[Case]) -> list[Case]:
         out.append({
             "state": str(c.state), "rule": c.rule, "kind": c.kind, "tool": c.tool_name, "detail": c.detail,
             "options": [[o.key, o.label] for o in c.options], "cursor": c.menu.cursor if c.menu else None,
-            "recommended": runtime.choose_option(c.state, c.options), "takes_text": c.takes_text, "login": c.login,
+            "more": getattr(c, "more_choices", False) or None,  # nor this
+            "recommended": None if getattr(c, "more_choices", False) else runtime.choose_option(c.state, c.options),
+            "takes_text": c.takes_text, "login": c.login,
             "deliver_after": c.deliver_after, "sender": c.sender, "box": c.box_shown,
             "live": getattr(c, "live_choices", None),  # not said by a base from before it
             "trust": [o.key for o in c.options if trusting and trusting.search(o.label)],
