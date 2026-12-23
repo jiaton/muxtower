@@ -17,6 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from muxtower.app import create_app
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.config import load_settings
 from muxtower.nodes.protocol import PROTOCOL
 from tests import screens
@@ -336,7 +337,7 @@ def test_a_node_s_triggers_are_its_hub_s(hub: tuple[FastAPI, str], tmp_path: Pat
     cli = TestClient(node, headers={"Authorization": f"Bearer {token}"})
     link = Running(node.state.hub.run_loop())
     try:
-        assert node.state.hub.join(hub_url, hub_app.state.pairing.create_code("phone").code).name == "mac"
+        assert node.state.hub.join(hub_url, hub_app.state.pairing.create_code(CLI_TOKEN_NAME).code).name == "mac"
         _until(lambda: node.state.hub.status().connected and node.state.hub.hub_protocol == PROTOCOL)
 
         # Kept on the hub: the node lists its triggers and fires them there.
@@ -414,7 +415,7 @@ def test_add_todo_uses_the_hubs_project_and_store(hub: tuple[FastAPI, str], tmp_
     client = TestClient(node)
     link = Running(node.state.hub.run_loop())
     try:
-        name = node.state.hub.join(url, server.state.pairing.create_code("phone").code).name
+        name = node.state.hub.join(url, server.state.pairing.create_code(CLI_TOKEN_NAME).code).name
         remote = f"{name}~{sid}"
         _until(lambda: server.state.directory.find(remote))
         server.state.teams.set_project(remote, "acme/shop")

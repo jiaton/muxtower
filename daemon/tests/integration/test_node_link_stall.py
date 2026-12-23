@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.app import create_app
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.nodes import client as node_client
 from muxtower.nodes.direct import token_name
 from tests.fakes import FakeTmux
@@ -42,7 +43,7 @@ def test_the_link_stays_up_while_the_hubs_database_is_held(
         # hub has taken the link, so listening only after that would hear the first one late, as a second.
         connects: list[str] = []
         hub_app.state.nodes.linked.append(connects.append)
-        code = hub_app.state.pairing.create_code("phone").code
+        code = hub_app.state.pairing.create_code(CLI_TOKEN_NAME).code
         assert node.state.hub.join(hub_url, code).name == "mac"
         _until(lambda: node.state.hub.status().connected and connects == ["mac"])
         connects.clear()
@@ -89,7 +90,7 @@ def test_a_node_is_welcomed_while_its_frames_are_read(
     node = create_app(_settings(tmp_path, "mac", _free_port()), tmux=FakeTmux(), run_loops=False)
     link = Running(node.state.hub.run_loop())
     try:
-        code = hub_app.state.pairing.create_code("phone").code
+        code = hub_app.state.pairing.create_code(CLI_TOKEN_NAME).code
         assert node.state.hub.join(hub_url, code).name == "mac"
         nodes = hub_app.state.nodes
         _until(lambda: node.state.hub.status().connected and nodes.node("mac").online)

@@ -76,8 +76,9 @@ def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, 
     what = "make a pairing code (the app shows it, to match the terminal's)"
     if (asked := waits(request, device, CliAction.PAIR_CODE, what, make, code)) is not None:
         return asked
+    made = pairing.create_code(device.name)
     audit.record(device.name, "pair-code")
-    return pairing.create_code(device.name)
+    return made
 
 
 @router.post("/pair/claim")

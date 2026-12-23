@@ -63,16 +63,21 @@ class PairingService:
                 window.take(asked_by, now, "pairing codes asked for")
 
     def create_code(self, created_by: str, code: str | None = None) -> PairCode:
-        """A code that works from now: a new one, or `code`, shown before it worked (`auth/confirm.py`)."""
+        """A code that works from now: a new one, or `code`, shown before it worked (`auth/confirm.py`). Written only
+        while its maker is there, looked up in the statement that writes it: whichever comes first, a revocation (which
+        deletes the maker's codes) leaves none behind. Unauthorized once the maker is gone, as its token is told."""
         shown = code or new_code()
         raw = normalize(shown)
         expires = datetime.now(UTC) + timedelta(seconds=self.settings.code_ttl_seconds)
         with self.db.connect() as conn:
             conn.execute("DELETE FROM pair_codes WHERE expires_at < ?", (datetime.now(UTC).isoformat(),))
-            conn.execute(
-                "INSERT INTO pair_codes (code_hash, created_by, expires_at) VALUES (?, ?, ?)",
-                (_hash(raw), created_by, expires.isoformat()),
-            )
+            made = conn.execute(
+                """INSERT INTO pair_codes (code_hash, created_by, expires_at)
+                   SELECT ?, ?, ? WHERE ? OR EXISTS (SELECT 1 FROM device_tokens WHERE name = ?)""",
+                (_hash(raw), created_by, expires.isoformat(), created_by in self.tokens.extra, created_by),
+            ).rowcount
+        if not made:
+            raise Unauthorized("missing or invalid bearer token", FailureKind.DEVICE_TOKEN)
         return PairCode(code=f"{raw[:4]}-{raw[4:]}", expires_at=expires)
 
     def redeem(self, code: str, client: str) -> str:

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from muxtower import __version__
 from muxtower.app import create_app
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.nodes.protocol import OLDEST, PROTOCOL, Hello, agree
 from muxtower.nodes.update import NOT_YET_SECONDS, RETRY_SECONDS, Policy, Updater, newer, not_on_index
 from tests.fakes import FakeTmux
@@ -38,7 +39,7 @@ def _node(
 
 
 def _join(hub_app: FastAPI, hub_url: str, node: FastAPI) -> None:
-    node.state.hub.join(hub_url, hub_app.state.pairing.create_code("phone").code)
+    node.state.hub.join(hub_url, hub_app.state.pairing.create_code(CLI_TOKEN_NAME).code)
 
 
 def test_a_node_the_hub_refuses_installs_the_hub_s_version(hub: tuple[FastAPI, str], tmp_path: Path) -> None:  # noqa: F811

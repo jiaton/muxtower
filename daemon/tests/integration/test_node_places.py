@@ -17,6 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from muxtower.app import create_app
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.nodes import protocol
 from muxtower.sources.remote_control.ports import RawEvent
 from muxtower.sources.remote_control.service import RemoteControlSource
@@ -89,7 +90,7 @@ def _node(tmp_path: Path) -> FastAPI:
 
 def _join(hub: Hub, node: FastAPI) -> Running:
     link = Running(node.state.hub.run_loop())
-    assert node.state.hub.join(hub.url, hub.app.state.pairing.create_code("phone").code).name == "mac"
+    assert node.state.hub.join(hub.url, hub.app.state.pairing.create_code(CLI_TOKEN_NAME).code).name == "mac"
     _until(lambda: hub.app.state.nodes.node("mac").online)
     return link
 

@@ -134,6 +134,52 @@ def test_revoking_a_device_cancels_the_code_of_a_request_it_allowed(client: Test
     assert _claim(client, target["code"], "car").status_code == 401
 
 
+def test_a_device_revoked_while_it_asks_for_a_code_gets_none(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    laptop = _device(client, auth, "laptop")
+    take = app.state.pairing.take_code
+
+    def revoked_first(asked_by: str) -> None:  # after the token was checked, before the code is written
+        take(asked_by)
+        assert app.state.tokens.revoke(asked_by)
+
+    before = _rows(app)
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.pairing, "take_code", revoked_first)
+        refused = client.post("/v1/pair/codes", headers=laptop)
+    late = client.get("/v1/me", headers=laptop)
+    assert (refused.status_code, refused.json()) == (late.status_code, late.json()) == (401, late.json())
+    assert refused.headers["X-Muxtower-Auth"] == late.headers["X-Muxtower-Auth"]  # the app takes it as revoked
+    assert _rows(app) == before  # no code, and none said to be made
+
+
+def test_a_device_revoked_while_it_allows_a_request_leaves_it_waiting(
+    app: FastAPI, client: TestClient, auth: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    laptop = _device(client, auth, "laptop")
+    waiting = client.post("/v1/pair/requests", json={"device_name": "car"}).json()
+    make = app.state.pair_requests.make_code
+
+    def revoked_first(device: str) -> str:
+        assert app.state.tokens.revoke(device)
+        return str(make(device))
+
+    before = _rows(app)
+    body = {"id": waiting["id"], "targets": []}
+    with monkeypatch.context() as patched:
+        patched.setattr(app.state.pair_requests, "make_code", revoked_first)
+        assert client.post("/v1/pair/requests/allow", headers=laptop, json=body).status_code == 401
+    assert _rows(app) == before
+    poll = {"id": waiting["id"], "waiter_key": waiting["waiter_key"]}
+    status = client.post("/v1/pair/requests/status", json=poll).json()
+    assert (status["state"], status["targets"]) == ("pending", None)
+    # Another device can still allow it.
+    assert client.post("/v1/pair/requests/allow", headers=auth, json=body).json()["state"] == "allowed"
+    [target] = client.post("/v1/pair/requests/status", json=poll).json()["targets"]
+    assert _claim(client, target["code"], "car").status_code == 200
+
+
 def test_a_token_that_cannot_be_revoked_keeps_its_codes(make_app: Callable[..., FastAPI]) -> None:
     app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": "shared-secret"})
     client = TestClient(app)

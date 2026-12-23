@@ -21,6 +21,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth import failed as failed_module
 from muxtower.auth.failed import FailedTokens
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.config import FailedTokenSettings, load_settings
 from muxtower.net import ClientAddress, normal
 from muxtower.nodes.store import Joined
@@ -370,7 +371,7 @@ def test_an_ipv6_zone_is_dropped(app: FastAPI) -> None:
 def test_pairing_goes_on_at_a_limited_address(app: FastAPI) -> None:
     client = at(app)
     guess(client, 21)
-    code = app.state.pairing.create_code("phone").code
+    code = app.state.pairing.create_code(CLI_TOKEN_NAME).code
     claimed = client.post("/v1/pair/claim", json={"code": code, "device_name": "laptop"})
     assert claimed.status_code == 200
     assert client.get("/v1/me", headers=bearer(claimed.json()["token"])).status_code == 200

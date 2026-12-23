@@ -34,6 +34,8 @@ def _claim(client: TestClient, code: str, name: str) -> Any:
 
 def _paired(app: FastAPI, client: TestClient, name: str = "phone") -> dict[str, str]:
     """A device paired as the owner pairs one (latched from then on): its header."""
+    # A code is written only for a maker that is there: this one is no device, nor the command.
+    app.state.tokens.extra["test"] = "made-up"
     code = app.state.pairing.create_code("test")
     claimed = _claim(client, code.code, name)
     assert claimed.status_code == 200, claimed.text
