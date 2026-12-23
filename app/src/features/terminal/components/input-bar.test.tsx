@@ -357,6 +357,29 @@ describe('InputBar', () => {
     expect(failed).not.toHaveBeenCalled()
   })
 
+  it('a tracked picture that fails to go stays in the conversation, not back in the box', async () => {
+    device(false)
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+    mutate.mockImplementationOnce(() => {
+      throw new Error('the hub is restarting')
+    })
+    const [sent, failed] = [vi.fn(), vi.fn()]
+    render(<InputBar daemonId="nas" sessionId="s1" images track={() => ({ sent, failed })} />)
+    const shot = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' })
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [shot] } })
+    })
+    await vi.waitFor(() => expect(screen.getByRole('list', { name: 'Pictures' }).querySelectorAll('img')).toHaveLength(1))
+    fireEvent.change(box(), { target: { value: 'what is this?' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    })
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: 'the hub is restarting' })))
+    expect(sent).not.toHaveBeenCalled()
+    expect(box()).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Pictures' })).toBeNull()
+  })
+
   it('keeps pasted pictures alongside draft text when switching to another session and coming back', async () => {
     device(false)
     vi.stubGlobal(

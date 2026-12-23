@@ -35,6 +35,8 @@ import { Fold } from '@/components/ui/fold'
 import { keepFocus } from '@/components/ui/gesture'
 import { useAttachPickers } from '@/lib/attach-picker'
 
+const LET_GO = 'its attachments were let go before it went'
+
 /** Send outside the component so the pending promise never holds the render's files or previews.
  * Per-call mutation callbacks are lost on navigation, but the promise still settles. */
 async function submitAttached(
@@ -51,18 +53,16 @@ async function submitAttached(
   const tracked = track?.(message, taken.summary)
   try {
     const encoded = await taken.encode()
-    if (!encoded || !taken.valid()) {
-      tracked?.failed(new Error('Could not read that picture.'))
-      return
-    }
+    if (!encoded || !taken.valid()) return tracked?.failed(new Error(LET_GO))
     const result = await send({ text: message, enter: true, ...encoded })
     tracked?.sent(result)
     taken.finish(true)
   } catch (error) {
     if (tracked) {
-      tracked.failed(error instanceof Error ? error : new Error('Could not send that message.'))
-      taken.finish(true)
-      return
+      // Kept in the conversation, with its pictures and files, to send again from there.
+      const aborted = error instanceof DOMException && error.name === 'AbortError'
+      tracked.failed(aborted || !(error instanceof Error) ? new Error(LET_GO) : error)
+      return taken.finish(true)
     }
     if (!taken.valid()) return
     const now = useDrafts.getState()

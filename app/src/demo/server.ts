@@ -259,7 +259,10 @@ const SESSION_ROUTES: Record<string, Handler> = {
   'POST input': (world, id, body) => {
     const runtime = world.session(id)?.runtime
     if (runtime && body.enter === true && typeof body.text === 'string') sentSlash(world, runtime, body.text)
-    world.input(id, withAttachments(world, typeof body.text === 'string' ? body.text : null, body.attachments), body.enter === true)
+    // Pictures go ahead of the words, recorded as Claude Code does.
+    const pictures = (Array.isArray(body.images) ? body.images : []).map((_, i) => `[Image #${i + 1}]`)
+    const text = withAttachments(world, typeof body.text === 'string' ? body.text : null, body.attachments)
+    world.input(id, pictures.length ? [...pictures, text ?? ''].join(' ').trim() : text, body.enter === true)
     return empty()
   },
   // The suggested prompt taken (→ then Enter there): sent like one typed, and gone from the input line.

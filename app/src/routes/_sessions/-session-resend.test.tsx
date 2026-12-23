@@ -1,0 +1,65 @@
+import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { wholeSession } from '@/fixtures/session'
+import { useSessionViews } from '@/features/sessions/store'
+import { useOutbox } from '@/lib/outbox'
+import { addDaemon, preloadRoute } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
+import { Route } from './d.$daemonId.s.$sessionId'
+
+vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: () => null }))
+beforeAll(() => preloadRoute(Route), 60_000)
+afterEach(() => useOutbox.setState({ sent: {} }))
+
+it('Retry sends a failed message again with its pictures and files', async () => {
+  vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
+  const session = wholeSession({ id: 's1', name: 'Tidy the tests', cwd: '/work', state: 'idle' })
+  const typed = vi.fn()
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([session])),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({})),
+    http.post(`${DAEMON_URL}/v1/sessions/s1/read`, () => new HttpResponse(null, { status: 204 })),
+    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
+    http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () => HttpResponse.json({ session_id: 's1', latest_seq: 0, items: [] })),
+    http.post(
+      `${DAEMON_URL}/v1/sessions/s1/input`,
+      async ({ request }) => (typed(await request.json()), new HttpResponse(null, { status: 204 })),
+    ),
+  )
+  const daemon = addDaemon()
+  const key = `${daemon.id}/s1`
+  useSessionViews.getState().setView(key, 'conversation')
+  const { add, fail } = useOutbox.getState()
+  const images = [{ id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }]
+  fail(key, add(key, 'look', -1, false, false, { images, files: ['plan.pdf'], attachments: ['0a1b2c3d'] }), 'No answer from the daemon')
+
+  const root = createRootRoute()
+  const layout = createRoute({ getParentRoute: () => root, id: '_sessions' })
+  const page = createRoute({ getParentRoute: () => layout, path: 'd/$daemonId/s/$sessionId', component: Route.options.component })
+  const router = createRouter({
+    routeTree: root.addChildren([layout.addChildren([page])]),
+    history: createMemoryHistory({ initialEntries: [`/d/${daemon.id}/s/s1`] }),
+  })
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  )
+  const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
+  await act(async () => void fireEvent.click(retry))
+  await waitFor(() =>
+    expect(typed).toHaveBeenCalledWith({
+      text: 'look',
+      key: null,
+      enter: true,
+      images: [{ media_type: 'image/png', data: 'cG5n' }],
+      attachments: ['0a1b2c3d'],
+    }),
+  )
+  expect(useOutbox.getState().sent[key]).toMatchObject([{ text: 'look', files: ['plan.pdf'] }])
+  expect(useOutbox.getState().sent[key]![0]!.failed).toBeUndefined()
+})

@@ -194,3 +194,10 @@ it.each([
     ['!ls', 'undelivered'],
   ])
 })
+
+it('waits for a command sent with a picture or a file: to the agent it is a prompt', () => {
+  const { result } = renderHook(() => useOutgoing('nas', 's1', [], false, false, ['!'], true))
+  act(() => result.current.track!('/compact', { files: ['plan.pdf'], attachments: ['0a1b2c3d'] }).sent())
+  act(() => result.current.track!('!ls', { images: [{ id: 'p', blob: new Blob(['png']), type: 'image/png' }] }).sent())
+  expect(result.current.pending.map((m) => m.state)).toEqual(['waiting', 'waiting'])
+})

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Attachment, ImageInput, Session } from './api/types'
+import { useOutbox } from './outbox'
 
 export interface Picture {
   id: string
@@ -114,7 +115,9 @@ export function saveAttachments(key: string, draft: Draft) {
   commit(drafts)
 }
 
+/** Drafts, and what was sent from them that waits in the outbox (`outbox.ts`). */
 export function forgetAttachments(matches: (key: string) => boolean) {
+  useOutbox.getState().forget(matches)
   if (!useAttachmentDrafts.getState().size) return
   const drafts = new Map(useAttachmentDrafts.getState())
   for (const [key, draft] of drafts) {
@@ -131,9 +134,9 @@ export function forgetSessionAttachments(daemonId: string, sessionId: string) {
 
 /** Also catches sessions archived elsewhere. Temporary absence during a reconnect is not an archive. */
 export function forgetEndedAttachments(daemonId: string, sessions: Session[]) {
-  if (!useAttachmentDrafts.getState().size) return
   for (const session of sessions) {
-    if ((session.archived_at || session.interrupted_at) && attachmentDraft(`${daemonId}/${session.id}`))
+    const key = `${daemonId}/${session.id}`
+    if ((session.archived_at || session.interrupted_at) && (attachmentDraft(key) || useOutbox.getState().sent[key]))
       forgetSessionAttachments(daemonId, session.id)
   }
 }

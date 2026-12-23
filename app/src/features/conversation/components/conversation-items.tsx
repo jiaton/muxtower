@@ -229,10 +229,9 @@ export interface QueuedOffer {
 
 function OutgoingThumb({ blob, index }: { blob: Blob; index: number }) {
   const url = useObjectUrl(blob)
-  if (!url) return null
   return (
-    <span className={`${look.pendingPanel} overflow-hidden`}>
-      <img src={url} alt={`Picture ${index + 1}`} className="block size-16 object-cover" />
+    <span className={`${look.pendingPanel} size-16 overflow-hidden`}>
+      {url ? <img src={url} alt={`Picture ${index + 1}`} className="block size-full object-cover" /> : null}
     </span>
   )
 }

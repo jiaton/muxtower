@@ -178,7 +178,7 @@ it('confirms image-only, image+text, and file-attached outgoing messages across 
     { seq: 2, kind: 'prompt' as const, text: '[Image]', media: [{ source: 'file' as const, kind: 'image' as const, path: 'a.png' }] },
     { seq: 3, kind: 'prompt' as const, text: '', media: [{ source: 'inline' as const, kind: 'image' as const, index: 0 }] },
     { seq: 4, kind: 'prompt' as const, text: 'this one', media: [{ source: 'file' as const, kind: 'image' as const, path: 'b.png' }] },
-    { seq: 5, kind: 'prompt' as const, text: '/tmp/attachments/spec.pdf' },
+    { seq: 5, kind: 'prompt' as const, text: '/tmp/attachments/a1-spec.pdf' },
   ]
   const done = confirmed(sent, items)
   expect(done).toEqual(
@@ -190,4 +190,66 @@ it('confirms image-only, image+text, and file-attached outgoing messages across 
       ['file-only', 5],
     ]),
   )
+})
+
+describe('messages with pictures or files', () => {
+  const images = [{ id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }]
+  const pictured = (id: string, text: string): Outgoing => ({ ...message(id, text, 0), images })
+  const filed = (id: string, text: string, upload: string): Outgoing => ({
+    ...message(id, text, 0),
+    files: ['my: plan.pdf'],
+    attachments: [upload],
+  })
+
+  it('a picture sent alone never confirms the words waiting beside it', () => {
+    const sent = [message('words', 'run the tests', 0), pictured('picture', '')]
+    expect(confirmed(sent, [prompt(1, '[Image #1]')])).toEqual(new Map([['picture', 1]]))
+    expect(confirmed([pictured('picture', '')], [prompt(1, 'run the tests')])).toEqual(new Map())
+    expect(confirmed([pictured('picture', '')], [prompt(1, '[Pasted text #1 +9 lines]')])).toEqual(new Map())
+  })
+
+  it('needs the same words, not only an end alike', () => {
+    expect(confirmed([pictured('a', 'ok')], [prompt(1, '[Image #1] this looks ok')])).toEqual(new Map())
+    expect(confirmed([pictured('a', 'ok')], [prompt(1, '[Image #1] [Image #2] ok')])).toEqual(new Map([['a', 1]]))
+    expect(confirmed([pictured('a', 'ok')], [prompt(1, '<image name=[Image #1]>\n</image>\nok')])).toEqual(new Map([['a', 1]]))
+    expect(confirmed([pictured('a', 'ok')], [prompt(1, 'ok')])).toEqual(new Map([['a', 1]])) // no sign of the picture
+  })
+
+  it('reads a picture recorded as its path, and long words as their placeholder', () => {
+    const path = '/state/images/0a1b.png'
+    const shown = { ...prompt(1, `${path} what is this?`), media: [{ source: 'file' as const, kind: 'image' as const, path }] }
+    expect(confirmed([pictured('a', 'what is this?')], [shown])).toEqual(new Map([['a', 1]]))
+    expect(confirmed([pictured('a', 'line\n'.repeat(30))], [prompt(1, '[Image #1] [Pasted text #2 +30 lines]')])).toEqual(
+      new Map([['a', 1]]),
+    )
+  })
+
+  it('knows a file by its upload id: its name is changed on the way', () => {
+    const sent = [filed('a', 'read it', '0a1b2c3d'), filed('b', 'read it', '4e5f6a7b')]
+    expect(confirmed(sent, [prompt(1, "'/state/attachments/s1/4e5f6a7b-my plan.pdf' read it")])).toEqual(new Map([['b', 1]]))
+    expect(confirmed(sent, [prompt(1, 'my: plan.pdf read it')])).toEqual(new Map())
+  })
+
+  it('lets go of the pictures once confirmed, and of all that waits when the session is forgotten', () => {
+    const { add, confirm, forget } = useOutbox.getState()
+    const one = add('hub/s1', 'look', 0, false, false, { images })
+    add('hub/s1', 'words', 0)
+    add('hub/s1', 'again', 0, false, false, { images })
+    confirm('hub/s1', new Map([[one, 1]]))
+    expect(useOutbox.getState().sent['hub/s1']!.map((m) => !!m.images)).toEqual([false, false, true])
+    forget((key) => key === 'hub/s2')
+    expect(useOutbox.getState().sent['hub/s1']).toHaveLength(3)
+    forget((key) => key === 'hub/s1')
+    expect(useOutbox.getState().sent['hub/s1']!.map((m) => m.text)).toEqual(['look', 'words'])
+    useOutbox.setState({ sent: {} })
+  })
+
+  it('a new conversation does not take a picture with a slash after it for a command that ran', () => {
+    const { add } = useOutbox.getState()
+    add('hub/s9', '/clear', 0)
+    add('hub/s9', '/clear', 0, false, false, { images })
+    ranCommands('hub/s9', 'fresh', Date.now() + 1)
+    expect(useOutbox.getState().sent['hub/s9']!.map((m) => !!m.images)).toEqual([true])
+    useOutbox.setState({ sent: {} })
+  })
 })

@@ -5,6 +5,7 @@ import {
   GRACE_MS,
   confirmed,
   delivered,
+  hasAttachments,
   isUnechoed,
   newestSeq,
   stateOf,
@@ -98,7 +99,9 @@ export function useOutgoing(
   const pending: ShownOutgoing[] = open.map((m) => ({ ...m, state: stateOf(m, now, idleSince, atPrompt) }))
   const track = useCallback<Track>(
     (text, attached) => {
-      const id = add(key, text, newestSeq(items), busy.current, submitChecked && isUnechoed(text, shellPrefixes), attached)
+      // With a picture or a file ahead of it, a command is words to the agent: a prompt, in its conversation.
+      const unechoed = submitChecked && !(attached && hasAttachments(attached)) && isUnechoed(text, shellPrefixes)
+      const id = add(key, text, newestSeq(items), busy.current, unechoed, attached)
       return { sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)), failed: (error) => fail(key, id, whyNotSent(error)) }
     },
     [add, key, items, fail, remove, settle, shellPrefixes, submitChecked],

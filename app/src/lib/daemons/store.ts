@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { useShallow } from 'zustand/react/shallow'
-import { forgetAttachments, useAttachmentDrafts } from '../attachment-drafts'
+import { forgetAttachments } from '../attachment-drafts'
 import { randomId } from '@/lib/id'
 import { isActive, useFallback, withDirect, type DirectNode } from './fallback'
 import type { Daemon } from './types'
@@ -58,7 +58,7 @@ export const useDaemonsStore = create<DaemonsState>()(
 // Upload ids belong to a pairing. A hub can be paired again with the same id, and forgetting
 // one also removes its direct nodes. Merely switching to or from a fallback keeps both drafts.
 useDaemonsStore.subscribe(({ daemons }, previous) => {
-  if (daemons === previous.daemons || !useAttachmentDrafts.getState().size) return
+  if (daemons === previous.daemons) return
   const changed = new Set<string>()
   for (const old of previous.daemons) {
     const next = daemons.find((d) => d.id === old.id)

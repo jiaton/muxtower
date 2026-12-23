@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ConversationItem } from './api/types'
+import type { Picture } from './attachment-drafts'
 import { randomId } from './id'
 import { isSlashCommand } from './slash-command'
 
@@ -9,27 +10,20 @@ export const CONFIRM_MS = 60_000
  *  not to have gone in (its transcript is read every second or two). */
 export const GRACE_MS = 10_000
 
-/** A picture sent with a message, kept as a Blob so it renders via `useObjectUrl` and can be resent. */
-export interface OutgoingImage {
-  id: string
-  blob: Blob
-  type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
-}
-
+/** What goes with a message: its pictures (as Blobs: drawn here, and sent again), and its files' names and upload ids. */
 export interface OutgoingAttachments {
-  images?: OutgoingImage[]
+  images?: Pick<Picture, 'id' | 'blob' | 'type'>[]
   files?: string[]
   attachments?: string[]
 }
+
+export const hasAttachments = (m: OutgoingAttachments) => !!m.images?.length || !!m.attachments?.length
 
 /** A message sent to a session with a conversation, shown in it until the conversation has it.
  *  `afterSeq`: the newest item the conversation had when it was sent; only a later prompt confirms it. */
-export interface Outgoing {
+export interface Outgoing extends OutgoingAttachments {
   id: string
   text: string
-  images?: OutgoingImage[]
-  files?: string[]
-  attachments?: string[]
   sentAt: number
   afterSeq: number
   /** Its request is still on its way (after that, it waits for the conversation). */
@@ -68,6 +62,9 @@ interface Outbox {
   /** Marks messages confirmed (by the prompt that did); once every one is, the session's are dropped. */
   confirm: (key: string, seqs: Map<string, number>) => void
   remove: (key: string, ids: string[]) => void
+  /** The sessions' messages with pictures or files go, as their drafts do (`forgetAttachments`): the session ended, or
+   *  the pairing their uploads belong to did. */
+  forget: (matches: (key: string) => boolean) => void
   /** The dialog has gone: what was held for it is typed in now, and waited for from now. */
   release: (key: string) => void
 }
@@ -104,7 +101,8 @@ export const useOutbox = create<Outbox>()((set) => ({
     })),
   confirm: (key, seqs) =>
     set((s) => {
-      const list = (s.sent[key] ?? []).map((m) => (seqs.has(m.id) ? { ...m, seq: seqs.get(m.id) } : m))
+      // The conversation shows its pictures now: their bytes are let go.
+      const list = (s.sent[key] ?? []).map((m) => (seqs.has(m.id) ? { ...m, seq: seqs.get(m.id), images: undefined } : m))
       const sent = { ...s.sent, [key]: list }
       // Nothing left waiting: a message sent from now on waits for a prompt after all of these anyway.
       if (list.every((m) => m.seq !== undefined)) delete sent[key]
@@ -116,6 +114,17 @@ export const useOutbox = create<Outbox>()((set) => ({
       if (!list?.some((m) => m.held)) return s
       const now = Date.now()
       return { sent: { ...s.sent, [key]: list.map((m) => (m.held ? { ...m, held: false, sentAt: now } : m)) } }
+    }),
+  forget: (matches) =>
+    set((s) => {
+      const held = Object.keys(s.sent).filter((key) => matches(key) && s.sent[key]!.some(hasAttachments))
+      if (!held.length) return s
+      const sent = { ...s.sent }
+      for (const key of held) {
+        sent[key] = sent[key]!.filter((m) => !hasAttachments(m))
+        if (sent[key].every((m) => m.seq !== undefined)) delete sent[key]
+      }
+      return { sent }
     }),
   remove: (key, ids) =>
     set((s) => {
@@ -143,23 +152,30 @@ export const delivered = (message: Outgoing, working: boolean) =>
   !!message.unechoed && !message.sending && message.failed === undefined && !(message.queued && working)
 
 // How a prompt may be recorded otherwise than typed: Claude Code wraps pasted text in tags (older versions
-// kept only a placeholder for it), agents record image placeholders like `[Image]`, `[Image #1]` or `<image>`,
-// and spacing changes.
+// kept only a placeholder for it), and spacing changes.
 const PASTED = /<\/?pasted_content\b[^>]*>/g
-const PLACEHOLDER = /\[(?:Pasted text|Image)(?:\s*#\d+)?[^\]]*\]|<image>/gi
+const PLACEHOLDER = /\[(?:Pasted text|Image) #\d+[^\]]*\]/g
 const keyOf = (text: string) => text.replace(PASTED, '').replace(/\s+/g, '')
+/** What agents write where a picture went in: `[Image]`, `[Image #1]`, `<image>`, `<image name=[Image #1]>`. */
+const PICTURE = /<\/?image\b[^>]*>|\[Image(?: #\d+)?\]/g
+/** The words of a message or a prompt without its pictures: their placeholders, or the paths they were pasted as. */
+const wordsOf = (text: string, paths: string[]) => keyOf(paths.reduce((left, path) => left.replaceAll(path, ''), text).replace(PICTURE, ''))
 
 // Older quotes can contain a blank math strut. Only compare a cleaned copy of the outgoing
 // quote line, never remove zero-width breaks inside text or use that copy for placeholders.
 function candidate(message: Outgoing) {
   const key = keyOf(message.text)
   const clean = message.text.replace(/^>[ \t\u200b]+$/gm, '>')
+  const files = message.attachments ?? []
+  const pictures = !files.length && !!message.images?.length
   return {
     message,
     key,
+    clean,
     stripped: clean === message.text ? undefined : keyOf(clean),
-    hasImages: Boolean(message.images?.length),
-    hasFiles: Boolean(message.files?.length),
+    files,
+    pictures,
+    plain: !files.length && !pictures,
   }
 }
 
@@ -180,11 +196,12 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
     .filter((i) => i.kind === 'prompt' && open.some(({ message }) => i.seq > after(message)))
     .sort((a, b) => a.seq - b.seq)
     .map(({ seq, text, media, images }) => {
+      const paths = [...(media ?? []).flatMap((m) => m.path ?? []), ...(images ?? [])]
       const raw = text ?? ''
       const key = keyOf(raw)
       const bare = keyOf(raw.replace(PASTED, '').replace(PLACEHOLDER, ''))
-      const hasMedia = Boolean(media?.length || images?.length)
-      return { seq, raw, key, bare, hasMedia }
+      const shows = !!media?.length || !!images?.length || raw.search(PICTURE) >= 0 // a picture, or its placeholder
+      return { seq, raw, key, bare, paths, shows, words: wordsOf(raw, paths) }
     })
 
   function claim(matches: (m: ReturnType<typeof candidate>, prompt: (typeof prompts)[number]) => boolean) {
@@ -192,37 +209,28 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
       if (used.has(prompt.seq)) continue
       const eligible = open.filter((m) => !done.has(m.message.id) && prompt.seq > after(m.message) && matches(m, prompt))
       const first = eligible[0]?.message
-      if (
-        !first ||
-        eligible.some(
-          ({ message }) =>
-            message.text !== first.text ||
-            Boolean(message.images?.length) !== Boolean(first.images?.length) ||
-            Boolean(message.files?.length) !== Boolean(first.files?.length),
-        )
-      )
-        continue
+      if (!first || eligible.some(({ message }) => message.text !== first.text)) continue
       used.add(prompt.seq)
       done.set(first.id, prompt.seq)
     }
   }
-  const plain = (m: ReturnType<typeof candidate>) => !m.hasImages && !m.hasFiles
-  const hasNames = (m: ReturnType<typeof candidate>, raw: string) => (m.message.files ?? []).every((name) => raw.includes(name))
-  claim((m, p) => plain(m) && m.message.text === p.raw)
-  claim((m, p) => plain(m) && p.key.length > 0 && m.key === p.key)
-  claim((m, p) => plain(m) && m.stripped === p.key && /[^>]/.test(p.key))
-  claim((m, p) => plain(m) && p.bare.length < p.key.length && m.key.includes(p.bare))
-  // Image-only prompts: media present with empty/placeholder text, or placeholder-only text ("[Image]", "<image>")
-  claim((m, p) => m.hasImages && !m.hasFiles && !m.key && p.bare === '' && (p.hasMedia || p.key.length > 0))
-  // Text + images: prompt carries media or an image placeholder alongside the sent text
+  type Match = Parameters<typeof claim>[0]
+  const sameWords: Match = (m, p) => [m.message.text, m.clean].some((text) => wordsOf(text, p.paths) === p.words)
+  // Files go in as their paths, each holding its upload's id: whatever became of the words, that is the message.
+  claim((m, p) => m.files.length > 0 && m.files.every((id) => p.raw.includes(id)))
+  claim((m, p) => m.plain && m.message.text === p.raw)
+  claim((m, p) => m.plain && p.key.length > 0 && m.key === p.key)
+  claim((m, p) => m.plain && m.stripped === p.key && /[^>]/.test(p.key))
+  // With pictures: before the placeholders below, or a picture sent alone would confirm any words waiting.
+  claim((m, p) => m.pictures && p.shows && sameWords(m, p))
+  claim((m, p) => m.pictures && m.key.length > 0 && sameWords(m, p)) // recorded without a sign of its pictures
   claim(
     (m, p) =>
-      m.hasImages && m.key.length > 0 && (p.hasMedia || p.bare.length < p.key.length) && (p.bare === m.key || p.bare.endsWith(m.key)),
+      !m.files.length &&
+      p.bare.length < p.key.length &&
+      m.key.includes(p.bare) &&
+      (m.plain || (m.key.length > 0 && p.raw.includes('[Pasted text #'))),
   )
-  // File attachments (optionally with text or images): daemon pastes each file path ahead of the text
-  claim((m, p) => m.hasFiles && hasNames(m, p.raw) && (!m.key || p.bare.endsWith(m.key)))
-  // Fallback for image + text if an older agent recorded the text without media refs or placeholders
-  claim((m, p) => m.hasImages && m.key.length > 0 && p.bare === m.key)
   return done
 }
 
@@ -250,7 +258,9 @@ export function ranCommands(key: string, thread: string, at: number) {
   const since = seen?.thread === thread ? seen.at : at
   if (seen?.thread !== thread) threadsSeen.set(key, { thread, at })
   const { sent, remove } = useOutbox.getState()
-  const ran = (sent[key] ?? []).filter((m) => m.seq === undefined && m.failed === undefined && m.sentAt <= since && isSlashCommand(m.text))
+  const ran = (sent[key] ?? []).filter(
+    (m) => m.seq === undefined && m.failed === undefined && m.sentAt <= since && !hasAttachments(m) && isSlashCommand(m.text),
+  )
   if (ran.length)
     remove(
       key,

@@ -53,7 +53,7 @@ export function useAttachments(key: string, enabled = true) {
 }
 
 /** Pictures as a request carries them. */
-export const encodePictures = (pictures: Picture[], signal: AbortSignal): Promise<ImageInput[]> =>
+export const encodePictures = (pictures: Pick<Picture, 'blob' | 'type'>[], signal: AbortSignal): Promise<ImageInput[]> =>
   Promise.all(pictures.map(({ blob, type }) => base64(blob, signal).then((data) => ({ media_type: type, data }))))
 
 /** Take both kinds together. A failed send restores the original message ahead of any newer attachments,
