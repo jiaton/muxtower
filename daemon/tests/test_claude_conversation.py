@@ -90,3 +90,12 @@ def test_pictures_sent_without_words_are_a_prompt() -> None:
     meta.payload["isMeta"] = True
     b.feed([alone, meta])
     assert [(i.kind, i.text) for i in b.after(0, 10)] == [(K.PROMPT, "[Image #1] [Image #2]")]
+
+
+def test_a_picture_beside_a_tool_s_result_is_no_prompt() -> None:
+    b = ConversationBuilder()
+    event = user(1, "")
+    picture = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "aGk="}}
+    event.payload["message"]["content"] = [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}, picture]
+    b.feed([event])
+    assert [i.text for i in b.after(0, 10) if i.kind == K.PROMPT] == []

@@ -1,6 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConversationItem } from './api/types'
-import { CONFIRM_MS, GRACE_MS, confirmed, isUnechoed, newestSeq, ranCommands, stateOf, useOutbox, type Outgoing } from './outbox'
+import {
+  BACKGROUND_BYTES,
+  CONFIRM_MS,
+  GRACE_MS,
+  MAX_DRAFTS,
+  confirmed,
+  isUnechoed,
+  newestSeq,
+  ranCommands,
+  stateOf,
+  useOutbox,
+  type Outgoing,
+} from './outbox'
 
 const prompt = (seq: number, text: string): ConversationItem => ({ seq, kind: 'prompt', text })
 const reply = (seq: number): ConversationItem => ({ seq, kind: 'reply', text: 'ok' })
@@ -230,7 +242,7 @@ describe('messages with pictures or files', () => {
     expect(confirmed(sent, [prompt(1, 'my: plan.pdf read it')])).toEqual(new Map())
   })
 
-  it('lets go of the pictures once confirmed, and of all that waits when the session is forgotten', () => {
+  it('lets go of the pictures once confirmed, and of those that wait when the session is forgotten, never of the words', () => {
     const { add, confirm, forget } = useOutbox.getState()
     const one = add('hub/s1', 'look', 0, false, false, { images })
     add('hub/s1', 'words', 0)
@@ -240,7 +252,48 @@ describe('messages with pictures or files', () => {
     forget((key) => key === 'hub/s2')
     expect(useOutbox.getState().sent['hub/s1']).toHaveLength(3)
     forget((key) => key === 'hub/s1')
-    expect(useOutbox.getState().sent['hub/s1']!.map((m) => m.text)).toEqual(['look', 'words'])
+    expect(useOutbox.getState().sent['hub/s1']!.map((m) => [m.text, m.failed, !!m.images])).toEqual([
+      ['look', undefined, false],
+      ['words', undefined, false],
+      ['again', 'its picture is gone: Retry sends only the words', false],
+    ])
+    useOutbox.setState({ sent: {} })
+  })
+
+  it('its request going through after its pictures were let go: gone, never said not sent', () => {
+    const { add, fail, forget, settle } = useOutbox.getState()
+    const went = add('hub/s1', 'look', 0, false, false, { images })
+    const lost = add('hub/s1', 'and this', 0, false, false, { images, files: ['a.pdf', 'b.pdf'], attachments: ['1', '2'] })
+    add('hub/s1', '', 0, false, false, { images })
+    forget(() => true)
+    settle('hub/s1', went)
+    fail('hub/s1', lost, 'No answer from the daemon')
+    expect(useOutbox.getState().sent['hub/s1']!.map((m) => [m.text, m.failed])).toEqual([
+      ['and this', 'its picture and files are gone: Retry sends only the words'],
+    ])
+    useOutbox.setState({ sent: {} })
+  })
+
+  it('past the limits the oldest failed ones lose their pictures, those on their way never', () => {
+    const { add, fail } = useOutbox.getState()
+    const failed = (n: number, with_ = images) => {
+      const id = add(`hub/s${n}`, `words ${n}`, 0, false, false, {
+        images: with_,
+        ...(n === 2 ? { files: ['a'], attachments: ['1'] } : {}),
+      })
+      fail(`hub/s${n}`, id, 'No answer from the daemon')
+    }
+    add('hub/s0', 'on its way', 0, false, false, { images })
+    for (let n = 1; n <= MAX_DRAFTS + 1; n++) failed(n)
+    const at = (n: number) => useOutbox.getState().sent[`hub/s${n}`]![0]!
+    expect([0, 1, 2, 3].map((n) => !!at(n).images)).toEqual([true, false, false, true])
+    expect(at(1)).toMatchObject({ text: 'words 1', failed: 'its picture is gone: Retry sends only the words' })
+    expect(at(2)).toMatchObject({ attachments: ['1'], failed: 'its picture is gone: Retry sends the rest' })
+
+    const blob = new Blob(['x'], { type: 'image/png' })
+    Object.defineProperty(blob, 'size', { value: BACKGROUND_BYTES })
+    failed(20, [{ ...images[0]!, blob }])
+    expect(Object.values(useOutbox.getState().sent).flatMap((l) => l.filter((m) => m.images).map((m) => m.text))).toEqual(['on its way'])
     useOutbox.setState({ sent: {} })
   })
 

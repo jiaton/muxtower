@@ -17,6 +17,11 @@ export interface OutgoingAttachments {
   attachments?: string[]
 }
 
+/** What is kept in the background, of drafts (`attachment-drafts.ts`) and of what failed here: this many with pictures,
+ *  and this many bytes. */
+export const MAX_DRAFTS = 8
+export const BACKGROUND_BYTES = 100 * 1024 * 1024
+
 export const hasAttachments = (m: OutgoingAttachments) => !!m.images?.length || !!m.attachments?.length
 
 /** A message sent to a session with a conversation, shown in it until the conversation has it.
@@ -62,11 +67,50 @@ interface Outbox {
   /** Marks messages confirmed (by the prompt that did); once every one is, the session's are dropped. */
   confirm: (key: string, seqs: Map<string, number>) => void
   remove: (key: string, ids: string[]) => void
-  /** The sessions' messages with pictures or files go, as their drafts do (`forgetAttachments`): the session ended, or
-   *  the pairing their uploads belong to did. */
+  /** The sessions' pictures and uploads go, as their drafts do (`forgetAttachments`): the session ended, or the pairing
+   *  the uploads belong to did. The owner's words stay, as not sent (`without`). */
   forget: (matches: (key: string) => boolean) => void
   /** The dialog has gone: what was held for it is typed in now, and waited for from now. */
   release: (key: string) => void
+}
+
+/** A message without its pictures (and, `files`, without its uploads): not sent, saying what is gone and what Retry sends
+ *  now. Gone whole when nothing else is left of it. One the conversation has only lets go of them. */
+function without(m: Outgoing, files: boolean): Outgoing[] {
+  const pictures = m.images?.length ?? 0
+  const uploads = files ? (m.attachments?.length ?? 0) : 0
+  const left = { ...m, images: undefined, ...(files ? { files: undefined, attachments: undefined } : {}) }
+  if (m.seq !== undefined) return [left]
+  if (!m.text.trim() && !hasAttachments(left)) return []
+  const named = [pictures && (pictures > 1 ? 'pictures' : 'picture'), uploads && (uploads > 1 ? 'files' : 'file')].filter(Boolean)
+  const gone = `its ${named.join(' and ')} ${pictures + uploads > 1 ? 'are' : 'is'} gone`
+  return [{ ...left, sending: false, held: false, failed: `${gone}: Retry sends ${hasAttachments(left) ? 'the rest' : 'only the words'}` }]
+}
+
+/** Past the limits, the pictures of the messages that failed first go. Those on their way keep theirs. */
+function bounded(sent: Outbox['sent']): Outbox['sent'] {
+  const holding = Object.values(sent)
+    .flat()
+    .filter((m) => m.images?.length)
+    .sort((a, b) => a.sentAt - b.sentAt)
+  const bytes = (m: Outgoing) => m.images!.reduce((n, p) => n + p.blob.size, 0)
+  let count = holding.length
+  let total = holding.reduce((n, m) => n + bytes(m), 0)
+  const dropped = new Set<string>()
+  for (const m of holding) {
+    if (count <= MAX_DRAFTS && total <= BACKGROUND_BYTES) break
+    if (m.failed === undefined) continue
+    dropped.add(m.id)
+    count--
+    total -= bytes(m)
+  }
+  if (!dropped.size) return sent
+  const next: Outbox['sent'] = {}
+  for (const [key, list] of Object.entries(sent)) {
+    const left = list.flatMap((m) => (dropped.has(m.id) ? without(m, false) : [m]))
+    if (left.some((m) => m.seq === undefined)) next[key] = left
+  }
+  return next
 }
 
 export const useOutbox = create<Outbox>()((set) => ({
@@ -85,19 +129,24 @@ export const useOutbox = create<Outbox>()((set) => ({
       ...(queued ? { queued } : {}),
       ...(unechoed ? { unechoed } : {}),
     }
-    set((s) => ({ sent: { ...s.sent, [key]: [...(s.sent[key] ?? []), entry] } }))
+    set((s) => ({ sent: bounded({ ...s.sent, [key]: [...(s.sent[key] ?? []), entry] }) }))
     return id
   },
   settle: (key, id, held) =>
-    set((s) => ({
-      sent: {
-        ...s.sent,
-        [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, ...(held ? { held } : {}) } : m)),
-      },
-    })),
+    set((s) => {
+      // It went after all, though its pictures were let go meanwhile (`without`): not to be sent again.
+      const list = (s.sent[key] ?? []).filter((m) => m.id !== id || m.failed === undefined)
+      const sent = { ...s.sent, [key]: list.map((m) => (m.id === id ? { ...m, sending: false, ...(held ? { held } : {}) } : m)) }
+      if (list.every((m) => m.seq !== undefined)) delete sent[key]
+      return { sent }
+    }),
   fail: (key, id, reason) =>
     set((s) => ({
-      sent: { ...s.sent, [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, failed: reason } : m)) },
+      sent: bounded({
+        ...s.sent,
+        // What was already said of it stands: that its pictures are gone, and what Retry sends.
+        [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, failed: m.failed ?? reason } : m)),
+      }),
     })),
   confirm: (key, seqs) =>
     set((s) => {
@@ -121,7 +170,7 @@ export const useOutbox = create<Outbox>()((set) => ({
       if (!held.length) return s
       const sent = { ...s.sent }
       for (const key of held) {
-        sent[key] = sent[key]!.filter((m) => !hasAttachments(m))
+        sent[key] = sent[key]!.flatMap((m) => (hasAttachments(m) ? without(m, true) : [m]))
         if (sent[key].every((m) => m.seq !== undefined)) delete sent[key]
       }
       return { sent }

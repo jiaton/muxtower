@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { Attachment, ImageInput, Session } from './api/types'
-import { useOutbox } from './outbox'
+import { BACKGROUND_BYTES, MAX_DRAFTS, useOutbox } from './outbox'
+
+export { MAX_DRAFTS }
 
 export interface Picture {
   id: string
@@ -53,8 +55,6 @@ export const attachmentDraft = (key: string) => useAttachmentDrafts.getState().g
 
 // The active message still accepts the daemon's own file sizes. Bound the other drafts by both count
 // and bytes (including pictures waiting to be resized), evicting the least recently visited first.
-export const MAX_DRAFTS = 8
-const BACKGROUND_BYTES = 100 * 1024 * 1024
 const size = ({ pictures, files }: Payload) => pictures.reduce((n, p) => n + p.blob.size, 0) + files.reduce((n, f) => n + f.file.size, 0)
 
 function release(old: Draft, next?: Draft) {
@@ -115,7 +115,7 @@ export function saveAttachments(key: string, draft: Draft) {
   commit(drafts)
 }
 
-/** Drafts, and what was sent from them that waits in the outbox (`outbox.ts`). */
+/** Drafts, and the pictures and files of what was sent from them that waits in the outbox, which keeps the words. */
 export function forgetAttachments(matches: (key: string) => boolean) {
   useOutbox.getState().forget(matches)
   if (!useAttachmentDrafts.getState().size) return

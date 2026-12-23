@@ -251,7 +251,8 @@ class ConversationBuilder(Finding):
                     commanded = commanded or COMMAND.search(raw) is not None
                     if text := _typed(raw):
                         texts.append(text)
-            if not texts and not (payload.get("isSynthetic") or payload.get("isMeta")):
+            tool_said = any(b.get("type") == "tool_result" for b in _blocks(payload))  # its picture is a tool's
+            if not texts and not tool_said and not (payload.get("isSynthetic") or payload.get("isMeta")):
                 # Pictures sent without a word (over Remote Control): said as Claude Code's own box says them.
                 sent = sum(1 for b in _blocks(payload) if b.get("type") == "image")
                 texts = [" ".join(f"[Image #{n + 1}]" for n in range(sent))] if sent else []

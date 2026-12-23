@@ -14,7 +14,8 @@ vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: (
 beforeAll(() => preloadRoute(Route), 60_000)
 afterEach(() => useOutbox.setState({ sent: {} }))
 
-it('Retry sends a failed message again with its pictures and files', async () => {
+/** The session's page, with a message that failed; `read`: whether its conversation can be. */
+function open(read = true) {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
   const session = wholeSession({ id: 's1', name: 'Tidy the tests', cwd: '/work', state: 'idle' })
   const typed = vi.fn()
@@ -24,7 +25,9 @@ it('Retry sends a failed message again with its pictures and files', async () =>
     http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({})),
     http.post(`${DAEMON_URL}/v1/sessions/s1/read`, () => new HttpResponse(null, { status: 204 })),
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
-    http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () => HttpResponse.json({ session_id: 's1', latest_seq: 0, items: [] })),
+    http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () =>
+      read ? HttpResponse.json({ session_id: 's1', latest_seq: 0, items: [] }) : HttpResponse.json({ detail: 'gone' }, { status: 500 }),
+    ),
     http.post(
       `${DAEMON_URL}/v1/sessions/s1/input`,
       async ({ request }) => (typed(await request.json()), new HttpResponse(null, { status: 204 })),
@@ -49,6 +52,11 @@ it('Retry sends a failed message again with its pictures and files', async () =>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
+  return { key, typed }
+}
+
+it('Retry sends a failed message again with its pictures and files', async () => {
+  const { key, typed } = open()
   const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
   await act(async () => void fireEvent.click(retry))
   await waitFor(() =>
@@ -62,4 +70,21 @@ it('Retry sends a failed message again with its pictures and files', async () =>
   )
   expect(useOutbox.getState().sent[key]).toMatchObject([{ text: 'look', files: ['plan.pdf'] }])
   expect(useOutbox.getState().sent[key]![0]!.failed).toBeUndefined()
+})
+
+it('Retry sends the words alone once the pictures and files are gone', async () => {
+  const { key, typed } = open()
+  act(() => useOutbox.getState().forget((k) => k === key))
+  expect(
+    await screen.findByText(/its picture and file are gone: Retry sends only the words/, undefined, { timeout: 5000 }),
+  ).toBeInTheDocument()
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Retry' })))
+  await waitFor(() => expect(typed).toHaveBeenCalledWith({ text: 'look', key: null, enter: true, images: [] }))
+})
+
+it('offers no Retry while its conversation is not read, and keeps the message', async () => {
+  const { key } = open(false)
+  expect(await screen.findByText('look', undefined, { timeout: 5000 })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  expect(useOutbox.getState().sent[key]).toMatchObject([{ text: 'look', failed: 'No answer from the daemon' }])
 })

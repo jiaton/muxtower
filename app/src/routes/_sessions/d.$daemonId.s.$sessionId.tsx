@@ -253,17 +253,19 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     send.mutate({ text, enter: true }, { onSuccess: tracked?.sent, onError: tracked?.failed })
   }
   // One that did not go in (or failed), sent again as a new message.
+  const { track, dismiss } = outgoing
   const resend = async (message: ShownOutgoing) => {
-    outgoing.dismiss(message.id)
+    if (!track) return // the conversation is not read yet: nothing could show it, so it stays (and has no Retry)
+    dismiss(message.id)
     if (!hasAttachments(message)) return reply(message.text)
     const { text, images = [], files, attachments } = message
-    const tracked = outgoing.track?.(text, { images, files, attachments })
+    const tracked = track(text, { images, files, attachments })
     try {
       const encoded = await encodePictures(images, new AbortController().signal)
       // Awaited: a mutation's own callbacks are lost once the page is left.
-      tracked?.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...(attachments?.length ? { attachments } : {}) }))
+      tracked.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...(attachments?.length ? { attachments } : {}) }))
     } catch (error) {
-      tracked?.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
+      tracked.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
     }
   }
 
@@ -445,7 +447,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
                     pending={outgoing.pending}
                     onDismiss={outgoing.dismiss}
-                    onResend={resend}
+                    onResend={track ? resend : undefined}
                     onReply={writable ? reply : undefined}
                     waiting={waitingNote(session)}
                     onSendAgain={writable ? reply : undefined}
