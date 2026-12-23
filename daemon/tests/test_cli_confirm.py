@@ -199,7 +199,7 @@ class _Waiting:
 
 @pytest.mark.parametrize(("states", "done"), [(["pending", "allowed"], True), (["denied"], False)])
 def test_the_command_waits_for_the_answer(states: list[str], done: bool, capsys: pytest.CaptureFixture[str]) -> None:
-    daemon: Any = _Waiting(states)
+    daemon: Any = _Waiting(list(states))  # it pops from it: never from the parameter itself
     pending = {"id": "c1", "action": "pair_code", "state": "pending", "code": "ABCD-EFGH",
                "expires_at": "2026-01-01T10:05:00+00:00"}  # fmt: skip
     assert cli_pair.confirmed(daemon, pending, sleep=lambda _s: None) is done
