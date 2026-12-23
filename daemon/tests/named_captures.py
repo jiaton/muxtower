@@ -743,3 +743,87 @@ last_lines = [
 ]
 # A joined emoji measures wider than it is drawn.
 last_line_joined = "────────────────────── 🛠️  Made-up 👩‍💻 worker ─"
+
+# At its prompt with an empty input box, at 45 columns: names of 35 and 44 letters.
+idle_35 = """\
+❯ Do the made-up thing
+
+● Done.
+
+✻ Worked for 0s · done 2:45 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                         ◐ medium · /effort
+────── Made-up worker with 35 characters in ─
+❯  
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← f…
+"""
+idle_44 = """\
+❯ Do the made-up thing
+
+● Done.
+
+✻ Churned for 0s · done 2:45 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                         ◐ medium · /effort
+ Made-up worker with a name of forty-four … ─
+❯  
+─────────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts · ← f…
+"""

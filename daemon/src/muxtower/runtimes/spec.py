@@ -1082,8 +1082,13 @@ class Runtime:
         span = self._box_span(lines)
         return span if span is None or span is TIMED_OUT else span[0]
 
+    def _plain_top(self, lines: list[str]) -> list[str]:
+        """For the patterns that know the input box by a plain rule above it (`Layout.plain_top`)."""
+        return self.layout.plain_top(lines) if self.layout is not None else lines
+
     def _box_span(self, lines: list[str]) -> tuple[int, int] | None | Unfinished:
         """The first and the last line of the `prompt` match, while the box shows at the bottom."""
+        lines = self._plain_top(lines)
         shown = max(len(lines) - self.config.prompt_last_lines, 0)
         found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
         if found is None or found is TIMED_OUT:
@@ -1121,7 +1126,7 @@ class Runtime:
         return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
 
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
-        lines = self._without_name(lines, width)
+        lines = self._plain_top(self._without_name(lines, width))
         if self.submit_box is None:
             return lines
         draft = self._submit_match(lines)
@@ -1691,6 +1696,7 @@ class Runtime:
     def _submit_match(self, lines: list[str]) -> Found:
         if self.config.submit is None or self.submit_box is None:
             return None
+        lines = self._plain_top(lines)
         found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
         if found is None or found is TIMED_OUT or not self.footer_guard:
             return found

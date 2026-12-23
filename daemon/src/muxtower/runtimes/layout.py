@@ -45,6 +45,7 @@ class LayoutConfig(BaseModel):
     named_end: str | None = None
     # The same rule where a long name leaves few of its own characters before it, or none: taken only when it fills the
     # pane exactly, whose width is known. (`named_end` asks for no width: a joined emoji measures wider than drawn.)
+    # It is also the input box's top rule with such a name, in place of `above`: only when as wide as the box's edge.
     named_edge: str | None = None
 
     @field_validator(
@@ -166,7 +167,8 @@ class Layout:
     def block(self, lines: list[str]) -> int | None:
         """The line the block at the bottom starts on: the input box, or what is drawn like one."""
         if self.closing is not None:
-            return self._framed(lines, self.closing)
+            framed = self._framed(lines, self.closing)
+            return None if framed is None else framed[0]
         for at in range(len(lines) - 1, -1, -1):
             if _fits(self.bottom, lines[at]):
                 return at
@@ -174,8 +176,24 @@ class Layout:
                 return None
         return None
 
-    def _framed(self, lines: list[str], closing: ScreenPattern) -> int | None:
-        """From the last edge up to the line the box opens with, over edges in the status bar."""
+    def plain_top(self, lines: list[str]) -> list[str]:
+        """`lines` with the input box's top rule as a session with a short name, or none, has it: a long name in it
+        leaves too little of the rule for `above`. Whatever looks for the box looks here, so all find the same one."""
+        if self.closing is None or self.above is None or self.named_edge is None:
+            return lines
+        edge = next((at for at in range(len(lines) - 1, -1, -1) if _fits(self.closing, lines[at])), 0)
+        end = lines[edge].rstrip()[-1:] if edge else ""
+        # Told by their ends first, both a rule's: a tall draft is not gone through for a screen with no such line.
+        if not any(line.rstrip().endswith(end) and _fits(self.named_edge, line) for line in lines[:edge]):
+            return lines
+        framed = self._framed(lines, self.closing)
+        if framed is None or _fits(self.above, lines[framed[0] - 1]):
+            return lines
+        at, edge = framed
+        return [*lines[: at - 1], lines[edge], *lines[at:]]
+
+    def _framed(self, lines: list[str], closing: ScreenPattern) -> tuple[int, int] | None:
+        """From the last edge up to the line the box opens with, over edges in the status bar: that line, the edge."""
         edge: int | None = None
         for at in range(len(lines) - 1, -1, -1):
             if _fits(closing, lines[at]):
@@ -187,10 +205,20 @@ class Layout:
                 if not all(_fits(self.draft, line) for line in lines[at + 1 : edge]):
                     return None
                 if self.above is None or (at > 0 and _fits(self.above, lines[at - 1])):
-                    return at
+                    return at, edge
+                if at > 0 and self._long_named(lines[at - 1], lines[edge], closing):
+                    return at, edge
                 if not _fits(self.draft, lines[at]):  # a box whose every line looks alike goes on above
                     return None
         return None
+
+    def _long_named(self, top: str, edge: str, closing: ScreenPattern) -> bool:
+        """Whether `top` is a box's top rule with a long name in it: both go from edge to edge, so it is exactly as wide
+        as the box's `edge`, which is nothing but a rule. (A joined emoji measures wider than drawn: not known.)"""
+        if self.named_edge is None or not _fits(self.named_edge, top) or cells(top.rstrip()) != cells(edge.rstrip()):
+            return False
+        rule = closing.match(edge)
+        return rule is not None and rule is not TIMED_OUT and rule.end() == len(edge.rstrip())
 
     def _is_composer(self, block: str) -> bool:
         if not _fits(self.composer, block):
