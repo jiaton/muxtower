@@ -1302,7 +1302,7 @@ class Runtime:
     def _words(self, lines: list[str]) -> str:
         cursors = (self.config.menu.cursor, *self.config.menu.other_cursors)
         kept = "".join("".join(line.split()) for line in lines if not self.interaction.is_chrome(line))
-        return re.sub("[─▔╌│" + "".join(map(re.escape, cursors)) + "]", "", kept)
+        return kept.translate(dict.fromkeys(map(ord, "─▔╌│" + "".join(cursors))))
 
     def _own_menu(self, lines: list[str]) -> Menu | None:
         """The lowest list with a cursor on it."""
