@@ -26,6 +26,8 @@ READS = {
     "PLAN": (AgentState.PLAN_REVIEW, "plan-review"),
     "TRUST": (AgentState.NEEDS_TRUST, "workspace-trust"),
     "LONG_QUESTION": (AgentState.NEEDS_ANSWER, "question"),
+    "NOTES": (AgentState.NEEDS_ANSWER, "question"),
+    "UPGRADE": (AgentState.NEEDS_ANSWER, "dialog-unknown"),
 }
 # Taller than its pane: neither its title nor its footer is left, and one choice of three.
 CUT = "LONG_QUESTION_45X13"
@@ -202,6 +204,24 @@ def test_a_dialog_with_a_part_off_screen_is_never_idle(app: FastAPI, tmux: FakeT
 )
 def test_a_numbered_message_of_the_owner_s_is_no_dialog(said: str, end: str) -> None:
     assert CODEX.classify(said + end).state != AgentState.NEEDS_ANSWER
+
+
+STATUS = "  gpt-5.5 default · ~/projects/web"
+DRAFTS = {
+    "enter": "› 1. Open it\n  enter the made-up name\n  2. Save",
+    "esc": "› 1. Open it\n  esc closes it\n  2. Save",
+    "press enter": "› 1. Open it\n  press enter twice\n  2. Save",
+    "last": "› 1. Open it\n  2. Save\n  enter the made-up name",
+    "a footer's words, then more": "› 1. Open it\n  press enter to confirm\n  2. Save",
+}
+
+
+@pytest.mark.parametrize("above", ["", SAID, "• Said something\n\n"], ids=["", "message", "reply"])
+@pytest.mark.parametrize("end", ["", f"\n{STATUS}", f"\n\n{STATUS}", "\n" + "─" * 40 + "\n  default · ~/demo"])
+@pytest.mark.parametrize("draft", DRAFTS)
+def test_a_numbered_message_that_names_a_key_is_no_dialog(draft: str, end: str, above: str) -> None:
+    found = CODEX.classify(above + DRAFTS[draft] + end)
+    assert (found.state, found.options) == (AgentState.IDLE, [])
 
 
 @pytest.mark.parametrize("name", ["COMMAND_100X45", "EDIT_100X13", "MCP_100X45"])

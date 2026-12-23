@@ -1,6 +1,8 @@
 """Codex 0.177.3's dialogs as it draws them, from the owner's message on where it shows. <dialog>_<columns>X<rows>: the
-size of the pane each was captured in. Words made up, folders replaced. REPLY_*: a reply that
-quotes a whole dialog, with the box under it. DRAFT_*: a draft that does."""
+size of the pane each was captured in. Words made up, folders replaced. NOTES_*: a question with its notes open.
+UPGRADE_*: offered at start-up, over nothing. REPLY_*: a reply that quotes a whole dialog, with the box under it.
+DRAFT_*: a draft that does. NOTES_*: a question with its notes open. UPGRADE_*: offered at
+start-up, over nothing."""
 
 COMMAND_100X45 = """\
 › Make a made-up file
@@ -682,4 +684,112 @@ DRAFT_45X13 = """\
 
   Press enter to confirm or esc to cancel
 ─────────────────────────────────────────────
+"""
+NOTES_100X45 = """\
+› Ask me about the made-up menu
+
+
+
+  Question 1/1 (1 unanswered)
+  Which made-up option?
+
+    1. Option A           The first
+    2. No                 The second
+  › 3. None of the above  Optionally, add details in notes (tab)
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  › fig jam
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  tab or esc to clear notes | enter to submit answer
+"""
+NOTES_45X45 = """\
+› Ask me about the made-up menu
+
+
+
+  Question 1/1 (1 unanswered)
+  Which made-up option?
+
+    1. Option A           The first
+    2. No                 The second
+  › 3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+  ─────────────────────────────────────────
+  › fig jam
+  ─────────────────────────────────────────
+  tab or esc to clear notes
+  enter to submit answer
+"""
+UPGRADE_100X45 = """\
+  Meet GPT-6 Sol
+
+  Our latest Sol is more intelligent and more efficient so your usage limits go further. This
+  model is a great daily driver for complex tasks, especially coding.
+
+› 1. Try new model
+  2. Use existing model
+
+  enter/esc confirm · ^c quit
+"""
+UPGRADE_45X45 = """\
+  Meet GPT-6 Sol
+
+  Our latest Sol is more intelligent and
+  more efficient so your usage limits go
+  further. This model is a great daily
+  driver for complex tasks, especially
+  coding.
+
+› 1. Try new model
+  2. Use existing model
+
+  enter/esc confirm · ^c quit
+"""
+UPGRADE_100X13 = """\
+  Meet GPT-6 Sol
+
+  Our latest Sol is more intelligent and more efficient so your usage limits go further. This
+  model is a great daily driver for complex tasks, especially coding.
+
+› 1. Try new model
+  2. Use existing model
+
+  enter/esc confirm · ^c quit
+"""
+UPGRADE_45X13 = """\
+  Meet GPT-6 Sol
+
+  Our latest Sol is more intelligent and
+  more efficient so your usage limits go
+  further. This model is a great daily
+  driver for complex tasks, especially
+
+› 1. Try new model
+  2. Use existing model
+
+  enter/esc confirm · ^c quit
+"""
+NOTES_100X13 = """\
+  Question 1/1 (1 unanswered)
+  Which made-up option?
+
+    1. Option A           The first
+    2. No                 The second
+  › 3. None of the above  Optionally, add details in notes (tab)
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  › fig jam
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  tab or esc to clear notes | enter to submit answer
+"""
+NOTES_45X13 = """\
+  Question 1/1 (1 unanswered)
+  Which made-up option?
+
+    1. Option A           The first
+    2. No                 The second
+  › 3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+  tab or esc to clear notes
+  enter to submit answer
 """

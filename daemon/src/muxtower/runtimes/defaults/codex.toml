@@ -90,7 +90,7 @@ sign = '›'
 item = '(?:[■•◦›»⚠✔✗✘]|─+[ \t])[ \t]*\S'
 # A permission, a plan or trust: the cursor on a choice at the pane's edge (what a draft quotes is indented), then its
 # footer. A question or a tool's approval: indented, over its own footer, which breaks at " | " in a narrow pane.
-dialog_end = '(?:^›[ \t]*\d+\.[ \t]+\S(?s:.*)^[ \t]*(?i:press\s+enter\s+to\s+(?:confirm|continue)|enter\s+(?:select|continue)\s+·)[^\n]*|^[ \t]+›[ \t]*\d+\.[ \t]+\S(?s:.*)(?i:enter\s+to\s+submit(?:\s+answer)?\s*\|?\s*esc\s+to\s+(?:interrupt|cancel)))\Z'
+dialog_end = '(?:^›[ \t]*\d+\.[ \t]+\S(?s:.*)^[ \t]*(?i:press\s+enter\s+to\s+(?:confirm|continue)(?:\s+or\s+esc\s+to\s+\w+(?:\s+\w+)?)?|enter\s+(?:select|continue)\s+·[^\n]*(?:\n[ \t]+(?:esc|\^c)\s[^\n]*)?|enter/esc\s+confirm\s+·\s+\^c\s+quit)|^[ \t]+›[ \t]*\d+\.[ \t]+\S(?s:.*)(?i:enter\s+to\s+submit(?:\s+answer)?\s*\|?\s*esc\s+to\s+(?:interrupt|cancel)|tab\s+or\s+esc\s+to\s+clear\s+notes\s*\|?\s*enter\s+to\s+submit\s+answer))\Z'
 # What waits to be sent, drawn between the conversation and the composer.
 aside = '•\s+(?:Messages\s+to\s+be\s+submitted|Queued\s+follow-up\s+inputs)[^↳]*\n[ \t]+↳'
 
@@ -196,11 +196,12 @@ pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+t
 
 [[rules]]
 # A dialog whose title is off the screen (a long question in a short pane can lose its footer too): the last thing there
-# is its choices, the cursor indented (a question, a tool), or at the pane's edge over a footer of keys: a draft that
-# begins "1. " looks the same but for that. The owner's, never idle.
+# is its choices, the cursor indented (a question, a tool), or at the pane's edge over one of the footers in
+# `dialog_end`, whole: a draft that begins "1. " looks the same but for that, and may name a key too. So does the offer
+# of a new model at start-up, whose title and words change with the model. The owner's, never idle.
 name = "dialog-unknown"
 state = "needs_answer"
-pattern = '(?m)(?:^[ \t]+›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*|^›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*\n[ \t]*(?i:press\s+enter|enter\s+\w+|esc\s+\w+)[^\n]*(?:\n[ \t]+[^\n]*)*)\s*\Z'
+pattern = '(?m)(?:^[ \t]+›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*|^›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*\n[ \t]*(?i:press\s+enter\s+to\s+(?:confirm|continue)(?:\s+or\s+esc\s+to\s+\w+(?:\s+\w+)?)?|enter\s+(?:select|continue)\s+·[^\n]*(?:\n[ \t]+(?:esc|\^c)\s[^\n]*)?|enter/esc\s+confirm\s+·\s+\^c\s+quit))\s*\Z'
 
 [[rules]]
 # "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet
