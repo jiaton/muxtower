@@ -212,7 +212,7 @@ def test_only_the_bottom_counts() -> None:
     lines = ["  enter to select · esc to cancel", "", "● And then the agent went on", "  with more output"]
     assert FOOTER.footer_line(lines) is None
     under = ["  enter to select · esc to cancel", *["  ⏵⏵ auto mode on"] * 7]
-    assert FOOTER.footer_line(under) is None  # more than bottom_lines under it
+    assert FOOTER.footer_line(under) == 0  # however many lines of chrome are under it
 
 
 def test_a_runtime_without_the_table_is_unchanged() -> None:
@@ -236,9 +236,8 @@ def test_an_owners_file_adds_hints_and_a_bad_one_is_dropped(tmp_path: Path, capl
     with caplog.at_level(logging.ERROR):
         runtime: Runtime = load_runtimes(tmp_path)["claude-code"]
     said = runtime.config.interaction
-    assert (
-        said.bottom_lines == 3 and "[a-z]+ to go" in said.hints and said.hints[0] == CLAUDE.config.interaction.hints[0]
-    )
+    assert "[a-z]+ to go" in said.hints and said.hints[0] == CLAUDE.config.interaction.hints[0]
+    assert not hasattr(said, "bottom_lines")  # from when it counted lines: the file still loads
     assert runtime.interaction.is_footer("enter to select") and runtime.interaction.is_footer("sure to go")
     assert "interaction.hints" in caplog.text
 

@@ -7,9 +7,11 @@ import pytest
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from tests import screens
+from tests.fakes import drawn_width
 from tests.screen_proof import flickers, inside, read, redrawn, report, says_otherwise, variants, width_of, with_draft
 
-CLAUDE = load_runtimes(None)["claude-code"]
+RUNTIMES = load_runtimes(None)
+CLAUDE = RUNTIMES["claude-code"]
 
 # Screens the rules still misread (made up).
 # A rule right over an echoed message, then a real permission dialog.
@@ -54,20 +56,25 @@ QUOTED_QUESTIONS_OVER_BOX = """\
   ? for shortcuts
 """
 
-# What each should read as: (state, how many choices). One that reads right must leave this list (strict).
+# An Antigravity form in a pane too narrow for its line of keys, which is cut at the edge.
+FORM_KEYS_CUT = screens.AGY_QUESTION_FORM.replace("esc Skip", "esc S")
+
+# What each should read as: (runtime, screen, state, how many choices). One that reads right must leave this list
+# (strict).
 MISREAD = [
-    (PERMISSION_UNDER_ECHO, AgentState.NEEDS_PERMISSION, 3),
-    (QUOTED_QUESTIONS, AgentState.IDLE, 0),
-    (QUOTED_QUESTIONS_OVER_BOX, AgentState.IDLE, 0),
+    ("claude-code", PERMISSION_UNDER_ECHO, AgentState.NEEDS_PERMISSION, 3),
+    ("claude-code", QUOTED_QUESTIONS, AgentState.IDLE, 0),
+    ("claude-code", QUOTED_QUESTIONS_OVER_BOX, AgentState.IDLE, 0),
+    ("antigravity", FORM_KEYS_CUT, AgentState.NEEDS_ANSWER, 0),
 ]
 
 
 @pytest.mark.xfail(strict=True, reason="judged by a number of lines, not by where the dialog is")
 @pytest.mark.parametrize(
-    ("screen", "state", "options"), MISREAD, ids=["under an echo", "quoted", "quoted over the box"]
+    ("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo", "quoted", "over the box", "keys cut"]
 )
-def test_a_screen_still_misread(screen: str, state: AgentState, options: int) -> None:
-    found = CLAUDE.classify(screen)
+def test_a_screen_still_misread(runtime: str, screen: str, state: AgentState, options: int) -> None:
+    found = RUNTIMES[runtime].classify(screen, width=drawn_width(screen))
     assert (found.state, len(found.options)) == (state, options)
 
 
@@ -134,11 +141,11 @@ def test_what_decides_what_is_typed_is_compared(
     shown = cases(screen)[:1]
     old = read(shown)
     assert old[0][field] not in (None, "none", [])
-    found = CLAUDE.classify(screen)
+    found = CLAUDE.classify(screen, width=shown[0]["width"])
     monkeypatch.setattr(
-        Runtime, "classify", lambda *_args: found
+        Runtime, "classify", lambda *_args, **_named: found
     )  # it keeps its own menu: only the approval's is wrong
-    monkeypatch.setattr(Runtime, reader, lambda *_args: wrong)
+    monkeypatch.setattr(Runtime, reader, lambda *_args, **_named: wrong)
     changed = [f for f, now in read(shown)[0].items() if f not in ("took", "slowest") and now != old[0][f]]
     assert changed == [field]
 
@@ -154,6 +161,8 @@ def test_what_only_colours_tell_is_compared(monkeypatch: pytest.MonkeyPatch) -> 
 def test_a_prompt_that_says_something_else_after_a_resize_is_told() -> None:
     shown = cases(screens.PERMISSION)
     old = read(shown)
+    # What it asks about is not known until it is drawn again: here, as if it were.
+    old = [{**r, **{f: old[0][f] for f in ("tool", "detail")}} for r in old]
     assert says_otherwise(shown, old) == []
     new = [{**r, "detail": "x"} if c["how"].startswith("resize") else r for c, r in zip(shown, old, strict=True)]
     assert len(says_otherwise(shown, new)) == 2 and flickers(shown, new) == []

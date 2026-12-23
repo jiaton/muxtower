@@ -18,7 +18,7 @@ from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.live import HookState, ScreenState, merge
 from muxtower.sessions.models import CreateSession
 from tests import screens
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, drawn_width
 from tests.test_teams import _tool
 
 
@@ -41,7 +41,7 @@ def claude():  # type: ignore[no-untyped-def]
     ],
 )
 def test_a_dialog_no_rule_knows_is_a_dialog_with_its_title(screen: str, title: str) -> None:
-    found = claude().classify(screen)
+    found = claude().classify(screen, width=drawn_width(screen))
     assert (found.state, found.kind, found.detail) == (AgentState.NEEDS_ANSWER, DIALOG, title)
     assert claude().choose_option(found.state, found.options) is None  # never answered for the owner
 
@@ -97,7 +97,7 @@ def test_dialogs_known_by_name_keep_their_own_state_and_rule() -> None:
 
 
 def _shown(screen: str, since: float) -> ScreenState:
-    return ScreenState(claude().classify(screen), screen, since)
+    return ScreenState(claude().classify(screen, width=drawn_width(screen)), screen, since)
 
 
 def test_an_idle_hook_does_not_end_a_dialog_only_work_does() -> None:

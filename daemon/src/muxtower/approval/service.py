@@ -9,7 +9,7 @@ from muxtower.approval.answers import TerminalAnswers, check_answers, check_type
 from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
-from muxtower.runtimes.spec import INTERACTION_RULE, Runtime, Step
+from muxtower.runtimes.spec import INTERACTION_RULE, Menu, Runtime, Step
 from muxtower.sessions.live import ScreenState, merge
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.pane_threads import note_of
@@ -19,6 +19,8 @@ from muxtower.terminal.as_sent import PASTE_SECONDS, is_pasted
 from muxtower.terminal.ports import PaneRef, TmuxPort
 
 logger = logging.getLogger("muxtower.approval")
+
+NOT_ALL_SHOWN = "the dialog's choices are not all on the screen: answer it on the screen"
 
 # Hooks fire before the dialog is drawn. When no screen rule recognises the dialog (custom theme, new
 # agent version), a hook-reported dialog is trusted only after it has had time to render.
@@ -34,6 +36,15 @@ def send_steps(tmux: TmuxPort, pane: PaneRef, steps: list[Step]) -> None:
             tmux.send_key(pane, step.key)
 
 
+def _choices(runtime: Runtime, screen: ScreenState) -> Menu | None:
+    """The choices of the dialog on screen. One read where it is, or by its interaction area, has only its own: any
+    other list may be an older one, and keys picked from it would answer the dialog wrongly."""
+    c = screen.classification
+    if c.menu is None and c.asks is None and c.rule != INTERACTION_RULE:
+        return runtime.parse_menu(screen.text)
+    return c.menu
+
+
 class ApprovalService:
     def __init__(self, sessions: SessionService, guarded: Callable[[SessionRecord], bool]) -> None:
         self.guarded = guarded
@@ -42,11 +53,12 @@ class ApprovalService:
     def _fresh(self, record: SessionRecord, runtime: Runtime) -> tuple[AgentState, ScreenState, StateSource]:
         if (live := self.sessions.live_of(record.id)).shared:
             raise Conflict(note_of(live))
-        text = self.sessions.tmux.capture(record.pane)
-        if text is None:
+        captured = self.sessions.tmux.capture_sized(record.pane)
+        if captured is None:
             raise Conflict("pane is gone")
+        text, width = captured
         now = time.monotonic()
-        screen = ScreenState(runtime.classify(text), text, since=now)
+        screen = ScreenState(runtime.classify(text, width=width), text, since=now)
         live = self.sessions.live_of(record.id)
         c = runtime.config
         stale = c.busy_stale_seconds, c.busy_stale_hidden
@@ -61,7 +73,10 @@ class ApprovalService:
 
     def _check(self, record: SessionRecord, strict: bool) -> tuple[Runtime, AgentState, ScreenState]:
         runtime = self._runtime(record)
-        return runtime, *self._checked(record, runtime, self._fresh(record, runtime), strict)
+        state, screen = self._checked(record, runtime, self._fresh(record, runtime), strict)
+        if screen.classification.cut:  # no choice is picked on a dialog of which it is not known what it offers
+            raise Conflict(NOT_ALL_SHOWN)
+        return runtime, state, screen
 
     def _checked(
         self, record: SessionRecord, runtime: Runtime, fresh: tuple[AgentState, ScreenState, StateSource], strict: bool
@@ -102,6 +117,8 @@ class ApprovalService:
         rule = next((r for r in runtime.config.rules if r.name == screen.classification.rule), None)
         if rule is None or not rule.team_trust:
             raise Unavailable("the dialog on screen is not the workspace trust dialog")
+        if screen.classification.part or screen.classification.cut:
+            raise Unavailable("the dialog is not all on the screen")
         detail = (screen.classification.detail or "").strip()
         if not detail or "…" in detail or "\n" in detail or not detail.startswith(("/", "~")):
             raise Unavailable("the dialog does not name the whole folder")
@@ -112,7 +129,7 @@ class ApprovalService:
             raise Unavailable("the pane is in another folder")
         if not wide and runtime.trusts_repository(rule.name, screen.text):
             raise Unavailable("the dialog trusts the whole repository, and only the folder's worktree was compared")
-        menu = screen.classification.menu or runtime.parse_menu(screen.text)
+        menu = _choices(runtime, screen)
         trusting = runtime.trust_options.get(rule.name)
         options = menu.options if menu is not None and trusting is not None else []
         found = [o.key for o in options if trusting is not None and trusting.search(o.label)]  # a timeout is no match
@@ -165,11 +182,7 @@ class ApprovalService:
             answering = TerminalAnswers(runtime, read, lambda steps: self._send(record, steps), write)
             answering.run(questions, picked, typed)
             return ApprovalResult(session_id=session_id, state=state, option="answers")
-        menu = screen.classification.menu
-        if menu is None and screen.classification.rule != INTERACTION_RULE:
-            # A dialog told by its interaction area has only its live block's choices: any other list on screen
-            # may be an older one, and keys picked from it would answer the dialog wrongly.
-            menu = runtime.parse_menu(screen.text)
+        menu = _choices(runtime, screen)
         if menu is None or not menu.options:
             raise Conflict("cannot read the choices on screen; answer from the terminal view")
         if option is not None and option not in {o.key for o in menu.options}:

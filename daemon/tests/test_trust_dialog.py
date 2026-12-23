@@ -21,7 +21,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import UpdateSession
 from tests import screens
-from tests.fakes import FakeTmux
+from tests.fakes import FakeTmux, drawn_width
 
 FOLDER = "/srv/acme/plan-the-launch"
 
@@ -65,7 +65,7 @@ def claude():  # type: ignore[no-untyped-def]
 
 @pytest.mark.parametrize("width", [74, 120, 200, 313])
 def test_the_2_1_346_trust_dialog_waits_on_the_owner_at_any_width(width: int) -> None:
-    found = claude().classify(trust_screen(width))
+    found = claude().classify(trust_screen(width), width=width)
     assert (found.state, found.rule) == (AgentState.NEEDS_TRUST, "workspace-trust")
     assert found.detail == FOLDER  # the folder, past the blank line under "Accessing workspace:"
 
@@ -100,7 +100,7 @@ def test_a_footer_in_either_case_is_the_same_dialog(name: str) -> None:
     lower = _lower_footers(drawn)
     assert lower != drawn  # it has a footer to lower
     for screen in (drawn, lower):
-        found = claude().classify(screen)
+        found = claude().classify(screen, width=drawn_width(screen))
         assert (found.state, found.rule) == FOOTERS[name]
 
 

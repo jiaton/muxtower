@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.runtimes.spec import load_runtimes
 from tests import screens
 from tests.fakes import FakeTmux
 
@@ -35,3 +36,12 @@ def test_a_reply_quoting_that_dialog_is_no_dialog(
     pane.screen = screens.PEER_MESSAGE + "\n● That was the held-message dialog.\n\n" + screens.IDLE
     app.state.monitor.tick()
     assert client.get("/v1/sessions", headers=auth).json()[0]["state"] != "needs_permission"
+
+
+def test_a_peer_message_whose_top_is_off_the_screen_names_no_sender() -> None:
+    """What it shows could be the message's own words ("sent a message: from …"): a false name is worse than none."""
+    claude = load_runtimes(None)["claude-code"]
+    below = screens.PEER_MESSAGE.split(" Held message from another session\n", 1)[1]
+    whole, cut = claude.classify(screens.PEER_MESSAGE, width=108), claude.classify(below, width=108)
+    assert (whole.rule, whole.sender) == ("peer-message", "builder-7")
+    assert (cut.rule, cut.sender, cut.detail) == ("peer-message", None, None)

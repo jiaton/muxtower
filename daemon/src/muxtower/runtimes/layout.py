@@ -4,11 +4,13 @@ above it. The same words read the same at any width or height, however long the 
 
 A line that fits nothing means "not known", not a guess: no input box, then."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import BaseModel, field_validator
 
 from muxtower.matching import TIMED_OUT
+from muxtower.runtimes.cells import cells
 from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
 
 
@@ -32,8 +34,12 @@ class LayoutConfig(BaseModel):
     item: str  # the line an item of the conversation starts with
     aside: str | None = None  # matched at an item's start: no item, drawn like one (messages waiting to be sent)
 
+    # The line a dialog opens with, drawn from the pane's left edge to its right one: what a dialog quotes is indented,
+    # so no line of that reaches both.
+    dialog: str | None = None
+
     @field_validator(
-        "bottom", "under", "closing", "above", "draft", "composer", "not_composer", "typed", "item", "aside"
+        "bottom", "under", "closing", "above", "draft", "composer", "not_composer", "typed", "item", "aside", "dialog"
     )
     @classmethod
     def not_empty(cls, pattern: str | None) -> str | None:
@@ -67,10 +73,11 @@ class Layout:
         self.draft = one("draft", config.draft)
         self.typed = one("typed", config.typed) if config.typed else None
         self.aside = one("aside", config.aside) if config.aside else None
+        self.dialog = one("dialog", config.dialog) if config.dialog else None
 
     def patterns(self) -> list[ScreenPattern]:
         found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.typed, self.aside]
-        found += [self.closing, self.above, self.draft]
+        found += [self.closing, self.above, self.draft, self.dialog]
         return [p for p in found if p is not None]
 
     def read(self, lines: list[str]) -> Read:
@@ -80,6 +87,44 @@ class Layout:
             return Read(composer, self._last_item(lines[:block]))
         edge = next(at for at in range(block, len(lines)) if _fits(self.closing, lines[at]))
         return Read(composer, self._last_item(lines[: block - 1 if self.above else block]), lines[edge + 1 :])
+
+    def dialog_top(self, lines: list[str], width: int | None, is_choice: Callable[[str], bool]) -> int | None:
+        """The line the dialog at the bottom opens with, the pane being `width` cells wide. None when that is not known:
+        no such line below the conversation's last item (`is_choice`: a cursor on a choice, drawn like an item, is
+        none), two of them, a pane whose width is not known, or one resized and not drawn again."""
+        if self.dialog is None or width is None:
+            return None
+        top: int | None = None
+        for at in range(len(lines) - 1, -1, -1):
+            opens, item = self.dialog.match(lines[at]), self.item.match(lines[at])
+            if opens is TIMED_OUT or item is TIMED_OUT:
+                return None
+            if item is not None and not is_choice(lines[at]):
+                return top
+            if opens is None or cells(lines[at].rstrip()) != width:
+                continue
+            if top is not None:
+                return None
+            top = at
+        return top
+
+    def is_dialog_line(self, line: str) -> bool:
+        return self.dialog is not None and _fits(self.dialog, line)
+
+    def item_above(self, lines: list[str], at: int) -> list[str]:
+        """The conversation's item that ends right above line `at`; empty when none starts on the screen."""
+        start = next((i for i in range(at - 1, -1, -1) if _fits(self.item, lines[i])), None)
+        return [] if start is None else lines[start:at]
+
+    def under_items(self, lines: list[str], is_choice: Callable[[str], bool]) -> list[str]:
+        """What shows below the line the conversation's last item starts on; all of it, where none does."""
+        for at in range(len(lines) - 1, -1, -1):
+            if self.item.match(lines[at]) is not None and not is_choice(lines[at]):
+                return lines[at + 1 :]
+        return lines
+
+    def has_item(self, lines: list[str], is_choice: Callable[[str], bool]) -> bool:
+        return any(self.item.match(line) is not None and not is_choice(line) for line in lines)
 
     def block(self, lines: list[str]) -> int | None:
         """The line the block at the bottom starts on: the input box, or what is drawn like one."""

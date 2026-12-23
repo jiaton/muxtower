@@ -107,6 +107,8 @@ typed = '❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}'
 item = '[●⏺❯>!]|[·✢✳✶✻✽*][ \t]'
 # "✻ Worked for 1m 48s", drawn once a turn is over, also under its error.
 aside = '[·✢✳✶✻✽*]\s+\S+\s+for\s+\d'
+# A dialog's or a panel's top rule.
+dialog = '[─▔]{8,}[ \t]*$'
 
 [concierge]
 confine_args = [
@@ -149,7 +151,8 @@ state = "needs_answer"
 takes_text = true
 login = true
 replaces_prompt = true
-last_lines = 12
+dialog = true
+title = '[ \t]*Paste code here if prompted[ \t]*$'
 pattern = '(?m)^[ \t]*Paste code here if prompted[ \t]*\n(?:[ \t]*\n)*[ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*\n(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*\Z'
 
 [[rules]]
@@ -159,7 +162,7 @@ name = "peer-message"
 state = "needs_permission"
 kind = "peer_message"
 # At the bottom: its last choice is the screen's last line (a reply quoting the dialog is none).
-last_lines = 40
+dialog = true
 pattern = 'Another\s+Claude\s+session\s+sent\s+a\s+message:.*Deliver\s+this\s+message\s+to\s+Claude[^\n]*(?:\n[ \t]*)*\Z'
 sender = '^[ \t]*Another\s+Claude\s+session\s+sent\s+a\s+message:\s+from\s+([^\n]+?)[ \t]*$'
 
@@ -168,7 +171,7 @@ name = "tool-permission"
 deliver_after = true
 state = "needs_permission"
 pattern = '(?i:Tab\s+to\s+amend).*(?i:ctrl\+e\s+to\s+explain)'
-last_lines = 4
+dialog = true
 
 [[rules]]
 # The tool approval's own prompt and rejection choice together identify it.
@@ -176,7 +179,7 @@ name = "tool-permission-confirm"
 state = "needs_permission"
 deliver_after = true
 pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n){1,8}?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
-last_lines = 12
+dialog = true
 
 [[rules]]
 # AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel". Other menus say "to navigate" too
@@ -184,7 +187,7 @@ last_lines = 12
 name = "question"
 state = "needs_answer"
 pattern = '(?i:Enter\s+to\s+select)\b[^\n]*\b(?i:to\s+navigate)'
-last_lines = 4
+dialog = true
 
 [[rules]]
 name = "question-multi-step"
@@ -214,7 +217,7 @@ state = "needs_trust"
 # Anchored (\A): an unanchored lookahead is tried at every position of the screen, each scanning to its end.
 # The dialog's last line is its footer (a quote of these words sits above the input box instead).
 pattern = '\A(?=.*MCP\s+server).*(?i:Enter\s+to\s+confirm)[^\n]*\Z'
-last_lines = 40
+dialog = true
 
 [[rules]]
 # The first start in bypass mode asks to accept it: the owner's to answer, as a trust prompt.
@@ -227,7 +230,7 @@ last_lines = 30
 name = "workspace-trust"
 state = "needs_trust"
 pattern = '\A(?=.*trust\s+this\s+folder).*(?i:Enter\s+to\s+confirm)[^\n]*\Z'
-last_lines = 40
+dialog = true
 # The folder it asks about: its one line under "Accessing workspace:" (a path wrapped past it reads short, and
 # then matches no folder). muxtower may answer it for a folder of the team's own repository (`[trust]`).
 detail = ['(?m)^[ \t]*Accessing\s+workspace:[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
@@ -247,7 +250,8 @@ scope_repository = '(?i)\brepositor(?:y|ies)\b|\bworktrees?\b'
 name = "first-start-theme"
 state = "needs_answer"
 pattern = 'Choose\s+the\s+text\s+style\b.*(?:(?i:\(ctrl\+t\s+to\s+(?:dis|en)able\))|Light\s+mode\s+\(ANSI\s+colors\s+only\))[^\n]*\Z'
-last_lines = 30
+dialog = true
+title = '[ \t]*Choose\s+the\s+text\s+style\b'
 
 [[rules]]
 # The in-session selector has a footer; first start can end with the options.
@@ -256,14 +260,15 @@ state = "needs_answer"
 login = true
 replaces_prompt = true
 pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
-last_lines = 12
+dialog = true
+title = '[ \t]*Select login method:[ \t]*$'
 
 [[rules]]
 name = "teach-auto-mode"
 state = "needs_answer"
 kind = "dialog"
 deliver_after = true
-last_lines = 20
+dialog = true
 pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?i:Enter to confirm|↑/↓ to navigate)[^\n]*(?i:Esc to cancel)[ \t]*\Z'
 detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
 
@@ -292,7 +297,7 @@ name = "dialog-footer"
 state = "needs_answer"
 kind = "dialog"
 pattern = '(?m)^(?![^\n]*(?:⏵|(?i:shift\+tab|esc\s+to\s+inter)))[ \t]*(?:[^\n]*·[ \t]+)?(?:(?i:Esc|Enter|Space|Tab)|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
-last_lines = 3
+dialog = true
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
 [[rules]]
@@ -486,7 +491,6 @@ chrome = [
   '^[⏵⏸]', '(?i)\(shift\+tab\s+to\s+cycle\)', '^\?\s+for\s+shortcuts\b', '(?i)^esc\s+to\s+inter',
   '(?i)^ctrl\+t\s+to\s+(?:hide|show)\s+todos\b', '^[↑↓][ \t]*\d+[ \t]+more\b',
 ]
-bottom_lines = 6
 
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).

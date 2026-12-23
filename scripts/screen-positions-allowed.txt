@@ -18,30 +18,18 @@ runtimes/defaults/antigravity.toml	rules:workspace.last_lines	count	1	a dialog f
 runtimes/defaults/claude-code.toml	context.detail	skip	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	context.tool_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	interaction.bottom_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	panel_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	prompt_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	rules:bypass-mode-confirm.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.pattern	run	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:dialog-footer.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:dialog-menu.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:first-start-login.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:first-start-theme.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:login-code.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:mcp-server-trust.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:peer-message.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:plan-review.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:question-multi-step.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:question.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:teach-auto-mode.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:teach-auto-mode.pattern	run	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:tool-permission-confirm.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:tool-permission-confirm.pattern	run	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	rules:tool-permission-generic.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:tool-permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:workspace-trust.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	send_queued.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	submit.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/codex.toml	context.detail	run	1	a dialog from before this check: moves with the other dialog rules
@@ -55,10 +43,9 @@ runtimes/defaults/opencode.toml	context.last_lines	default	1	a count by default,
 runtimes/defaults/opencode.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
 runtimes/defaults/opencode.toml	rules:idle.last_lines	count	1	a sign of being idle, only while its link is down: moves with the dialog rules
 runtimes/defaults/opencode.toml	rules:permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/interaction.py	Interaction.ends_at_bottom	distance	1	what a setting above is read by: goes with it
-runtimes/interaction.py	Interaction.footer_line	distance	1	what a setting above is read by: goes with it
-runtimes/interaction.py	Interaction.quiet_below	distance	1	what a setting above is read by: goes with it
-runtimes/interaction.py	InteractionConfig.bottom_lines	count	1	what the settings above are, or are read by: goes with the last of them
+runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
+runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
+runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
 runtimes/spec.py	ContextConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	ContextConfig.tool_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	MenuConfig.search_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
@@ -69,7 +56,7 @@ runtimes/spec.py	Runtime._box_match	distance	1	what a setting above is read by: 
 runtimes/spec.py	Runtime._box_span	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._classified	distance	2	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	Runtime._menu_at	number	1	cells across a row: how wide a choice is, not where it is
+runtimes/spec.py	Runtime._menu_at	number	2	cells across a row: how wide a choice is, not where it is
 runtimes/spec.py	Runtime._panel_top	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._submit_match	slice	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._unframed_dialog	number	2	past a line and the blank one under it, both just looked at

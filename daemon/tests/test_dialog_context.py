@@ -7,6 +7,7 @@ from muxtower.runtimes.models import AgentState, Option
 from muxtower.runtimes.spec import Classification, Menu, load_runtimes
 from muxtower.sessions.live import HookState, ScreenState, merge
 from tests import screens
+from tests.fakes import drawn_width
 
 
 def runtime(name: str = "claude-code"):  # type: ignore[no-untyped-def]
@@ -14,16 +15,20 @@ def runtime(name: str = "claude-code"):  # type: ignore[no-untyped-def]
 
 
 def test_a_permission_dialog_gives_its_tool_and_command() -> None:
-    c = runtime().classify(screens.PERMISSION)
+    c = runtime().classify(screens.PERMISSION, width=drawn_width(screens.PERMISSION))
     assert (c.tool_name, c.detail) == ("Bash", "rm -rf build/\nRemove the build directory")
 
 
 def test_trust_dialogs_give_what_they_ask_about() -> None:
     rt = runtime()
-    assert rt.classify(screens.MCP_TRUST).detail == "New MCP server found in .mcp.json: docs"
-    assert rt.classify(screens.BYPASS_CONFIRM).detail == "WARNING: Claude Code running in Bypass Permissions mode"
-    assert rt.classify(screens.TRUST).detail == "/work/project"
-    assert rt.classify(screens.MCP_TRUST).tool_name is None
+    for screen, detail in (
+        (screens.MCP_TRUST, "New MCP server found in .mcp.json: docs"),
+        (screens.BYPASS_CONFIRM, "WARNING: Claude Code running in Bypass Permissions mode"),
+        ("─" * 60 + "\n" + screens.TRUST, "/work/project"),
+    ):
+        c = rt.classify(screen, width=drawn_width(screen))
+        assert (c.tool_name, c.detail) == (None, detail)
+    assert rt.classify(screens.TRUST, width=60).detail is None  # the line it opens with is off the screen
 
 
 def test_codex_dialogs_give_the_command_or_the_reason() -> None:
@@ -41,14 +46,15 @@ def test_a_dialog_quoted_in_the_conversation_gives_nothing() -> None:
 
 def test_an_older_call_above_the_dialog_is_not_its_tool() -> None:
     older = "● Read(src/app.ts)\n  ⎿  Read 40 lines\n────────\n● Done reading.\n\n"
-    c = runtime().classify(older + screens.PERMISSION)
+    c = runtime().classify(older + screens.PERMISSION, width=drawn_width(screens.PERMISSION))
     assert c.tool_name == "Bash"
-    assert runtime().classify(older + screens.MCP_TRUST).tool_name is None
+    c = runtime().classify(older + screens.MCP_TRUST, width=drawn_width(screens.MCP_TRUST))
+    assert c.detail and c.tool_name is None
 
 
 def test_a_long_detail_is_cut() -> None:
     long = screens.PERMISSION.replace("   rm -rf build/", "   echo " + "x" * 2000)
-    detail = runtime().classify(long).detail
+    detail = runtime().classify(long, width=drawn_width(long)).detail
     assert detail is not None and len(detail) == 500 and detail.endswith("…")
 
 

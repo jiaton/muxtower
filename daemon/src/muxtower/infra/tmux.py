@@ -382,6 +382,17 @@ class TmuxCli:
             return None  # pane is gone
         return result.stdout.rstrip("\n")
 
+    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None] | None:
+        result = self._run(
+            pane.socket, "capture-pane", "-p", "-J", "-t", pane.pane_id,
+            ";", "display-message", "-p", "-t", pane.pane_id, "#{pane_width}",
+            check=False,
+        )  # fmt: skip
+        if result.returncode != 0:
+            return None  # pane is gone
+        screen, _, width = result.stdout.rstrip("\n").rpartition("\n")
+        return screen.rstrip("\n"), int(width) if width.isdigit() else None
+
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         result = self._run(
             pane.socket, "capture-pane", "-p", "-e", "-t", pane.pane_id,

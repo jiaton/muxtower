@@ -9,14 +9,14 @@ only, each a hint pattern of its own, joined by "·", none of them `not_footer` 
 bar under an agent's input box ("⏵⏵ auto mode on (shift+tab to cycle)", "esc to interrupt") is never one, or the
 box would never be found and every send would fail.
 
-Only the bottom counts: a footer, then nothing below it but blank and `chrome` lines, within `bottom_lines`. A
+Only the bottom counts: a footer, then nothing below it but blank and `chrome` lines. A
 reply quoting a footer sits above the input box (never read as a dialog: `Runtime.dialog_lines`), or above other
 output; the agent's transcript view ends with its own status line, which is no chrome."""
 
 import logging
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from muxtower.matching import TIMED_OUT
 from muxtower.runtimes.kinds import MERGE_SET
@@ -40,9 +40,14 @@ class InteractionConfig(BaseModel):
     # Lines that may sit under a footer and leave it live, searched in the trimmed line: the status bar, a scroll
     # hint, a count of background tasks. Never a footer themselves.
     chrome: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
-    # How far up from the screen's last line a footer, or the end of a list of choices under its cursor, may sit,
-    # with only blank lines, `chrome` and (for the list) a footer below it.
-    bottom_lines: int = Field(default=6, ge=1, le=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _counted_lines(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "bottom_lines" in data:  # from when it counted lines
+            logger.info("interaction: bottom_lines does nothing: a footer has only blank lines and chrome under it")
+            data = {key: value for key, value in data.items() if key != "bottom_lines"}
+        return data
 
 
 def _compiled(runtime: str, field: str, patterns: list[str]) -> list[ScreenPattern]:
@@ -105,18 +110,14 @@ class Interaction:
         return None
 
     def quiet_below(self, lines: list[str], after: int) -> bool:
-        """Only blank lines and chrome below line `after`, and it within `bottom_lines` of the end."""
-        below = lines[after + 1 :]
-        if len([line for line in below if line.strip()]) > self.config.bottom_lines:
-            return False
-        return all(not line.strip() or self.is_chrome(line) for line in below)
+        """Only blank lines and chrome below line `after`."""
+        return all(not line.strip() or self.is_chrome(line) for line in lines[after + 1 :])
 
     def footer_line(self, lines: list[str]) -> int | None:
         """The first line of the live footer at the bottom of `lines`, or None."""
         if not self.hints:
             return None
-        start = max(0, len(lines) - self.config.bottom_lines - 2)
-        for at in range(len(lines) - 1, start - 1, -1):
+        for at in range(len(lines) - 1, -1, -1):
             if not lines[at].strip() or self.is_chrome(lines[at]):
                 continue
             if self.is_footer(lines[at]):
@@ -150,9 +151,9 @@ class Interaction:
     def ends_at_bottom(self, lines: list[str], last: int) -> bool:
         """A block of choices ending at line `last` is the live one: below it only blank lines, chrome and a
         footer, the footer right under the block (blank and chrome lines between: a scroll hint, "↑ 4 more
-        lines"), within `bottom_lines`."""
+        lines")."""
         rest = [i for i in range(last + 1, len(lines)) if lines[i].strip() and not self.is_chrome(lines[i])]
         if not rest:
             return self.quiet_below(lines, last)
         end = self.footer_ends(lines, rest[0])
-        return end is not None and rest[0] - last <= self.config.bottom_lines and self.quiet_below(lines, end)
+        return end is not None and self.quiet_below(lines, end)

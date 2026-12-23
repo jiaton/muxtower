@@ -25,7 +25,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.failures import after_event
-from muxtower.sessions.live import ScreenState, is_live, same_dialog, stays_up
+from muxtower.sessions.live import ScreenState, fuller, is_live, stays_up, still_up
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import (
@@ -253,9 +253,10 @@ class Monitor(Reconciler):
             local = runtime is not None and runtime.config.hooks in FILE_HOOKS
             if not local and self._unchanged(record.id, pane, now):
                 continue
-            text = svc.tmux.capture(record.pane)
-            if text is None:
+            captured = svc.tmux.capture_sized(record.pane)
+            if captured is None:
                 continue  # gone; the next reconcile drops it
+            text, width = captured
             live = svc.live_of(record.id)
             offset = live.event_offset
             prior_hint = live.hook_transcript
@@ -266,16 +267,12 @@ class Monitor(Reconciler):
                 )
                 offset, events = read_events(svc.hook_files / f"{record.id}.events", offset, metadata=metadata)
                 events = [e for e in events if not svc.helper_transcript(record, e.transcript_path)]
-            classification = runtime.classify(text) if runtime else Classification(AgentState.UNKNOWN, None)
+            classification = (
+                runtime.classify(text, width=width) if runtime else Classification(AgentState.UNKNOWN, None)
+            )
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
-            same = previous is not None and previous.classification.state == classification.state
-            # Another dialog right after the last: the hook that answered that one says nothing of it. Only one known to
-            # be up: a list quoted in output changes too, line by line as it is written.
-            if same and previous is not None and is_live(classification):
-                same = same_dialog(previous.classification, classification)
-            since = previous.since if same and previous is not None else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
@@ -351,6 +348,16 @@ class Monitor(Reconciler):
                 self._captured[record.id] = (wall, now)
                 if ansi is not None and (previous is None or previous.ansi != ansi):
                     result.screens[record.id] = ansi
+                # With the events just applied: one of them may be another request's.
+                same = previous is not None and previous.classification.state == classification.state
+                # Another dialog right after the last: the hook that answered that one says nothing of it. Only one
+                # known to be up: a list quoted in output changes too, line by line as it is written.
+                if same and previous is not None and is_live(classification):
+                    same = still_up(previous, classification, live.hook)
+                fullest = classification
+                if previous is not None and still_up(previous, classification, live.hook):
+                    fullest = fuller(previous.dialog or previous.classification, classification)
+                since = previous.since if same and previous is not None else now
                 if live.shared:
                     classification = Classification(AgentState.UNKNOWN, None)
                 shown = classification.box_shown
@@ -361,6 +368,7 @@ class Monitor(Reconciler):
                 live.screen = ScreenState(
                     classification, text, since, ansi, dialog_authoritative=local, box_since=box_since, read_at=now
                 )
+                live.screen.dialog = None if live.shared else fullest
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective

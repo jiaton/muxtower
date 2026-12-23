@@ -484,7 +484,7 @@ PEER_MESSAGE = """\
   delivered to Claude (1 held). The sender did not attest its permission mode and this session bypasses
   prompts. Review it below, or set "crossSessionInbound" to "accept".
 
-──────────────────────────────────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────────────────────────────────
  Held message from another session
 
  Another Claude session sent a message: from builder-7

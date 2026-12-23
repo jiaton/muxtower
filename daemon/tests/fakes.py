@@ -9,6 +9,11 @@ from muxtower.infra.tmux import TmuxError
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
 
+def drawn_width(screen: str) -> int:
+    """The width of the pane a sample was drawn in: its frames go from edge to edge."""
+    return max((len(line) for line in screen.split("\n") if line and not line.strip("─▔")), default=80)
+
+
 @dataclass
 class FakePane:
     info: PaneInfo
@@ -20,6 +25,7 @@ class FakePane:
     process_env_readable: bool = True  # False: `agent_env` cannot read its process (no /proc)
     screen: str = ""
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
+    width: int | None = None  # how wide the pane is; None: as wide as the frames drawn in it
     cursor: tuple[int, int] | None = None  # tmux's cursor (x, y), when a test gives one
     sent: list[tuple[str, str]] = field(default_factory=list)  # ("text"|"key", value)
     exits_with: str | None = None  # what it says as it exits at once (`FakeTmux.exits_with`)
@@ -131,6 +137,12 @@ class FakeTmux:
         if found is None:
             return None
         return found.ansi if ansi and found.ansi is not None else found.screen
+
+    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None] | None:
+        text = self.capture(pane)
+        if text is None:
+            return None
+        return text, self.pane(pane).width or drawn_width(text)
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         found = self.panes.get((pane.socket, pane.pane_id))

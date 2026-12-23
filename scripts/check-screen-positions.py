@@ -33,12 +33,14 @@ COUNTS = re.compile(r"(?:^|_)(?:lines|rows)$")
 LINES = re.compile(
     r"(?:^|_)(?:lines?|rows?|screen|shown|seen|dialog|above|below|under|where|captured?|pane)(?:$|_)"
 )
+# What a line's own number is called there.
+PLACE = re.compile(r"^(?:i|j|n|at|index|row|line|first|last|top|start|end|box)$")
 NEWLINE = 10
 # A count a runtime file leaves at its default still counts: (table, the key that puts it to use, the count).
 DEFAULTS = (
     ("", "prompt", "prompt_last_lines"), ("", "panel_rule", "panel_lines"), ("menu", "cursor", "search_last_lines"),
     ("context", "detail", "last_lines"), ("context", "tool", "tool_lines"), ("submit", "box", "last_lines"),
-    ("send_queued", "shown", "last_lines"), ("interaction", "hints", "bottom_lines"),
+    ("send_queued", "shown", "last_lines"),
 )  # fmt: skip
 # Lines that are no agent's screen, or one shown and not judged: nothing about a session's state is told from them.
 # Each held to how often it does so today: one more there is looked at.
@@ -157,9 +159,11 @@ def _part(item: tuple[object, object], dotall: bool) -> str:
         return "end"
     if item[0] is sre.AT:
         return "end" if item[1] in (sre.AT_END, sre.AT_END_STRING) else "says"
+    if item[0] in REPEATS and item[1][0] and list(item[1][2]) == [(sre.LITERAL, NEWLINE)]:  # type: ignore[index]
+        return "end"
     if (
         item[0] not in REPEATS
-        or item[1][1] is not sre.MAXREPEAT
+        or item[1][1] == 1
         or len(item[1][2]) != 1
     ):  # type: ignore[index]
         return "says"
@@ -177,11 +181,13 @@ def _part(item: tuple[object, object], dotall: bool) -> str:
             <= {(sre.LITERAL, NEWLINE), (sre.LITERAL, 13)}
             else "says"
         )
-    blank = one == (sre.IN, [(sre.CATEGORY, sre.CATEGORY_SPACE)]) or one in (
+    blanks = (
         (sre.LITERAL, 32),
         (sre.LITERAL, 9),
+        (sre.CATEGORY, sre.CATEGORY_SPACE),
     )
-    return "space" if blank else "says"
+    said = one[1] if one[0] is sre.IN else [one]
+    return "space" if all(each in blanks for each in said) else "says"
 
 
 def skips(pattern: str, dotall: bool = False) -> int:
@@ -199,6 +205,9 @@ def skips(pattern: str, dotall: bool = False) -> int:
             elif part != "space":
                 run, rest = 0, False
             found += sum(passed(*each) for each in _inner(item, how))
+            if item[0] in REPEATS and item[1][0] >= 2 and item[1][1] is sre.MAXREPEAT:  # type: ignore[index]
+                parts = [_part(*each) for each in _flat(list(item[1][2]), how)]  # type: ignore[index]
+                found += "rest" in parts and "end" in parts and "says" not in parts
         return found
 
     return passed(*_parsed(pattern, dotall))
@@ -296,7 +305,9 @@ def _numbers(node: ast.AST) -> int:
     ):
         sides = [node.left, *node.comparators]
         apart = any(
-            isinstance(side, ast.BinOp) and isinstance(side.op, ast.Sub)
+            (isinstance(side, ast.BinOp) and isinstance(side.op, ast.Sub))
+            or (isinstance(side, ast.Name) and PLACE.search(side.id))
+            or (isinstance(side, ast.Call) and _words(side) == "abs")
             for side in sides
         )
         return sum(map(_steps, sides)) + (
@@ -309,6 +320,10 @@ def _numbers(node: ast.AST) -> int:
             else getattr(node.func, "id", "")
         )
         if name == "range":
+            return sum(map(_steps, node.args)) + any(
+                abs(_number(arg)) >= 2 for arg in node.args
+            )
+        if name in ("min", "max"):
             return sum(map(_steps, node.args))
         if name == "islice":
             return int(any(abs(_number(arg)) >= 2 for arg in node.args[1:])) + sum(
@@ -415,6 +430,10 @@ def self_test() -> None:
         ("resets = '(?:x|y(?:[^\\n]*\\n[^\\n]*\\n))'", ("rules:a.resets", "skip")),
         ("resets = '[^\\r\\n]*\\n[^\\r\\n]*\\n'", ("rules:a.resets", "skip")),
         ("resets = '[^\\n]*\\n\\s*[^\\n]*\\n'", ("rules:a.resets", "skip")),
+        ("resets = '[^\\n]*\\n[ \\t]*[^\\n]*\\n'", ("rules:a.resets", "skip")),
+        ("resets = '.*\\n+.*\\n+'", ("rules:a.resets", "skip")),
+        ("resets = '[^\\n]{0,200}\\n[^\\n]{0,200}\\n'", ("rules:a.resets", "skip")),
+        ("resets = '(?:[^\\n]*\\n){2,}x'", ("rules:a.resets", "skip")),
         ("resets = '(?:[^\\n]*\\n)?(?:[^\\n]*\\n)?x'", ("rules:a.resets", "skip")),
         ("resets = '(?s).{0,400}x'", ("rules:a.resets", "run")),
         ("resets = '(?s:.{0,400})x'", ("rules:a.resets", "run")),
@@ -448,7 +467,8 @@ def self_test() -> None:
         ("lines[box : box + 6]", "number"), ("lines[top - 3 : top]", "number"), ("raw[len(raw) - 5 :]", "number"),
         ("lines[-3]", "number"), ("raw[-3]", "number"), ("lines[i + 2]", "number"), ("lines[:5]", "number"),
         ("range(box - 25, box)", "number"), ("i - box < 6", "number"), ("len(lines) - i <= 4", "number"),
-        ("i < box + 6", "number"), ("islice(lines, 5)", "number"), ("deque(lines, maxlen=5)", "number"),
+        ("i < box + 6", "number"), ("range(6)", "number"), ("abs(i - box) < 6", "number"), ("i < 6", "number"),
+        ("min(box + 6, len(lines))", "number"), ("islice(lines, 5)", "number"), ("deque(lines, maxlen=5)", "number"),
         ('r"(?:\\n[^\\n]*){0,5}"', "run"), ('r"\\n[^\\n]*\\n[^\\n]*\\Z"', "skip"),
     ):  # fmt: skip
         assert list(in_code(code.replace("X", form), True))[1:] == [

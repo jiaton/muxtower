@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.approval.service import NOT_ALL_SHOWN
 from muxtower.sessions.models import Session
 from muxtower.teamtrust.conversed import conversed_since
 from tests.fakes import FakePane, FakeTmux
@@ -376,9 +377,17 @@ def test_what_was_compared_for_the_folder_alone_never_answers_a_repository_wide_
     assert pane.sent == []
 
 
+@pytest.mark.parametrize(
+    ("said", "why"),
+    [
+        ("the dialog is not on screen yet", "the dialog was not ready; answer it yourself"),
+        (NOT_ALL_SHOWN, NOT_ALL_SHOWN),
+    ],
+)
 def test_a_dialog_never_ready_is_named_on_the_prompt(
-    app: FastAPI, tmux: FakeTmux, home: Path, told: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
+    app: FastAPI, tmux: FakeTmux, home: Path, told: list[tuple[str, str, str]], monkeypatch: pytest.MonkeyPatch,
+    said: str, why: str,
+) -> None:  # fmt: skip
     from muxtower.errors import Conflict
     from muxtower.teamtrust import service
 
@@ -390,10 +399,38 @@ def test_a_dialog_never_ready_is_named_on_the_prompt(
     monkeypatch.setattr(service, "RETRY_FOR_SECONDS", 0.03)
 
     def not_drawn(*args: object) -> None:
-        raise Conflict("the dialog is not on screen yet")
+        raise Conflict(said)
 
     monkeypatch.setattr(app.state.team_trust.approvals, "approve", not_drawn)
     _decide(app, second)
     assert pane.sent == [] and told == []
     note = app.state.directory.get(second.id).pending.note
-    assert note == "Not trusted for you: the dialog was not ready; answer it yourself"
+    assert note == f"Not trusted for you: {why}"
+
+
+@pytest.mark.parametrize("width", [120, 200, 313])
+@pytest.mark.parametrize("on_yes", [False, True])
+@pytest.mark.parametrize("above", ["", "● Read(notes.md)\n  ⎿  Read 40 lines\n\n"])
+def test_the_same_dialog_gets_the_same_keys_at_any_width(
+    app: FastAPI, tmux: FakeTmux, home: Path, told: list[tuple[str, str, str]], width: int, on_yes: bool, above: str
+) -> None:
+    main, tree = home / "src" / "acme-web", home / "trees" / "acme-web-fix"
+    first, _ = _adopt(app, tmux, main, "❯ \n")
+    _conversed(app, first)
+    second, pane = _adopt(app, tmux, tree, above + trust_screen(width, on_yes, str(tree)))
+    _decide(app, second)
+    assert pane.sent == ([] if on_yes else [("key", "Down")]) + [("key", "Enter")]
+    assert [folder for _, folder, _ in told] == [str(tree)]
+
+
+def test_a_trust_dialog_without_its_top_is_the_owner_s(
+    app: FastAPI, tmux: FakeTmux, home: Path, told: list[tuple[str, str, str]]
+) -> None:
+    """The same dialog that is answered when it is whole: its folder and its choices still show."""
+    main, tree = home / "src" / "acme-web", home / "trees" / "acme-web-fix"
+    first, _ = _adopt(app, tmux, main, "❯ \n")
+    _conversed(app, first)
+    second, pane = _adopt(app, tmux, tree, trust_screen(120, folder=str(tree)).split("\n", 1)[1])
+    _decide(app, second)
+    assert pane.sent == [] and told == []
+    assert app.state.directory.get(second.id).pending.note == "Not trusted for you: the dialog is not all on the screen"

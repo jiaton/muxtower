@@ -17,6 +17,7 @@ monitor's tests are the proof there."""
 
 import argparse
 import ast
+import functools
 import inspect
 import json
 import os
@@ -47,6 +48,7 @@ TALL = 300  # lines of conversation, for the longest read
 RULE = re.compile(r"^([─▔╌])\1{7,}$")
 FRAMED = re.compile(r"[│┃╭╰┌└]")
 HEAD = re.compile(r"[ \t]*(?:(?:[●⏺•■❯›>⎿△▲◦][ \t]+)?(?:\d+\.[ \t]+)?(?:\[.\][ \t]+)?)")
+SAID = re.compile(r"[●⏺•▸┃]|❯ (?!\d+\.)")
 ITEM = {"claude-code": "● ", "codex": "• ", "opencode": "┃  ", "antigravity": "▸ "}
 Case = dict[str, Any]
 
@@ -134,7 +136,8 @@ def quoted(runtime: str, text: str) -> str:
 def inside(text: str) -> str | None:
     """A dialog about a command, a diff or a message whose words are that dialog's own, under its title."""
     lines = text.split("\n")
-    top = next((i for i in range(len(lines) - 2, -1, -1) if RULE.match(lines[i]) and lines[i][0] in "─▔"), None)
+    said = max((i for i, line in enumerate(lines) if SAID.match(line)), default=-1)
+    top = next((i for i in range(said + 1, len(lines) - 1) if RULE.match(lines[i]) and lines[i][0] in "─▔"), None)
     title = next((i for i in range((top or 0) + 1, len(lines)) if lines[i].strip()), None) if top is not None else None
     if top is None or title is None:
         return None
@@ -183,7 +186,9 @@ def recorded_in_tests() -> list[Shown]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         said = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         drawn = any(s.count("\n") > 1 and re.search(r"[❯›┃]|[─▔]{4}|\n> ", s) for s in said)
-        if drawn or any("screens" in (getattr(n, "id", None), getattr(n, "name", None)) for n in ast.walk(tree)):
+        if drawn or any(
+            {"screens", "dialog_captures"} & {getattr(n, "id", None), getattr(n, "name", None)} for n in ast.walk(tree)
+        ):
             files.append(f"tests/{path.name}")
     with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(RUNS) as runs:
 
@@ -213,6 +218,7 @@ def pytest_configure(config: Any) -> None:
     def keeping(reader: str, coloured: bool) -> None:
         plain = getattr(Runtime, reader)
 
+        @functools.wraps(plain)  # `timed` asks what it takes
         def kept(self: Any, screen: str, *args: Any, **kwargs: Any) -> Any:
             cursor = (args[0] if args else kwargs.get("cursor")) if reader == "typed_text" else None
             key = (self.name, screen.rstrip(), cursor, coloured)

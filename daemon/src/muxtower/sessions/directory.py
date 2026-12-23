@@ -852,10 +852,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         runtime = self.local.runtime_of(record)
         if runtime is None or not runtime.has_dialogs:
             return None
-        screen = self.local.tmux.capture(record.pane)
-        if screen is None and required:
+        captured = self.local.tmux.capture_sized(record.pane)
+        if captured is None and required:
             raise Conflict("the terminal screen could not be checked")
-        shown = runtime.classify(screen) if screen is not None else None
+        shown = runtime.classify(captured[0], width=captured[1]) if captured is not None else None
         if shown_is_dialog(shown):
             assert shown is not None
             if shown.login:

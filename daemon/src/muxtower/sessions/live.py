@@ -124,6 +124,9 @@ class ScreenState:
     read_at: float | None = None
     # Its dialog was seen to outlive a hook's "working": no later one hides it, while it shows (`stays_up`).
     outlived: bool = False
+    # The fullest reading of the dialog it shows, only to tell whether the next is the same (`fuller`): what is shown
+    # and answered is `classification` alone.
+    dialog: Classification | None = None
 
 
 @dataclass
@@ -140,6 +143,7 @@ class LiveSession:
     screen: ScreenState | None = None
     # The dialog the owner was last told of, while the screen shows it: back after a hook hid it, it is no news.
     told: Classification | None = None
+    told_at: float = 0.0  # monotonic time that dialog was last read
     told_by_hook: HookState | None = None  # the hook that told them last, while its dialog was not read on screen
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
@@ -207,7 +211,41 @@ def same_dialog(a: Classification, b: Classification) -> bool:
     other change of the screen (a timer, output above it) is none of the dialog's."""
     if a.state != b.state or a.state not in APPROVABLE_STATES:
         return a.state == b.state
+    if a.part or b.part:  # one shows less of it: resized, or taller than the pane
+        return _shows_the_same(a, b)
     return (a.rule, a.tool_name, a.detail, a.options) == (b.rule, b.tool_name, b.detail, b.options)
+
+
+def _shows_the_same(a: Classification, b: Classification) -> bool:
+    """`same_dialog` where the top of one is not known: the same question and choices, and what it still shows of what
+    is asked is how the other ends. With nothing of that left it proves nothing, unless both show just the same."""
+    if a.asks is None or b.asks is None or a.asks[1] != b.asks[1]:
+        return False
+    if a.options != b.options and not (a.cut or b.cut):
+        return False
+    (x, _), (y, _) = a.asks, b.asks
+    return (x == y and a.part and b.part) or bool(x and y and (x.endswith(y) or y.endswith(x)))
+
+
+def fuller(a: Classification, b: Classification) -> Classification:
+    """Of two readings of one dialog, the one that says more of it: what the next is compared with. Compared with the
+    last alone, a dialog could turn into another through a reading that shows only what both end with."""
+    if a.part != b.part:
+        return b if a.part else a
+    return a if a.part and a.asks and b.asks and len(a.asks[0]) > len(b.asks[0]) else b
+
+
+def _asked_since(hook: HookState | None, at: float, *shown: Classification) -> bool:
+    """A hook asked for something after a dialog was read, and one of the readings does not show all of it: another,
+    even if both end alike."""
+    asks = hook is not None and hook.state in APPROVABLE_STATES and hook.at > at
+    return asks and any(c.part for c in shown)
+
+
+def still_up(previous: ScreenState, c: Classification, hook: HookState | None) -> bool:
+    """Whether `c`, just read, is the dialog `previous` showed."""
+    was = previous.dialog or previous.classification
+    return same_dialog(was, c) and not _asked_since(hook, _read_at(previous), was, c)
 
 
 def is_live(c: Classification) -> bool:
@@ -218,7 +256,7 @@ def is_live(c: Classification) -> bool:
 def stays_up(previous: ScreenState | None, screen: ScreenState, hook: HookState | None) -> bool:
     """Whether the dialog of `screen`, just read, has outlived a hook's "working": now, or before and still the same."""
     c = screen.classification
-    if previous is not None and previous.outlived and is_live(c) and same_dialog(previous.classification, c):
+    if previous is not None and previous.outlived and is_live(c) and still_up(previous, c, hook):
         return True
     return hook is not None and hook.state == AgentState.BUSY and _outlives(hook, screen)
 
@@ -229,8 +267,11 @@ def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
     a hook's "working" hid it, or by the hook that asked for it. In doubt it is news: told twice, never not at all."""
     screen, hook, rang = live.screen, live.hook, live.told_by_hook
     shown = screen.classification if screen and screen.classification.state in APPROVABLE_STATES else None
-    if live.told is not None and (shown is None or not same_dialog(live.told, shown)):
-        live.told = None
+    if live.told is not None:
+        if shown is None or not same_dialog(live.told, shown) or _asked_since(hook, live.told_at, live.told, shown):
+            live.told = None
+        else:
+            live.told = fuller(live.told, shown)
     if rang is not None:
         asked_since = hook is not None and hook is not rang and hook.state in APPROVABLE_STATES
         if asked_since or (screen is not None and shown is None and _read_at(screen) > rang.at):
@@ -240,7 +281,9 @@ def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
     if rang is not None and shown is not None and _asked_for(rang, shown):
         live.told, rang = shown, None
     if entered and shown is not None and effective.source == StateSource.SCREEN:
-        entered, live.told = live.told is None, shown
+        entered, live.told = live.told is None, live.told or shown
+    if live.told is not None and screen is not None:
+        live.told_at = _read_at(screen)
     live.told_by_hook = rang
     return entered
 
@@ -248,6 +291,10 @@ def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
 def _asked_for(hook: HookState, shown: Classification) -> bool:
     """Whether the dialog on screen is the one `hook` asked for: the same tool, and all it asks about the same (spaces
     aside: the screen wraps). What either does not say, or says cut short, is no agreement."""
+    if shown.part and shown.asks and hook.state == shown.state and hook.detail:
+        # Its top is not known: what still shows of it is how the hook's words end, or holds them all.
+        body, first, then = shown.asks[0], "".join(hook.detail.split()), "".join((hook.description or "").split())
+        return bool(body) and any(w.endswith(body) or body.endswith(w) for w in (first + then, then + first))
     if hook.state != shown.state or not (hook.tool_name and hook.detail and shown.detail):
         return False
     asked = "".join(f"{hook.detail} {hook.description or ''}".split())

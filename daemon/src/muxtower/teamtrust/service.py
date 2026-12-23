@@ -14,7 +14,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from muxtower.approval.service import ApprovalService
+from muxtower.approval.service import NOT_ALL_SHOWN, ApprovalService
 from muxtower.errors import Conflict
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
@@ -104,12 +104,15 @@ class TeamTrust:
             logger.info("team trust declined for %s: %s", session_id, decision.why)
             await asyncio.to_thread(self._note, session_id, f"Not trusted for you: {decision.why}")
             return
+        why = "the dialog was not ready; answer it yourself"
         for _ in range(int(RETRY_FOR_SECONDS / RETRY_SECONDS)):
             try:
                 await asyncio.to_thread(
                     self.approvals.approve, session_id, None, True, None, decision.folder, decision.wide
                 )
-            except Conflict:
+            except Conflict as exc:
+                if str(exc) == NOT_ALL_SHOWN:
+                    why = NOT_ALL_SHOWN
                 await asyncio.sleep(RETRY_SECONDS)  # not drawn yet
                 continue
             except Exception as exc:  # noqa: BLE001 - another dialog, another folder: the owner answers
@@ -128,9 +131,7 @@ class TeamTrust:
                 logger.info("team trust could not tell the hub about %s", session_id, exc_info=True)
             return
         logger.info("team trust gave up on %s: the dialog was not ready", session_id)
-        await asyncio.to_thread(
-            self._note, session_id, "Not trusted for you: the dialog was not ready; answer it yourself"
-        )
+        await asyncio.to_thread(self._note, session_id, f"Not trusted for you: {why}")
 
     async def run_loop(self, bus: EventBus) -> None:
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()

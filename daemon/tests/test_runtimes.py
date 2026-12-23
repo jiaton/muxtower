@@ -7,6 +7,7 @@ from pytest import LogCaptureFixture
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import left_of_preview, load_runtimes
 from tests import screens
+from tests.fakes import drawn_width
 
 
 def claude():  # type: ignore[no-untyped-def]
@@ -48,7 +49,7 @@ def test_options_are_parsed_and_broader_approval_preferred() -> None:
 
 
 def test_named_tip_is_a_question_and_the_composer_is_not_a_menu() -> None:
-    result = claude().classify(screens.AUTO_MODE_TIP)
+    result = claude().classify(screens.AUTO_MODE_TIP, width=drawn_width(screens.AUTO_MODE_TIP))
     assert result.state == AgentState.NEEDS_ANSWER and result.rule == "teach-auto-mode" and result.kind == "dialog"
     assert result.detail == "Teach auto mode about your environment?"
     assert [o.label for o in result.options] == ["Yes", "Not now", "Don't show again"]

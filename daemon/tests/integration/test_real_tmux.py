@@ -129,6 +129,27 @@ def test_a_narrowed_pane_shows_no_line_wider_than_itself() -> None:
         _drop(socket)
 
 
+def test_a_sized_capture_says_how_wide_the_pane_is_with_its_text() -> None:
+    from muxtower.infra.tmux import TmuxCli
+    from muxtower.terminal.ports import PaneRef
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        script = "printf '%080d\\n' 0 | tr 0 x; printf 'last words\\n\\n'; sleep 30"
+        pane = PaneRef(socket, tmux.new_session(socket, "sized", "/", ["sh", "-c", script], {}, 80, 10).pane_id)
+        time.sleep(0.5)
+        assert tmux.capture_sized(pane) == ("x" * 80 + "\nlast words", 80)
+        tmux.resize(pane, 50, 10)  # not drawn again: the line wraps, and its first part can leave the pane
+        time.sleep(0.3)
+        text, width = tmux.capture_sized(pane) or ("", None)
+        assert text.endswith("x\nlast words") and width == 50
+        tmux._run(socket, "kill-pane", "-t", pane.pane_id, check=False)
+        assert tmux.capture_sized(pane) is None
+    finally:
+        _drop(socket)
+
+
 def test_the_box_capture_says_where_the_cursor_is() -> None:
     """A made-up input line: a faint ghost with the cursor put back on its first cell, as an agent draws one."""
     from muxtower.infra.tmux import TmuxCli

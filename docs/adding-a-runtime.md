@@ -18,7 +18,8 @@ against the installed CLI and its documented interfaces.
    `daemon/tests/screens.py`. Match the input box with `prompt`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`:
    the line its input box opens with and, when it has one, the edge it ends with (`closing`). A rule about the last
    thing said or done (working, failed) takes `last_item`, one about the bar under the box `status_bar`, never a number
-   of lines: `scripts/check-screen-positions.py` refuses a new one. Add its screens to
+   of lines. A dialog's rule takes `dialog = true`: it is read from the line the dialog opens with (`[layout] dialog`, as wide
+   as the pane) to the bottom, and where that line is off the screen, only for its choices, never for what it is about: `scripts/check-screen-positions.py` refuses a new one. Add its screens to
    `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins.
    Draw a row as the agent does: one it cuts at the pane's edge is cut in the tests (`cut`), not wrapped. Where little
    is left of a cut row, only a log's turn marks (`TranscriptKind.turn_mark`) or a hook say that it works; Codex has both,
