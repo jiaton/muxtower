@@ -8,6 +8,7 @@ from muxtower.terminal.ports import PaneRef
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_first_message import Started, _arrived_once
+from tests.test_held_persisted import _client, _held_on_a_dialog, _kept
 
 
 def test_one_whose_tmux_gives_no_answer_holds_up_no_other(
@@ -30,3 +31,40 @@ def test_one_whose_tmux_gives_no_answer_holds_up_no_other(
     _arrived_once(other)
     stuck.ready()
     _arrived_once(stuck)
+
+
+@pytest.mark.parametrize(
+    "body", [{"text": "words", "enter": True}, {"text": "two\nlines", "enter": True}, {"key": "Escape"}]
+)
+def test_nothing_is_typed_to_an_agent_that_has_ended(app: FastAPI, tmux: FakeTmux, body: dict[str, object]) -> None:
+    """Its pane can stay, an empty box on it, until tmux says how it ended (`reconcile.UNTOLD_SECONDS`)."""
+    s = Started(app, tmux, images=[])
+    s.ready()
+    tmux.die_untold(app.state.sessions.record(s.id).pane)
+    refused = s.client.post(f"/v1/sessions/{s.id}/input", headers=s.auth, json=body)
+    assert refused.status_code == 409 and "ended" in refused.json()["detail"]
+    assert s.pane.sent == []
+
+
+def test_what_is_held_stays_held_when_its_agent_has_ended(app: FastAPI, tmux: FakeTmux) -> None:
+    sid = _held_on_a_dialog(app, tmux, "first", "second")
+    [pane] = tmux.panes.values()
+    pane.screen, app.state.monitor.after_tick = screens.IDLE, []
+    app.state.monitor.tick()  # it sees the dialog gone; the agent ends before what is held goes in
+    tmux.die_untold(app.state.sessions.record(sid).pane)
+    app.state.directory.deliver_held()
+    kept = [(item.body.text, item.deliver_after) for _, item in _kept(app)[sid].items]
+    assert kept == [("first", True), ("second", True)]
+    assert pane.sent == []
+
+
+def test_a_held_message_the_owner_sends_to_an_agent_that_has_ended_is_kept(app: FastAPI, tmux: FakeTmux) -> None:
+    sid = _held_on_a_dialog(app, tmux, "into the dialog")
+    client, auth = _client(app)
+    [pane] = tmux.panes.values()
+    tmux.die_untold(app.state.sessions.record(sid).pane)
+    [held] = client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]
+    refused = client.post(f"/v1/sessions/{sid}/held-inputs/{held['id']}/type-now", headers=auth)
+    assert refused.status_code == 409 and "ended" in refused.json()["detail"]
+    assert [h["id"] for h in client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]] == [held["id"]]
+    assert pane.sent == []

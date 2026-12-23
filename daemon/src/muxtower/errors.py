@@ -143,5 +143,12 @@ class InputDisabled(Conflict):
         super().__init__("the agent's input box takes no messages now", code=ConflictCode.INPUT_DISABLED)
 
 
+class AgentEnded(Conflict):
+    """The pane's process has ended: nothing is typed into it."""
+
+    def __init__(self) -> None:
+        super().__init__("its agent has ended: nothing was typed")
+
+
 def input_disabled(exc: Exception) -> bool:
     return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_DISABLED

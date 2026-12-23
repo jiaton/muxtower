@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from muxtower.infra.tmux import TmuxError
 from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
 
 
@@ -141,6 +142,8 @@ class FakeTmux:
         self.pane(pane).sent.append(("text", text))
 
     def paste(self, pane: PaneRef, text: str) -> None:
+        if self.pane(pane).info.dead:  # as tmux does; it takes `send_text` and `send_key` without a word
+            raise TmuxError("target pane has exited")
         self.pane(pane).sent.append(("paste", text))
 
     def send_key(self, pane: PaneRef, key: str) -> None:

@@ -21,7 +21,7 @@ from muxtower.approval.models import Answers, ApprovalResult, Typed
 from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
-from muxtower.errors import BoxTaken, Conflict, InputDisabled, Invalid, NotFound, NotSent, Unavailable
+from muxtower.errors import AgentEnded, BoxTaken, Conflict, InputDisabled, Invalid, NotFound, NotSent, Unavailable
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
@@ -1210,15 +1210,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         hook = self.local.live_of(session.id).hook
         return hook is not None and hook.state == AgentState.BUSY
 
-    def _runs(self, session_id: str) -> bool:
-        """Its pane's process is alive. A dead pane can stay a few seconds, its last screen (an empty box) still on it,
-        while tmux does not say how it ended (`Reconciler._wait`): what is typed there is lost without a word."""
-        pane = self.local.tmux.pane_info(self.local.record(session_id).pane)
-        return pane is not None and not pane.dead
-
     def _ready_for_first(self, session_id: str) -> bool:
         try:
-            return self._box_empty(session_id) and self._runs(session_id)
+            return self._box_empty(session_id) and self.terminal.runs(self.local.record(session_id))
         except InputDisabled:
             return False
 
@@ -1227,7 +1221,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         item = self._take_item(session_id, key)
         try:
             self.terminal.send(session_id, item.body)
-        except (BoxTaken, InputDisabled):  # before anything was typed
+        except (BoxTaken, InputDisabled, AgentEnded):  # before anything was typed
             self._put_back(session_id, key, item)
         except Exception:  # noqa: BLE001 - a paste may have landed; never retry it blindly
             logger.warning("the first message to %s could not be sent", session_id)
@@ -1240,12 +1234,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         shown = self._input_screen(session_id, required=True)
         if shown_is_dialog(shown) or at_prompt(self.get(session_id)):
             raise Conflict("it shows a dialog: answer that first")
-        if not self._runs(session_id):
-            raise Conflict("its agent has ended")
         item = self._take_item(session_id, key)
         try:
             self.terminal.send(session_id, item.body)
-        except (BoxTaken, InputDisabled):
+        except (BoxTaken, InputDisabled, AgentEnded):
             self._put_back(session_id, key, item)
             raise
         except Exception:  # noqa: BLE001 - an input error may contain the text
@@ -1285,14 +1277,20 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 with self._held_lock:
                     if session_id in self._held_login:
                         raise Conflict("a message held during a login cannot be sent")
-            body = self._take_held(session_id, input_id)
+            item = self._take_item(session_id, input_id)
             if type_now:
-                self._type_into_dialog(session_id, body)
+                try:
+                    self._type_into_dialog(session_id, item.body)
+                except AgentEnded:  # before anything was typed
+                    self._put_back(session_id, input_id, item)
+                    raise
                 self._clear_login_notice(session_id)
 
     def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
         try:
             self.send_input(session_id, body)
+        except AgentEnded:
+            raise
         except Exception:  # noqa: BLE001 - an input error may contain the text
             raise Conflict("could not type into the dialog") from None
 
@@ -1349,6 +1347,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             body = self._take_held(session_id, automatic)
             try:
                 self.send_input(session_id, body)
+            except AgentEnded:  # before anything was typed: it waits until the session is known to have ended
+                self._put_back(session_id, automatic, HeldInput(body, True))
+                return
             except Exception:  # noqa: BLE001 - a paste may have landed; never retry it blindly
                 logger.warning("a held message to %s could not be sent", session_id)
                 # Back first, for the owner to send or drop: never lost unsaid.
