@@ -145,6 +145,31 @@ reachable_label = "Also reachable from the Claude apps"
 # "Ctrl+": in lower case it is also its transcript view's status line ("ctrl+o to toggle"), no dialog.
 
 [[rules]]
+# AskUserQuestion, by the footer under its own choices: "Enter to select · ↑/↓ to navigate · Esc to cancel", since 2.1.353
+# "↑/↓ to navigate · enter to select · esc to cancel" (no arrows in a narrow pane), "enter to submit" on its free-text
+# row. These three come first, each told by words of its own: a question may ask "Do you want to …?" over "1. Yes", and
+# what a plan quotes is no permission.
+name = "question"
+state = "needs_answer"
+pattern = '\n[ \t]*❯[ \t]*(?:\d+\.|\[)[^\n]*\n(?s:.*)(?i:Enter\s+to\s+(?:select|submit))\b'
+dialog = true
+own_words = true
+
+[[rules]]
+name = "question-multi-step"
+state = "needs_answer"
+pattern = '\A(?:[─▔]{8,}[ \t]*\n)?(?:[ \t]*\n)*[^\n]*☐[^\n]*✔\s*Submit'
+dialog = true
+
+[[rules]]
+name = "plan-review"
+state = "plan_review"
+# "How would you like to proceed?" in older builds, "Would you like to proceed?" since (seen in 2.1.357).
+pattern = '(?:How\s+w|W)ould\s+you\s+like\s+to\s+proceed\?'
+dialog = true
+own_words = true
+
+[[rules]]
 # Both /login and first start replace the composer with a framed field under this cue.
 name = "login-code"
 state = "needs_answer"
@@ -172,44 +197,26 @@ deliver_after = true
 state = "needs_permission"
 pattern = '(?i:Tab\s+to\s+amend).*(?i:ctrl\+e\s+to\s+explain)'
 dialog = true
+own_words = true
 
 [[rules]]
 # The tool approval's own prompt and rejection choice together identify it.
 name = "tool-permission-confirm"
 state = "needs_permission"
 deliver_after = true
-pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n){1,8}?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
+pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\b(?:[^\n]*\n)+?[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No, and tell Claude what to do differently[^\n]*\Z'
 dialog = true
+own_words = true
 
 [[rules]]
-# AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel". Other menus say "to navigate" too
-# (/config, /mcp, a multi-select): those are panels or dialogs (below), not a question.
-name = "question"
-state = "needs_answer"
-pattern = '(?i:Enter\s+to\s+select)\b[^\n]*\b(?i:to\s+navigate)'
-dialog = true
-
-[[rules]]
-name = "question-multi-step"
-state = "needs_answer"
-pattern = '☐[^\n]*✔\s*Submit'
-last_lines = 40
-
-[[rules]]
-name = "plan-review"
-state = "plan_review"
-# "How would you like to proceed?" in older builds, "Would you like to proceed?" since (seen in 2.1.357).
-pattern = '(?:How\s+w|W)ould\s+you\s+like\s+to\s+proceed\?'
-last_lines = 12
-
-[[rules]]
-# After the questions and the plan: their words can be a permission's ("Do you want to …?" over "1. Yes"), and this
-# state may be approved for the owner. Nor over a question's footer in any order or width ("↑/↓ to navigate · enter to
-# select · esc to cancel", "enter to submit · …" on its free-text row): a permission's says "Esc to cancel · Tab to amend".
+# Muxtower may approve this one on its own, so it needs a sign that only a permission has, under its choices: "Tab to
+# amend" in the footer, or its own way to say no as the last choice (a web fetch). A question may ask the same words;
+# without the sign the owner answers.
 name = "tool-permission-generic"
 state = "needs_permission"
-pattern = 'Do\s+you\s+want\s+to.*?\n\s*❯?\s*1\.\s*Yes(?!.*\b(?i:enter\s+to\s+(?:select|submit))\b)'
-last_lines = 12
+pattern = 'Do\s+you\s+want\s+to[^?]*\?[^\n]*\n\s*❯?\s*1\.\s*Yes(?!.*\b(?i:enter\s+to\s+(?:select|submit))\b).*(?:\n[ \t]*(?:[^\n]*·[ \t]*)?(?i:tab\s+to\s+amend)\b[ \t]*(?:·[^\n]*(?:\n[ \t]*\S[^\n]*)?)?|\n[ \t]*(?:❯[ \t]*)?\d+\.[ \t]*No,\s+and\s+tell\s+Claude\s+what\s+to\s+do\s+differently\b[^\n]*(?:\n(?![ \t]*(?:❯[ \t]*)?\d+\.)[^\n]*)*)\s*\Z'
+dialog = true
+own_words = true
 
 [[rules]]
 name = "mcp-server-trust"
@@ -224,7 +231,7 @@ dialog = true
 name = "bypass-mode-confirm"
 state = "needs_trust"
 pattern = '\A(?=.*Bypass\s+Permissions\s+mode).*Yes,\s+I\s+accept'
-last_lines = 30
+dialog = true
 
 [[rules]]
 name = "workspace-trust"
@@ -269,7 +276,7 @@ state = "needs_answer"
 kind = "dialog"
 deliver_after = true
 dialog = true
-pattern = '(?m)^[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n){0,16}?[ \t]*(?i:Enter to confirm|↑/↓ to navigate)[^\n]*(?i:Esc to cancel)[ \t]*\Z'
+pattern = '\A(?:[─▔]{8,}[ \t]*\n)?(?:[ \t]*\n)*[ \t]*Teach auto mode about your environment\?[ \t]*\n(?:[^\n]*\n)*?[ \t]*(?i:Enter to confirm|↑/↓ to navigate)[^\n]*(?i:Esc to cancel)[ \t]*\Z'
 detail = ['(?m)^([ \t]*Teach auto mode about your environment\?)[ \t]*$']
 
 [[rules]]
@@ -306,7 +313,7 @@ name = "dialog-menu"
 state = "needs_answer"
 kind = "dialog"
 pattern = '(?m)\A(?=.*^[ \t]*❯[ \t]*\d+\.[ \t]+\S)(?=.*^[ \t]+\d+\.[ \t]+\S)'
-last_lines = 12
+dialog = true
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
 [[rules]]
@@ -314,8 +321,8 @@ detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 name = "dialog-checkboxes"
 state = "needs_answer"
 kind = "dialog"
-pattern = '(?m)^[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S[^\n]*\n(?:[^\n]*\n){0,8}?[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S'
-last_lines = 20
+pattern = '(?m)^[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S[^\n]*\n(?:[^\n]*\n)*?[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S'
+dialog = true
 detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 
 [[rules]]
@@ -387,7 +394,7 @@ detail = [
   # A message from another session, held: its body.
   '(?s)Message\s+body\s+\(this\s+is\s+what\s+will\s+be\s+delivered\):[ \t]*\n(.*?)\n[ \t]*❯',
   # A permission dialog: what sits between its title ("Bash command") and "Do you want to proceed?".
-  '(?s)\A[^\n]*\n[^\n]*\n(.*?)\n[ \t]*Do\s+you\s+want\s+to',
+  '(?s)\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*[^\s][^\n]*\n(.*?)\n[ \t]*Do\s+you\s+want\s+to',
   # Trusting a folder: which one.
   '(?m)^[ \t]*Accessing\s+workspace:[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)',
   # Any other dialog (an MCP server, bypass mode): its first line under the rule.
@@ -491,6 +498,9 @@ chrome = [
   '^[⏵⏸]', '(?i)\(shift\+tab\s+to\s+cycle\)', '^\?\s+for\s+shortcuts\b', '(?i)^esc\s+to\s+inter',
   '(?i)^ctrl\+t\s+to\s+(?:hide|show)\s+todos\b', '^[↑↓][ \t]*\d+[ \t]+more\b',
 ]
+# What its own dialogs draw under their choices: /model's further models and its effort, /mcp's servers that cannot be
+# picked, the theme's preview.
+under_choices = ['^▸[ \t]', '^[◐◑◒◓○●][^\n]*\bto[ \t]+adjust$', '^⚠[ \t]', '^╌{8,}$', '^(?i:ctrl\+g[ \t]+to[ \t]+edit)\b']
 
 # Permission modes a session can be started in, least to most permissive (`--permission-mode`). Without
 # one, Claude Code's own settings decide (`defaultMode` in ~/.claude/settings.json).

@@ -15,21 +15,11 @@ runtimes/defaults/antigravity.toml	rules:sign-in.last_lines	count	1	a dialog fro
 runtimes/defaults/antigravity.toml	rules:tool-permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/antigravity.toml	rules:tool-permission.pattern	run	2	how many choices the dialog has, no distance
 runtimes/defaults/antigravity.toml	rules:workspace.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	context.detail	skip	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	context.tool_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	panel_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	prompt_last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	rules:bypass-mode-confirm.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:dialog-checkboxes.pattern	run	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:dialog-menu.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:plan-review.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:question-multi-step.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:teach-auto-mode.pattern	run	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:tool-permission-confirm.pattern	run	1	a dialog from before this check: moves with the other dialog rules
-runtimes/defaults/claude-code.toml	rules:tool-permission-generic.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/claude-code.toml	send_queued.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	submit.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/codex.toml	context.detail	run	1	a dialog from before this check: moves with the other dialog rules

@@ -1,0 +1,169 @@
+"""What a dialog quotes is not what it asks: with auto-approve on, nothing is pressed on a plan or a question that holds
+a permission's words, or asks "Do you want to …?" itself."""
+
+import asyncio
+import hashlib
+
+import pytest
+from fastapi import FastAPI
+
+from muxtower.approval.auto import AutoApprover
+from muxtower.hooks.events import HookEvent
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
+from muxtower.runtimes.spec import load_runtimes
+from muxtower.sessions.models import UpdateSession
+from tests import dialog_captures as captures
+from tests import screens
+from tests.fakes import FakePane, FakeTmux, drawn_width
+from tests.screen_proof import variants
+
+CLAUDE = load_runtimes(None)["claude-code"]
+PERMISSION = "Do you want to proceed?\n1. Yes\n2. No"
+STEPS = "\n".join(f" - Then step {n}" for n in range(1, 21))
+
+
+def plan(quoted: str, between: str = "", indent: str = " ") -> str:
+    said = "\n".join((indent + line).rstrip() for line in quoted.splitlines())
+    return (
+        f"● Here is the plan.\n\n{'─' * 80}\n Ready to code?\n\n The tool will ask:\n\n{said}\n\n"
+        f"{between}\n How would you like to proceed?\n\n ❯ 1. Yes, and use auto mode\n"
+        "   2. Yes, manually approve edits\n   3. No, keep planning\n"
+    )
+
+
+def question(quoted: str, between: str = "") -> str:
+    said = "\n".join(f"  {line}" for line in quoted.splitlines())
+    return (
+        f"● One question.\n\n{'─' * 80}\n  Ask · Pick\n\n  The tool will ask:\n\n{said}\n\n{between}\n  Which one?\n\n"
+        "  ❯ 1. Yes, the first\n    2. The second\n\n  ↑/↓ to navigate · enter to select · esc to cancel\n"
+    )
+
+
+CURSOR = PERMISSION.replace("1. Yes", "❯ 1. Yes").replace("2. No", "  2. No\n\nEsc to cancel · Tab to amend")
+QUOTING = {
+    "plan near": plan(PERMISSION),
+    "plan far": plan(PERMISSION, STEPS),
+    "plan near, with its cursor": plan(CURSOR),
+    "plan far, with its cursor": plan(CURSOR, STEPS),
+    "plan right above its question": plan(PERMISSION).replace("2. No\n\n\n How", "2. No\n How"),
+    "question near": question(PERMISSION),
+    "question far": question(PERMISSION, STEPS),
+    "question near, with its cursor": question(CURSOR),
+    "question far, with its cursor": question(CURSOR, STEPS),
+    "question quoting, captured": captures.ASK_QUOTING,
+    "plan, captured": captures.PLAN,
+    "plan, captured, phone": captures.PLAN_PHONE,
+    "plan quoting, captured": captures.PLAN_QUOTING,
+    "plan quoting, captured, phone": captures.PLAN_QUOTING_PHONE,
+    "plan quoting far, captured": captures.PLAN_QUOTING_FAR,
+    "a yes or no question": captures.ASK_YES,
+    "a yes or no question, phone": captures.ASK_YES_PHONE,
+    "a yes or no question, on its free-text row": captures.ASK_YES.replace("enter to select", "enter to submit"),
+    "a yes or no question, before 2.1.357": captures.ASK_YES.replace(
+        "↑/↓ to navigate · enter to select · esc to cancel", "Enter to select · ↑/↓ to navigate · Esc to cancel"
+    ),
+}
+WORKING = [HookEvent(hook_event_name="PreToolUse", tool_name="Bash")]
+
+
+# No sign of its own on the screen: which dialog it is cannot be told, so the owner answers.
+FOOT = "↑/↓ to navigate · enter to select · esc to cancel"
+UNSIGNED = {
+    "only esc left": captures.ASK_YES_PHONE.replace("enter to select · esc", "esc"),
+    "a new key wording": captures.ASK_YES.replace(FOOT, "↑/↓ to navigate · ⏎ to select · esc to cancel"),
+    "its footer not drawn yet": captures.ASK_YES.replace(FOOT, ""),
+    "an option that names the key": captures.ASK_YES.replace(FOOT, "esc to cancel").replace(
+        "Publish it now", "Press tab to amend · later"
+    ),
+    "a permission without its footer": captures.BASH.replace(" tab to amend · esc to cancel", " esc to cancel"),
+}
+
+
+def asked(name: str) -> list[HookEvent]:
+    tool = "ExitPlanMode" if name.startswith("plan") else "AskUserQuestion"
+    return [HookEvent(hook_event_name="PreToolUse", tool_name=tool)]
+
+
+def pressed(app: FastAPI, tmux: FakeTmux, screen: str, hooks: list[HookEvent]) -> tuple[FakePane, AgentState]:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.IDLE
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    app.state.directory.local.update(record.id, UpdateSession(auto_approve=True))
+    with app.state.sessions.repo.db.connect() as conn:
+        token = hashlib.sha256(b"t").hexdigest()
+        conn.execute("UPDATE sessions SET hook_token_hash = ? WHERE id = ?", (token, record.id))
+    for event in hooks:
+        app.state.sessions.apply_hook(record.id, "t", event)
+    pane.screen = screen
+    app.state.monitor.tick()
+    auto = AutoApprover(app.state.approvals, app.state.mcp.session_tools.audit)
+    asyncio.run(auto._try(record.id))
+    return pane, app.state.sessions.get(record.id).state
+
+
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("muxtower.approval.auto.RETRY_SECONDS", 0.01)
+    monkeypatch.setattr("muxtower.approval.auto.RETRY_FOR_SECONDS", 0.02)
+
+
+@pytest.mark.parametrize("name", QUOTING)
+@pytest.mark.parametrize("hooked", ["no hooks", "its own hook", "then a tool's"])
+def test_nothing_is_pressed_on_a_plan_or_a_question(app: FastAPI, tmux: FakeTmux, name: str, hooked: str) -> None:
+    hooks = {"no hooks": [], "its own hook": asked(name), "then a tool's": asked(name) + WORKING}[hooked]
+    pane, state = pressed(app, tmux, QUOTING[name], hooks)
+    assert pane.sent == [] and state != AgentState.NEEDS_PERMISSION
+
+
+@pytest.mark.parametrize("name", UNSIGNED)
+def test_nothing_is_pressed_without_a_permission_s_own_sign(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    pane, state = pressed(app, tmux, UNSIGNED[name], [])
+    assert pane.sent == [] and state == AgentState.NEEDS_ANSWER
+
+
+@pytest.mark.parametrize(
+    "name",
+    [f"{tool}{width}" for tool in ("BASH", "WRITE", "EDIT", "FETCH", "SEARCH", "MCP") for width in ("", "_PHONE")],
+)
+def test_a_permission_is_still_approved(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    """The same way of asking presses a key where it should, so the tests above would see one."""
+    pane, _ = pressed(app, tmux, vars(captures)[name], [])
+    assert pane.sent == [("key", "Enter")]
+
+
+@pytest.mark.parametrize("name", QUOTING)
+def test_it_is_told_by_its_own_words(name: str) -> None:
+    screen = QUOTING[name]
+    found = CLAUDE.classify(screen, width=drawn_width(screen))
+    want = (AgentState.PLAN_REVIEW, "plan-review") if name.startswith("plan") else (AgentState.NEEDS_ANSWER, "question")
+    assert (found.state, found.rule) == want and len(found.options) in (2, 3)
+
+
+def test_a_new_line_under_a_permission_s_choices_is_logged_once(caplog: pytest.LogCaptureFixture) -> None:
+    screen = captures.BASH.replace(" tab to amend", " Saved in /home/user/demo/notes.md now\n\n tab to amend")
+    for _ in range(2):
+        assert CLAUDE.classify(screen, width=drawn_width(screen)).options == []
+    [said] = [r.getMessage() for r in caplog.records if "under them" in r.getMessage()]
+    assert "tool-permission-generic" in said and "Saved in … now" in said and "home" not in said
+
+
+def test_a_dialog_quoting_the_teach_dialog_is_not_that_one() -> None:
+    quoted = "".join(f"   {line}\n" for line in screens.DIALOG_TEACH_AUTO_MODE.splitlines())
+    ends = " Go on?\n\n ❯ 1. Yes\n   2. No\n\n Enter to confirm · Esc to cancel\n"
+    found = CLAUDE.classify(f"● Working\n\n{'─' * 120}\n A made-up title\n\n{quoted}\n\n{ends}", width=120)
+    assert found.rule == "dialog-footer" and not found.deliver_after
+
+
+DIALOGS = [name for name in vars(captures) if name.isupper() and not name.startswith("REPLY")]
+
+
+@pytest.mark.parametrize("name", DIALOGS)
+def test_a_dialog_never_reads_as_an_agent_with_nothing_to_ask(name: str) -> None:
+    """In no size, nor with a line under its choices no rule knows: what waits for idle would be typed into it."""
+    screen = vars(captures)[name]
+    ends = screen.rstrip().rpartition("\n")
+    for text in (screen, f"{ends[0]}\n a hint not seen before\n{ends[2]}\n"):
+        for how, shown, width in variants(CLAUDE, text):
+            # Not `classify`: the proof keeps what it reads, and makes these copies of each sample itself.
+            assert CLAUDE._classified(shown, None, width).state in APPROVABLE_STATES, how

@@ -111,6 +111,9 @@ class Layout:
     def is_dialog_line(self, line: str) -> bool:
         return self.dialog is not None and _fits(self.dialog, line)
 
+    def is_item(self, line: str) -> bool:
+        return _fits(self.item, line)
+
     def item_above(self, lines: list[str], at: int) -> list[str]:
         """The conversation's item that ends right above line `at`; empty when none starts on the screen."""
         start = next((i for i in range(at - 1, -1, -1) if _fits(self.item, lines[i])), None)

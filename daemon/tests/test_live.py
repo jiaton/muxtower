@@ -188,9 +188,10 @@ def test_time_alone_never_brings_a_dialog_back_over_a_working_hook() -> None:
     assert seen(screens.PERMISSION) == AgentState.NEEDS_PERMISSION
     assert seen(screens.DIALOG_RESUME) == AgentState.NEEDS_ANSWER  # one the rules know only as a dialog
     assert seen(screens.PERMISSION, read_at=None) == AgentState.BUSY  # not read again since the hook
-    # A list quoted with output under it, no input box known to show: a dialog by its words, never by its choices.
-    assert claude.classify(screens.BUSY_QUOTING_MENU_NO_BOX).options
-    assert seen(screens.BUSY_QUOTING_MENU_NO_BOX) == AgentState.BUSY
+    # A list with more under it, no input box known to show: it could be quoted.
+    assert not claude.classify(screens.DIALOG_MODEL).live_choices
+    assert seen(screens.DIALOG_MODEL) == AgentState.BUSY
+    assert claude.classify(screens.BUSY_QUOTING_MENU_NO_BOX).state == AgentState.BUSY  # quoted, over work
     # With the input box up (or a runtime that names none), the hook is believed.
     for shown in (True, None):
         found = claude.classify(screens.PERMISSION)

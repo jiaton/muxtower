@@ -106,6 +106,10 @@ class RuleConfig(BaseModel):
     dialog: StrictBool = False
     # With `dialog`, for one drawn with no such line, before any conversation: the line it opens with instead.
     title: str | None = None
+    # With `dialog`, for one told by what it asks: look only at the question right above its choices, those choices and
+    # what is under them. What a dialog quotes (a plan, a command, a file) names no dialog then. Without choices of
+    # its own on the screen the rule does not match.
+    own_words: StrictBool = False
     # Look only at what is under the input box's edge (`LayoutConfig.closing`), all of it, while the box shows. With it
     # `last_lines` does nothing.
     status_bar: StrictBool = False
@@ -182,8 +186,8 @@ class RuleConfig(BaseModel):
             raise ValueError("status_bar is a place of its own, and not a dialog's: no last_item, no above_prompt")
         if self.dialog and (self.state not in APPROVABLE_STATES or self.below_prompt):
             raise ValueError("dialog is for a dialog of its own: a dialog state, not below_prompt")
-        if self.title and not self.dialog:
-            raise ValueError("title is for a dialog rule")
+        if (self.title or self.own_words) and not self.dialog:
+            raise ValueError("title and own_words are for a dialog rule")
         if (self.last_item or self.status_bar or self.dialog) and self.last_lines:  # from when it counted lines
             logger.info("rule %s: last_lines does nothing with last_item, status_bar or dialog", self.name)
             self.last_lines = 0
@@ -829,6 +833,15 @@ class Place:
     # even when it is not known where it opens. One it only quotes reads as that dialog then, and nothing answers it.
     said: list[str] = field(default_factory=list)
     asks: tuple[str, str] | None = None  # `Classification.asks`
+    own: list[str] = field(default_factory=list)  # `RuleConfig.own_words`; empty: it shows no whole list of its own
+    # The first line that took a list away (`Runtime._whole`), and what would have been `own` with it.
+    unknown: tuple[str, list[str]] | None = None
+
+
+def _shape(line: str) -> str:
+    """A line of the screen as a log may say it: its plain words; what could be a name, a path or a secret is "…"."""
+    words = [w if re.fullmatch(r"[^\w\s]+|[A-Za-z][a-z']{0,14}[,.:;?!]?", w) else "…" for w in line.split()]
+    return " ".join(words)[:80]
 
 
 def _from_one(menu: Menu) -> bool:
@@ -978,6 +991,7 @@ class Runtime:
         # A footer under the box is a dialog's, so that is no box; not for a runtime whose dialogs show under it.
         self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
         self._footer_guard_logged = False
+        self._unknown_logged: set[str] = set()
 
     @property
     def name(self) -> str:
@@ -1126,6 +1140,10 @@ class Runtime:
                     rule.state == AgentState.NEEDS_TRUST or rule.takes_text or rule.login or rule.title or rule.sender
                 )
                 seen = None if here is None else here.said if by_words else here.shown
+                if rule.own_words and here is not None:
+                    if here.unknown is not None:
+                        self._log_unknown(rule.name, pattern, here.unknown)
+                    seen = here.own or None
             if rule.last_item:
                 seen = read.last_item if read else None
             if rule.status_bar:
@@ -1235,8 +1253,9 @@ class Runtime:
             return None
         shown = left_of_preview(dialog)
         menu = self._own_menu(shown)
-        if menu is not None and not self._nothing_after(shown, menu.end):
-            menu = None  # a list with more under it: quoted, or not the last thing the dialog says
+        lost: Menu | None = None
+        if menu is not None and (unknown := self._unknown_under(shown, menu)) is not None:
+            menu, lost = None, menu  # a list with more under it: quoted, or drawn with a line not known yet
         # A line across the pane under its choices is one the dialog draws, not where it opens.
         before = shown if menu is None else shown[: menu.first]
         top = self.layout.dialog_top(before, width, self._is_choice)
@@ -1247,13 +1266,22 @@ class Runtime:
             asked = self._question_at(shown, menu)
             there = asked is not None and _from_one(menu)
             asks = self._asks(shown, len(shown) - len(said), menu)
-            return Place(shown[asked or 0 :], False, menu if there else None, not there, said=said, asks=asks)
+            own = self._own_words(shown, menu) if there else []
+            return Place(shown[asked or 0 :], False, menu if there else None, not there, said=said, asks=asks, own=own)
+        if lost is not None and lost.first >= len(shown) - len(said):
+            # Below the last item, with no input box: a dialog all the same, whose choices are not offered.
+            asked = self._question_at(shown, lost)
+            asks = self._asks(shown, len(shown) - len(said), lost)
+            return Place(shown[asked or 0 :], False, None, True, said=said, asks=asks, unknown=unknown)
         end = len(shown)
         while end > 0 and (not shown[end - 1].strip() or self.interaction.is_chrome(shown[end - 1])):
             end -= 1
         start = end
         while start > 0 and shown[start - 1].strip():
             start -= 1
+            if self._is_item(shown[start]):  # the conversation's own words, and no dialog's
+                start = end
+                break
         asks = (self._words(said), "")
         return Place(shown[start:], False, None, True, said=said, asks=asks)
 
@@ -1277,10 +1305,45 @@ class Runtime:
 
     def _whole(self, lines: list[str], item: list[str]) -> Place:
         """A dialog from the line it opens with: every list in it is its own or quoted above its own."""
-        menu = self._own_menu(left_of_preview(lines))
+        shown = left_of_preview(lines)
+        menu = self._own_menu(shown)
+        asks = (self._words(lines), "") if menu is None else self._asks(shown, 0, menu)
+        unknown: tuple[str, list[str]] | None = None
+        if menu is not None:
+            unknown = self._unknown_under(shown, menu)
+            if unknown is not None:
+                menu = None  # quoted: the dialog goes on under it
         cut = menu is not None and not _from_one(menu)
-        asks = (self._words(lines), "") if menu is None else self._asks(left_of_preview(lines), 0, menu)
-        return Place(lines, True, None if cut else menu, cut, item, lines, asks)
+        own = [] if menu is None or cut else self._own_words(shown, menu)
+        return Place(lines, True, None if cut else menu, cut, item, lines, asks, own, unknown)
+
+    def _unknown_under(self, lines: list[str], menu: Menu) -> tuple[str, list[str]] | None:
+        """`Place.unknown`: None when nothing is under a list but what its dialog draws there."""
+        under = self.interaction.without_own(lines[menu.end + 1 :])
+        if self._nothing_after(under, -1):
+            return None
+        at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1))
+        return under[at].strip(), self._own_words(lines, menu)
+
+    def _own_words(self, lines: list[str], menu: Menu) -> list[str]:
+        """From the question right above a list to the end; a list quoted right above that question is no part of it."""
+        at = self._question_at(lines, menu)
+        if at is None:
+            return lines[menu.first :]
+        for n in range(menu.first - 1, at - 1, -1):
+            text = lines[n].strip().lstrip("".join((self.config.menu.cursor, *self.config.menu.other_cursors)))
+            if _NUMBERED.match(text.strip()):
+                return lines[n + 1 :]
+        return lines[at:]
+
+    def _log_unknown(self, rule: str, pattern: ScreenPattern, unknown: tuple[str, list[str]]) -> None:
+        """Once per rule: a line not known under a list that this rule would take for its dialog's own. A new version of
+        the agent may draw it, and the choices are not offered until `under_choices` names it."""
+        line, own = unknown
+        if rule in self._unknown_logged or not pattern.search("\n".join(own)):
+            return
+        self._unknown_logged.add(rule)
+        logger.warning("runtime %s: rule %s: no choices, for a line under them: %s", self.name, rule, _shape(line))
 
     @staticmethod
     def _question_at(lines: list[str], menu: Menu) -> int | None:
@@ -1308,11 +1371,15 @@ class Runtime:
         """The lowest list with a cursor on it."""
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
             for at in range(len(lines) - 1, -1, -1):
-                if lines[at].lstrip().startswith(cursor):
+                if lines[at].lstrip().startswith(cursor) and not self._is_item(lines[at]):
                     menu = self._menu_at(lines, at, cursor)
                     if menu is not None and len(menu.options) >= 2:
                         return menu
         return None
+
+    def _is_item(self, line: str) -> bool:
+        """An item of the conversation starts here: an echoed message, never a cursor on a choice."""
+        return self.layout is not None and self.layout.is_item(line) and not self._is_choice(line)
 
     def _titled(self, rule: RuleConfig, dialog: list[str] | None, place: Place | None) -> Place | None:
         """The dialog `rule` looks in: one drawn with no frame opens with its title, there once, before any talk."""

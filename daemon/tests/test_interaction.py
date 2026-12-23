@@ -71,10 +71,10 @@ def test_the_free_text_row_with_text_in_it_still_needs_the_owner() -> None:
     assert found.menu.options[found.menu.cursor].label == "先写一段说明"
 
 
-def test_what_the_generic_rules_miss_is_told_by_the_interaction_area() -> None:
+def test_a_tall_question_over_the_status_bar_is_read_whole() -> None:
     """The status bar under the footer: the footer is no last line, and option 1 is far from the bottom."""
     found = CLAUDE.classify(at_choice(screens.ASK_TABS_TALL_STATUS, 1))
-    assert (found.state, found.rule, found.kind) == (AgentState.NEEDS_ANSWER, INTERACTION_RULE, DIALOG)
+    assert (found.state, found.rule, found.kind) == (AgentState.NEEDS_ANSWER, "question", None)
     assert [o.key for o in found.options] == ["1", "2", "3", "4", "5"] and found.menu and found.menu.cursor == 0
 
 
@@ -91,7 +91,7 @@ def test_a_dialog_whose_choices_cannot_be_read_still_needs_the_owner() -> None:
 
 def test_choices_come_only_from_the_live_block() -> None:
     found = CLAUDE.classify(screens.OLD_LIST_ABOVE_UNKNOWN_DIALOG)
-    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_ANSWER, INTERACTION_RULE, [])
+    assert (found.state, found.rule, found.options, found.cut) == (AgentState.NEEDS_ANSWER, "dialog-menu", [], True)
 
 
 def test_a_scroll_hint_between_the_list_and_its_footer_leaves_the_list_live() -> None:
@@ -142,8 +142,7 @@ def test_quoted_footers_menus_and_the_status_bar_make_no_dialog(screen: str, sta
 
 
 def test_a_quoted_menu_above_work_is_no_live_interaction_area() -> None:
-    """With no box, a menu a reply quotes, work under it. The older `dialog-menu` rule still takes this screen for a
-    dialog (its 12 lines are anywhere): the interaction area does not, and `dialog-menu` folds into it later."""
+    """With no box, a menu a reply quotes, work under it."""
     lines = screens.BUSY_QUOTING_MENU_NO_BOX.rstrip().splitlines()
     assert CLAUDE._live_menu(lines) is None and FOOTER.footer_line(lines) is None
     assert CLAUDE._interaction(screens.BUSY_QUOTING_MENU_NO_BOX, lines, True) is None

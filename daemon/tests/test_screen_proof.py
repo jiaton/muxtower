@@ -63,19 +63,21 @@ FORM_KEYS_CUT = screens.AGY_QUESTION_FORM.replace("esc Skip", "esc S")
 # (strict).
 MISREAD = [
     ("claude-code", PERMISSION_UNDER_ECHO, AgentState.NEEDS_PERMISSION, 3),
-    ("claude-code", QUOTED_QUESTIONS, AgentState.IDLE, 0),
-    ("claude-code", QUOTED_QUESTIONS_OVER_BOX, AgentState.IDLE, 0),
     ("antigravity", FORM_KEYS_CUT, AgentState.NEEDS_ANSWER, 0),
 ]
 
 
 @pytest.mark.xfail(strict=True, reason="judged by a number of lines, not by where the dialog is")
-@pytest.mark.parametrize(
-    ("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo", "quoted", "over the box", "keys cut"]
-)
+@pytest.mark.parametrize(("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo", "keys cut"])
 def test_a_screen_still_misread(runtime: str, screen: str, state: AgentState, options: int) -> None:
     found = RUNTIMES[runtime].classify(screen, width=drawn_width(screen))
     assert (found.state, len(found.options)) == (state, options)
+
+
+@pytest.mark.parametrize("screen", [QUOTED_QUESTIONS, QUOTED_QUESTIONS_OVER_BOX])
+def test_a_message_quoting_dialogs_is_none(screen: str) -> None:
+    found = CLAUDE.classify(screen, width=drawn_width(screen))
+    assert (found.state, found.rule, found.options) == (AgentState.IDLE, None, [])
 
 
 def cases(screen: str) -> list[dict[str, Any]]:

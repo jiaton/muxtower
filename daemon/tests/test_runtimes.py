@@ -40,7 +40,7 @@ def test_options_are_parsed_and_broader_approval_preferred() -> None:
     assert [o.key for o in result.options] == ["1", "2", "3"]
     assert result.deliver_after
     broad = rt.classify("Do you want to sign in?\n ❯ 1. Yes\n   2. No")
-    assert broad.rule == "tool-permission-generic" and not broad.deliver_after
+    assert broad.state == AgentState.NEEDS_ANSWER and not broad.deliver_after  # no sign of a permission's own
     assert rt.choose_option(AgentState.NEEDS_PERMISSION, result.options) == "2"
     assert rt.choose_option(AgentState.PLAN_REVIEW, rt.classify(screens.PLAN).options) == "1"
     assert rt.choose_option(AgentState.NEEDS_ANSWER, rt.classify(screens.QUESTION).options) is None

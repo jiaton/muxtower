@@ -152,11 +152,13 @@ def test_a_plan_is_the_owners_to_review(app: FastAPI, tmux: FakeTmux, name: str,
     [
         (screens.PERMISSION, [("key", "Down"), ("key", "Enter")]),
         (GENERIC, [("key", "Down"), ("key", "Enter")]),
-        ("Do you want to sign in?\n ❯ 1. Yes\n   2. No\n", [("key", "Enter")]),
+        ("Do you want to sign in?\n ❯ 1. Yes\n   2. No\n", []),
     ],
-    ids=["its own rejection choice", "an edit", "yes or no"],
+    ids=["its own rejection choice", "an edit", "yes or no, no sign of a permission's own"],
 )
-def test_a_permission_is_still_approved(app: FastAPI, tmux: FakeTmux, screen: str, sent: list[tuple[str, str]]) -> None:
+def test_a_permission_is_still_approved_by_its_own_sign(
+    app: FastAPI, tmux: FakeTmux, screen: str, sent: list[tuple[str, str]]
+) -> None:
     assert Auto(app, tmux).look(screen)[1].sent == sent
 
 
@@ -164,12 +166,12 @@ def test_a_permission_is_still_approved(app: FastAPI, tmux: FakeTmux, screen: st
 def test_a_plan_whose_question_is_far_from_the_bottom_is_not_approved(
     app: FastAPI, tmux: FakeTmux, quoted: str
 ) -> None:
-    """Choices that wrap more push it past what the plan's rule reads: then it is a dialog, still the owner's."""
+    """However much its choices wrap."""
     long = screens.PLAN_READY_NARROW.replace(ASKED, quoted + ASKED).replace(
         "edits\n", "edits\n        one by one, each with\n        its own made-up reason\n        to read first\n"
     )
     state, pane = Auto(app, tmux).look(long)
-    assert (state, pane.sent) == (AgentState.NEEDS_ANSWER, [])
+    assert (state, pane.sent) == (AgentState.PLAN_REVIEW, [])
 
 
 @pytest.mark.parametrize("hook", [False, True], ids=["no hook", "its hook"])
@@ -185,11 +187,10 @@ def test_approve_on_a_plan_picks_its_first_yes(app: FastAPI, tmux: FakeTmux, scr
     assert auto.pane.sent == [("key", "Enter")]
 
 
-def test_a_permission_whose_command_asks_as_a_plan_does_waits_for_the_owner(app: FastAPI, tmux: FakeTmux) -> None:
-    """The price of never approving a plan: only where its own rejection choice does not tell the permission."""
+def test_a_permission_whose_command_asks_as_a_plan_does_is_a_permission(app: FastAPI, tmux: FakeTmux) -> None:
     asks = 'echo "Would you like to proceed?"'
     generic = GENERIC.replace("Edit file\n", f"Bash command\n\n   {asks}\n")
     auto = Auto(app, tmux)
-    state, pane = auto.look(generic)
-    assert (state, pane.sent) == (AgentState.PLAN_REVIEW, [])
+    assert auto.look(generic)[1].sent == [("key", "Down"), ("key", "Enter")]
+    auto.pane.sent.clear()
     assert auto.look(screens.PERMISSION.replace("rm -rf build/", asks))[1].sent == [("key", "Down"), ("key", "Enter")]

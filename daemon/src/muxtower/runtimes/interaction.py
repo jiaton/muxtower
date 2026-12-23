@@ -40,6 +40,10 @@ class InteractionConfig(BaseModel):
     # Lines that may sit under a footer and leave it live, searched in the trimmed line: the status bar, a scroll
     # hint, a count of background tasks. Never a footer themselves.
     chrome: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
+    # Lines a dialog of its own draws under its choices, searched in the trimmed line (a preview, a setting beside the
+    # list), each with the rest of its paragraph. A list with anything else under it but blank lines, `chrome` and a
+    # footer is one the dialog only quotes.
+    under_choices: Annotated[list[str], MERGE_SET] = Field(default_factory=list)
 
     @model_validator(mode="before")
     @classmethod
@@ -77,6 +81,7 @@ class Interaction:
         self.hints = _compiled(runtime, "hints", config.hints)
         self.not_footer = _compiled(runtime, "not_footer", config.not_footer)
         self.chrome = _compiled(runtime, "chrome", config.chrome)
+        self.under_choices = _compiled(runtime, "under_choices", config.under_choices)
 
     @property
     def declared(self) -> bool:
@@ -85,6 +90,17 @@ class Interaction:
     def is_chrome(self, line: str) -> bool:
         text = line.strip()
         return bool(text) and len(text) <= MAX_FOOTER_CHARS and _any(self.chrome, text)
+
+    def without_own(self, lines: list[str]) -> list[str]:
+        """`lines`, from under a list, without what a dialog of its own draws there: each `under_choices` line and the
+        rest of its paragraph (it wraps in a narrow pane)."""
+        kept: list[str] = []
+        own = False
+        for line in lines:
+            own = bool(line.strip()) and (own or _any(self.under_choices, line.strip()))
+            if not own:
+                kept.append(line)
+        return kept
 
     def is_footer(self, line: str) -> bool:
         """Key hints only, joined by "·": each part a whole hint, none `not_footer`, the line no chrome."""
