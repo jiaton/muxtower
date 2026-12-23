@@ -147,6 +147,12 @@ class Interaction:
             return []
         return new if any(_any(self.footer_signs, part, whole=True) for part in parts) else []
 
+    def ends_in_footer(self, lines: list[str], widest: int) -> bool:
+        """The last line, or the last two, are a footer, with hints not known yet or without."""
+        last = len(lines) - 1
+        starts = [at for at in (last, last - 1) if at >= 0 and lines[at].strip()]
+        return any(self.footer_ends(lines, at) == last or bool(self.new_hints(lines[at:], widest)) for at in starts)
+
     def footer_ends(self, lines: list[str], at: int) -> int | None:
         """The last line of a footer starting at `at`: that line alone, or it and the next joined (a footer the
         screen wrapped), the two as a whole passing the predicate; None when no footer starts there."""

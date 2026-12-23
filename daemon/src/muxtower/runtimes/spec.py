@@ -841,7 +841,10 @@ NEW_HINTS_LOGGED = 50  # a runtime: no log grows with what screens say
 
 
 def _shape(line: str) -> str:
-    """A line of the screen as a log may say it: its plain words; what could be a name, a path or a secret is "…"."""
+    """A line of the screen as a log may say it: its plain words; what could be a name, a path or a secret is "…", and
+    so is all that a rule across the pane says: a session's name."""
+    if rule := re.match(r"([─▔╌])\1{7,}[ \t]*", line):
+        return rule.group(1) * 3 + (" …" if line[rule.end() :] else "")
     words = [w if re.fullmatch(r"[^\w\s]+|[A-Za-z][a-z']{0,14}[,.:;?!]?", w) else "…" for w in line.split()]
     return " ".join(words)[:80]
 
@@ -1054,7 +1057,16 @@ class Runtime:
             return self._unframed_dialog(lines)
         return lines[top + (0 if with_frame else 1) : box] if top is not None else None
 
+    def _without_name(self, lines: list[str]) -> list[str]:
+        """`lines` without the rule a named session's dialog closes with (`[layout] named_end`), as one of a session
+        with no name shows."""
+        if self.layout is None or len(lines) < 2 or not self.layout.is_named_end(lines[-1]):
+            return lines
+        rest = lines[:-1]
+        return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
+
     def _unframed_dialog(self, lines: list[str]) -> list[str] | None:
+        lines = self._without_name(lines)
         if self.submit_box is None:
             return lines
         draft = self._submit_match(lines)

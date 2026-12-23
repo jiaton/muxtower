@@ -109,6 +109,8 @@ item = '[●⏺❯>!]|[·✢✳✶✻✽*][ \t]'
 aside = '[·✢✳✶✻✽*]\s+\S+\s+for\s+\d'
 # A dialog's or a panel's top rule.
 dialog = '[─▔]{8,}[ \t]*$'
+# In a session with a name, the last rule of a dialog says it: "──────── Made-up worker ─" (seen in 2.1.357).
+named_end = '─{8,}[ \t]+\S[^\n]*[ \t]─+[ \t]*$'
 
 [concierge]
 confine_args = [
