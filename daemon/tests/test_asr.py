@@ -89,7 +89,21 @@ GROQ_LIMIT = (
 
 
 @pytest.mark.parametrize(
-    ("header", "wait"), [("12", 12), ("11.2", 12), ("0", 1), (None, None), ("soon", None), ("nan", None)]
+    ("header", "wait"),
+    [
+        ("12", 12),
+        ("11.2", 12),
+        ("0", 1),
+        (None, None),
+        ("soon", None),
+        ("nan", None),
+        ("86400", 86400),
+        ("86401", None),
+        ("1e300", None),
+        ("inf", None),
+        ("-5", 1),
+        ("Wed, 23 Dec 2026 10:01:30 +9999999999999999", None),
+    ],
 )
 def test_a_providers_rate_limit_is_said_with_its_wait_and_none_of_its_words(
     monkeypatch: pytest.MonkeyPatch, app: FastAPI, caplog: pytest.LogCaptureFixture, header: str | None,
@@ -115,6 +129,28 @@ def test_a_wait_may_be_an_http_date() -> None:
     assert retry_after("Wed, 23 Dec 2026 10:01:30 GMT", now) == 90
     assert retry_after("Wed, 23 Dec 2026 09:00:00 GMT", now) == 1  # over already
     assert retry_after("Wed, 99 Dec 2026 10:01:30 GMT", now) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("Project `proj_AbCd1234EfGh5678IjKl9012` has no access", "Project `…` has no access"),
+        ("unknown user-AbCd1234EfGh5678.", "unknown …."),
+        ("see req_0123456789abcdef01234567", "see …"),
+        ("in org_01madeupmadeupmadeupmade", "in …"),
+        ("no digits: proj_AbCdEfGhIjKlMnOp", "no digits: …"),
+        ("a user-defined, org-level or project-level limit", None),
+        ("a user-defined-vocabulary, or proj_name", None),
+    ],
+)
+def test_ids_are_taken_out_of_a_providers_reason_and_words_are_not(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, said: str, shown: str | None
+) -> None:
+    monkeypatch.setattr(httpx, "post", lambda *_, **__: httpx.Response(403, json={"error": {"message": said}}))
+    with caplog.at_level(logging.WARNING), pytest.raises(Unavailable) as caught:
+        OpenAICompatibleTranscriber("openai", "sk-real").transcribe(WAV, "audio/wav", None, None)
+    assert str(caught.value) == f"openai answered HTTP 403: {shown or said}"
+    assert (shown or said) in caplog.text
 
 
 def test_a_used_up_quota_is_no_rate_limit(monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:

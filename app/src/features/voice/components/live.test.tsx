@@ -272,3 +272,13 @@ it('speech kept: how much and whose, Retry once the wait is over, Drop', () => {
   expect(screen.queryByRole('alert')).toBeNull()
   vi.useRealTimers()
 })
+
+it('a long wait: in hours, and with its day for a screen reader', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 11, 23, 22, 0))
+  useLive.setState({ phase: 'listening', failure: { ...LIMITED, retryAt: Date.now() + (11 * 60 + 5) * 60_000 } })
+  render(<LiveBar />)
+  expect(screen.getByRole('alert')).toHaveTextContent('try again in 11 h 5 min.')
+  expect(screen.getByText(/try again: tomorrow 09:05\./)).toBeInTheDocument()
+  vi.useRealTimers()
+})

@@ -22,3 +22,10 @@ it('what may pass is worth keeping: a rate limit, a daemon or provider out of re
   expect(passing(new TypeError('Failed to fetch'))).toBe(true)
   expect(passing(new Error('that daemon is gone'))).toBe(false)
 })
+
+it('a wait no rate limit has is none said', () => {
+  const wait = (s: number) => failureOf(new ApiError(429, `Groq is rate limited; try again in ${s} s`, true, undefined, s), 0)
+  expect(wait(86_400).retryAt).toBe(86_400_000)
+  expect(wait(86_401)).toEqual({ message: 'Groq is rate limited', retryAt: null })
+  expect(wait(1e13)).toEqual({ message: 'Groq is rate limited', retryAt: null })
+})

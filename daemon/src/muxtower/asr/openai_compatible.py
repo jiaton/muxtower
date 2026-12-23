@@ -63,9 +63,12 @@ class OpenAICompatibleTranscriber:
         return text.strip() if isinstance(text, str) else ""
 
 
+MAX_WAIT = 24 * 3600  # seconds: a longer wait is no rate limit's, and taken as none said
+
+
 def retry_after(value: str | None, now: datetime) -> int | None:
     """A `Retry-After` header in whole seconds, at least one: seconds (a fraction too) or an HTTP date. None when
-    there is none, or it says nothing usable."""
+    there is none, or it says nothing usable (over MAX_WAIT too)."""
     if not value:
         return None
     try:
@@ -73,15 +76,15 @@ def retry_after(value: str | None, now: datetime) -> int | None:
     except ValueError:
         try:
             at = parsedate_to_datetime(value)
-        except ValueError:
+        except (ValueError, OverflowError):  # a zone past what a date holds
             return None
         seconds = (at if at.tzinfo else at.replace(tzinfo=UTC)).timestamp() - now.timestamp()
-    return max(1, math.ceil(seconds)) if math.isfinite(seconds) else None
+    return max(1, math.ceil(seconds)) if seconds <= MAX_WAIT else None  # NaN is not either
 
 
-# What looks like an API key in a provider's message (Groq gsk_…, OpenAI sk-…), as some echo it back, or names the
-# owner's account there (org_…, org-…: Groq's rate limit message does).
-KEYLIKE = re.compile(r"\b(?:gsk|sk|org)[-_][\w-]{4,}|\b[\w-]{32,}\b")
+# What looks like an API key in a provider's message (Groq gsk_…, OpenAI sk-…), as some echo it back, or like an id of
+# the owner's there (org_…, proj_…, user-…, req_…): one with a digit or a long tail, not a word ("user-defined").
+KEYLIKE = re.compile(r"\b(?:gsk|sk)[-_][\w-]{4,}|\b(?:org|proj|user|req)[-_](?=\w*\d|\w{16})[\w-]{4,}|\b[\w-]{32,}\b")
 
 
 def _error(response: httpx.Response) -> object:

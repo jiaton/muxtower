@@ -22,6 +22,9 @@ export function passing(error: unknown): boolean {
   return error instanceof TypeError // fetch: no answer at all
 }
 
+/** A longer wait (s) than any rate limit's is taken as none said, as the daemon does: a date cannot hold any number. */
+const MAX_WAIT_S = 24 * 3600
+
 export function failureOf(error: unknown, now = Date.now()): Pick<Failure, 'message' | 'retryAt'> {
   const told = error instanceof Error ? error : new Error(String(error))
   // The daemon's own words name the provider ("Groq is rate limited; try again in 12 s"): the wait is counted
@@ -29,7 +32,7 @@ export function failureOf(error: unknown, now = Date.now()): Pick<Failure, 'mess
   if (told instanceof ApiError && told.status === 429 && !told.message.startsWith('request failed'))
     return {
       message: told.message.replace(/; try again in \d+ s$/, ''),
-      retryAt: told.retryAfter === undefined ? null : now + told.retryAfter * 1000,
+      retryAt: told.retryAfter !== undefined && told.retryAfter <= MAX_WAIT_S ? now + told.retryAfter * 1000 : null,
     }
   return { message: failed(told).replace(/\.$/, ''), retryAt: null }
 }

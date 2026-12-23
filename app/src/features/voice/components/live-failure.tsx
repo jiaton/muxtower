@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { keepFocus } from '@/components/ui/gesture'
-import { clock, waitWords } from '@/lib/time'
+import { clockAt, waitWords } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { sameTarget } from '../live/clip'
 import { dismissFailure, retryFailed } from '../live/engine'
@@ -42,7 +42,7 @@ export function LiveFailure({ failure, daemonId, sessionId }: { failure: Failure
         {/* Counted down for the eye only: a screen reader is told the time once, not every second. */}
         <span className="sr-only">
           {message}
-          {retryAt === null ? '.' : `; try again at ${clock(new Date(retryAt))}.`}
+          {retryAt === null ? '.' : `; try again: ${clockAt(retryAt, now)}.`}
           {speech}
         </span>
         <span aria-hidden className="min-w-0 flex-1 basis-48">
