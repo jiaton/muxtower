@@ -50,7 +50,7 @@ it('creates, updates, rotates, tests and deletes through the daemon', async () =
   await waitFor(() => expect(r.current.list.data).toBeDefined())
   let secret = ''
   await act(async () => {
-    secret = (await r.current.create.mutateAsync({ name: 'x', enabled: true, action: { kind: 'notify' } })).secret
+    secret = (await r.current.create.mutateAsync({ name: 'x', enabled: true, rate_per_hour: 60, action: { kind: 'notify' } })).secret
   })
   expect(secret).toBe('made-up-secret-1')
   await act(() => r.current.update.mutateAsync({ id: 'deals', patch: { enabled: false, clear_dedupe: false, clear_rate: false } }))

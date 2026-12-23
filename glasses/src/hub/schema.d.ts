@@ -6951,9 +6951,10 @@ export interface components {
             origin?: components["schemas"]["Origin"];
             /**
              * Rate Per Hour
-             * @description more in an hour: rate_limited
+             * @description more in an hour: rate_limited; null: no limit
+             * @default 60
              */
-            rate_per_hour?: number | null;
+            rate_per_hour: number | null;
             source?: components["schemas"]["Source"];
             /**
              * Updated At
@@ -7047,9 +7048,10 @@ export interface components {
             name: string;
             /**
              * Rate Per Hour
-             * @description more in an hour: rate_limited
+             * @description more in an hour: rate_limited; null: no limit
+             * @default 60
              */
-            rate_per_hour?: number | null;
+            rate_per_hour: number | null;
             source?: components["schemas"]["Source"];
         };
         /** TtsStatus */

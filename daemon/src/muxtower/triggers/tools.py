@@ -23,6 +23,7 @@ from muxtower.triggers.framing import preview
 from muxtower.triggers.models import (
     MAX_INSTRUCTION,
     NAME,
+    RATE_PER_HOUR,
     Dedupe,
     DeliverAction,
     Origin,
@@ -36,7 +37,6 @@ from muxtower.triggers.store import TriggerStore
 logger = logging.getLogger("muxtower.triggers")
 
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
-RATE_PER_HOUR = 60  # an agent's trigger: more events in an hour are logged as rate_limited (the owner may change it)
 MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 TEAMMATES = "to hand work to a teammate, use send_task"
 

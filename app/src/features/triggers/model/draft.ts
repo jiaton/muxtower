@@ -3,6 +3,8 @@ import { NAME_PATTERN } from './summary'
 
 export const MAX_FILTERS = 8
 export const MAX_INSTRUCTION = 4000
+/** A new trigger's limit, the daemon's own default (`triggers/models.py` RATE_PER_HOUR); emptied: no limit. */
+export const RATE_PER_HOUR = 60
 
 /** What the editor holds while a trigger is written: every field as typed. */
 export interface Draft {
@@ -44,7 +46,7 @@ export const EMPTY_DRAFT: Draft = {
   dedupeBy: 'field',
   dedupeField: '',
   dedupeDays: '7',
-  rate: '',
+  rate: String(RATE_PER_HOUR),
 }
 
 export function draftOf(t: Trigger): Draft {

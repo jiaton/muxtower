@@ -43,6 +43,15 @@ describe('the draft', () => {
     expect(patchOf({ ...d, dedupe: false, rate: '' })).not.toHaveProperty('dedupe')
   })
 
+  it('limits a new one to 60 an hour unless that is emptied, and leaves a kept one without a limit as it is', () => {
+    const d = { ...EMPTY_DRAFT, name: 'deals', to: 'buyer@acme/deals' }
+    expect(specOf(d).rate_per_hour).toBe(60)
+    expect(specOf({ ...d, rate: '' }).rate_per_hour).toBeNull()
+    const kept = draftOf({ ...TRIGGER, rate_per_hour: null })
+    expect(kept.rate).toBe('')
+    expect(patchOf(kept)).toMatchObject({ clear_rate: true })
+  })
+
   it("carries the instruction: the owner's fix of an agent's, or '' to clear it; none for a notification", () => {
     const d = { ...EMPTY_DRAFT, name: 'acme-web-releases', to: 'lead@acme/web', instruction: '  Read the notes.  ' }
     expect(specOf(d).instruction).toBe('Read the notes.')

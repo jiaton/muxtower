@@ -72,6 +72,7 @@ it('creates one and shows its secret once, with how to fire it', async () => {
   show()
   expect(await screen.findByText('No triggers yet.')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'New trigger' }))
+  expect(within(dialog()).getByRole('textbox', { name: /^Rate per hour/ })).toHaveValue('60')
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }))
   expect(within(dialog()).getByText('Give it a name.')).toBeInTheDocument() // nothing sent while it is wrong
   fireEvent.change(within(dialog()).getByRole('textbox', { name: /^Name/ }), { target: { value: 'deals' } })
@@ -79,7 +80,12 @@ it('creates one and shows its secret once, with how to fire it', async () => {
   expect(await within(dialog()).findByText('→ careful in acme/deals')).toBeInTheDocument()
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(sent.map(([w]) => w)).toEqual(['POST /v1/triggers']))
-  expect(sent[0]![1]).toMatchObject({ name: 'deals', enabled: true, action: { kind: 'deliver', to: 'careful@acme/deals' } })
+  expect(sent[0]![1]).toMatchObject({
+    name: 'deals',
+    enabled: true,
+    action: { kind: 'deliver', to: 'careful@acme/deals' },
+    rate_per_hour: 60,
+  })
   expect(await within(dialog()).findByLabelText('Trigger secret')).toHaveTextContent('made-up-secret-1')
   expect(within(dialog()).getByRole('button', { name: 'Copy the secret' })).toBeInTheDocument()
   expect(within(dialog()).getByText(/curl -X POST 'http:\/\/<hub-LAN-address>:8731\/v1\/triggers\/deals\/fire'/)).toBeInTheDocument()

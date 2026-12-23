@@ -9181,7 +9181,8 @@
                 "type": "null"
               }
             ],
-            "description": "more in an hour: rate_limited",
+            "default": 60,
+            "description": "more in an hour: rate_limited; null: no limit",
             "title": "Rate Per Hour"
           },
           "source": {
@@ -9464,7 +9465,8 @@
                 "type": "null"
               }
             ],
-            "description": "more in an hour: rate_limited",
+            "default": 60,
+            "description": "more in an hour: rate_limited; null: no limit",
             "title": "Rate Per Hour"
           },
           "source": {

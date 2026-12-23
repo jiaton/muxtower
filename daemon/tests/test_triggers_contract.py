@@ -1,5 +1,7 @@
 """Triggers v1 contract: kept, edited and fired by secret (the pipeline itself is T1's)."""
 
+from typing import Any
+
 from fastapi.testclient import TestClient
 
 SPEC = {"name": "deal-watch", "action": {"kind": "deliver", "to": "buyer@deals"}, "rate_per_hour": 3}
@@ -38,6 +40,24 @@ def test_a_trigger_is_kept_its_secret_shown_once_and_only_it_fires_it(client: Te
     assert client.post("/v1/triggers/fire-by-name", json={"name": "deal-watch"}).status_code == 401  # a device's
     assert client.delete(f"/v1/triggers/{trigger['id']}", headers=auth).status_code == 204
     assert client.get("/v1/triggers", headers=auth).json() == []
+
+
+def test_a_new_trigger_is_limited_to_60_an_hour_unless_the_owner_says_otherwise(
+    client: TestClient, auth: dict[str, str]
+) -> None:
+    def made(name: str, **spec: object) -> dict[str, Any]:
+        body = {"name": name, "action": {"kind": "notify"}, **spec}
+        trigger: dict[str, Any] = client.post("/v1/triggers", headers=auth, json=body).json()["trigger"]
+        return trigger
+
+    assert made("left-out")["rate_per_hour"] == 60
+    assert made("own", rate_per_hour=5)["rate_per_hour"] == 5
+    free = made("no-limit", rate_per_hour=None)
+    assert free["rate_per_hour"] is None
+    # Any later change leaves "no limit" as it is, and taking the limit away holds.
+    url = f"/v1/triggers/{free['id']}"
+    assert client.patch(url, headers=auth, json={"enabled": False}).json()["rate_per_hour"] is None
+    assert client.get(url, headers=auth).json()["rate_per_hour"] is None
 
 
 def test_no_migration_comment_holds_a_semicolon() -> None:

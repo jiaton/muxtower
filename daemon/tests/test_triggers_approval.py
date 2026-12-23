@@ -87,6 +87,7 @@ def test_a_trigger_from_before_is_the_owners_and_approved(tmp_path: Path) -> Non
     store = TriggerStore(db)
     old = store.get("trg_000000000001")
     assert old.origin.kind == "owner" and old.origin.session_id is None and old.instruction is None
+    assert old.rate_per_hour is None  # made without a limit: the default for new ones is not put on it
     assert old.approval.state == "approved" and old.approval.at == datetime(2026, 11, 1, tzinfo=UTC)
     # The owner's change keeps it approved, and from then on its approval binds to what it is.
     store.update(old.id, TriggerPatch(instruction="Summarize it"), owner=True)

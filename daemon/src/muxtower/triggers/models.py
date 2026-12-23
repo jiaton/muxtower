@@ -17,6 +17,7 @@ SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
 MAX_BODY = 64 * 1024  # what a firing may carry
 MAX_CONDITIONS = 8
 MAX_INSTRUCTION = 4000
+RATE_PER_HOUR = 60  # a new trigger's limit, the owner's and an agent's, unless the owner sets another or none
 # How long a node waits for its hub to fire one (a start action may wait on another machine); the CLI waits longer.
 ANSWER_SECONDS = 60.0
 
@@ -108,7 +109,10 @@ class TriggerSpec(BaseModel):
     source: Source = Field(default_factory=Source)
     filter: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     dedupe: Dedupe | None = None
-    rate_per_hour: int | None = Field(default=None, ge=1, le=10_000, description="more in an hour: rate_limited")
+    # The default is for a new one that leaves it out: a kept spec always names it, null (no limit) too.
+    rate_per_hour: int | None = Field(
+        default=RATE_PER_HOUR, ge=1, le=10_000, description="more in an hour: rate_limited; null: no limit"
+    )
     action: Action
 
 
