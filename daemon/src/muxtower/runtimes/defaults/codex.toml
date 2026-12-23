@@ -118,49 +118,58 @@ deny = [{ key = "C-c" }]
 hold_input = true
 
 [[rules]]
-name = "command-approval"
-state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?'
-
-[[rules]]
-name = "edit-approval"
-state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?'
-
-[[rules]]
-# Extra permissions for a turn or the session (a sandbox widening the agent asks for).
-name = "permissions-approval"
-state = "needs_permission"
-pattern = 'Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?'
-
-[[rules]]
-# A tool of an MCP server or an app, run only after the owner allows it.
-name = "tool-approval"
-state = "needs_permission"
-pattern = 'Approve\s+app\s+tool\s+call\?'
-
-[[rules]]
-name = "network-approval"
-state = "needs_permission"
-pattern = 'Do\s+you\s+want\s+to\s+approve\s+network\s+access'
-
-[[rules]]
+# These three come before the permissions, which auto-approve answers: a plan or a question may quote one.
 name = "question"
 state = "needs_answer"
 # Its footer, in either case, with or without "to" (0.177 words other footers "enter continue").
 pattern = 'Question\s+\d+/\d+.*\n(?s:.*)(?i:enter\s+(?:to\s+)?submit\s+answer)'
 
 [[rules]]
-# Codex offers a cheaper model near the limit and waits for the answer.
+# Codex offers a cheaper model near the limit and waits for the answer. Not when these words are older talk above a
+# permission, told by its first choice; so with a plan.
 name = "rate-limit-model"
 state = "needs_answer"
-pattern = 'Approaching\s+rate\s+limits'
+pattern = '(?m)Approaching\s+rate\s+limits(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Yes,\s+(?:proceed|just\s+this\s+once|grant\s+these)|(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]))'
 
 [[rules]]
 # The end of a plan made in Plan mode: implement it, or go on planning.
 name = "plan-review"
 state = "plan_review"
-pattern = 'Implement\s+this\s+plan\?'
+pattern = '(?m)Implement\s+this\s+plan\?(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Yes,\s+(?:proceed|just\s+this\s+once|grant\s+these)|(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]))'
+
+[[rules]]
+# A permission, here and below: its title, and its own first choice (0.177.3's) in the last list on the screen.
+name = "command-approval"
+state = "needs_permission"
+pattern = '(?m)Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+
+[[rules]]
+name = "edit-approval"
+state = "needs_permission"
+pattern = '(?m)Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+proceed\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+
+[[rules]]
+# Extra permissions for a turn or the session (a sandbox widening the agent asks for).
+name = "permissions-approval"
+state = "needs_permission"
+pattern = '(?m)Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+grant\s+these\s+permissions\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+
+[[rules]]
+# A tool of an MCP server or an app, run only after the owner allows it.
+name = "tool-approval"
+state = "needs_permission"
+pattern = '(?m)Approve\s+app\s+tool\s+call\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+
+[[rules]]
+name = "network-approval"
+state = "needs_permission"
+pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+
+[[rules]]
+# One of these titles over a first choice not known: never approved for the owner, never idle.
+name = "approval-unknown"
+state = "needs_answer"
+pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access'
 
 [[rules]]
 # "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet
