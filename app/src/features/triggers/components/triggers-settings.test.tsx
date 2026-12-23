@@ -90,7 +90,7 @@ it('creates one and shows its secret once, with how to fire it', async () => {
   expect(within(dialog()).getByRole('button', { name: 'Copy the secret' })).toBeInTheDocument()
   expect(within(dialog()).getByText(/curl -X POST 'http:\/\/<hub-LAN-address>:8731\/v1\/triggers\/deals\/fire'/)).toBeInTheDocument()
   expect(within(dialog()).getByText(/muxtower trigger deals --data -/)).toBeInTheDocument()
-  expect(within(dialog()).getByText(/The public hostname won't work for triggers yet\./)).toBeInTheDocument()
+  expect(within(dialog()).getByText(/The hub's public address works too, unless a sign-in in front of it/)).toBeInTheDocument()
   fireEvent.click(within(dialog()).getByRole('button', { name: 'Done' }))
   await waitFor(() => expect(screen.queryByText('made-up-secret-1')).toBeNull()) // and never again
 })

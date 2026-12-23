@@ -58,7 +58,7 @@ It prints one line, such as `deal-watch: delivered → buyer (3f2a…)`, and exi
 
 An agent can make a trigger too, when you ask it to watch something outside muxtower (a mail, a price, a CI webhook, a file appearing; never to hand a teammate work, which is `send_task`) ([Teams](teams.md)). It delivers to that agent's own session, unless you aim it elsewhere when you edit it, and fires nothing until you approve it, from the notification or the session that made it, where it waits as its prompts do; until then its events are logged as `not_approved` and dropped.
 
-From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (run `muxtower expose lan` and restart first):
+From another program, with the trigger's secret (shown once, when it is made or rotated), at the hub's LAN address (run `muxtower expose lan` first; the running daemon picks it up within 5 seconds, no restart):
 
 ```sh
 curl -X POST "http://192.168.1.10:8731/v1/triggers/TRIGGER_ID/fire?key=item-42" \
@@ -66,7 +66,7 @@ curl -X POST "http://192.168.1.10:8731/v1/triggers/TRIGGER_ID/fire?key=item-42" 
   -d '{"deal": {"title": "Desk lamp", "price": 19.5}}'
 ```
 
-Prefer the header: `/fire/SECRET` is there for senders that cannot set one, but the secret then shows in proxy logs. In v1, firing through the public hostname does not work; use the LAN address.
+Prefer the header: `/fire/SECRET` is there for senders that cannot set one, but the secret then shows in proxy logs. On the hub itself use `http://127.0.0.1:8731`. The hub's HTTPS address works too, unless a sign-in gate in front of it stops the request: let `POST /v1/triggers/*/fire` through there. [Firing triggers from a container](trigger-containers.md) has a complete example, cron in a container.
 
 ## Reach it from your phone over HTTPS
 

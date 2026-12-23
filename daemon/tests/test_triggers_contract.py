@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 SPEC = {"name": "deal-watch", "action": {"kind": "deliver", "to": "buyer@deals"}, "rate_per_hour": 3}
@@ -58,6 +59,17 @@ def test_a_new_trigger_is_limited_to_60_an_hour_unless_the_owner_says_otherwise(
     url = f"/v1/triggers/{free['id']}"
     assert client.patch(url, headers=auth, json={"enabled": False}).json()["rate_per_hour"] is None
     assert client.get(url, headers=auth).json()["rate_per_hour"] is None
+
+
+def test_a_trigger_fires_at_the_hubs_public_hostname(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
+    # As a tunnel or a proxy passes it on: another Host, the client's address in its headers.
+    made = client.post("/v1/triggers", headers=auth, json={"name": "nightly", "action": {"kind": "notify"}}).json()
+    public = TestClient(app, base_url="https://muxtower.example.com", client=("127.0.0.1", 50000))
+    via = {"X-Forwarded-For": "203.0.113.7", "CF-Connecting-IP": "203.0.113.7", "CF-Ray": "made-up"}
+    url = f"/v1/triggers/{made['trigger']['id']}/fire?key=k1"
+    fired = public.post(url, json={"a": 1}, headers={**via, "X-Muxtower-Trigger-Secret": made["secret"]})
+    assert fired.status_code == 200 and fired.json()["outcome"] == "notified"
+    assert public.post(url, json={"a": 1}, headers=via).status_code == 404  # its secret still guards it
 
 
 def test_no_migration_comment_holds_a_semicolon() -> None:

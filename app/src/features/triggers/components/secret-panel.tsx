@@ -35,7 +35,7 @@ export function SecretPanel({
         </CodeBlock>
         <p className={ink.meta}>
           {base === LAN_PLACEHOLDER ? 'Put in the address the hub has on its network. ' : null}
-          The public hostname won't work for triggers yet.
+          The hub's public address works too, unless a sign-in in front of it stops the request.
         </p>
       </div>
       <div className="flex flex-col gap-1">

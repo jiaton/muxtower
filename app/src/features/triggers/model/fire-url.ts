@@ -13,8 +13,8 @@ function isPrivateHost(host: string): boolean {
 
 /**
  * The hub's address on its own network: the one this browser reaches it at, when that is one; else a
- * placeholder to fill in (the daemon does not say its LAN address, and its public hostname does not take
- * triggers yet).
+ * placeholder to fill in (the daemon does not say its LAN address; its public one may have a sign-in in front,
+ * which a script does not pass).
  */
 export function lanBase(daemonUrl: string): string {
   try {
