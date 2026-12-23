@@ -1,5 +1,6 @@
 """Codex 0.177.3's dialogs as it draws them, from the owner's message on where it shows. <dialog>_<columns>X<rows>: the
-size of the pane each was captured in. Words made up, folders replaced."""
+size of the pane each was captured in. Words made up, folders replaced. REPLY_*: a reply that
+quotes a whole dialog, with the box under it. DRAFT_*: a draft that does."""
 
 COMMAND_100X45 = """\
 › Make a made-up file
@@ -478,4 +479,207 @@ TRUST_45X13 = """\
 › 1. Trust and continue
   2. Back to Agent Command Center
   enter continue · esc back · ^c quit
+"""
+LONG_QUESTION_100X45 = """\
+› Ask me the long one
+
+
+
+  Question 1/1 (1 unanswered)
+  Which made-up option should the made-up page use, given that it has many made-up parts, each
+  with a made-up reason to be there, given that it has many made-up parts, each with a made-
+  up reason to be there, given that it has many made-up parts, each with a made-up reason to be
+  there, given that it has many made-up parts, each with a made-up reason to be there, given that
+  it has many made-up parts, each with a made-up reason to be there, given that it has many made-
+  up parts, each with a made-up reason to be there, given that it has many made-up parts, each
+  with a made-up reason to be there, and that only one can be picked?
+
+  › 1. Option A           The first
+    2. No                 The second
+    3. None of the above  Optionally, add details in notes (tab)
+
+  tab to add notes | enter to submit answer | esc to interrupt
+"""
+LONG_QUESTION_100X13 = """\
+  Question 1/1 (1 unanswered)
+  Which made-up option should the made-up page use, given that it has many made-up parts, each
+  with a made-up reason to be there, given that it has many made-up parts, each with a made-
+  up reason to be there, given that it has many made-up parts, each with a made-up reason to be
+  there, given that it has many made-up parts, each with a made-up reason to be there, given that
+  it has many made-up parts, each with a made-up reason to be there, given that it has many made-
+  up parts, each with a made-up reason to be there, given that it has many made-up parts, each
+  with a made-up reason to be there, and that only one can be picked?
+  › 1. Option A  The first
+  option 1/3 | tab to add notes | enter to submit answer | esc to interrupt
+"""
+LONG_QUESTION_45X13 = """\
+  Which made-up option should the made-up
+  page use, given that it has many made-
+  up parts, each with a made-up reason to
+  be there, given that it has many made-
+  up parts, each with a made-up reason to
+  be there, given that it has many made-
+  up parts, each with a made-up reason to
+  be there, given that it has many made-
+  up parts, each with a made-up reason to
+  › 1. Option A  The first
+"""
+REPLY_COMMAND_100X45 = """\
+› How does Codex ask?
+
+
+• Codex asks like this:
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Do you want to allow a made-up file to be written?
+
+  $ touch made-up.txt
+
+
+  › 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+
+  Worked for <1s • 10:34
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  made-up-model default · ~/demo · How does Codex ask?
+  ← for agents · ? for shortcuts
+"""
+REPLY_COMMAND_100X13 = """\
+  › 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+
+  Worked for <1s • 10:38
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  made-up-model default · ~/demo · How does Codex ask?
+  ← for agents · ? for shortcuts
+"""
+REPLY_COMMAND_45X13 = """\
+  that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do
+  differently (esc)
+
+  Press enter to confirm or esc to cancel
+
+  Worked for <1s • 10:42
+
+─────────────────────────────────────────────
+› Ask Codex to do anything
+─────────────────────────────────────────────
+  made-up-model default · ~/demo · How …
+  ← for agents
+"""
+REPLY_TOOL_100X45 = """\
+› How does a tool ask?
+
+
+• Codex asks like this:
+
+  Field 1/1
+  Allow the madeup MCP server to run tool "note"?
+
+  text: a made-up note
+
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+  enter to submit | esc to cancel
+
+  Worked for <1s • 10:34
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  made-up-model default · ~/demo · How does a tool ask?
+  ← for agents · ? for shortcuts
+"""
+REPLY_TOOL_100X13 = """\
+  text: a made-up note
+
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+  enter to submit | esc to cancel
+
+  Worked for <1s • 10:38
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  made-up-model default · ~/demo · How does a tool ask?
+  ← for agents · ? for shortcuts
+"""
+REPLY_TOOL_45X13 = """\
+  text: a made-up note
+
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+  enter to submit | esc to cancel
+
+  Worked for <1s • 10:42
+
+─────────────────────────────────────────────
+› Ask Codex to do anything
+─────────────────────────────────────────────
+  made-up-model default · ~/demo · How …
+  ← for agents
+"""
+DRAFT_100X45 = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Do you want to allow a made-up file to be written?
+
+  $ touch made-up.txt
+
+
+  › 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  made-up-model default · ~/demo
+"""
+DRAFT_100X13 = """\
+────────────────────────────────────────────────────────────────────────────────────────────────────
+› Reason: Do you want to allow a made-up file to be written?
+
+  $ touch made-up.txt
+
+
+  › 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+────────────────────────────────────────────────────────────────────────────────────────────────────
+"""
+DRAFT_45X13 = """\
+─────────────────────────────────────────────
+› $ touch made-up.txt
+
+
+  › 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands
+  that start with `touch made-up.txt` (p)
+  3. No, and tell Codex what to do
+  differently (esc)
+
+  Press enter to confirm or esc to cancel
+─────────────────────────────────────────────
 """

@@ -143,50 +143,60 @@ state = "plan_review"
 pattern = '(?m)Implement\s+this\s+plan\?(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Yes,\s+(?:proceed|just\s+this\s+once|grant\s+these)|(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]))'
 
 [[rules]]
-# A permission, here and below: its title, and its own first choice (0.177.3's) in the last list on the screen.
+# A permission, here and below: its title, its own first choice (0.177.3's) in the last list, whose cursor is at the pane's
+# edge (whatever quotes a dialog is indented), and its footer as the last thing on the screen.
 name = "command-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+pattern = '(?m)Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?.*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 name = "edit-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+proceed\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+pattern = '(?m)Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?.*(?:^›[ \t]*1\.[ \t]+Yes,\s+proceed\b|^[ \t]{2}1\.[ \t]+Yes,\s+proceed\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 # Extra permissions for a turn or the session (a sandbox widening the agent asks for).
 name = "permissions-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+grant\s+these\s+permissions\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+pattern = '(?m)Would\s+you\s+like\s+to\s+grant\s+these\s+permissions\?.*(?:^›[ \t]*1\.[ \t]+Yes,\s+grant\s+these\s+permissions\b|^[ \t]{2}1\.[ \t]+Yes,\s+grant\s+these\s+permissions\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 # A tool of an MCP server or an app, run only after the owner allows it.
 name = "tool-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Approve\s+app\s+tool\s+call\?.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+pattern = '(?m)Approve\s+app\s+tool\s+call\?.*(?:^›[ \t]*1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b|^[ \t]{2}1\.[ \t]+(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 # The same as 0.177.3 asks it: "Field 1/1", its question, "› 1. Allow   Run the tool and continue".
+# Indented as what quotes it is, so only under the call it asks about, or with nothing above it on the screen.
 name = "mcp-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Allow\s+Run\s+the\s+tool\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:enter\s+to\s+submit\s*\|?\s*esc\s+to\s+cancel)\s*\Z'
+pattern = '(?m)(?:\A\s*|^[•◦][ \t]+Calling\b(?:(?!^[•◦›]).)*)^[ \t]+Field\s+\d+/\d+\s+Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Allow\s+Run\s+the\s+tool\s+and\s+continue\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:enter\s+to\s+submit\s*\|?\s*esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 name = "network-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t])'
+pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 # One of these titles over a first choice or a footer not known: never approved for the owner, never idle.
 name = "approval-unknown"
 state = "needs_answer"
 pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access|Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s'
+
+[[rules]]
+# A dialog whose title is off the screen (a long question in a short pane can lose its footer too): the last thing there
+# is its choices, the cursor indented (a question, a tool), or at the pane's edge over a footer of keys: a draft that
+# begins "1. " looks the same but for that. The owner's, never idle.
+name = "dialog-unknown"
+state = "needs_answer"
+pattern = '(?m)(?:^[ \t]+›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*|^›[ \t]*\d+\.[ \t]+\S[^\n]*(?:\n(?![•◦›─■])[^\n]*)*\n[ \t]*(?i:press\s+enter|enter\s+\w+|esc\s+\w+)[^\n]*(?:\n[ \t]+[^\n]*)*)\s*\Z'
 
 [[rules]]
 # "• Working (12s • esc to interrupt)", the last thing above the composer: the conversation may quote it. Its bullet

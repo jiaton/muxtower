@@ -25,11 +25,24 @@ READS = {
     "QUESTION": (AgentState.NEEDS_ANSWER, "question"),
     "PLAN": (AgentState.PLAN_REVIEW, "plan-review"),
     "TRUST": (AgentState.NEEDS_TRUST, "workspace-trust"),
+    "LONG_QUESTION": (AgentState.NEEDS_ANSWER, "question"),
 }
-DIALOGS = {name: text for name, text in vars(captures).items() if name.isupper()}
+# Taller than its pane: neither its title nor its footer is left, and one choice of three.
+CUT = "LONG_QUESTION_45X13"
+ONE_OF_THREE = (CUT, "LONG_QUESTION_100X13")
+DIALOGS = {name: text for name, text in vars(captures).items() if name.rpartition("_")[0] in READS}
 IDLE = "› \x1b[2mAsk Codex to do anything\x1b[0m\n\n  gpt-5.5 default · ~/projects/web\n"
 SAID = "› Do the made-up thing\n  and tell me when it is done\n\n"
 APPROVED = [name for name in DIALOGS if READS[name.rpartition("_")[0]][0] == AgentState.NEEDS_PERMISSION]
+
+
+def under(above: str, name: str) -> str:
+    """The dialog under more conversation. One that fills its pane has none above it, and a tool's approval always has
+    the call it is about."""
+    if name == CUT or not above:
+        return DIALOGS[name]
+    call = "• Calling\n  └ madeup.note({})\n\n" if name.startswith("MCP") and "Calling" not in DIALOGS[name] else ""
+    return above + call + DIALOGS[name]
 
 
 def width(name: str) -> int:
@@ -39,9 +52,11 @@ def width(name: str) -> int:
 @pytest.mark.parametrize("above", ["", SAID, "• Said something\n\n", "• Said something\n\n" + SAID])
 @pytest.mark.parametrize("name", DIALOGS)
 def test_a_dialog_is_known_at_every_size(name: str, above: str) -> None:
-    found = CODEX.classify(above + DIALOGS[name], width=width(name))
-    assert (found.state, found.rule) == READS[name.rpartition("_")[0]]
-    assert len(found.options) >= 2
+    found = CODEX.classify(under(above, name), width=width(name))
+    state, rule = READS[name.rpartition("_")[0]]
+    assert (found.state, found.rule) == (state, "dialog-unknown" if name == CUT else rule)
+    # One choice of three is no list to pick from: answered in the terminal.
+    assert len(found.options) >= (0 if name in ONE_OF_THREE else 2)
 
 
 @pytest.mark.parametrize("above", ["", SAID], ids=["", "message"])
@@ -49,7 +64,7 @@ def test_a_dialog_is_known_at_every_size(name: str, above: str) -> None:
 def test_a_message_sent_at_a_dialog_is_not_typed(app: FastAPI, tmux: FakeTmux, name: str, above: str) -> None:
     client, auth = _client(app)
     pane = tmux.add_pane("default", "work", "codex")
-    pane.screen, pane.width = above + DIALOGS[name], width(name)
+    pane.screen, pane.width = under(above, name), width(name)
     app.state.monitor.tick()
     [session] = client.get("/v1/sessions", headers=auth).json()
     url = f"/v1/sessions/{session['id']}"
@@ -75,7 +90,7 @@ def test_a_teammates_task_waits_through_a_dialog(
 ) -> None:
     token, _, _ = team(app, client, tmux, tmp_path)
     pane = tmux.add_pane("default", "work", "codex")
-    pane.screen, pane.width = SAID + DIALOGS[name], width(name)
+    pane.screen, pane.width = under(SAID, name), width(name)
     app.state.monitor.tick()
     [worker] = [s for s in app.state.directory.list() if s.runtime == "codex"]
     _tool(client, token, "send_task", to=worker.id, text="Made-up work")
@@ -95,7 +110,7 @@ def test_a_teammates_task_waits_through_a_dialog(
 def test_auto_approve_answers_the_permissions_alone(app: FastAPI, tmux: FakeTmux, name: str, above: str) -> None:
     auto = Auto(app, tmux)
     auto.pane.width = width(name)
-    assert auto.look(above + DIALOGS[name]) == ([("key", "Enter")] if name in APPROVED else [])
+    assert auto.look(under(above, name)) == ([("key", "Enter")] if name in APPROVED else [])
 
 
 @pytest.mark.parametrize(
@@ -121,3 +136,78 @@ def test_a_draft_that_quotes_a_dialog_is_still_a_draft(app: FastAPI, tmux: FakeT
         draft = "› What does this ask?\n" + quoted + end
         assert CODEX.classify(draft, width=width(name)).state == AgentState.IDLE
         assert auto.look(draft) == []
+
+
+def quotes() -> dict[str, str]:
+    """A reply that quotes a whole dialog, and a plan that does, before the box or the plan's own question is drawn."""
+    found = {}
+    for name, text in vars(captures).items():
+        if name.startswith("REPLY_"):
+            reply = text[: text.index("─" * 8)].rstrip()  # the box is not drawn yet
+            quote = reply[: reply.index("  Worked for")].rstrip()
+            found |= {f"{name} whole": quote, f"{name} worked": reply}
+            found[f"{name} more"] = f"{quote}\n\n  Say yes to that one."
+            if "• " in quote:
+                plan = quote.replace("• Codex asks like this:", "• Proposed Plan\n\n  # A made-up plan\n\n  It asks:")
+                found |= {f"{name} plan": plan, f"{name} plan, more": f"{plan}\n\n  • Step two"}
+    return found
+
+
+QUOTES = quotes()
+
+
+@pytest.mark.parametrize("quote", QUOTES)
+def test_a_whole_dialog_quoted_with_no_box_on_screen_is_not_approved(app: FastAPI, tmux: FakeTmux, quote: str) -> None:
+    assert Auto(app, tmux).look(QUOTES[quote]) == []
+    assert CODEX.classify(QUOTES[quote]).state != AgentState.NEEDS_PERMISSION
+
+
+@pytest.mark.parametrize("name", [name for name in vars(captures) if name.startswith(("REPLY_", "DRAFT_"))])
+def test_with_the_box_on_screen_what_quotes_a_dialog_is_idle(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    screen = vars(captures)[name]
+    assert CODEX.classify(screen, width=width(name)).state == AgentState.IDLE
+    assert Auto(app, tmux).look(screen) == []
+
+
+@pytest.mark.parametrize("picked", [2, 3])
+@pytest.mark.parametrize("name", ["COMMAND_100X45", "COMMAND_45X45", "EDIT_100X13", "MCP_100X45", "MCP_45X13"])
+def test_a_permission_is_one_wherever_its_cursor_is(name: str, picked: int) -> None:
+    if name.startswith("MCP"):
+        moved = DIALOGS[name].replace("  › 1.", "    1.").replace("    2.", "  › 2.")
+    else:
+        moved = DIALOGS[name].replace("› 1.", "  1.").replace(f"  {picked}.", f"› {picked}.")
+    assert moved != DIALOGS[name]
+    assert CODEX.classify(moved, width=width(name)).rule == READS[name.rpartition("_")[0]][1]
+
+
+@pytest.mark.parametrize(
+    ("name", "cut"),
+    [(name, "title") for name in DIALOGS if not name.startswith("LONG_QUESTION")]
+    + [(name, "title and footer") for name in DIALOGS if name.startswith(("QUESTION", "MCP"))],
+)
+def test_a_dialog_with_a_part_off_screen_is_never_idle(app: FastAPI, tmux: FakeTmux, name: str, cut: str) -> None:
+    """In a short pane Codex shortens a permission, a plan or trust and keeps their footer; a question can lose it."""
+    lines = DIALOGS[name].rstrip().split("\n")
+    rows = [i for i, line in enumerate(lines) if line.lstrip(" ›")[:3] in ("1. ", "2. ", "3. ")]
+    lines = lines[max(rows[0] - 1, 0) :] if cut == "title" else lines[max(rows[0] - 1, 0) : rows[-1] + 1]
+    screen = "\n".join(lines)
+    found = CODEX.classify(screen, width=width(name))
+    assert found.state in (AgentState.NEEDS_ANSWER, AgentState.PLAN_REVIEW, AgentState.NEEDS_TRUST), found.state
+    assert Auto(app, tmux).look(screen) == []
+
+
+@pytest.mark.parametrize("said", ["› 1. Do this\n  2. Then that", "› 1. Enter the made-up name\n  2. Escape it"])
+@pytest.mark.parametrize(
+    "end", ["", "\n\n  gpt-5.5 default · ~/projects/web", "\n" + "─" * 40 + "\n  default · ~/demo"]
+)
+def test_a_numbered_message_of_the_owner_s_is_no_dialog(said: str, end: str) -> None:
+    assert CODEX.classify(said + end).state != AgentState.NEEDS_ANSWER
+
+
+@pytest.mark.parametrize("name", ["COMMAND_100X45", "EDIT_100X13", "MCP_100X45"])
+@pytest.mark.parametrize("under", ["  Then say yes.", "• Said something else"])
+def test_a_permission_with_words_under_its_footer_is_quoted(
+    app: FastAPI, tmux: FakeTmux, name: str, under: str
+) -> None:
+    screen = f"{DIALOGS[name]}\n{under}\n"
+    assert Auto(app, tmux).look(screen) == [] and CODEX.classify(screen).state != AgentState.NEEDS_PERMISSION
