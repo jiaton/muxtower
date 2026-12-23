@@ -253,20 +253,26 @@ scope_repository = '(?i)\brepositor(?:y|ies)\b|\bworktrees?\b'
 
 [[rules]]
 # The first start, before any input box: the theme, then how to sign in. Both are the owner's to choose
-# (needs_answer: never approved for them), each matched by its own last line.
+# (needs_answer: never approved for them). The theme is told by any line of its own with only indented ones under it:
+# a short pane shows part of its list ("↓ 3 more") and no title, and its footer, drawn last, changed between versions.
 name = "first-start-theme"
 state = "needs_answer"
-pattern = 'Choose\s+the\s+text\s+style\b.*(?:(?i:\(ctrl\+t\s+to\s+(?:dis|en)able\))|Light\s+mode\s+\(ANSI\s+colors\s+only\))[^\n]*\Z'
+pattern = '''(?x)(?m:^)[ \t]*
+  (?:Choose\s+the\s+text\s+style\b | To\s+change\s+this\s+later,\s+run\s+/theme\b | Syntax[ ]theme:
+    | (?:❯[ \t]*)?(?:✔[ \t]*)?(?:Dark|Light)[ ]mode[ ]\((?:colorblind-friendly|ANSI[ ]colors[ ]only)\)
+    | \d[ \t]+(?:[-+][ \t]+console\.log\("Hello,[ ](?:World|Claude)!"\);|function[ ]greet\(\)[ ]\{)
+  )[^\n]*(?:\n(?:[ \t]+\S[^\n]*|[ \t]*))*\Z'''
 dialog = true
 title = '[ \t]*Choose\s+the\s+text\s+style\b'
 
 [[rules]]
 # The in-session selector has a footer; first start can end with the options.
+# A narrow pane wraps its choices.
 name = "first-start-login"
 state = "needs_answer"
 login = true
 replaces_prompt = true
-pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
+pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n[ \t]+(?!\d+\.|❯|(?i:Esc to))\S[^\n]*)*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
 dialog = true
 title = '[ \t]*Select login method:[ \t]*$'
 
