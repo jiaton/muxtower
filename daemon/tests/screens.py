@@ -1441,6 +1441,24 @@ ASK_TABS_SUBMIT = """\
 
   ←/→ to switch · enter to select · esc to cancel
 """
+# One question worded like a permission ("Do you want to …?" over "1. Yes"), captured from Claude Code 2.1.357 at 45
+# and 100 columns (words made up): its footer keeps "enter to select" at both.
+ASK_LIKE_PERMISSION_NARROW = f"""\
+{"─" * 45}
+  Ask · Publish
+
+  Do you want to publish the made-up page?
+  ❯ 1. Yes
+       Publish it now
+    2. No
+       Keep it as a draft
+    3. Type something else
+
+  enter to select · esc to cancel
+"""
+ASK_LIKE_PERMISSION_WIDE = ASK_LIKE_PERMISSION_NARROW.replace("─" * 45, "─" * 100).replace(
+    "  enter to select", "  ↑/↓ to navigate · enter to select"
+)
 # Taller than the pane: the tabs scrolled away, a scroll hint above the footer.
 ASK_TABS_TALL = """\
   │ 的改动应该按照哪种方式合并进主干，然后再安排具体的验证

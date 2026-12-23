@@ -179,12 +179,6 @@ pattern = 'Do\s+you\s+want\s+to\s+proceed\?[^\n]*\n[ \t]*❯?[ \t]*1\.[ \t]*Yes\
 last_lines = 12
 
 [[rules]]
-name = "tool-permission-generic"
-state = "needs_permission"
-pattern = 'Do\s+you\s+want\s+to.*?\n\s*❯?\s*1\.\s*Yes'
-last_lines = 12
-
-[[rules]]
 # AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel". Other menus say "to navigate" too
 # (/config, /mcp, a multi-select): those are panels or dialogs (below), not a question.
 name = "question"
@@ -197,6 +191,21 @@ name = "question-multi-step"
 state = "needs_answer"
 pattern = '☐[^\n]*✔\s*Submit'
 last_lines = 40
+
+[[rules]]
+name = "plan-review"
+state = "plan_review"
+pattern = 'How\s+would\s+you\s+like\s+to\s+proceed\?'
+last_lines = 12
+
+[[rules]]
+# After the questions and the plan: their words can be a permission's ("Do you want to …?" over "1. Yes"), and this
+# state may be approved for the owner. Nor over a question's footer in any order or width ("↑/↓ to navigate · enter to
+# select · esc to cancel", "enter to submit · …" on its free-text row): a permission's says "Esc to cancel · Tab to amend".
+name = "tool-permission-generic"
+state = "needs_permission"
+pattern = 'Do\s+you\s+want\s+to.*?\n\s*❯?\s*1\.\s*Yes(?!.*\b(?i:enter\s+to\s+(?:select|submit))\b)'
+last_lines = 12
 
 [[rules]]
 name = "mcp-server-trust"
@@ -246,12 +255,6 @@ state = "needs_answer"
 login = true
 replaces_prompt = true
 pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
-last_lines = 12
-
-[[rules]]
-name = "plan-review"
-state = "plan_review"
-pattern = 'How\s+would\s+you\s+like\s+to\s+proceed\?'
 last_lines = 12
 
 [[rules]]
