@@ -231,9 +231,11 @@ it('Read aloud with summaries off on the hub: one tap to where they turn on, not
   summaries.off = false
 })
 
+const LIMITED = { message: 'Groq is rate limited', retryAt: null, kept: null, missed: false, expired: false, retrying: false }
+
 it('a rate limit while Live is on: named, its wait counted down, dismissed', () => {
   vi.useFakeTimers()
-  useLive.setState({ phase: 'listening', failure: { message: 'Groq is rate limited', retryAt: Date.now() + 12_000 } })
+  useLive.setState({ phase: 'listening', failure: { ...LIMITED, retryAt: Date.now() + 12_000 } })
   render(<LiveBar />)
   const banner = screen.getByRole('alert')
   expect(banner).toHaveTextContent('Groq is rate limited; try again in 12 s.')
@@ -242,6 +244,31 @@ it('a rate limit while Live is on: named, its wait counted down, dismissed', () 
   act(() => void vi.advanceTimersByTime(8000))
   expect(banner).not.toHaveTextContent('try again in')
   act(() => screen.getByRole('button', { name: 'Dismiss' }).click())
+  expect(screen.queryByRole('alert')).toBeNull()
+  vi.useRealTimers()
+})
+
+it('speech kept: how much and whose, Retry once the wait is over, Drop', () => {
+  vi.useFakeTimers()
+  const kept = { ms: 8200, target: { daemonId: 'd', sessionId: 's' } }
+  const show = (failure: object) => act(() => useLive.setState({ phase: 'listening', failure: { ...LIMITED, kept, ...failure } }))
+  show({ retryAt: Date.now() + 3000 })
+  const { rerender } = render(<LiveBar daemonId="d" sessionId="s" />)
+  const retry = () => screen.getByRole('button', { name: /^Retry/ })
+  expect(screen.getByRole('alert')).toHaveTextContent('try again in 3 s. 8 s of speech kept.')
+  expect(retry()).toBeDisabled()
+  act(() => void vi.advanceTimersByTime(3000))
+  expect(retry()).toBeEnabled()
+  show({ retrying: true, missed: true })
+  expect(retry()).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('8 s of speech kept; more did not fit.')
+  rerender(<LiveBar daemonId="d" sessionId="other" />)
+  expect(screen.getByRole('alert')).toHaveTextContent('kept for another session')
+  show({ kept: null, expired: true })
+  expect(screen.getByRole('alert')).toHaveTextContent('What you said was kept for 5 minutes, and is gone now.')
+  expect(screen.queryByRole('button', { name: /^Retry/ })).toBeNull()
+  show({})
+  act(() => screen.getByRole('button', { name: 'Drop' }).click())
   expect(screen.queryByRole('alert')).toBeNull()
   vi.useRealTimers()
 })

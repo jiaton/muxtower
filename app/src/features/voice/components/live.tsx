@@ -328,7 +328,7 @@ export function LiveBar({
     ) : null
   return (
     <>
-      {failure ? <LiveFailure failure={failure} /> : null}
+      {failure ? <LiveFailure failure={failure} daemonId={daemonId} sessionId={sessionId} /> : null}
       {tip ? (
         <Banner
           tone="info"

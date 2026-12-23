@@ -457,9 +457,9 @@ describe('⌘↵ while still speaking', () => {
 
 it('a failure stays until something is transcribed again, a command too', async () => {
   const { live, transcribe, say, uploads, flush } = setup()
-  transcribe.mockImplementationOnce(() => Promise.reject(new ApiError(429, 'Groq is rate limited; try again in 12 s', true, undefined, 12)))
+  transcribe.mockImplementationOnce(() => Promise.reject(new ApiError(400, 'recording too long')))
   await say(4000)
-  expect(live.failure).toMatchObject({ message: 'Groq is rate limited', retryAt: expect.any(Number) })
+  expect(live.failure).toMatchObject({ message: 'Transcription failed: recording too long', retryAt: null })
   const landed = say(500)
   await flush()
   uploads[0]!.resolve('undo')

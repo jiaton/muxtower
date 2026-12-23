@@ -30,6 +30,8 @@ export function feedbackOf(heard: Heard, details: boolean): string | null {
     case 'ignored':
       if (heard.why === 'too short') return "didn't catch that (too short)"
       if (heard.why === 'failed') return "didn't catch that (transcription failed)"
+      if (heard.why === 'only a command') return 'only a command: not done'
+      if (heard.why === 'nothing in it') return 'nothing heard in it'
       return details ? IGNORED[heard.why] : null
   }
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { ApiError } from '@/lib/api/client'
-import { failureOf } from './failure'
+import { failureOf, passing } from './failure'
 
 it("a provider's rate limit: its name as the daemon says it, the wait as a time to count down to", () => {
   const limited = new ApiError(429, 'Groq is rate limited; try again in 12 s', true, undefined, 12)
@@ -14,4 +14,11 @@ it('anything else: why, as the microphone button says it', () => {
     retryAt: null,
   })
   expect(failureOf(new ApiError(429, undefined)).message).toBe('Transcription failed: something in front of the daemon answered 429')
+})
+
+it('what may pass is worth keeping: a rate limit, a daemon or provider out of reach; never a refusal', () => {
+  for (const status of [429, 502, 503, 504]) expect(passing(new ApiError(status, 'x'))).toBe(true)
+  for (const status of [400, 401, 409, 413, 500]) expect(passing(new ApiError(status, 'x'))).toBe(false)
+  expect(passing(new TypeError('Failed to fetch'))).toBe(true)
+  expect(passing(new Error('that daemon is gone'))).toBe(false)
 })

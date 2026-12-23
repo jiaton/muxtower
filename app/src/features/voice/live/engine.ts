@@ -14,6 +14,7 @@ import { micClosed, openMic, vadStreamOptions } from './mic'
 import { publishLevel } from './level'
 import { spokenListeners } from '@/lib/api/streams'
 import { entryKey } from '@/features/sessions/model/facets'
+import { MAX_SEGMENT_S, RATE, wavOf } from './clip'
 import type { Failure } from './failure'
 import { LivePipeline, SHORT_MS, type Ask, type BoxOps, type Cue, type Heard, type Target } from './pipeline'
 
@@ -21,7 +22,8 @@ import { LivePipeline, SHORT_MS, type Ask, type BoxOps, type Cue, type Heard, ty
  * Live mode: the microphone stays open and what the owner says goes into the message box of the session
  * page in front. A local voice activity detector (Silero VAD, in the browser) cuts speech at pauses of
  * about a second and drops what is not speech, too short or too quiet; only those segments are sent to the
- * daemon's speech to text, and only while listening (`LivePipeline`). No audio is kept anywhere.
+ * daemon's speech to text, and only while listening (`LivePipeline`). No audio is kept anywhere but
+ * one clip that could not be transcribed for now, in memory, for five minutes at most (`clip.ts`).
  *
  * One for the whole app, so it carries on from one session page to the next: each page says it is in
  * front (`setLiveTarget`) and how its box is written to (`setLiveOps`).
@@ -37,10 +39,8 @@ const ORT_ASSETS = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/
 const PAUSE_MS = 1000 // the silence that ends a segment
 const MIN_SPEECH_MS = 200 // shorter: a blip, dropped (a crisp "send" is ~300 ms of speech: 400 dropped it)
 const MIN_LEVEL = 0.006 // RMS: quieter than this is not the owner talking to the phone
-const RATE = 16000 // the VAD's audio: 16 kHz mono
 const LEAD_MS = 300 // the VAD keeps this much before speech starts
 const TAIL_KEPT_MS = 200 // of the silence that ended it, what is sent along
-const MAX_SEGMENT_S = 110 // the daemon takes up to ~2 minutes of WAV: a longer monologue goes in parts
 
 export type Phase = 'off' | 'starting' | 'listening' | 'paused' | 'error'
 
@@ -277,8 +277,7 @@ export async function toggleLive() {
 
 export async function stopLive() {
   runs += 1
-  pipeline.disarm() // a ⌘↵ waiting for speech goes with Live
-  pipeline.dismiss()
+  pipeline.off() // a ⌘↵ waiting for speech, and speech kept to send again, go with Live
   stopSpeaking() // Read aloud goes with Live
   const was = vad
   vad = null
@@ -479,6 +478,12 @@ export function cancelArmedSend(): boolean {
   return pipeline.disarm()
 }
 
+/** What could not be transcribed, sent again (`LivePipeline.retry`). */
+export function retryFailed() {
+  void pipeline.retry()
+}
+
+/** The failure shown taken away, and the speech kept with it dropped. */
 export function dismissFailure() {
   pipeline.dismiss()
 }
@@ -531,23 +536,9 @@ function parts(audio: Float32Array): Float32Array[] {
 
 /** 16 kHz mono 16-bit PCM WAV, as the daemon's speech to text takes it. */
 export function wav(audio: Float32Array, rate = RATE): Blob {
-  const data = new DataView(new ArrayBuffer(44 + audio.length * 2))
-  const text = (at: number, s: string) => [...s].forEach((c, i) => data.setUint8(at + i, c.charCodeAt(0)))
-  text(0, 'RIFF')
-  data.setUint32(4, 36 + audio.length * 2, true)
-  text(8, 'WAVE')
-  text(12, 'fmt ')
-  data.setUint32(16, 16, true)
-  data.setUint16(20, 1, true) // PCM
-  data.setUint16(22, 1, true) // mono
-  data.setUint32(24, rate, true)
-  data.setUint32(28, rate * 2, true)
-  data.setUint16(32, 2, true)
-  data.setUint16(34, 16, true)
-  text(36, 'data')
-  data.setUint32(40, audio.length * 2, true)
-  audio.forEach((s, i) => data.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true))
-  return new Blob([data], { type: 'audio/wav' })
+  const data = new DataView(new ArrayBuffer(audio.length * 2))
+  audio.forEach((s, i) => data.setInt16(i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true))
+  return wavOf([new Uint8Array(data.buffer)], rate)
 }
 
 // --- cues: a short sound for each thing done by voice, to follow without looking ------------------------------

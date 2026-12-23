@@ -1,4 +1,5 @@
-import { failureOf, type Failure } from './failure'
+import { KEEP_MS, pcmOf, sameTarget, spokenMs, wavOf, without, withPiece, type Clip, type Piece } from './clip'
+import { failureOf, passing, type Failure } from './failure'
 import { commandIn, SPEECH_COMMANDS, trailingSend, type Command, type SpeechCommand } from './commands'
 
 /** How a command came: heard on the device, read off a transcript, or keyed (⌘↵). */
@@ -26,7 +27,10 @@ export type Cue = 'sent' | 'paused' | 'resumed' | 'cleared' | 'undone' | 'empty'
 export type Heard =
   | { kind: 'command'; command: Command; done: boolean; how: How }
   | { kind: 'text'; text: string; short: boolean }
-  | { kind: 'ignored'; why: 'too short' | 'too quiet' | 'no session' | 'paused' | 'nothing said' | 'failed' | 'speaking' }
+  | {
+      kind: 'ignored'
+      why: 'too short' | 'too quiet' | 'no session' | 'paused' | 'nothing said' | 'failed' | 'speaking' | 'only a command' | 'nothing in it'
+    }
 
 export const SHORT_MS = 1500 // a segment this short may be a command on its own
 
@@ -87,8 +91,13 @@ export class LivePipeline {
   /** ⌘↵ pressed while still speaking: sent when that speech has ended and landed (`heardEnd`). */
   private armed: { command: Command; target: Target } | null = null
   private sends = 0 // sends so far: an armed send that another (a spoken "send") beat to it is none
-  /** Why the last segment was not written; null once one is transcribed again, or it is dismissed. */
+  /** Why the last segment was not written; null once one is transcribed again (unless speech is kept to send
+   *  again), or it is dismissed. */
   failure: Failure | null = null
+  private clip: Clip | null = null
+  private expiry: ReturnType<typeof setTimeout> | undefined
+  private drops = 0 // so far: speech being sent again when it is dropped is not written either
+  private offs = 0 // Live turned off so far: what fails after that is neither shown nor kept
   private applied: Promise<void> = Promise.resolve() // the last segment's result, landed
   private gate: Promise<void> = Promise.resolve() // what a new upload waits for: the short ones before it
 
@@ -149,7 +158,9 @@ export class LivePipeline {
     }
     this.pending += 1
     this.deps.changed?.()
-    const upload = this.gate.then(async (): Promise<{ command: Command } | { text: string } | null> => {
+    const { offs } = this
+    type Got = { command: Command } | { text: string } | { error: unknown; pcm: Piece['pcm'] | null } | null
+    const upload = this.gate.then(async (): Promise<Got> => {
       if (this.state === 'paused') return null // paused meanwhile, by a command spoken before it
       // Rule 1: a short segment the spotter is sure of is that command, and is not uploaded.
       const spotted = spot ? await spot().catch(() => undefined) : undefined
@@ -161,18 +172,20 @@ export class LivePipeline {
       const heard = short ? this.short(target, segment.audio) : this.long(target, segment.audio)
       return heard.then(
         (text) => ({ text }),
-        (error: unknown) => {
-          this.failure = failureOf(error)
+        async (error: unknown) => {
           this.deps.cue('error')
           this.deps.heard?.({ kind: 'ignored', why: 'failed' })
-          return null
+          return { error, pcm: passing(error) ? await pcmOf(segment.audio).catch(() => null) : null }
         },
       )
     })
     const landed = Promise.all([upload, this.applied]).then(([heard]) => {
       this.pending -= 1
       if (heard && 'command' in heard) this.act(heard.command, target, 'on device')
-      else if (heard) this.land(target, segment.ms, heard.text)
+      else if (heard && 'error' in heard) {
+        // In the order it was spoken, as the words: the pieces kept join in that order.
+        if (offs === this.offs) this.notWritten(target, segment.ms, heard.error, heard.pcm)
+      } else if (heard) this.land(target, segment.ms, heard.text)
       this.deps.changed?.()
     })
     this.applied = landed
@@ -285,14 +298,102 @@ export class LivePipeline {
     return (await this.deps.transcribe(target, audio, { hint: 'command' })).text
   }
 
-  /** The failure shown is taken away. */
+  /** Live is off: nothing said is kept, nor will what is still on its way be. */
+  off() {
+    this.offs += 1
+    this.disarm() // a ⌘↵ waiting for speech goes with it
+    this.dismiss()
+  }
+
+  /** The failure shown is taken away, and what was kept let go: being sent again, it is not written either. */
   dismiss() {
+    this.drops += 1
     this.failure = null
+    this.keep(null)
     this.deps.changed?.()
   }
 
+  private notWritten(target: Target, ms: number, error: unknown, pcm: Piece['pcm'] | null) {
+    const was = this.failure
+    this.failure = { missed: false, expired: false, retrying: false, ...was, ...failureOf(error), kept: null }
+    if (pcm) {
+      const { clip, fits } = withPiece(this.clip, target, { pcm, ms, at: Date.now() })
+      if (!this.clip || !sameTarget(clip.target, this.clip.target)) this.failure.missed = this.failure.expired = false // a new one
+      if (!fits) this.failure.missed = true
+      this.clip = clip
+    }
+    this.keep(this.clip)
+  }
+
+  /** The clip as it is now, and when its oldest piece is to be let go. */
+  private keep(clip: Clip | null) {
+    this.clip = clip
+    if (this.failure) this.failure = { ...this.failure, kept: clip && { ms: spokenMs(clip), target: clip.target } }
+    clearTimeout(this.expiry)
+    if (clip) this.expiry = setTimeout(() => this.expire(), clip.pieces[0]!.at + KEEP_MS - Date.now())
+  }
+
+  private expire() {
+    const old = Date.now() - KEEP_MS
+    if (this.failure && this.clip?.pieces.some((p) => p.at <= old)) this.failure = { ...this.failure, expired: true }
+    this.keep(without(this.clip, (p) => p.at <= old))
+    this.deps.changed?.()
+  }
+
+  /**
+   * What was kept, sent again (the owner's tap, so paused too). Only its words are written, in its own session's
+   * box: a command said then would act on what the box holds now, so none is done, and a "send" that ends it is
+   * left out. What failed meanwhile stays kept. Lands in order with what is said around it, as a segment does.
+   */
+  retry(): Promise<void> {
+    this.expire() // a page asleep has run no timer
+    const { clip, failure, drops } = this
+    if (!clip || !failure || failure.retrying || (failure.retryAt !== null && Date.now() < failure.retryAt)) return this.applied
+    const sent = new Set(clip.pieces)
+    this.failure = { ...failure, retrying: true }
+    this.pending += 1
+    this.deps.count?.('uploaded')
+    this.deps.changed?.()
+    const upload = this.deps.transcribe(clip.target, wavOf(clip.pieces.map((p) => p.pcm)), {}).then(
+      ({ text }) => ({ text }),
+      (error: unknown) => ({ error }),
+    )
+    const landed = Promise.all([upload, this.applied]).then(([got]) => {
+      this.pending -= 1
+      if (drops === this.drops) {
+        if (this.failure) this.failure = { ...this.failure, retrying: false }
+        if ('text' in got) {
+          this.keep(without(this.clip, (p) => sent.has(p)))
+          this.written()
+          this.writeOnly(clip.target, got.text)
+        } else {
+          this.deps.cue('error')
+          this.deps.heard?.({ kind: 'ignored', why: 'failed' })
+          if (this.failure) this.failure = { ...this.failure, ...failureOf(got.error) }
+          this.keep(passing(got.error) ? this.clip : without(this.clip, (p) => sent.has(p)))
+        }
+      }
+      this.deps.changed?.()
+    })
+    this.applied = landed
+    return landed
+  }
+
+  private writeOnly(target: Target, text: string) {
+    if (commandIn(text)) return this.deps.heard?.({ kind: 'ignored', why: 'only a command' })
+    const words = trailingSend(text) ?? text.trim()
+    if (!words) return this.deps.heard?.({ kind: 'ignored', why: 'nothing in it' })
+    this.deps.ops().append(target, words)
+    this.deps.heard?.({ kind: 'text', text: words, short: false })
+  }
+
+  /** Something was transcribed: there is no failure any more, or, with speech kept, nothing to wait for. */
+  private written() {
+    this.failure = this.clip && this.failure ? { ...this.failure, retryAt: null } : null
+  }
+
   private land(target: Target, ms: number, text: string) {
-    this.failure = null // transcribed again
+    this.written()
     if (!text.trim()) return this.deps.heard?.({ kind: 'ignored', why: 'nothing said' })
     const command = ms <= SHORT_MS ? commandIn(text) : null
     if (command) return this.act(command, target, 'transcribed')
