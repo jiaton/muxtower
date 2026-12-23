@@ -74,7 +74,7 @@ from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.given_up import GONE, PUSH_SECONDS
-from muxtower.terminal.models import Resize, Screen, SendInput
+from muxtower.terminal.models import NO_PICTURES, Resize, Screen, SendInput
 from muxtower.terminal.service import TerminalService
 from muxtower.tokens.models import SessionContext, SessionUsage
 from muxtower.tokens.ports import TokenUsageSource
@@ -665,7 +665,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
         source = self.source_of(session_id)
         if body.images and not session.capabilities.images:
-            raise Conflict("this session takes no images")
+            raise Conflict(NO_PICTURES)
         if body.attachments and source is not None:
             raise Conflict(PICTURES_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
@@ -946,6 +946,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     return False
                 if body.dialog_rule is not None or (session.pending and session.pending.takes_text):
                     raise Conflict("that text dialog is no longer open")
+                if body.images and not session.capabilities.images:
+                    raise Conflict(NO_PICTURES)  # now, not once it was held: nobody would see that refusal
                 runtime = self._dialog_runtime(session)
                 if runtime and runtime.holds_input(shown.rule if shown else session.matched_rule):
                     cached_prompt = self._at_prompt(session)

@@ -26,7 +26,10 @@ def with_detail(local: Session, remote: Session) -> PendingAction | None:
 
 def merged(local: Session, remote: Session, named: bool = False) -> Session:
     """The tmux entry, with the remote side's name (unless the owner named it in muxtower: `named`),
-    conversation, summary, origin and where it came from (a fork, a side chat)."""
+    conversation, summary, origin and where it came from (a fork, a side chat). Messages to a `linked_thread` pane
+    go to that thread (`directory.send_input`), so pictures are offered as the thread takes them, not the pane."""
+    caps = local.capabilities
+    images = remote.capabilities.images if caps.linked_thread else caps.images
     return local.model_copy(
         update={
             "pending": with_detail(local, remote),
@@ -43,7 +46,7 @@ def merged(local: Session, remote: Session, named: bool = False) -> Session:
             # Its transcript's latest folder (it follows a `cd`), else the remote side's.
             "working_dir": local.working_dir or deeper(local.cwd, remote.cwd),
             "last_message": local.last_message or remote.last_message,
-            "capabilities": local.capabilities.model_copy(update={"conversation": True}),
+            "capabilities": caps.model_copy(update={"conversation": True, "images": images}),
             "fork_of": local.fork_of or remote.fork_of,
             "side_chat": local.side_chat or remote.side_chat,
         }
