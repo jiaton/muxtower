@@ -93,7 +93,6 @@ def test_a_dialog_whose_choices_cannot_be_read_is_never_answered_for_the_owner(
     assert pane.sent == []
 
 
-@pytest.mark.xfail(strict=True, reason="fixed by the next commits")
 def test_back_to_back_permission_dialogs_refresh_after_busy_hook(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
 ) -> None:

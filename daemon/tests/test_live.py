@@ -1,8 +1,6 @@
-import pytest
-
 from muxtower.runtimes.models import AgentState, Option
 from muxtower.runtimes.spec import Classification, Menu, load_runtimes
-from muxtower.sessions.live import STALE_HOOK_SECONDS, HookState, ScreenState, merge
+from muxtower.sessions.live import STALE_HOOK_SECONDS, HookState, ScreenState, merge, same_dialog
 from muxtower.sessions.models import StateSource
 from tests import screens
 
@@ -165,7 +163,6 @@ def test_a_later_hook_of_any_kind_ends_the_prompt() -> None:
     assert merge(moved, boxed(AgentState.IDLE, 5, False), now=moved.at + 1).state == AgentState.BUSY
 
 
-@pytest.mark.xfail(strict=True, reason="fixed by the next commits")
 def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -> None:
     """A BUSY hook (e.g. a parallel tool's PostToolUse, or a subagent's) only overrules an on-screen dialog briefly:
     if the dialog is still there when the screen is read again well after it, believe the screen."""
@@ -179,3 +176,32 @@ def test_dialog_still_on_screen_past_busy_grace_surfaces_after_parallel_hook() -
     assert eff.pending is not None and len(eff.pending.options) == 3
     # An IDLE (Stop) hook still overrules a quoted dialog permanently.
     assert merge(HookState(AgentState.IDLE, at=10.5), still, now=100.0).state == AgentState.IDLE
+
+
+def test_time_alone_never_brings_a_dialog_back_over_a_working_hook() -> None:
+    claude = load_runtimes(None)["claude-code"]
+    busy = HookState(AgentState.BUSY, at=10.5)
+
+    def seen(text: str, read_at: float | None = 500.0) -> AgentState:
+        return merge(busy, ScreenState(claude.classify(text), text, since=10, read_at=read_at), now=500).state
+
+    assert seen(screens.PERMISSION) == AgentState.NEEDS_PERMISSION
+    assert seen(screens.DIALOG_RESUME) == AgentState.NEEDS_ANSWER  # one the rules know only as a dialog
+    assert seen(screens.PERMISSION, read_at=None) == AgentState.BUSY  # not read again since the hook
+    # A list quoted with output under it, no input box known to show: a dialog by its words, never by its choices.
+    assert claude.classify(screens.BUSY_QUOTING_MENU_NO_BOX).options
+    assert seen(screens.BUSY_QUOTING_MENU_NO_BOX) == AgentState.BUSY
+    # With the input box up (or a runtime that names none), the hook is believed.
+    for shown in (True, None):
+        found = claude.classify(screens.PERMISSION)
+        found.box_shown = shown
+        assert merge(busy, ScreenState(found, "", since=10, read_at=500), now=500).state == AgentState.BUSY
+
+
+def test_only_another_dialog_is_a_new_one() -> None:
+    claude = load_runtimes(None)["claude-code"]
+    first = claude.classify(screens.PERMISSION)
+    assert same_dialog(first, claude.classify("● Output that grew above it\n" + screens.PERMISSION))
+    assert not same_dialog(first, claude.classify(screens.PERMISSION.replace("rm -rf build/", "rm -rf dist/")))
+    assert not same_dialog(first, claude.classify(screens.PLAN))
+    assert same_dialog(claude.classify(screens.BUSY), claude.classify(screens.BUSY))

@@ -25,7 +25,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.failures import after_event
-from muxtower.sessions.live import ScreenState
+from muxtower.sessions.live import ScreenState, same_dialog
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
 from muxtower.sessions.naming import seen as seen_name
 from muxtower.sessions.ports import (
@@ -270,7 +270,10 @@ class Monitor(Reconciler):
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])
             previous = live.screen
-            since = previous.since if previous and previous.classification.state == classification.state else now
+            same = previous is not None and previous.classification.state == classification.state
+            # Another dialog right after the last: the hook that answered that one says nothing of it.
+            same = same and previous is not None and same_dialog(previous.classification, classification)
+            since = previous.since if same and previous is not None else now
             ansi = None
             wanted = self._viewers.get(record.id)
             if wanted:
@@ -354,7 +357,7 @@ class Monitor(Reconciler):
                     kept = previous is not None and previous.classification.box_shown and previous.box_since is not None
                     box_since = previous.box_since if kept and previous is not None else now
                 live.screen = ScreenState(
-                    classification, text, since, ansi, dialog_authoritative=local, box_since=box_since
+                    classification, text, since, ansi, dialog_authoritative=local, box_since=box_since, read_at=now
                 )
                 entered = svc.refresh(record, live, before.state)
                 after = live.effective

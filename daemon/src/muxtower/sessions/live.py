@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
 
 STALE_HOOK_SECONDS = 10.0
+REDRAW_SECONDS = 2.0  # how long an answered dialog may stay on screen after the hook that says work goes on
 
 
 @dataclass
@@ -118,6 +119,8 @@ class ScreenState:
     # Monotonic time the input box was first seen back at the bottom, in this run of screens showing it (None: it
     # does not show, or the runtime names none). Unset where the caller did not track it: `since`.
     box_since: float | None = None
+    # Monotonic time it was read, never later than that. Unset where the caller did not say: `since`.
+    read_at: float | None = None
 
 
 @dataclass
@@ -193,10 +196,28 @@ class LiveSession:
             self.updated_at = at
 
 
+def same_dialog(a: Classification, b: Classification) -> bool:
+    """Whether two screens in one state show one dialog: the rule, what it asks about, its choices. Any other change of
+    the screen (a timer, output above it) is none of the dialog's."""
+    if a.state not in APPROVABLE_STATES:
+        return True
+    return (a.rule, a.tool_name, a.detail, a.options) == (b.rule, b.tool_name, b.detail, b.options)
+
+
+def _outlives(hook: HookState, screen: ScreenState) -> bool:
+    """The dialog is still up after a hook said "working" (a parallel tool's, a subagent's): the screen was read again
+    REDRAW_SECONDS after it, shows the dialog's own live choices, and is known not to show the input box. The time alone
+    proves nothing: words a dialog uses can stay on screen for a whole turn."""
+    c = screen.classification
+    read_at = screen.since if screen.read_at is None else screen.read_at
+    return c.live_choices and c.box_shown is False and read_at - hook.at >= REDRAW_SECONDS
+
+
 def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     """A dialog the screen rules see, when the agent's hooks say otherwise: words a dialog
     uses, quoted on the screen (a reply, a diff), are no dialog. Hooks report the agent's own prompts
-    (permission, question, plan), so a hook that said "working" or "done" since that screen showed wins;
+    (permission, question, plan), so a hook that said "working" or "done" since that screen showed wins, "working" only
+    until the dialog is seen to outlive it (`_outlives`);
     trust dialogs show only at startup, before any hook, so once one came the screen's trust is not
     believed. A dialog
     the rules know only as one (`DIALOG`: a tip, /config, "Resume this conversation?") is no tool call: the
@@ -207,6 +228,8 @@ def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:
     if screen.dialog_authoritative:
         # File hooks own ordinary turn state. Blocking dialogs are visible only on screen.
         return state in (AgentState.IDLE, AgentState.BUSY)
+    if hook.state == AgentState.BUSY and state != AgentState.NEEDS_TRUST and _outlives(hook, screen):
+        return False
     if screen.classification.kind == DIALOG:
         return hook.state == AgentState.BUSY and hook.at >= screen.since
     return state == AgentState.NEEDS_TRUST or (state in APPROVABLE_STATES and hook.at >= screen.since)

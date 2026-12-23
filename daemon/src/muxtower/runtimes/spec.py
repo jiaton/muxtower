@@ -764,6 +764,9 @@ class Classification:
     # The input box shows at the bottom (True), does not (False), or the runtime names none (None): what tells the
     # merge with hooks that a prompt they reported is over (`sessions/live.py`).
     box_shown: bool | None = None
+    # Its choices are the list the owner is on now: under the lowest cursor, numbered or with checkboxes, nothing but
+    # its footer below (`Runtime._live_menu`). A list quoted in a reply or in output is not.
+    live_choices: bool = False
 
     @property
     def options(self) -> list[Option]:
@@ -1028,7 +1031,16 @@ class Runtime:
         classification.box_shown = (
             None if self.prompt is None and self.layout is None else not classification.box_missing
         )
+        classification.live_choices = self._choices_live(screen, classification)
         return classification
+
+    def _choices_live(self, screen: str, found: Classification) -> bool:
+        if found.state not in APPROVABLE_STATES or found.menu is None:
+            return False
+        lines = screen.rstrip().splitlines()
+        dialog = self.dialog_lines(lines, self.box_at(lines))
+        live = self._live_menu(left_of_preview(dialog)) if dialog else None
+        return live is not None and live.options == found.menu.options
 
     def _classified(self, screen: str, now: datetime | None) -> Classification:
         lines = screen.rstrip().splitlines()
