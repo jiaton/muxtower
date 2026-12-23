@@ -92,6 +92,57 @@ def test_codes_are_rate_limited_per_token(
     assert ask().status_code == 200
 
 
+def _claim(client: TestClient, code: str, name: str = "new") -> Response:
+    return client.post("/v1/pair/claim", json={"code": code, "device_name": name})
+
+
+def _device(client: TestClient, auth: dict[str, str], name: str) -> dict[str, str]:
+    claimed = _claim(client, client.post("/v1/pair/codes", headers=auth).json()["code"], name)
+    return {"Authorization": f"Bearer {claimed.json()['token']}"}
+
+
+@pytest.mark.parametrize("by", ["another device", "itself", "the command, confirmed"])
+def test_revoking_a_device_cancels_the_codes_it_made(
+    app: FastAPI, client: TestClient, auth: dict[str, str], by: str
+) -> None:
+    laptop = _device(client, auth, "laptop")
+    used, *left = (client.post("/v1/pair/codes", headers=laptop).json()["code"] for _ in range(3))
+    tablet = {"Authorization": f"Bearer {_claim(client, used, 'tablet').json()['token']}"}
+    other = client.post("/v1/pair/codes", headers=auth).json()["code"]
+    if by == "the command, confirmed":
+        cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
+        asked = client.delete("/v1/devices/laptop", headers=cli)
+        assert asked.status_code == 202
+        client.post(f"/v1/confirmations/{asked.json()['id']}/allow", headers=auth)
+    else:
+        assert client.delete("/v1/devices/laptop", headers=laptop if by == "itself" else auth).status_code == 204
+    assert client.get("/v1/me", headers=laptop).status_code == 401
+    assert [_claim(client, code).status_code for code in left] == [401, 401]
+    assert _claim(client, other).status_code == 200  # another device's
+    assert client.get("/v1/me", headers=tablet).status_code == 200  # paired with one of its codes before: stays
+
+
+def test_revoking_a_device_cancels_the_code_of_a_request_it_allowed(client: TestClient, auth: dict[str, str]) -> None:
+    """Allowed, and not read yet by the device that waits: it reads its answer, and the code in it is none."""
+    laptop = _device(client, auth, "laptop")
+    waiting = client.post("/v1/pair/requests", json={"device_name": "car"}).json()
+    allowed = client.post("/v1/pair/requests/allow", headers=laptop, json={"id": waiting["id"], "targets": []})
+    assert allowed.json()["state"] == "allowed"
+    assert client.delete("/v1/devices/laptop", headers=auth).status_code == 204
+    poll = {"id": waiting["id"], "waiter_key": waiting["waiter_key"]}
+    [target] = client.post("/v1/pair/requests/status", json=poll).json()["targets"]
+    assert _claim(client, target["code"], "car").status_code == 401
+
+
+def test_a_token_that_cannot_be_revoked_keeps_its_codes(make_app: Callable[..., FastAPI]) -> None:
+    app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": "shared-secret"})
+    client = TestClient(app)
+    shared = {"Authorization": "Bearer shared-secret"}
+    code = client.post("/v1/pair/codes", headers=shared).json()["code"]
+    assert client.delete("/v1/devices/shared", headers=shared).status_code == 404
+    assert _claim(client, code).status_code == 200
+
+
 def test_the_command_and_the_shared_token_do_not_share_a_limit(make_app: Callable[..., FastAPI]) -> None:
     app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": "shared-secret"})
     client = TestClient(app)

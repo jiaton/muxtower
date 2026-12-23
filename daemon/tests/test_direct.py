@@ -99,8 +99,12 @@ def test_a_node_makes_only_direct_tokens_and_a_new_one_replaces_the_last(app: Fa
     first = api.handle("mint_token", {"name": token_name("Pixel")})
     second = api.handle("mint_token", {"name": token_name("Pixel")})
     assert app.state.tokens.verify(second, guessable=True) and not app.state.tokens.verify(first, guessable=True)
+    client = TestClient(app)
+    code = client.post("/v1/pair/codes", headers={"Authorization": f"Bearer {second}"}).json()["code"]
     api.handle("revoke_token", {"name": token_name("Pixel")})
     assert not app.state.tokens.verify(second, guessable=True)
+    # The codes it made on this node go with it.
+    assert client.post("/v1/pair/claim", json={"code": code, "device_name": "new"}).status_code == 401
     with pytest.raises(Invalid):
         api.handle("mint_token", {"name": "Pixel"})  # never a token named like another device's
 

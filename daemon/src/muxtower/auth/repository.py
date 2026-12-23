@@ -36,4 +36,8 @@ class SqliteTokenRepository:
 
     def remove(self, name: str) -> bool:
         with self.db.connect() as conn:
-            return conn.execute("DELETE FROM device_tokens WHERE name = ?", (name,)).rowcount > 0
+            if not conn.execute("DELETE FROM device_tokens WHERE name = ?", (name,)).rowcount:
+                return False  # none in the table (the command's, the shared one): its codes stay
+            # The one place every way to revoke ends, so the codes go in the same transaction as the token.
+            conn.execute("DELETE FROM pair_codes WHERE created_by = ? AND used_at IS NULL", (name,))
+            return True
