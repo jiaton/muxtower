@@ -79,3 +79,14 @@ def test_the_desktop_app_s_next_step_box_offers_its_replies_until_the_owner_writ
     assert reply.kind == K.REPLY  # no tool item for the box itself
     (answered_step, _) = b.feed([user(4, "Start on a branch.")])
     assert (answered_step.seq, answered_step.status) == (step.seq, "answered")
+
+
+def test_pictures_sent_without_words_are_a_prompt() -> None:
+    b = ConversationBuilder()
+    picture = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "aGk="}}
+    alone, meta = user(1, ""), user(2, "")
+    alone.payload["message"]["content"] = [picture, picture, {"type": "text", "text": ""}]
+    meta.payload["message"]["content"] = [picture]
+    meta.payload["isMeta"] = True
+    b.feed([alone, meta])
+    assert [(i.kind, i.text) for i in b.after(0, 10)] == [(K.PROMPT, "[Image #1] [Image #2]")]
