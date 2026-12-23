@@ -33,6 +33,34 @@ def test_one_whose_tmux_gives_no_answer_holds_up_no_other(
     _arrived_once(stuck)
 
 
+def test_one_whose_tmux_keeps_failing_is_logged_once_until_it_answers_again(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    one, other = Started(app, tmux), Started(app, tmux)
+    for s in (one, other):
+        s.pane.screen = "still starting"
+
+    def capture_box(pane: PaneRef) -> None:
+        raise TmuxTimeout("tmux capture-pane: no answer in 5 s")
+
+    def failing_looks(count: int) -> list[str]:
+        caplog.clear()
+        with monkeypatch.context() as patched:
+            patched.setattr(tmux, "capture_box", capture_box)
+            for _ in range(count):
+                app.state.directory.deliver_held()
+        return [r.getMessage() for r in caplog.records if "could not be looked at" in r.getMessage()]
+
+    said = [f"what is held for {s.id} could not be looked at: TmuxTimeout" for s in (one, other)]
+    assert failing_looks(3) == said  # once each, and nothing of the message
+    assert failing_looks(2) == []
+    app.state.directory.deliver_held()  # it answers
+    assert failing_looks(2) == said
+    app.state.directory.forget_input(one.id)
+    app.state.directory.deliver_held()
+    assert app.state.directory._look_failed == set()
+
+
 @pytest.mark.parametrize(
     "body", [{"text": "words", "enter": True}, {"text": "two\nlines", "enter": True}, {"key": "Escape"}]
 )

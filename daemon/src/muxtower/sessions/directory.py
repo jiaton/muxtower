@@ -202,6 +202,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.has_playbook: Callable[[str | None], bool] = lambda _: True
         self._held: dict[str, dict[str, HeldInput]] = {}
         self._held_login: set[str] = set()
+        self._look_failed: set[str] = set()  # held sessions whose last look failed, as logged (`deliver_held`)
         self.firsts = FirstMessages()  # how each session's first message has waited
         self._login_dropped: dict[str, str] = {}
         self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
@@ -1298,12 +1299,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """Only release text explicitly held for a safe dialog. A login invalidates the whole queue."""
         with self._held_lock:
             waiting = list(self._held)
+        self._look_failed.intersection_update(waiting)
         for session_id in waiting:
             try:
                 with self._input_lock(session_id):
                     self._deliver_session_input(session_id)
             except Exception as exc:  # noqa: BLE001 - one whose tmux gave no answer holds up no other: at the next tick
-                logger.warning("what is held for %s could not be looked at: %s", session_id, type(exc).__name__)
+                if session_id not in self._look_failed:  # said once, until a look at it succeeds
+                    logger.warning("what is held for %s could not be looked at: %s", session_id, type(exc).__name__)
+                self._look_failed.add(session_id)
+            else:
+                self._look_failed.discard(session_id)
 
     def _deliver_session_input(self, session_id: str) -> None:
         session = self.find(session_id)
