@@ -127,6 +127,7 @@ from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.launch_prefs import LaunchPrefsStore
 from muxtower.sessions.launcher import Launcher
+from muxtower.sessions.left_running import LeftRunning
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
 from muxtower.sessions.models import Session
@@ -432,6 +433,7 @@ def create_app(
         sessions, sessions.tmux, lambda topic: bus.publish(topic, None), monitor.wake, news=bus.publish
     )
     sessions.stopping = StopEscalation(ProcfsReaper())  # does nothing for a runtime without `[stop] escalate`
+    sessions.left = LeftRunning(sessions.repo, ProcfsReaper())
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
     sessions.launch_prefs = LaunchPrefsStore(db)
     sessions.default_folder = lambda: settings.sessions.folder()
@@ -470,6 +472,10 @@ def create_app(
             await asyncio.to_thread(sessions.sweep_leftovers)
         except OSError as exc:  # the next launch sweeps again; the daemon still starts
             logger.warning("launch files: %s", exc)
+        try:
+            await asyncio.to_thread(sessions.finish_endings)
+        except Exception:  # kept: tried again at the next start; the daemon still starts
+            logger.exception("agents still being stopped")
         if run_loops:
             try:  # live panes linked before a restart link again (`sessions/linking.py`)
                 await asyncio.to_thread(linker.relink)

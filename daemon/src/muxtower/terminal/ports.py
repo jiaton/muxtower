@@ -67,6 +67,15 @@ class ProcessReaper(Protocol):
 
     def signal(self, pid: int, signal: int) -> None: ...
 
+    def mark(self, pid: int) -> str | None:
+        """What tells this running process from a later one given its pid, also after a daemon restart; None when it
+        does not run (`procfs.process_mark`)."""
+        ...
+
+    def signal_same(self, pid: int, mark: str, signal: int) -> bool:
+        """Signals the process only if it still is the one `mark` was read from, checked now; whether it did."""
+        ...
+
 
 @dataclass(frozen=True)
 class PaneRef:

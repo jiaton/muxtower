@@ -113,6 +113,13 @@ it('a session waiting on a question or an approval: destructive too', () => {
   expect(dialog()).toHaveTextContent('Plan the launch is waiting on you. Archiving stops its agent mid-task.')
 })
 
+it('one whose terminal is closed: destructive even when idle, and it says the running agent is stopped', () => {
+  archive({ state: 'idle', terminal_closed: true, tmux_pane: null })
+  expect(cancel()).toHaveFocus()
+  expect(dialog()).toHaveTextContent('Its terminal is closed, but its agent still runs: archiving stops the running agent.')
+  expect(dialog()).not.toHaveTextContent('Remote Control')
+})
+
 it('an interrupted one runs nothing: normal', () => {
   archive({ state: 'busy', interrupted_at: '2026-11-04T10:00:00Z' })
   expect(action()).toHaveFocus()

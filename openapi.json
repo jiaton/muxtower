@@ -7327,6 +7327,12 @@
             "title": "Terminal Attached",
             "type": "boolean"
           },
+          "terminal_closed": {
+            "default": false,
+            "description": "its terminal (tmux pane) is gone while its agent's process still runs: it is listed until that ends, its state as its hooks report it. It takes no message, key or answer, and cannot be started again; archiving it stops the running agent (SIGTERM, then SIGKILL)",
+            "title": "Terminal Closed",
+            "type": "boolean"
+          },
           "tmux_pane": {
             "anyOf": [
               {

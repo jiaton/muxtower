@@ -44,6 +44,13 @@ def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_real_agent_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A made-up pane's pid may be a real process of this machine: none is taken for a session's agent, so archiving
+    never signals one (`sessions/left_running.py`). A test of it brings its own process table, or puts this back."""
+    monkeypatch.setattr("muxtower.infra.reaper.process_mark", lambda _pid: None)
+
+
+@pytest.fixture(autouse=True)
 def no_real_tailscale(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test runs this machine's `tailscale`, which `POST /v1/connection/funnel/off` could change: every app a test
     builds, by `make_app` or by `create_app` itself, has none, and the adapter finds no command (a test of it puts a

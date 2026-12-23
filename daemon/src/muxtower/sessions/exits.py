@@ -55,6 +55,9 @@ def settle_exit(
         if pane and owned:  # a previous cleanup failed after the record was saved
             svc.tmux.discard_dead(pane)
         return False
+    if svc.outlived(record) is not None:  # not over, whatever became of its pane or its server: asked at each tick
+        svc.note_terminal(record, closed=True)
+        return False
 
     keep = record.source == SessionSource.LAUNCHED or record.agent_id is not None
     if not svc.ended_early(record):

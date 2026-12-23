@@ -79,7 +79,7 @@ class TerminalService:
         while tmux does not say how it ended (`Reconciler._wait`): tmux takes keys for it without a word, and they are
         lost."""
         pane = self.sessions.tmux.pane_info(record.pane)
-        return pane is not None and not pane.dead
+        return pane is not None and not pane.dead and not self.sessions.terminal_closed(record.id)
 
     def _type(self, record: SessionRecord, body: SendInput, files: list[Path], text: str, pasted: bool,
               checked: bool) -> None:  # fmt: skip

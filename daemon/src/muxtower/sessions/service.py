@@ -34,8 +34,8 @@ from muxtower.hooks.relay import sweep_private, write_private
 from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
-from muxtower.runtimes.models import ATTENTION_STATES, AgentState
-from muxtower.runtimes.spec import Runtime, RuntimeConfig
+from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
+from muxtower.runtimes.spec import Runtime, RuntimeConfig, StopConfig
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
 from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
@@ -43,12 +43,13 @@ from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args, normalize_effort, normalize_model
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.launch_prefs import LaunchPrefsStore, remember_pick
+from muxtower.sessions.left_running import OWNER_ARCHIVES, STILL_RUNS, STILL_STOPPING, AgentProcess, LeftRunning
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge, news
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
-from muxtower.sessions.ports import SessionRecord, SessionRepository, SessionSource
+from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionRepository, SessionSource
 from muxtower.sessions.stopping import Closing, StopEscalation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.views import session_view
@@ -156,6 +157,7 @@ class SessionService:
         # The names of muxtower's MCP tools (set by the app): the concierge's guard allows those exactly.
         self.muxtower_tools: Callable[[], list[str]] | None = None
         self.stopping: StopEscalation | None = None  # set by the app: what follows a pane's close (`stopping.py`)
+        self.left: LeftRunning | None = None  # set by the app: agents that outlive their pane (`left_running.py`)
         # Set by the app (`Monitor.only_open`), blocking: whether the pane holds this root open alone (True),
         # beside another complete root (False), else None; and the evidence revision taken before that read.
         self.only_open: Callable[[SessionRecord, str], tuple[bool | None, int]] = lambda _record, _thread: (None, 0)
@@ -329,12 +331,29 @@ class SessionService:
             raise Conflict("this conversation ID is ambiguous across accounts", code=ConflictCode.ACCOUNT_MISMATCH)
         return next(iter(distinct.values()), None)
 
+    def one_agent(self, runtime: str, session_id: str | None, conversations: set[str | None]) -> None:
+        """Blocking. Conflict while an agent without its terminal still runs in this session or one of these
+        conversations (two would write to it): one kept, or one archived and being stopped. In this order: `_end_left`
+        keeps the second before it forgets the first."""
+        asked = conversations - {None}
+        for record in self.repo.list():
+            same = record.id == session_id or (record.runtime == runtime and self._conversation_of(record) in asked)
+            if same and self.outlived(record) is not None:
+                raise Conflict(f"this conversation is open in {record.name}: {STILL_RUNS}. Archive that one first")
+        for ending, _ in self.left.endings() if self.left else ():
+            if ending.session_id == session_id or (ending.runtime == runtime and ending.agent_id in asked):
+                raise Conflict(STILL_STOPPING)
+
+    def _conversation_of(self, record: SessionRecord) -> str | None:
+        return record.agent_id or agent_id_of(self.transcript_of(record.id), self.transcript_key(record.runtime))
+
     def _launchable(
         self, runtime: Runtime, hooks: bool, again: SessionRecord | None, account_id: str | None,
         resume: str | None,
     ) -> tuple[AccountBinding | None, AgentHome | None]:  # fmt: skip
         """What `launch` checks before it starts anything: tmux and the binary here, the account and its login,
         the transcript a resume needs in the login folder it would use. Conflict: why it would not start."""
+        self.one_agent(runtime.name, again.id if again else None, {again.agent_id if again else None, resume})
         if not self.tmux.installed():
             raise Conflict(f"{tmux_missing(False)} (it must be on the PATH muxtower runs with)")
         if not self.tmux.finds(self.config.socket, runtime.config.binary):
@@ -468,6 +487,7 @@ class SessionService:
                 server_id=self.tmux.server_id(self.config.socket),
             )
             self.repo.upsert(record)
+            self.repo.note_agent_process(session_id, None)  # an earlier run's, started again
             if (said := self.tmux.started(pane)) is not None:
                 self.launch_files.remove(launch_file)  # its wrapper may never have run
                 if again is not None and again.interrupted_at:
@@ -509,17 +529,21 @@ class SessionService:
         return self.view(record)
 
     def terminate(self, session_id: str) -> None:
-        if self.record(session_id).interrupted_at:  # nothing runs: only its record goes
-            self.forget(session_id)
-            return
-        if self.record(session_id).source != SessionSource.LAUNCHED:
+        record = self.record(session_id)
+        if not record.interrupted_at and record.source != SessionSource.LAUNCHED:
             raise Conflict("this session was not started by muxtower; stop it from its own terminal")
         self.close(session_id)
 
-    def close(self, session_id: str) -> None:
+    def close(self, session_id: str, by_agent: bool = False) -> None:
         """Ends the agent: muxtower's own tmux session, or the pane it was found running in. A runtime that
-        escalates (`[stop]`) then has what the pane ran signalled in the background (`stopping.py`)."""
+        escalates (`[stop]`) then has what the pane ran signalled in the background (`stopping.py`); so has
+        an agent that outlived its pane, whatever its runtime: Conflict, and nothing done, when `by_agent` asks."""
         record = self.record(session_id)
+        if (left := self.outlived(record)) is not None:
+            if by_agent:
+                raise Conflict(OWNER_ARCHIVES)
+            self._end_left(record, left)
+            return
         if record.interrupted_at:  # its old pane id or session name may now belong to someone else
             self.forget(record.id)
             return
@@ -531,6 +555,61 @@ class SessionService:
         self.forget(record.id)
         if closing is not None and self.stopping is not None:
             self.stopping.after_close(closing)
+
+    def outlived(self, record: SessionRecord) -> AgentProcess | None:
+        """Blocking. Its agent's process, when its pane is gone (or dead) and that still runs, both looked at now."""
+        if self.left is None or record.agent_process is None or (left := self.left.runs(record)) is None:
+            return None
+        pane = self.tmux.pane_info(record.pane)
+        there = pane is not None and not pane.dead and record.server_id in (None, pane.server_id)
+        return None if there else left
+
+    def still_runs(self, session_id: str) -> bool:
+        """Blocking. Whether its agent runs on without its pane, looked at now."""
+        record = self.repo.get(session_id)
+        return record is not None and self.outlived(record) is not None
+
+    def _end_left(self, record: SessionRecord, left: AgentProcess) -> None:
+        """Its pane number may be another pane's by now: only its own dead one is closed."""
+        pane = self.tmux.pane_info(record.pane)
+        if pane is not None and pane.dead and pane.session_id == record.id and pane.server_id == record.server_id:
+            self.tmux.discard_dead(pane)
+        runtime = self.runtime_of(record)
+        stop = (runtime.config.stop if runtime else None) or StopConfig()
+        ending = EndingAgent(record.id, self._conversation_of(record), record.runtime, left.dump(), stop.grace_seconds)
+        self.repo.add_ending(ending)  # before its record goes: at no moment may its conversation be started again
+        self.forget(record.id)
+        self._end(ending, left)
+
+    def _end(self, ending: EndingAgent, left: AgentProcess) -> None:
+        if self.stopping is not None and self.left is not None:
+            over = self.left.endings  # drops those gone; one that is not stays kept, and refused
+            self.stopping.end_left(ending.session_id, ending.runtime, ending.grace_seconds, left.pid, left.mark, over)
+
+    def finish_endings(self) -> None:
+        """Blocking. As the daemon starts: agents whose stop its last run did not finish are stopped again."""
+        for ending, left in self.left.endings() if self.left else ():
+            logger.info("session %s: its agent still runs after a restart: stopping it", ending.session_id)
+            self._end(ending, left)
+
+    def terminal_closed(self, session_id: str) -> bool:
+        """Whether its agent was seen to run on without its pane (the monitor's last look)."""
+        live = self.live.get(session_id)
+        return live is not None and live.terminal_closed
+
+    def note_terminal(self, record: SessionRecord, closed: bool) -> None:
+        """Its pane went while its agent runs on, or is there again: what was read off the old screen is no more."""
+        live = self.live_of(record.id)
+        with live.writing:
+            if live.terminal_closed == closed:
+                return
+            live.terminal_closed = closed
+            live.screen = live.suggestion = live.suggestion_seen = live.effective = None
+            live.queue, live.alt_screen, live.attached = Queue.NONE, False, False
+        if closed:
+            logger.warning(
+                "session %s (%s): its terminal is closed, its agent still runs: kept", record.id, record.name
+            )
 
     def _closing(self, record: SessionRecord) -> Closing | None:
         """What runs in its pane, read before it closes, when its runtime escalates."""
@@ -616,6 +695,8 @@ class SessionService:
             self.linker.close(session_id)
         self.repo.delete(session_id)
         self.live.pop(session_id, None)
+        if self.left is not None:
+            self.left.forget(session_id)
         self.gone(session_id)
         self.forgotten(session_id)
         for hook_file in self.hook_files.glob(f"{session_id}.*"):

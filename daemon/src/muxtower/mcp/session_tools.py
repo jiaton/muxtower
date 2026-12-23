@@ -448,7 +448,7 @@ class SessionTools:
     def archive_session(self, args: ArchiveArgs) -> str:
         assert self.archiver is not None
         session = self.directory.get(args.session_id)
-        ended = self.archiver.archive(args.session_id)
+        ended = self.archiver.archive(args.session_id, by_agent=True)
         if session.id != args.session_id and session.archived_at:  # the Remote Control session of an archived one
             of = f"the Remote Control session of {session.id}, which is archived already (kept to read under Archived)"
             if not ended:

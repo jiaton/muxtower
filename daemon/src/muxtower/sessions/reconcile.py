@@ -1,5 +1,6 @@
 """The registry made to match tmux, every tick: a session whose pane is gone is forgotten (it ended) or kept
-as interrupted (its tmux server restarted under it: `interrupted.py`), and an agent found running in a
+as interrupted (its tmux server restarted under it: `interrupted.py`), once its agent's process is gone too
+(`left_running.py`), and an agent found running in a
 pane nobody owns is adopted. Mixed into `Monitor`, which holds what it keeps between ticks.
 
 A pane muxtower started always has its session: one not listed is asked for directly before its session is
@@ -108,6 +109,11 @@ class Reconciler:
                 continue
             if live and found:
                 known.add(key)
+                if svc.terminal_closed(record.id):  # a listing and a direct look both missed it
+                    svc.note_terminal(record, closed=False)
+                    changed = True
+                if svc.left is not None and (spec := svc.runtime_of(record)) is not None:
+                    svc.left.note(record, found, spec.config.binary)
                 server = found.server_id
                 if server and not record.server_id:  # learnt here for a session that predates it
                     record.server_id = server
@@ -125,6 +131,7 @@ class Reconciler:
             if not lock.acquire(blocking=False):  # input or archive may itself be waiting for a tick
                 self._deferred.add(record.id)
                 continue
+            closed = svc.terminal_closed(record.id)
             try:
                 previous = self._seen_servers.get(record.pane.socket)
                 if settle_exit(svc, record, found, previous, generation, self._wait):
@@ -132,6 +139,7 @@ class Reconciler:
                     self._captured.pop(record.id, None)
                 else:
                     self._deferred.add(record.id)
+                    changed |= svc.terminal_closed(record.id) != closed
             finally:
                 lock.release()
 
@@ -139,7 +147,7 @@ class Reconciler:
         self._seen_servers.update((p.socket, p.server_id) for p in panes if p.server_id)
         binaries = {rt.config.binary: rt.name for rt in svc.runtimes.values()}
         # Re-read before adopting: a session started meanwhile owns its pane already.
-        known |= {(r.pane.socket, r.pane.pane_id) for r in svc.repo.list() if not r.interrupted_at}
+        known |= {(r.pane.socket, r.pane.pane_id) for r in svc.repo.list() if self._holds_pane(r)}
         for pane in self._panes.values():
             if (pane.socket, pane.pane_id) in known:
                 continue
@@ -164,6 +172,10 @@ class Reconciler:
                 svc.repo.upsert(candidate)
                 changed = True
         return changed
+
+    def _holds_pane(self, record: SessionRecord) -> bool:
+        """Its pane number is its own: not one a restart interrupted, nor one whose pane closed under its agent."""
+        return not record.interrupted_at and not self.service.terminal_closed(record.id)
 
     def _keep_waiting(self, records: list[SessionRecord], listed: dict[tuple[str, str], PaneInfo]) -> None:
         """Forgets since when for what is settled, or no longer dead without a word."""

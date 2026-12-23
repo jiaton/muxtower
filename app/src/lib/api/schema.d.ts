@@ -6063,6 +6063,12 @@ export interface components {
              */
             terminal_attached: boolean;
             /**
+             * Terminal Closed
+             * @description its terminal (tmux pane) is gone while its agent's process still runs: it is listed until that ends, its state as its hooks report it. It takes no message, key or answer, and cannot be started again; archiving it stops the running agent (SIGTERM, then SIGKILL)
+             * @default false
+             */
+            terminal_closed: boolean;
+            /**
              * Tmux Pane
              * @description pane id, e.g. %12, for attaching to the exact pane
              */

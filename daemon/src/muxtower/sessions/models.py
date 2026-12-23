@@ -365,6 +365,12 @@ class Session(BaseModel):
         "an empty prompt): it runs on there, its Remote Control session and transcript with it; its terminal "
         "shows Claude Code's agents view, where Enter opens it again",
     )
+    terminal_closed: bool = Field(
+        default=False,
+        description="its terminal (tmux pane) is gone while its agent's process still runs: it is listed until that "
+        "ends, its state as its hooks report it. It takes no message, key or answer, and cannot be started again; "
+        "archiving it stops the running agent (SIGTERM, then SIGKILL)",
+    )
     suggestion: str | None = Field(
         default=None,
         description="the prompt its agent suggests in its empty input line after a turn (Claude Code's faint "

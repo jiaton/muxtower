@@ -94,6 +94,12 @@ it('says a turn ended without answering the owner, and where to retry', () => {
   expect(layout(session('b')).lines.join(' ')).not.toContain('No reply')
 })
 
+it('says its terminal is closed while the agent still runs', () => {
+  const lines = (closed: boolean) => layout(session('a', { terminal_closed: closed })).lines.join('\n')
+  expect(lines(true)).toContain('Its terminal is closed, but the agent still runs.')
+  expect(lines(false)).not.toContain('terminal is closed')
+})
+
 it('directs the owner to the app for a held message that needs a decision', () => {
   const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner', kind: 'dialog', late: false }] })
   expect(layout(held).lines.join(' ')).toContain('A held message is waiting for you in the app.')

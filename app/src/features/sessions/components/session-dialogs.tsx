@@ -58,6 +58,7 @@ export interface DialogProps {
 function archiveEffect(session: Session): string {
   const kept = 'Its conversation stays readable under Archived.'
   if (session.interrupted_at) return `Nothing of it runs since the restart: it moves to Archived. ${kept}`
+  if (session.terminal_closed) return `Its terminal is closed, but its agent still runs: archiving stops the running agent. ${kept}`
   // a pane that is also a thread of its agent's shared server (Codex's) keeps its thread: only the pane closes
   // a pane linked to its agent's own server is not on Remote Control: a daemon says so (`remote_control`); one
   // before the field meant it by a remote id that is no shared thread's
@@ -83,9 +84,11 @@ function midTask(session: Session): string | null {
  *  while the dialog is open turns it destructive at once (the focus stays where it is). */
 export function ArchiveDialog({ daemonId, session, ...rest }: DialogProps) {
   const busy = midTask(session)
+  // Its terminal closed (`terminal_closed`): what the agent does now cannot be seen, so stopping it always weighs.
+  const heavy = busy || session.terminal_closed
   return (
     <SessionConfirm
-      weight={busy ? 'destructive' : 'normal'}
+      weight={heavy ? 'destructive' : 'normal'}
       title={`Archive ${session.name}?`}
       description={busy ? `${session.name} ${busy}. Archiving stops its agent mid-task. ${archiveEffect(session)}` : archiveEffect(session)}
       action={

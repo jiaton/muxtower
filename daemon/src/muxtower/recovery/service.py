@@ -35,6 +35,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.recovery.resumable import Resumability, relaunch_of
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.interrupted import resume_args
+from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
@@ -108,6 +109,8 @@ class RecoveryService:
         record = self.sessions.repo.get(session_id)
         if record is None:
             raise NotFound(f"unknown session {session_id}")
+        if self.sessions.left is not None and self.sessions.outlived(record) is not None:
+            raise Conflict(f"{STILL_RUNS}: a second one would write to the same conversation. Archive it first")
         if record.interrupted_at is None:
             return None
         runtime = self.sessions.runtime_of(record)

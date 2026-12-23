@@ -130,6 +130,9 @@ def cmd_attach(args: argparse.Namespace, daemon: Daemon) -> int:
     if session.interrupted_at:
         session = next(iter(start_again(daemon, [session])), session)
         print(f"started {session.name} again")
+    if session.terminal_closed:
+        print(f"{session.name}: its terminal is closed, but its agent still runs", file=sys.stderr)
+        return 1
     return _attach(session)
 
 

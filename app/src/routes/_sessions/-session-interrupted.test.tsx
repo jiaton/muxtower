@@ -2,6 +2,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, crea
 import { render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, expect, it, vi } from 'vitest'
+import type { Session } from '@/lib/api/types'
 import { wholeSession } from '@/fixtures/session'
 import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -27,8 +28,15 @@ function openSession(daemonId: string, sessionId: string) {
   )
 }
 
-function interrupted(id: string, conversation: boolean, kept = true) {
-  const session = wholeSession({ id, name: 'Plan the launch', cwd: '/work', state: 'unknown', interrupted_at: '2026-12-01T09:00:00Z' })
+function interrupted(id: string, conversation: boolean, kept = true, fields: Partial<Session> = {}) {
+  const session = wholeSession({
+    id,
+    name: 'Plan the launch',
+    cwd: '/work',
+    state: 'unknown',
+    interrupted_at: '2026-12-01T09:00:00Z',
+    ...fields,
+  })
   const read: string[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions`, () =>
@@ -55,6 +63,16 @@ it('an interrupted session whose conversation is kept shows it, read-only, under
   expect(screen.getByText('Interrupted by a restart')).toBeVisible()
   expect(screen.getByRole('button', { name: /Start again/ })).toBeVisible()
   expect(screen.queryByRole('textbox', { name: 'Message the agent' })).toBeNull() // nothing runs to write to
+})
+
+it('a session whose terminal closed under its agent says so, shows its conversation and has no message box', async () => {
+  const read = interrupted('left', true, true, { interrupted_at: null, state: 'busy', terminal_closed: true, tmux_pane: null })
+  openSession(addDaemon().id, 'left')
+  expect(await screen.findByText('Here is the plan.', {}, { timeout: 10_000 })).toBeVisible()
+  expect(screen.getByText(/Its terminal is closed, but the agent still runs/)).toBeVisible()
+  expect(screen.queryByRole('textbox', { name: 'Message the agent' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /Start again/ })).toBeNull()
+  expect(read).toContain('left')
 })
 
 it('an interrupted session with no conversation to read shows only Start again, and asks for none', async () => {

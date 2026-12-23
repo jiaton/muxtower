@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from muxtower.agents.account_models import AccountBinding
 from muxtower.infra.db import Database
-from muxtower.sessions.ports import SessionRecord, SessionSource
+from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionSource
 from muxtower.terminal.ports import PaneRef
 
 # The last finished turn is also evidence on older installations and for sessions without hooks.
@@ -47,6 +47,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         launch_home=row["launch_home"],
         interrupted_at=datetime.fromisoformat(row["interrupted_at"]) if row["interrupted_at"] else None,
         conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
+        agent_process=row["agent_process"],
     )
 
 
@@ -161,6 +162,27 @@ class SqliteSessionRepository:
                 "UPDATE sessions SET conversed_at = ? WHERE id = ? AND conversed_at IS NULL",
                 (at.isoformat(), session_id),
             )
+
+    def note_agent_process(self, session_id: str, process: str | None) -> None:
+        with self.db.connect() as conn:
+            conn.execute("UPDATE sessions SET agent_process = ? WHERE id = ?", (process, session_id))
+
+    def add_ending(self, ending: EndingAgent) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO ending_agents (session_id, agent_id, runtime, process, grace_seconds)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (ending.session_id, ending.agent_id, ending.runtime, ending.process, ending.grace_seconds),
+            )
+
+    def endings(self) -> tuple[EndingAgent, ...]:
+        with self.db.connect() as conn:
+            rows = conn.execute("SELECT session_id, agent_id, runtime, process, grace_seconds FROM ending_agents")
+            return tuple(EndingAgent(*row) for row in rows)
+
+    def drop_ending(self, session_id: str, process: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("DELETE FROM ending_agents WHERE session_id = ? AND process = ?", (session_id, process))
 
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None:
         """The agent's own conversations this session's pane showed, over its link or in its transcripts (a /clear's;

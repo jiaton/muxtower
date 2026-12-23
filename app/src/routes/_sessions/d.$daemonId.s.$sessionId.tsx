@@ -219,7 +219,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     const typed = useDrafts.getState().drafts[key]?.trimEnd()
     setDraft(key, typed ? `${typed} ${said}` : said)
   })
-  const writable = !session.archived_at && !session.offline && !session.interrupted_at
+  const writable = !session.archived_at && !session.offline && !session.interrupted_at && !session.terminal_closed
   // Live's chip stays while it fades out (`useLiveChipShown`): the box keeps its two rows until it has gone.
   const liveChipShown = useLiveChipShown(liveOn)
   const liveChip = dictation.available && liveChipShown
@@ -408,6 +408,12 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         // The agent moved the conversation to a process of its own (`left_backgrounds`): it runs on there, listed here.
         <HeaderStrip icon={<Info />} wrap>
           {runtimeLabel(session)} moved this conversation to the background. It goes on there; Enter in the terminal shows it again.
+        </HeaderStrip>
+      ) : null}
+
+      {session.terminal_closed ? (
+        <HeaderStrip icon={<Info />} wrap>
+          Its terminal is closed, but the agent still runs. You can read along, not write to it. Archive stops the agent.
         </HeaderStrip>
       ) : null}
 

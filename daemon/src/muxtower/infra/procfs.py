@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
 
@@ -221,6 +222,34 @@ def cwd_of(pid: int, proc: Path = Path("/proc")) -> str | None:
     out = _kept(("cwd", pid), PROCESS_SECONDS, lambda: _tool(["lsof", "-a", "-d", "cwd", "-p", str(pid), "-Fn"]))
     names = [line[1:] for line in out.splitlines() if line[:1] == "n"]
     return names[0] if names else None
+
+
+@lru_cache(maxsize=1)
+def _boot_id() -> str | None:
+    """This boot of the machine: a pid and its start ticks mean nothing after another."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip() or None
+    except OSError:
+        return None
+
+
+def process_mark(pid: int, proc: Path = Path("/proc")) -> str | None:
+    """What tells a running process from any other given its pid, for as long as it is kept: this boot and the ticks it
+    started at (never a wall-clock time, which moves as the clock is set), where /proc says; else its start time. None:
+    no such process, or one that ended and only waits to be collected (a zombie, which answers signal 0)."""
+    if proc.is_dir():
+        try:
+            fields = (proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+            state, ticks = fields[0], int(fields[19])
+        except (OSError, IndexError, ValueError):
+            return None
+        boot = _boot_id()
+        return f"{boot}:{ticks}" if boot and state not in ("Z", "X", "x") else None
+    if (started := _kernel(lambda k: k.started(pid))) is not None:
+        return f"at:{started!r}"
+    argv = ["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)]
+    state, _, said = _kept(("mark", pid), PROCESS_SECONDS, lambda: _tool(argv)).strip().partition(" ")
+    return f"ps:{' '.join(said.split())}" if said.strip() and not state.startswith("Z") else None
 
 
 def started_at(pid: int, proc: Path = Path("/proc")) -> float | None:

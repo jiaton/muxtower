@@ -36,7 +36,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:
         pending = pending.model_copy(update={"note": live.trust_note})
     activity = record.activity_at or record.created_at
-    return Session(
+    shown = Session(
         id=record.id,
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
         agent_name=live.title,
@@ -94,6 +94,19 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         updated_at=max(activity, live.updated_at or activity),
         conversed_at=record.conversed_at,
     )
+    return _without_terminal(shown, record) if live.terminal_closed else shown
+
+
+def _without_terminal(shown: Session, record: SessionRecord) -> Session:
+    """Its pane is gone, its agent runs on (`left_running.py`): to read and to archive, nothing goes in."""
+    can = shown.capabilities
+    left = Capabilities(
+        screen=False, resize=False, keys=[], conversation=can.conversation or record.agent_id is not None,
+        rename=can.rename, terminate=can.terminate, archive=True, remote_control=can.remote_control,
+        linked_thread=can.linked_thread,
+    )  # fmt: skip
+    gone = {"tmux_pane": None, "pending": None, "suggestion": None, "can_auto_approve": False}
+    return shown.model_copy(update={"terminal_closed": True, "capabilities": left, **gone})
 
 
 def _offered(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None") -> bool:

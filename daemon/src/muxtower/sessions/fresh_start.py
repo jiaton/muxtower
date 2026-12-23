@@ -36,6 +36,7 @@ from muxtower.config import DEFAULT_FRESH_START_MESSAGE
 from muxtower.errors import BoxTaken, Conflict, NotFound
 from muxtower.infra.db import Database
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import FreshStartPhase
 from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.teams.heads import MESSAGE
@@ -248,6 +249,8 @@ class FreshStarts:
             raise Conflict("nothing to clear yet: its agent has no conversation muxtower knows of")
         if record.interrupted_at:
             raise Conflict("this session is interrupted: start it again first")
+        if self.sessions.terminal_closed(session_id):
+            raise Conflict(f"{STILL_RUNS}: it takes nothing")
         if session_id in set(self.resuming()):
             raise Conflict("this session is starting again: try once it runs")
         session = self.sessions.view(record)

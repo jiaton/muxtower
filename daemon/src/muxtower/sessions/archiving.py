@@ -10,8 +10,9 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.finding import LINKED, LOOKED
+from muxtower.sessions.left_running import OWNER_ARCHIVES
 from muxtower.sessions.models import ConversationItem, Session
-from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.ports import SessionRecord, SparingSource
 from muxtower.sessions.transcript_formats import agent_id_of
 
 logger = logging.getLogger(__name__)
@@ -42,12 +43,14 @@ class Archiver:
         self.archive_store = archive
         self.archived: Callable[[str], object] | None = None  # set by the app: told each session archived here
 
-    def archive(self, session_id: str) -> bool:
+    def archive(self, session_id: str, by_agent: bool = False) -> bool:
         """On Remote Control archived there first (if that fails, nothing has changed), then ended where
         it runs (its tmux pane closed, here or on its node), its conversation kept: the transcript it
         was read from, else the items it had. True; False for a session muxtower cannot end (Claude's
         desktop app's, `endable.py`), which is only hidden here, and not archived on Remote Control.
-        The Remote Control session of a session archived already: see `_bridge`."""
+        The Remote Control session of a session archived already: see `_bridge`.
+        `by_agent`: an agent asks. One whose agent outlived its terminal is refused then (Conflict, nothing changed):
+        stopping an agent at work so is the owner's call."""
         directory = self.directory
         session = directory.get(session_id)
         if session.archived_at and session.id != session_id:
@@ -58,23 +61,26 @@ class Archiver:
             directory.hide(session.id, True)
             return False
         own = directory.source_of(session.id)
-        transcript = directory.local.transcript_of(session.id) if own is None else None
-        if transcript is None and own is None and session.interrupted_at:
-            transcript = directory.interrupted_transcript(session.id)  # its agent not running: by its own id
-        stored = None
-        if transcript is None and own is None:
-            transcript = stored = directory.stored_locator(session.id, session.runtime)
-        items = None
-        # Kept too beside a store's locator (archive = end + keep): the agent's store may lose it later (the
-        # owner deletes it there, a migration), and the archive then reads these.
-        if (transcript is None or stored is not None) and session.capabilities.conversation:
-            items = directory.conversation(session.id, 0, ARCHIVED_ITEMS).items
+        if by_agent and (session.terminal_closed or (own is None and directory.local.still_runs(session.id))):
+            raise Conflict(OWNER_ARCHIVES)
+        transcript, items = self._history(session, here=own is None)
         # Remote Control first; then where it runs: a source's own session (a node's, Codex's), or tmux here.
         # A node's session that also runs Remote Control is archived there too: its node has no Remote
         # Control to do it.
-        for remote_id in dict.fromkeys(filter(None, (session.remote_id, None if own is None else session.id))):
+        # An agent's: its node first, which alone sees whether the agent outlived its terminal and may refuse.
+        sparing = own if by_agent and isinstance(own, SparingSource) else None
+        if sparing is not None:
+            sparing.archive_for_agent(session.id)
+        its_own = None if own is None or sparing is not None else session.id
+        for remote_id in dict.fromkeys(filter(None, (session.remote_id, its_own))):
             if remote := directory.source_of(remote_id):
-                remote.archive(remote_id)
+                try:
+                    remote.archive(remote_id)
+                except Exception as exc:
+                    if sparing is None:
+                        raise
+                    # Ended on its node already: kept here all the same, its bridge left to `EndedBridges`.
+                    logger.warning("session %s: ended, not archived on Remote Control: %s", session.id, exc)
         relaunch = None
         if own is None:
             key = directory.local.transcript_key(session.runtime)
@@ -88,7 +94,7 @@ class Archiver:
         if own is not None:
             self.archive_store.keep(session, transcript, items, relaunch)
         else:
-            self._keep_and_close(session, transcript, items, relaunch)
+            self._keep_and_close(session, transcript, items, relaunch, by_agent)
         if self.archived is not None:
             try:
                 self.archived(session.id)
@@ -96,9 +102,34 @@ class Archiver:
                 logger.exception("after archiving %s", session.id)
         return True
 
+    def _history(self, session: Session, here: bool) -> tuple[str | None, list[ConversationItem] | None]:
+        """What is kept of its conversation: where it is written, else its items. One whose agent muxtower no longer
+        drives (interrupted, or its terminal closed) is archived without what cannot be read: its file may be long
+        gone, and archiving is the only way to stop or let go of it."""
+        directory = self.directory
+        apart = here and (session.interrupted_at is not None or session.terminal_closed)
+        transcript = directory.local.transcript_of(session.id) if here else None
+        items = None
+        try:
+            if transcript is None and apart:
+                transcript = directory.interrupted_transcript(session.id)  # by its own id
+            stored = None
+            if transcript is None and here:
+                transcript = stored = directory.stored_locator(session.id, session.runtime)
+            # Kept too beside a store's locator (archive = end + keep): the agent's store may lose it later (the
+            # owner deletes it there, a migration), and the archive then reads these.
+            if (transcript is None or stored is not None) and session.capabilities.conversation:
+                items = directory.conversation(session.id, 0, ARCHIVED_ITEMS).items
+        except Exception as exc:
+            if not apart:
+                raise
+            logger.warning("session %s: archived without its conversation: %s", session.id, exc)
+        return transcript, items
+
     def _keep_and_close(
-        self, session: Session, transcript: str | None, items: list[ConversationItem] | None, relaunch: str | None
-    ) -> None:
+        self, session: Session, transcript: str | None, items: list[ConversationItem] | None, relaunch: str | None,
+        by_agent: bool,
+    ) -> None:  # fmt: skip
         """A pane here, kept and closed under its input lock: no message is held between the two, so each one held
         is counted in its archived view (`held_not_sent`), as it is then; one sent after waits, then finds it
         archived (409)."""
@@ -107,7 +138,7 @@ class Archiver:
             session = session.model_copy(update={"held_inputs": directory.held_views(session.id)})
             self.archive_store.keep(session, transcript, items, relaunch)
             try:
-                directory.local.close(session.id)
+                directory.local.close(session.id, by_agent)
             except BaseException:
                 try:
                     self.archive_store.delete(session.id)

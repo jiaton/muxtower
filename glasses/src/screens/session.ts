@@ -60,6 +60,7 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
     lines.push(...asking.lines, '')
     choices = asking.choices
   }
+  if (session.terminal_closed) lines.push(...wrap('Its terminal is closed, but the agent still runs.', TEXT_WIDTH), '')
   if (session.state === 'error') lines.push(...wrap(failedLine(session.pending), TEXT_WIDTH), '')
   // A trigger its agent made, waiting for approval: said with its instruction, never approved here (in the app).
   for (const ask of session.trigger_approvals ?? []) {

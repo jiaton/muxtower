@@ -169,6 +169,7 @@ class LiveSession:
     linked_id: str | None = None  # the agent's own session its pane shows, as that server said (`remote_id`)
     # Held while `hook` is read, changed and saved (a hook's request, a link's thread): no update is lost.
     writing: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    terminal_closed: bool = False  # its pane is gone and its agent runs on (`left_running.py`)
     in_background: bool = False  # its agent moved the conversation to a background process (Claude Code)
     suggestion: str | None = None  # the prompt its agent suggests in its empty input line (Claude Code)
     suggestion_seen: str | None = None  # the input line's text it was read from (read in colour once per text)

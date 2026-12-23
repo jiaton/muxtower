@@ -9,7 +9,8 @@ a session keeps (archive = end + keep) is written before its pane closes: this c
 never what is kept.
 
 The waits and signals run in a daemon thread each: a daemon stopped or restarted within the grace sends
-none of them (what it recorded is not kept), and the processes are left as the hangup left them."""
+none of them (what it recorded is not kept), and the processes are left as the hangup left them. Not so the agent
+of a session archived with its terminal closed (`end_left`), which is kept."""
 
 import logging
 import os
@@ -23,6 +24,8 @@ from muxtower.runtimes.spec import StopConfig
 from muxtower.terminal.ports import Proc, ProcessReaper
 
 logger = logging.getLogger("muxtower.sessions")
+
+KILLED_SECONDS = 0.5  # for a process sent SIGKILL to be gone
 
 
 def in_thread(work: Callable[[], None]) -> None:
@@ -84,6 +87,34 @@ class StopEscalation:
     def after_close(self, closing: Closing) -> None:
         """Returns at once; the signals, if any are needed, follow in the background."""
         self.run(lambda: self._escalate(closing))
+
+    def end_left(
+        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object]
+    ) -> None:
+        """Returns at once. The owner archived a session whose agent outlived its terminal (`left_running.py`): that
+        one process, whatever its runtime says of `[stop] escalate` (nothing else would end it, and its hangup is
+        past): SIGTERM now, SIGKILL after `grace`, each only if it still is the same process; `over` is called last. The
+        caller keeps it meanwhile, for a daemon restarted within the grace to do this again."""
+        self.run(lambda: self._end_left(session_id, runtime, grace, pid, mark, over))
+
+    def _end_left(
+        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object]
+    ) -> None:
+        try:
+            if not self.reaper.signal_same(pid, mark, signal.SIGTERM):
+                over()
+                return
+            self.sleep(grace)
+            killed = self.reaper.signal_same(pid, mark, signal.SIGKILL)
+            logger.info(
+                "session %s: archived with its terminal closed: %s pid %d sent SIGTERM%s", session_id, runtime, pid,
+                ", then SIGKILL" if killed else "",
+            )  # fmt: skip
+            if killed:
+                self.sleep(KILLED_SECONDS)
+            over()
+        except Exception:  # a background task: logged, never raised into nothing
+            logger.exception("session %s: ending the agent its closed terminal left running", session_id)
 
     def _escalate(self, closing: Closing) -> None:
         try:

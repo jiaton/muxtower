@@ -34,6 +34,7 @@ from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
 from muxtower.sessions.held import HeldInput, HeldInputStore, HeldState, held_mark
 from muxtower.sessions.images import ImageFile, read_shown
+from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.marks import SessionMarks
 from muxtower.sessions.media_reading import MediaReading
@@ -544,7 +545,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 key = self.local.transcript_key(session.runtime)
                 return self.transcripts.window(session_id, record.transcript, around, limit, key)
             return self.archive_store.conversation(session_id, around - 1 if around else after, limit)
-        if session.interrupted_at and self.source_of(session_id) is None:
+        here = self.source_of(session_id) is None
+        left = session.terminal_closed and here and not self.local.transcript_of(session_id)
+        if (session.interrupted_at and here) or left:
             # Its agent not running: read from where its conversation is kept, as an archived one's.
             kept = self.interrupted_transcript(session_id) or self.stored_locator(session_id, session.runtime)
             if kept is None or self.transcripts is None:
@@ -666,6 +669,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
+        if session.terminal_closed:
+            raise Conflict(f"{STILL_RUNS}: it takes nothing")
         if session.offline:  # its agent is not running (a Remote Control CLI ended): nobody would read it
             where = f" on {session.machine}" if session.machine else ""
             raise Conflict(f"its agent is not running{where}: it takes nothing until it runs again")
@@ -872,6 +877,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 raise Conflict("this session has no suggested prompt to send")
             source.accept_suggestion(session_id, text)
             return
+        self._has_terminal(session_id)
         record = self.local.record(session_id)
         runtime = self.local.runtime_of(record)
         said = runtime.config.suggestion if runtime else None
@@ -899,6 +905,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 raise Conflict(NO_QUEUE)
             source.send_now(session_id)
             return
+        self._has_terminal(session_id)
         send_queued(self.local, self.local.record(session_id), self.get(session_id).state)
         self.terminal.monitor.wake()
 
@@ -910,6 +917,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 raise NotFound(GONE)
             source.resolve_unsent(session_id, unsent_id, send=send)
             return
+        if send:
+            self._has_terminal(session_id)
         with self._held_lock:
             failed = self._linked_unsent.get(session_id)
             if failed is not None and failed[0].id == unsent_id:
@@ -924,6 +933,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             self.terminal.submits.resolve(session_id, unsent_id, send=send)
         self.terminal.monitor.wake()
 
+    def _has_terminal(self, session_id: str) -> None:
+        """Before its pane is read or typed into: once closed, its number may be another pane's."""
+        if self.local.terminal_closed(session_id):
+            raise Conflict(f"{STILL_RUNS}: it takes nothing")
+
     def input_lock(self, session_id: str) -> threading.Lock:
         """What every send and edit of a pane's input goes under (the typed-message check too)."""
         return self._input_lock(session_id)
@@ -937,6 +951,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         With no dialog and only messages waiting for the owner held, new text goes in at once, ahead of them.
         The owner decides what to do with those held messages.
         """
+        self._has_terminal(session_id)
         with self._input_lock(session_id):
             if body.text is not None and self._linker(session_id) is not None:
                 return self._send_or_hold_linked(session_id, body)
@@ -1316,7 +1331,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if session is None or session.archived_at:
             self.forget_input(session_id)
             return
-        if session.interrupted_at:  # kept for the owner (`input_ended`), and for its archived view's notice
+        if (
+            session.interrupted_at or session.terminal_closed
+        ):  # kept for the owner (`input_ended`), and for its archived view's notice
             self._require_owner(session_id, first_too=True)
             return
         if (key := self._first_waiting(session_id)) is not None:

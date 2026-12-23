@@ -163,7 +163,7 @@ class NodeApi:
             case "terminate":
                 d.terminate(sid)
             case "archive":
-                self.archiver.archive(sid)
+                self.archiver.archive(sid, by_agent=params.get("by_agent") is True)
             case "recover":
                 if self.recover is None:
                     raise Invalid("this node cannot start sessions again")

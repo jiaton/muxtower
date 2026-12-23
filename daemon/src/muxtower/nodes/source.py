@@ -400,6 +400,10 @@ class NodeSource(PaneInputSource):
     def archive(self, session_id: str) -> None:
         self._call(session_id, "archive", timeout=CREATE_SECONDS)
 
+    def archive_for_agent(self, session_id: str) -> None:
+        """The node looks at the process itself; one too old to know `by_agent` has no such session to refuse."""
+        self._call(session_id, "archive", {"by_agent": True}, timeout=CREATE_SECONDS)
+
     def mark_read(self, session_id: str) -> None:
         """Best effort: read here already (the marks), and on its node when it is connected."""
         node, _ = self._require(session_id)

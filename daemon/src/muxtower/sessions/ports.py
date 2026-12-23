@@ -58,8 +58,21 @@ class SessionRecord:
     # When its own transcript first held a message to its agent, written after it started: its agent got past its
     # trust dialog (`teamtrust/conversed.py`). Written only by `note_conversed`.
     conversed_at: datetime | None = None
+    # The process its agent runs as (`left_running.py`). Written only by `note_agent_process`.
+    agent_process: str | None = None
     # Seeded on insert, then advanced only by observed activity, never by an upsert of stale metadata.
     activity_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class EndingAgent:
+    """An agent being stopped after its session was archived (`left_running.py`), kept until its process is gone."""
+
+    session_id: str
+    agent_id: str | None  # its conversation
+    runtime: str
+    process: str  # as `SessionRecord.agent_process`
+    grace_seconds: float
 
 
 class SessionRepository(Protocol):
@@ -78,6 +91,10 @@ class SessionRepository(Protocol):
     def remote_ids(self) -> dict[str, str]: ...
     def note_agent_ids(self, session_id: str, agent_ids: Iterable[str]) -> None: ...
     def note_conversed(self, session_id: str, at: datetime) -> None: ...
+    def note_agent_process(self, session_id: str, process: str | None) -> None: ...
+    def add_ending(self, ending: EndingAgent) -> None: ...
+    def endings(self) -> tuple[EndingAgent, ...]: ...
+    def drop_ending(self, session_id: str, process: str) -> None: ...
     def agent_ids(self) -> dict[str, str]: ...
     def agent_ids_of(self, session_id: str) -> builtins.list[str]: ...
 
@@ -245,6 +262,15 @@ class SessionSourcePort(Protocol):
 
     def detect_folder(self, session_id: str) -> str | None:
         """The folder the session's whole history names, if any (slow: reads all of it)."""
+        ...
+
+
+@runtime_checkable
+class SparingSource(Protocol):
+    """A source whose sessions' agents can outlive their terminal (a node's, `Session.terminal_closed`)."""
+
+    def archive_for_agent(self, session_id: str) -> None:
+        """`archive`, asked by an agent: Conflict when it would stop one that still runs so (the owner's call)."""
         ...
 
 
