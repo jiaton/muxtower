@@ -92,8 +92,9 @@ export function lostOf(m: Outgoing, button: string): string | undefined {
 /** Whether anything is left of it to send. */
 export const canSendAgain = (m: Outgoing) => !!m.text.trim() || hasAttachments(m)
 
-/** A message without its pictures' bytes (and, `uploads`, without the uploads to send again). Its state stays: only what
- *  is said of one that failed changes, and one of those with nothing left goes whole. */
+/** A message without its pictures' bytes (and, `uploads`, without the uploads to send again: its session or pairing
+ *  ended). Its state stays: only what is said of one that failed changes. One of those with nothing left goes whole with
+ *  its session or pairing, but stays past the limits (`bounded`), saying so: nothing else would tell it was lost. */
 function letGo(m: Outgoing, uploads: boolean): Outgoing[] {
   const gone = {
     pictures: (m.gone?.pictures ?? 0) + (m.images?.length ?? 0),
@@ -101,7 +102,7 @@ function letGo(m: Outgoing, uploads: boolean): Outgoing[] {
   }
   const left: Outgoing = { ...m, gone, images: undefined, ...(uploads ? { attachments: undefined } : {}) }
   if (m.failed === undefined) return [left]
-  return canSendAgain(left) ? [{ ...left, failed: lostOf(left, 'Retry') }] : []
+  return uploads && !canSendAgain(left) ? [] : [{ ...left, failed: lostOf(left, 'Retry') }]
 }
 
 /** Past the limits, pictures go: first those of messages delivered (the conversation shows them soon), then of those

@@ -373,6 +373,20 @@ describe('messages with pictures or files', () => {
     useOutbox.setState({ sent: {} })
   })
 
+  it('past the limits a failed picture sent alone stays, saying it is gone, until put away', () => {
+    const { add, fail, forget, remove } = useOutbox.getState()
+    const lone = add('hub/s1', '', 0, false, false, { images })
+    fail('hub/s1', lone, 'No answer from the daemon')
+    for (let n = 1; n <= MAX_DRAFTS; n++) add('hub/s2', `on its way ${n}`, 0, false, false, { images })
+    const said = [{ id: lone, failed: 'its picture is gone', images: undefined }]
+    expect(at('hub/s1')).toMatchObject(said)
+    forget(() => true) // nothing of it is left to let go
+    expect(at('hub/s1')).toMatchObject(said)
+    remove('hub/s1', [lone])
+    expect(at('hub/s1')).toBeUndefined()
+    useOutbox.setState({ sent: {} })
+  })
+
   it('a new conversation does not take a picture with a slash after it for a command that ran', () => {
     const { add } = useOutbox.getState()
     add('hub/s9', '/clear', 0)
