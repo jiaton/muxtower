@@ -66,6 +66,15 @@ def test_an_older_version_counts_auto_accept_as_auto() -> None:
         (["Yes, clear context and use auto mode", AUTO, MANUAL], AUTO, MANUAL),
         (["Yes, and bypass permissions", MANUAL], MANUAL, MANUAL),
         (["Yes, without auto mode", MANUAL], MANUAL, MANUAL),
+        ([MANUAL, "Yes, use auto-mode"], "Yes, use auto-mode", MANUAL),  # spelled another way
+        ([MANUAL, "Yes, in automatic mode"], "Yes, in automatic mode", MANUAL),
+        # Named only to say it is not that: what is named before it counts.
+        ([AUTO, f"{MANUAL} instead of auto mode"], AUTO, f"{MANUAL} instead of auto mode"),
+        ([f"{MANUAL} instead of auto mode"], *[f"{MANUAL} instead of auto mode"] * 2),
+        (["Yes, skip auto mode", MANUAL], MANUAL, MANUAL),
+        ([MANUAL, "Yes, use auto mode instead of asking"], "Yes, use auto mode instead of asking", MANUAL),
+        (["Yes, use auto mode rather than manually approve edits"],
+         "Yes, use auto mode rather than manually approve edits", None),
         (["Yes, don't use auto mode", "Yes, turn off auto mode"], None, None),
         ([AUTO, CHANGE], AUTO, None),  # manual wanted, not offered: nothing is recommended, never the other kind
         (["Yes, go ahead", "No, keep planning"], None, None),  # neither kind

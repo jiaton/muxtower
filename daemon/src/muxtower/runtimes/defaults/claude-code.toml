@@ -483,15 +483,16 @@ needs_answer = []
 [approve.plan]
 # What a plan's "Yes" choices mean, whatever their order; the setting approval.plan says which kind Approve picks. A
 # plan_review list under [approve.prefer] in your own file wins over it. None of these is ever picked: one that also
-# clears the context or bypasses permissions, or that says no to what it names ("without auto mode").
+# clears the context or bypasses permissions, or that says no to what it names ("without auto mode",
+# "instead of auto mode").
 auto = [
-  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|leave|exit|disable|turn\s+off)\b).)*\bauto\s+mode\b',
+  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|instead\s+of|rather\s+than|skip|leave|exit|disable|turn\s+off)\b).)*\bauto(?:matic)?[-\s]+mode\b',
   # Versions with no auto mode: the most they let it do.
-  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|leave|exit|disable|turn\s+off)\b).)*\bauto[- ]?accept\b',
+  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|instead\s+of|rather\s+than|skip|leave|exit|disable|turn\s+off)\b).)*\bauto[- ]?accept\b',
 ]
 manual = [
-  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t)\b).)*\bmanually\s+(?:approve|accept|review)\b',
-  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t)\b).)*\b(?:approve|accept|review)\b.*\bmanually\b',
+  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|instead\s+of|rather\s+than|skip)\b).)*\bmanually\s+(?:approve|accept|review)\b',
+  '(?i)^Yes\b(?!.*\b(?:clear|bypass))(?:(?!\b(?:no|not|without|never|don.t|instead\s+of|rather\s+than|skip)\b).)*\b(?:approve|accept|review)\b.*\bmanually\b',
 ]
 
 [deny]

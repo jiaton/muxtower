@@ -56,6 +56,24 @@ def test_no_dialog_as_drawn_is_logged(caplog: pytest.LogCaptureFixture, name: st
     assert [r.getMessage() for r in caplog.records] == []
 
 
+@pytest.mark.parametrize("name", ["BASH", "BASH_PHONE", "WRITE", "EDIT", "MCP", "PLAN", "PLAN_PHONE"])
+@pytest.mark.parametrize("first", ["\n", "\n\n"])
+def test_two_lines_apart_from_each_other_are_not_silent(
+    caplog: pytest.LogCaptureFixture, name: str, first: str
+) -> None:
+    """Both under the footer, or one above it and one below."""
+    choices, _, footer = vars(captures)[name].rstrip().rpartition("\n")
+    for text in (
+        f"{choices}\n{footer}{first}   {LINE}\n\n   Kept in the list\n",
+        f"{choices.rstrip()}{first}   {LINE}\n\n{footer}\n\n   Kept in the list\n",
+    ):
+        caplog.clear()
+        runtime = load_runtimes(None)["claude-code"]
+        assert [runtime.classify(text).options for _ in range(2)] == [[], []]
+        [said] = [r.getMessage() for r in caplog.records]
+        assert said.endswith((f"under them: {MASKED}", "under them: Kept in the list"))
+
+
 def test_hint_watch_lists_each(tmp_path: Path) -> None:
     log = tmp_path / "daemon.log"
     handler = logging.FileHandler(log, encoding="utf-8")
