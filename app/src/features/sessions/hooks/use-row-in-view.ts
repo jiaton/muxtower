@@ -18,6 +18,7 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
   useEffect(() => {
     if (last.current !== selectedKey) {
       last.current = selectedKey
+      shown.current = undefined // another selection: its row is brought again, whatever was open in between
       // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
       if (opening.current?.key !== selectedKey) opening.current = null
     }

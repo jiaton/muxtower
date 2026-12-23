@@ -189,6 +189,32 @@ it('leaves the list where it is when it was used after the click that opened the
   }
 })
 
+it.each([
+  ['one with no row here', 'd1/unlisted'],
+  ['none', undefined],
+])('brings a session’s row into view again when it is opened after another: %s', (_, between) => {
+  const scrolled: string[] = []
+  const was = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.getAttribute('data-row') ?? '')
+  }
+  try {
+    const groups = [device({ '~/acme': [entry('one'), entry('two')] })]
+    const { rerender } = render(<SessionList groups={groups} />, { wrapper: wrapper() })
+    const selected = (key?: string) => rerender(<SessionList groups={groups} selectedKey={key} />)
+    fireEvent.click(screen.getByRole('link', { name: 'one' }))
+    selected('d1/one')
+    fireEvent.wheel(screen.getByRole('link', { name: 'two' })) // read on: its row may be off screen now
+    selected(between)
+    expect(scrolled).toEqual(['d1/one'])
+    selected('d1/one') // Back
+    selected('d1/one') // drawn again: no second scroll
+    expect(scrolled).toEqual(['d1/one', 'd1/one'])
+  } finally {
+    Element.prototype.scrollIntoView = was
+  }
+})
+
 it('moves between rows with the up and down keys, from a focused row only', () => {
   const groups = [device({ '~/acme': [entry('one'), entry('two'), entry('three')] })]
   render(<SessionList groups={groups} />, { wrapper: wrapper() })
