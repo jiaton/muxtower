@@ -17,7 +17,7 @@ export interface OutgoingAttachments {
   attachments?: string[]
 }
 
-/** What is kept in the background, of drafts (`attachment-drafts.ts`) and of what failed here: this many with pictures,
+/** What is kept in the background, of drafts (`attachment-drafts.ts`) and of what was sent here (`bounded`): this many with pictures,
  *  and this many bytes. */
 export const MAX_DRAFTS = 8
 export const BACKGROUND_BYTES = 100 * 1024 * 1024
@@ -31,6 +31,8 @@ export interface Outgoing extends OutgoingAttachments {
   text: string
   sentAt: number
   afterSeq: number
+  /** Let go here: how many pictures, and the ids of its uploads. Only to know its prompt by, never to send. */
+  gone?: { pictures: number; uploads: string[] }
   /** Its request is still on its way (after that, it waits for the conversation). */
   sending: boolean
   /** The prompt that confirmed it: it is the conversation's now, and that prompt confirms no other. */
@@ -68,38 +70,53 @@ interface Outbox {
   confirm: (key: string, seqs: Map<string, number>) => void
   remove: (key: string, ids: string[]) => void
   /** The sessions' pictures and uploads go, as their drafts do (`forgetAttachments`): the session ended, or the pairing
-   *  the uploads belong to did. The owner's words stay, as not sent (`without`). */
+   *  the uploads belong to did. The messages stay, each in its state (`letGo`): one that went out is still waited for. */
   forget: (matches: (key: string) => boolean) => void
   /** The dialog has gone: what was held for it is typed in now, and waited for from now. */
   release: (key: string) => void
 }
 
-/** A message without its pictures (and, `files`, without its uploads): not sent, saying what is gone and what Retry sends
- *  now. Gone whole when nothing else is left of it. One the conversation has only lets go of them. */
-function without(m: Outgoing, files: boolean): Outgoing[] {
-  const pictures = m.images?.length ?? 0
-  const uploads = files ? (m.attachments?.length ?? 0) : 0
-  const left = { ...m, images: undefined, ...(files ? { files: undefined, attachments: undefined } : {}) }
-  if (m.seq !== undefined) return [left]
-  if (!m.text.trim() && !hasAttachments(left)) return []
-  const named = [pictures && (pictures > 1 ? 'pictures' : 'picture'), uploads && (uploads > 1 ? 'files' : 'file')].filter(Boolean)
-  const gone = `its ${named.join(' and ')} ${pictures + uploads > 1 ? 'are' : 'is'} gone`
-  return [{ ...left, sending: false, held: false, failed: `${gone}: Retry sends ${hasAttachments(left) ? 'the rest' : 'only the words'}` }]
+/** Whether anything but its words went with it, let go since or not. */
+const cameWith = (m: Outgoing) => hasAttachments(m) || !!m.gone
+
+/** What of a message is gone, and what sending it again (`button`) sends now; undefined when it has all it had. */
+export function lostOf(m: Outgoing, button: string): string | undefined {
+  if (!m.gone) return undefined
+  const { pictures, uploads } = m.gone
+  const named = [pictures && (pictures > 1 ? 'pictures' : 'picture'), uploads.length && (uploads.length > 1 ? 'files' : 'file')]
+  const gone = `its ${named.filter(Boolean).join(' and ')} ${pictures + uploads.length > 1 ? 'are' : 'is'} gone`
+  if (!canSendAgain(m)) return gone
+  return `${gone}: ${button} sends ${hasAttachments(m) ? 'the rest' : 'only the words'}`
 }
 
-/** Past the limits, the pictures of the messages that failed first go. Those on their way keep theirs. */
+/** Whether anything is left of it to send. */
+export const canSendAgain = (m: Outgoing) => !!m.text.trim() || hasAttachments(m)
+
+/** A message without its pictures' bytes (and, `uploads`, without the uploads to send again). Its state stays: only what
+ *  is said of one that failed changes, and one of those with nothing left goes whole. */
+function letGo(m: Outgoing, uploads: boolean): Outgoing[] {
+  const gone = {
+    pictures: (m.gone?.pictures ?? 0) + (m.images?.length ?? 0),
+    uploads: [...(m.gone?.uploads ?? []), ...(uploads ? (m.attachments ?? []) : [])],
+  }
+  const left: Outgoing = { ...m, gone, images: undefined, ...(uploads ? { attachments: undefined } : {}) }
+  if (m.failed === undefined) return [left]
+  return canSendAgain(left) ? [{ ...left, failed: lostOf(left, 'Retry') }] : []
+}
+
+/** Past the limits, pictures go: first those of messages delivered (the conversation shows them soon), then of those
+ *  that failed, the newest last (the one to send again). Never of one whose request is on its way. */
 function bounded(sent: Outbox['sent']): Outbox['sent'] {
   const holding = Object.values(sent)
     .flat()
     .filter((m) => m.images?.length)
-    .sort((a, b) => a.sentAt - b.sentAt)
   const bytes = (m: Outgoing) => m.images!.reduce((n, p) => n + p.blob.size, 0)
   let count = holding.length
   let total = holding.reduce((n, m) => n + bytes(m), 0)
+  const rank = (m: Outgoing) => (m.failed === undefined ? 0 : 1)
   const dropped = new Set<string>()
-  for (const m of holding) {
+  for (const m of holding.filter((m) => !m.sending).sort((a, b) => rank(a) - rank(b) || a.sentAt - b.sentAt)) {
     if (count <= MAX_DRAFTS && total <= BACKGROUND_BYTES) break
-    if (m.failed === undefined) continue
     dropped.add(m.id)
     count--
     total -= bytes(m)
@@ -107,7 +124,7 @@ function bounded(sent: Outbox['sent']): Outbox['sent'] {
   if (!dropped.size) return sent
   const next: Outbox['sent'] = {}
   for (const [key, list] of Object.entries(sent)) {
-    const left = list.flatMap((m) => (dropped.has(m.id) ? without(m, false) : [m]))
+    const left = list.flatMap((m) => (dropped.has(m.id) ? letGo(m, false) : [m]))
     if (left.some((m) => m.seq === undefined)) next[key] = left
   }
   return next
@@ -134,18 +151,18 @@ export const useOutbox = create<Outbox>()((set) => ({
   },
   settle: (key, id, held) =>
     set((s) => {
-      // It went after all, though its pictures were let go meanwhile (`without`): not to be sent again.
-      const list = (s.sent[key] ?? []).filter((m) => m.id !== id || m.failed === undefined)
-      const sent = { ...s.sent, [key]: list.map((m) => (m.id === id ? { ...m, sending: false, ...(held ? { held } : {}) } : m)) }
-      if (list.every((m) => m.seq !== undefined)) delete sent[key]
-      return { sent }
+      const list = s.sent[key]
+      if (!list) return s
+      return {
+        sent: bounded({ ...s.sent, [key]: list.map((m) => (m.id === id ? { ...m, sending: false, ...(held ? { held } : {}) } : m)) }),
+      }
     }),
   fail: (key, id, reason) =>
     set((s) => ({
       sent: bounded({
         ...s.sent,
-        // What was already said of it stands: that its pictures are gone, and what Retry sends.
-        [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, failed: m.failed ?? reason } : m)),
+        // With its pictures let go meanwhile, that is what matters now: what Retry can still send.
+        [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, failed: lostOf(m, 'Retry') ?? reason } : m)),
       }),
     })),
   confirm: (key, seqs) =>
@@ -170,7 +187,7 @@ export const useOutbox = create<Outbox>()((set) => ({
       if (!held.length) return s
       const sent = { ...s.sent }
       for (const key of held) {
-        sent[key] = sent[key]!.flatMap((m) => (hasAttachments(m) ? without(m, true) : [m]))
+        sent[key] = sent[key]!.flatMap((m) => (hasAttachments(m) ? letGo(m, true) : [m]))
         if (sent[key].every((m) => m.seq !== undefined)) delete sent[key]
       }
       return { sent }
@@ -215,8 +232,8 @@ const wordsOf = (text: string, paths: string[]) => keyOf(paths.reduce((left, pat
 function candidate(message: Outgoing) {
   const key = keyOf(message.text)
   const clean = message.text.replace(/^>[ \t\u200b]+$/gm, '>')
-  const files = message.attachments ?? []
-  const pictures = !files.length && !!message.images?.length
+  const files = [...(message.gone?.uploads ?? []), ...(message.attachments ?? [])]
+  const pictures = !files.length && !!(message.images?.length || message.gone?.pictures)
   return {
     message,
     key,
@@ -308,7 +325,7 @@ export function ranCommands(key: string, thread: string, at: number) {
   if (seen?.thread !== thread) threadsSeen.set(key, { thread, at })
   const { sent, remove } = useOutbox.getState()
   const ran = (sent[key] ?? []).filter(
-    (m) => m.seq === undefined && m.failed === undefined && m.sentAt <= since && !hasAttachments(m) && isSlashCommand(m.text),
+    (m) => m.seq === undefined && m.failed === undefined && m.sentAt <= since && !cameWith(m) && isSlashCommand(m.text),
   )
   if (ran.length)
     remove(

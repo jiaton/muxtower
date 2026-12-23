@@ -88,3 +88,25 @@ it('offers no Retry while its conversation is not read, and keeps the message', 
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   expect(useOutbox.getState().sent[key]).toMatchObject([{ text: 'look', failed: 'No answer from the daemon' }])
 })
+
+it('one not delivered whose pictures and files are gone says so by Resend, which sends the words alone', async () => {
+  const { key, typed } = open()
+  act(() => {
+    const { add, settle, forget } = useOutbox.getState()
+    useOutbox.setState({ sent: {} })
+    const images = [{ id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }]
+    settle(key, add(key, 'look', -1, false, false, { images, files: ['plan.pdf'], attachments: ['0a1b2c3d'] }))
+    settle(key, add(key, '', -1, false, false, { images }))
+    forget((k) => k === key)
+    const sent = useOutbox.getState().sent[key]!.map((m) => ({ ...m, sentAt: 0 }))
+    useOutbox.setState({ sent: { [key]: sent } })
+  })
+  expect(
+    await screen.findByText(/Not delivered · its picture and file are gone: Resend sends only the words/, undefined, { timeout: 14_000 }),
+  ).toBeInTheDocument()
+  expect(screen.getByText(/Not delivered · its picture is gone$/)).toBeInTheDocument()
+  const resend = screen.getAllByRole('button', { name: 'Resend' })
+  expect(resend).toHaveLength(1) // nothing is left of the other to send
+  await act(async () => void fireEvent.click(resend[0]!))
+  await waitFor(() => expect(typed).toHaveBeenCalledWith({ text: 'look', key: null, enter: true, images: [] }))
+}, 20_000)

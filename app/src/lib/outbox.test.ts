@@ -6,6 +6,7 @@ import {
   GRACE_MS,
   MAX_DRAFTS,
   confirmed,
+  hasAttachments,
   isUnechoed,
   newestSeq,
   ranCommands,
@@ -255,22 +256,97 @@ describe('messages with pictures or files', () => {
     expect(useOutbox.getState().sent['hub/s1']!.map((m) => [m.text, m.failed, !!m.images])).toEqual([
       ['look', undefined, false],
       ['words', undefined, false],
-      ['again', 'its picture is gone: Retry sends only the words', false],
+      ['again', undefined, false], // on its way: it stays so
     ])
     useOutbox.setState({ sent: {} })
   })
 
-  it('its request going through after its pictures were let go: gone, never said not sent', () => {
-    const { add, fail, forget, settle } = useOutbox.getState()
+  const forgetTwice = () => [1, 2].forEach(() => useOutbox.getState().forget(() => true)) // each list of sessions says it
+  const at = (key: string) => useOutbox.getState().sent[key]
+
+  it('delivered, then its pictures and files let go: still waited for, and known by its prompt', () => {
+    const { add, confirm, settle } = useOutbox.getState()
+    const send = (text: string, more = {}) => {
+      const id = add('hub/s1', text, 0, false, false, { images, ...more })
+      settle('hub/s1', id)
+      return id
+    }
+    const look = send('look')
+    const lone = send('')
+    const filed = send('read it', { files: ['plan.pdf'], attachments: ['0a1b2c3d'] })
+    forgetTwice()
+    const now = Date.now()
+    expect(at('hub/s1')!.map((m) => [m.id, stateOf(m, now), !!hasAttachments(m)])).toEqual([
+      [look, 'waiting', false],
+      [lone, 'waiting', false],
+      [filed, 'waiting', false],
+    ])
+    expect(at('hub/s1')!.map((m) => [stateOf(m, now + CONFIRM_MS), stateOf(m, now + CONFIRM_MS, now)])).toEqual(
+      Array(3).fill(['unconfirmed', 'undelivered']),
+    )
+    const said = confirmed(at('hub/s1')!, [
+      prompt(1, 'some other words'),
+      prompt(2, '[Image #1] look'),
+      prompt(3, '[Image #2]'),
+      prompt(4, "[Image #3] '/state/attachments/s1/0a1b2c3d-plan.pdf' read it"),
+    ])
+    expect(said).toEqual(
+      new Map([
+        [look, 2],
+        [lone, 3],
+        [filed, 4],
+      ]),
+    )
+    confirm('hub/s1', said)
+    expect(at('hub/s1')).toBeUndefined()
+  })
+
+  it('on its way as its pictures are let go: it goes on, and only a failure makes it not sent', () => {
+    const { add, fail, settle } = useOutbox.getState()
     const went = add('hub/s1', 'look', 0, false, false, { images })
     const lost = add('hub/s1', 'and this', 0, false, false, { images, files: ['a.pdf', 'b.pdf'], attachments: ['1', '2'] })
-    add('hub/s1', '', 0, false, false, { images })
-    forget(() => true)
+    const lone = add('hub/s1', '', 0, false, false, { images })
+    forgetTwice()
+    expect(at('hub/s1')!.map((m) => stateOf(m, Date.now()))).toEqual(['sending', 'sending', 'sending'])
     settle('hub/s1', went)
     fail('hub/s1', lost, 'No answer from the daemon')
-    expect(useOutbox.getState().sent['hub/s1']!.map((m) => [m.text, m.failed])).toEqual([
-      ['and this', 'its picture and files are gone: Retry sends only the words'],
+    fail('hub/s1', lone, 'No answer from the daemon')
+    forgetTwice()
+    expect(at('hub/s1')!.map((m) => [m.text, stateOf(m, Date.now()), m.failed, m.attachments])).toEqual([
+      ['look', 'waiting', undefined, undefined],
+      ['and this', 'failed', 'its picture and files are gone: Retry sends only the words', undefined],
+      ['', 'failed', 'its picture is gone', undefined], // nothing to send again, but never gone unsaid
     ])
+    expect(confirmed(at('hub/s1')!, [prompt(1, '[Image #1] look')])).toEqual(new Map([[went, 1]]))
+    useOutbox.setState({ sent: {} })
+  })
+
+  it('past the limits the pictures of delivered messages go first, then the oldest failed; none on its way', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 0 })
+    const { add, fail, settle } = useOutbox.getState()
+    const send = (text: string) => {
+      vi.setSystemTime(Date.now() + 1)
+      return add('hub/s1', text, 0, false, false, { images })
+    }
+    const holding = () => at('hub/s1')!.flatMap((m) => (m.images ? [m.text] : []))
+    const failed = (text: string) => fail('hub/s1', send(text), 'No answer from the daemon')
+    failed('failed 1')
+    failed('failed 2')
+    for (let n = 1; n <= MAX_DRAFTS - 2; n++) settle('hub/s1', send(`delivered ${n}`))
+    failed('failed 3') // the very one to send again
+    expect(holding()).toEqual(['failed 1', 'failed 2', ...[2, 3, 4, 5, 6].map((n) => `delivered ${n}`), 'failed 3'])
+    expect(
+      stateOf(
+        at('hub/s1')!.find((m) => m.text === 'delivered 1')!,
+        Date.now(),
+      ),
+    ).toBe('waiting')
+    for (let n = 1; n <= 7; n++) send(`on its way ${n}`)
+    expect(holding()).toEqual(['failed 3', ...[1, 2, 3, 4, 5, 6, 7].map((n) => `on its way ${n}`)])
+    send('on its way 8')
+    send('on its way 9')
+    expect(holding()).toHaveLength(MAX_DRAFTS + 1) // more than the limit, rather than one sent without its picture
+    vi.useRealTimers()
     useOutbox.setState({ sent: {} })
   })
 
@@ -303,6 +379,9 @@ describe('messages with pictures or files', () => {
     add('hub/s9', '/clear', 0, false, false, { images })
     ranCommands('hub/s9', 'fresh', Date.now() + 1)
     expect(useOutbox.getState().sent['hub/s9']!.map((m) => !!m.images)).toEqual([true])
+    useOutbox.getState().forget(() => true) // nor once its picture is let go
+    ranCommands('hub/s9', 'fresh', Date.now() + 1)
+    expect(useOutbox.getState().sent['hub/s9']).toHaveLength(1)
     useOutbox.setState({ sent: {} })
   })
 })

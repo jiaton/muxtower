@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import type { ShownOutgoing } from '@/lib/outbox'
+import { canSendAgain, lostOf, type ShownOutgoing } from '@/lib/outbox'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { itemMedia, rowMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
@@ -255,7 +255,9 @@ export function OutgoingView({
   const stuck = message.state === 'unconfirmed' || message.state === 'undelivered' || message.state === 'failed'
   const failed = message.state === 'failed'
   const offer = message.state === 'queued' ? queued : undefined
-  const hasMedia = Boolean(message.images?.length || message.files?.length)
+  const gone = message.gone?.pictures ?? 0
+  const hasMedia = Boolean(message.images?.length || message.files?.length || gone)
+  const lost = message.state === 'undelivered' ? lostOf(message, 'Resend') : undefined
   const hasText = Boolean(visiblePrompt(message.text))
   return (
     <SentColumn data-outgoing={message.state}>
@@ -265,6 +267,9 @@ export function OutgoingView({
             <OutgoingThumb key={img.id} blob={img.blob} index={i} />
           ))}
         </div>
+      ) : null}
+      {gone && !message.images?.length ? (
+        <span className={`${look.pendingPanel} ${ink.meta} px-2 py-1`}>{gone > 1 ? `${gone} pictures` : 'Picture'}</span>
       ) : null}
       {message.files?.length ? (
         <div className="flex max-w-full flex-wrap justify-end gap-1.5">
@@ -293,8 +298,9 @@ export function OutgoingView({
           : message.state === 'held' && sessionName
             ? `Waiting · goes in when ${sessionName} is back at its prompt`
             : (offer?.note ?? OUTGOING_LABEL[message.state])}
+        {lost ? ` · ${lost}` : null}
         {offer?.action}
-        {(message.state === 'undelivered' || failed) && onResend ? (
+        {(message.state === 'undelivered' || failed) && onResend && canSendAgain(message) ? (
           <Button size="xs" variant="ghost" onClick={() => onResend(message)}>
             <RotateCw aria-hidden /> {failed ? 'Retry' : 'Resend'}
           </Button>

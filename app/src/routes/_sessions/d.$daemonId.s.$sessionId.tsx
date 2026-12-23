@@ -70,7 +70,7 @@ import { useDictation } from '@/features/voice/hooks/use-dictation'
 import { composerNote, entryKey, waitingNote } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import { useOutgoing } from '@/lib/use-outbox'
-import { hasAttachments, type ShownOutgoing } from '@/lib/outbox'
+import { hasAttachments, useOutbox, type ShownOutgoing } from '@/lib/outbox'
 import { encodePictures } from '@/features/terminal/hooks/use-attachments'
 import { withKeys } from '@/lib/shortcuts'
 import { useShortcut } from '@/lib/use-shortcut'
@@ -262,6 +262,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     const tracked = track(text, { images, files, attachments })
     try {
       const encoded = await encodePictures(images, new AbortController().signal)
+      // Let go while they were read (the hub paired again): never an upload's id of the old pairing.
+      const kept = useOutbox.getState().sent[`${daemonId}/${session.id}`]?.some((m) => m.sending && m.attachments === attachments)
+      if (attachments?.length && !kept) return tracked.failed(new Error('Its files were let go before it went.'))
       // Awaited: a mutation's own callbacks are lost once the page is left.
       tracked.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...(attachments?.length ? { attachments } : {}) }))
     } catch (error) {
