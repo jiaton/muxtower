@@ -6,10 +6,10 @@ import shutil
 from typing import Protocol
 
 from muxtower.errors import Conflict, ConflictCode, Invalid
-from muxtower.runtimes.model_discovery import read_cli_defaults
 from muxtower.runtimes.models import EffortInfo, ModeInfo, ModelInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.launch import normalize_effort, normalize_model
+from muxtower.sessions.launch_prefs import LaunchPref
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
 from muxtower.terminal.images import decoded
@@ -45,37 +45,12 @@ class Launcher:
     def runtimes(self) -> list[RuntimeInfo]:
         local = self.directory.local
         prefs = local.launch_prefs.all() if local.launch_prefs is not None else {}
-        catalog = local.model_catalog
         out: list[RuntimeInfo] = []
         for rt in local.runtimes.values():
-            pref = prefs.get(rt.name)
-            if catalog is not None:
-                models, discovered = catalog.lookup(rt.config)
-            else:
-                models, discovered = [ModelInfo(id=m.id, label=m.label) for m in rt.config.models], False
+            pref, headless = prefs.get(rt.name, LaunchPref()), rt.name in self.starters
             efforts = [EffortInfo(id=e.id, label=e.label) for e in rt.config.effort_levels]
-            effort_ids = {e.id for e in efforts}
-            cli_model, cli_effort = read_cli_defaults(rt.config, home=catalog.home if catalog is not None else None)
-            default_model = (
-                (pref.model if pref and pref.model else None)
-                or cli_model
-                or (models[0].id if discovered and models else None)
-                or rt.config.default_model
-                or (models[0].id if models else None)
-            )
-            default_effort = next(
-                (
-                    candidate
-                    for candidate in (
-                        pref.effort if pref and pref.effort else None,
-                        cli_effort,
-                        rt.config.default_effort,
-                        efforts[0].id if efforts else None,
-                    )
-                    if candidate and candidate in effort_ids
-                ),
-                None,
-            )
+            if not rt.config.effort_args and not headless:
+                efforts = []
             out.append(
                 RuntimeInfo(
                     name=rt.name,
@@ -91,11 +66,11 @@ class Launcher:
                         ModeInfo(id=m.id, label=m.label, dangerous=m.dangerous) for m in rt.config.permission_modes
                     ],
                     default_mode=local.launch_defaults(rt.name)[0],
-                    supports_model=bool(rt.config.model_args) or rt.name in self.starters,
-                    models=models,
-                    default_model=default_model,
+                    supports_model=bool(rt.config.model_args) or headless,
+                    models=[ModelInfo(id=m.id, label=m.label) for m in rt.config.models],
+                    default_model=pref.model or None,
                     effort_levels=efforts,
-                    default_effort=default_effort,
+                    default_effort=pref.effort if pref.effort in {e.id for e in efforts} else None,
                 )
             )
         return out

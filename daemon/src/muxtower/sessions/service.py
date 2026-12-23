@@ -34,7 +34,6 @@ from muxtower.hooks.relay import sweep_private, write_private
 from muxtower.infra.requirements import tmux_missing
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
-from muxtower.runtimes.model_discovery import ModelCatalog
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 from muxtower.runtimes.spec import Runtime, RuntimeConfig
 from muxtower.security.models import FailureKind, NotAGuess
@@ -146,7 +145,6 @@ class SessionService:
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         self.launch_prefs: LaunchPrefsStore | None = None
-        self.model_catalog: ModelCatalog | None = None
         # Where a session given no folder starts (`[sessions] default_cwd`, read each time): home, unset.
         self.default_folder: Callable[[], str] = lambda: os.path.expanduser("~")
         self.linker: Linker | None = None  # set by the app: links panes to their agent's server (`linking.py`)

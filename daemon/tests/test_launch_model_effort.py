@@ -1,9 +1,8 @@
-"""Tests for per-session model & effort selection, discovery, persistence and Hub<->Node sync."""
+"""The model and effort the owner picks for a session: sent only when picked, remembered, and through a hub's node."""
 
 from __future__ import annotations
 
 import json
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,19 +13,12 @@ from muxtower.app import create_app
 from muxtower.config import Settings
 from muxtower.errors import Invalid
 from muxtower.infra.db import Database
+from muxtower.mcp.session_tools import StartArgs
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello
-from muxtower.runtimes.model_discovery import (
-    ModelCatalog,
-    parse_app_server_models,
-    parse_cli_lines,
-    parse_cli_table,
-    parse_model_catalog_json,
-    parse_models_cache_json,
-    read_cli_defaults,
-)
-from muxtower.runtimes.models import ModelInfo, RuntimeInfo
+from muxtower.nodes.source import NodeOutdated
+from muxtower.runtimes.models import RuntimeInfo
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.interrupted import launch_options
 from muxtower.sessions.launch import launch_args
@@ -69,17 +61,12 @@ class TestLaunchArgsAllRuntimes:
         [
             ("claude-code", "opus", "high", ["--model", "opus", "--effort", "high"]),
             ("codex", "gpt-5.4", "xhigh", ["--model", "gpt-5.4", "-c", "model_reasoning_effort=xhigh"]),
-            ("antigravity", "gemini-4-neon-high", "medium", ["--model", "gemini-4-neon-high", "--effort", "medium"]),
-            (
-                "opencode",
-                "anthropic/claude-sonnet-4-5",
-                "max",
-                ["--model", "anthropic/claude-sonnet-4-5", "--variant", "max"],
-            ),
+            ("antigravity", "gemini-4-neon-high", None, ["--model", "gemini-4-neon-high"]),
+            ("opencode", "anthropic/claude-sonnet-4-5", None, ["--model", "anthropic/claude-sonnet-4-5"]),
         ],
     )
     def test_emits_runtime_specific_flags_and_preserves_for_recovery(
-        self, runtime_name: str, model: str, effort: str, expected_subseq: list[str]
+        self, runtime_name: str, model: str, effort: str | None, expected_subseq: list[str]
     ) -> None:
         config = RUNTIMES[runtime_name].config
         built = launch_args(config, "agent", [], [], model=model, effort=effort)
@@ -94,60 +81,44 @@ class TestLaunchArgsAllRuntimes:
         assert launch_args(config, "agent", [], [], model="agent", effort="agent") == []
         assert launch_args(config, "agent", [], [], model=None, effort=None) == []
 
-    def test_extra_args_win_without_duplicating_flags(self) -> None:
-        claude = RUNTIMES["claude-code"].config
-        built = launch_args(
-            claude,
-            "agent",
-            ["--model", "haiku", "--effort", "low"],
-            ["--model=sonnet", "--effort", "max"],
-            model="opus",
-            effort="high",
-        )
-        assert built == ["--model", "haiku", "--effort", "low", "--model=sonnet", "--effort", "max"]
+    @pytest.mark.parametrize(
+        ("runtime_name", "own"),
+        [
+            ("claude-code", ["--model", "haiku", "--effort=low", "--verbose"]),
+            ("codex", ["-m", "o3", "-c", "model_reasoning_effort=low", "-c", "sandbox=off"]),
+        ],
+    )
+    def test_the_owner_s_own_arguments_are_never_taken_out(self, runtime_name: str, own: list[str]) -> None:
+        config = RUNTIMES[runtime_name].config
+        assert launch_args(config, "agent", own, []) == own
+        assert launch_args(config, "agent", own, [], model="", effort="") == own
+        for defaults, extra in ((own, []), ([], own)):  # a pick beside them: refused, neither dropped nor doubled
+            with pytest.raises(Invalid, match="already set its model"):
+                launch_args(config, "agent", defaults, extra, model="opus")
+            with pytest.raises(Invalid, match="already set its effort"):
+                launch_args(config, "agent", defaults, extra, effort="high")
 
-        codex = RUNTIMES["codex"].config
-        built_codex = launch_args(
-            codex,
-            "agent",
-            ["-m", "o3", "-c", "model_reasoning_effort=low"],
-            ["-m", "gpt-5.4", "-c", "model_reasoning_effort=medium"],
-            model="gpt-5.3-codex",
-            effort="xhigh",
-        )
-        assert built_codex == [
-            "-m",
-            "o3",
-            "-c",
-            "model_reasoning_effort=low",
-            "-m",
-            "gpt-5.4",
-            "-c",
-            "model_reasoning_effort=medium",
-        ]
+    @pytest.mark.parametrize("own", [["--model=o3"], ["-c", "model=o3"], ["--config=model=o3"]])
+    def test_a_model_is_known_in_each_way_codex_takes_it(self, own: list[str]) -> None:
+        config = RUNTIMES["codex"].config
+        with pytest.raises(Invalid, match="already set its model"):
+            launch_args(config, "agent", own, [], model="gpt-5.4")
+        assert launch_args(config, "agent", own, [], effort="high") == [*own, "-c", "model_reasoning_effort=high"]
 
-    def test_explicit_choice_replaces_daemon_default_args(self) -> None:
-        claude = RUNTIMES["claude-code"].config
-        built = launch_args(
-            claude,
-            "agent",
-            ["--model", "sonnet", "--effort=low", "--verbose"],
-            [],
-            model="opus",
-            effort="high",
-        )
-        assert built == ["--verbose", "--model", "opus", "--effort", "high"]
+    @pytest.mark.parametrize("runtime_name", ["antigravity", "opencode"])
+    def test_no_effort_where_the_cli_is_not_known_to_take_one(self, runtime_name: str) -> None:
+        with pytest.raises(Invalid, match="does not accept an effort"):
+            launch_args(RUNTIMES[runtime_name].config, "agent", [], [], effort="high")
 
-        codex = RUNTIMES["codex"].config
-        built_codex = launch_args(
-            codex,
-            "agent",
-            ["-m", "o3", "-c", "model_reasoning_effort=low", "-c", "sandbox=off"],
-            [],
-            model="gpt-5.4",
-            effort="xhigh",
+    def test_arguments_without_their_placeholder_are_dropped_and_the_runtime_stays(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        (tmp_path / "claude-code.toml").write_text(
+            'name = "claude-code"\nbinary = "claude"\nmodel_args = ["--model"]\neffort_args = ["--effort"]\n'
         )
-        assert built_codex == ["-c", "sandbox=off", "--model", "gpt-5.4", "-c", "model_reasoning_effort=xhigh"]
+        config = load_runtimes(tmp_path)["claude-code"].config
+        assert (config.model_args, config.effort_args) == ([], [])
+        assert "ignoring model_args" in caplog.text and "ignoring effort_args" in caplog.text
 
     def test_rejects_invalid_model_and_effort(self) -> None:
         claude = RUNTIMES["claude-code"].config
@@ -156,118 +127,6 @@ class TestLaunchArgsAllRuntimes:
                 launch_args(claude, "agent", [], [], model=bad)
         with pytest.raises(Invalid, match="effort level"):
             launch_args(claude, "agent", [], [], effort="turbo")
-
-
-class TestModelDiscovery:
-    def test_parse_cli_table_strips_ansi_and_spinners(self) -> None:
-        raw = (
-            "\r⠋ Fetching available models...\r⠙ Fetching available models...\r"
-            "gemini-4-neon-high            Gemini Neon (High)\n"
-            "\x1b[32mgemini-4-neon-xhigh\x1b[0m           Gemini Neon (XHigh)\n"
-            "claude-opus-5-5-high          Claude Opus 5.5 (High)\n"
-            "gemini-4-neon-high            Duplicate Ignored\n"
-            "Not a valid line with leading spaces --flag\n"
-        )
-        assert parse_cli_table(raw) == [
-            ModelInfo(id="gemini-4-neon-high", label="Gemini Neon (High)"),
-            ModelInfo(id="gemini-4-neon-xhigh", label="Gemini Neon (XHigh)"),
-            ModelInfo(id="claude-opus-5-5-high", label="Claude Opus 5.5 (High)"),
-        ]
-
-    def test_parse_cli_lines(self) -> None:
-        raw = "\x1b[0manthropic/claude-sonnet-4-5\nopenai/gpt-5.4\nanthropic/claude-sonnet-4-5\n--ignore\n"
-        assert parse_cli_lines(raw) == [
-            ModelInfo(id="anthropic/claude-sonnet-4-5", label="anthropic/claude-sonnet-4-5"),
-            ModelInfo(id="openai/gpt-5.4", label="openai/gpt-5.4"),
-        ]
-
-    def test_parse_models_cache_json_and_isolated_home(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("HOME", str(tmp_path))
-        codex_home = tmp_path / "custom-codex-home"
-        codex_home.mkdir()
-        monkeypatch.setenv("CODEX_HOME", str(codex_home))
-        (codex_home / "models_cache.json").write_text(
-            json.dumps(
-                {
-                    "models": [
-                        {"slug": "gpt-5.4", "display_name": "GPT-5.4 Latest", "visibility": "list"},
-                        {"slug": "gpt-hidden", "display_name": "Hidden", "visibility": "hide"},
-                        {"slug": "gpt-unsupported", "display_name": "No API", "supported_in_api": False},
-                        {"id": "gpt-5.5-preview", "name": "GPT-5.5 Preview"},
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
-        parsed = parse_models_cache_json((codex_home / "models_cache.json").read_text(encoding="utf-8"))
-        assert parsed == [
-            ModelInfo(id="gpt-5.4", label="GPT-5.4 Latest"),
-            ModelInfo(id="gpt-5.5-preview", label="GPT-5.5 Preview"),
-        ]
-
-        monkeypatch.setattr("muxtower.runtimes.model_discovery.shutil.which", lambda _: None)
-        changed = threading.Event()
-        catalog = ModelCatalog(home=tmp_path, on_change=changed.set, enabled=True)
-        # First call returns fast local seed immediately (non-blocking) and schedules background refresh.
-        initial = catalog.models_for(RUNTIMES["codex"].config)
-        assert initial == [
-            ModelInfo(id="gpt-5.4", label="GPT-5.4 Latest"),
-            ModelInfo(id="gpt-5.5-preview", label="GPT-5.5 Preview"),
-        ]
-        assert changed.wait(timeout=3.0), "background discovery did not fire on_change"
-        refreshed = catalog.models_for(RUNTIMES["codex"].config)
-        assert refreshed[0] == ModelInfo(id="gpt-5.4", label="GPT-5.4 Latest")
-        assert any(m.id == "gpt-5.5-preview" for m in refreshed)
-
-    def test_parse_app_server_models_orders_default_first_and_skips_hidden(self) -> None:
-        payload = {
-            "data": [
-                {"id": "gpt-6.2-astra", "displayName": "GPT-6.2-Astra", "hidden": False, "isDefault": False},
-                {"id": "gpt-hidden", "displayName": "Hidden", "hidden": True, "isDefault": False},
-                {"id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "hidden": False, "isDefault": True},
-            ]
-        }
-        assert parse_app_server_models(payload) == [
-            ModelInfo(id="gpt-6.3-astra", label="GPT-6.3-Astra"),
-            ModelInfo(id="gpt-6.2-astra", label="GPT-6.2-Astra"),
-        ]
-
-    def test_parse_model_catalog_dir_skips_badges_and_deprecated(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("HOME", str(tmp_path))
-        claude_dir = tmp_path / "claude-home"
-        cat_dir = claude_dir / "cache" / "model-catalog"
-        cat_dir.mkdir(parents=True)
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
-        (cat_dir / "abc-cc.badges.json").write_text(
-            '{"catalog":{"config":{"models":[{"id":"bad"}]}}}', encoding="utf-8"
-        )
-        catalog_json = json.dumps(
-            {
-                "catalog": {
-                    "config": {
-                        "models": [
-                            {"id": "claude-opus-5-5", "name": "Opus 5.5", "section": "main"},
-                            {"id": "claude-sonnet-5-5", "name": "Sonnet 5.5", "section": "main"},
-                            {"id": "claude-old", "name": "Old", "section": "deprecated", "disabled": True},
-                        ]
-                    }
-                }
-            }
-        )
-        (cat_dir / "abc-cc.json").write_text(catalog_json, encoding="utf-8")
-        assert parse_model_catalog_json(catalog_json) == [
-            ModelInfo(id="claude-opus-5-5", label="Opus 5.5"),
-            ModelInfo(id="claude-sonnet-5-5", label="Sonnet 5.5"),
-        ]
-        catalog = ModelCatalog(home=tmp_path, enabled=True)
-        models, discovered = catalog.lookup(RUNTIMES["claude-code"].config)
-        assert discovered is True
-        assert models == [
-            ModelInfo(id="claude-opus-5-5", label="Opus 5.5"),
-            ModelInfo(id="claude-sonnet-5-5", label="Sonnet 5.5"),
-        ]
 
 
 class TestLaunchPrefsPersistenceAndApi:
@@ -317,14 +176,14 @@ class TestLaunchPrefsPersistenceAndApi:
         assert "--model" in argv2 and argv2[argv2.index("--model") + 1] == "gpt-5.4"
         assert "model_reasoning_effort=xhigh" in argv2
 
-        # GET /v1/runtimes reflects each runtime's own remembered defaults (and concrete fallbacks for others)
+        # GET /v1/runtimes reflects each runtime's own remembered defaults and nothing for one never picked for
         by_name = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
         assert by_name["claude-code"]["default_model"] == "opus"
         assert by_name["claude-code"]["default_effort"] == "high"
         assert by_name["claude-code"]["supports_model"] is True
         assert by_name["codex"]["default_model"] == "gpt-5.4"
         assert by_name["codex"]["default_effort"] == "xhigh"
-        assert by_name["antigravity"]["default_effort"] == "high"
+        assert by_name["antigravity"]["default_model"] is None and by_name["antigravity"]["effort_levels"] == []
 
         # CLI token (`muxtower run`) must NOT overwrite the owner's remembered defaults
         cli_token = (tmp_path / "state" / "cli-token").read_text(encoding="utf-8").strip()
@@ -338,7 +197,7 @@ class TestLaunchPrefsPersistenceAndApi:
         assert by_name_after_cli["claude-code"]["default_model"] == "opus"
         assert by_name_after_cli["claude-code"]["default_effort"] == "high"
 
-        # Owner explicitly clearing saved preference falls back to concrete runtime default (never None)
+        # Put back to the agent's default: forgotten, and nothing is sent
         res_reset = client.post(
             "/v1/sessions",
             json={"runtime": "claude-code", "cwd": str(work), "model": "", "effort": ""},
@@ -346,37 +205,24 @@ class TestLaunchPrefsPersistenceAndApi:
         )
         assert res_reset.status_code == 201
         by_name_after_reset = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
-        assert by_name_after_reset["claude-code"]["default_model"] == "sonnet"
-        assert by_name_after_reset["claude-code"]["default_effort"] == "high"
+        assert by_name_after_reset["claude-code"]["default_model"] is None
+        assert by_name_after_reset["claude-code"]["default_effort"] is None
+        argv = _command_argv(fake)
+        assert "--model" not in argv and "--effort" not in argv
 
-    def test_reads_concrete_defaults_from_cli_config_files_before_first_launch(
+    def test_a_remembered_pick_is_never_added_to_a_request_that_does_not_say_it(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("HOME", str(tmp_path))
-        codex_dir = tmp_path / "codex-home"
-        codex_dir.mkdir()
-        monkeypatch.setenv("CODEX_HOME", str(codex_dir))
-        (codex_dir / "config.toml").write_text(
-            'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "xhigh"\n', encoding="utf-8"
-        )
-        claude_dir = tmp_path / "claude-home"
-        claude_dir.mkdir()
-        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_dir))
-        (claude_dir / "settings.json").write_text(
-            json.dumps({"model": "opus", "effortLevel": "medium"}), encoding="utf-8"
-        )
+        client, token, fake = _client(tmp_path, monkeypatch)
+        client.app.state.sessions.launch_prefs.save("claude-code", model="opus", effort="high")  # type: ignore[attr-defined]
+        res = client.post("/v1/sessions", json={"runtime": "claude-code", "cwd": str(tmp_path)}, headers=_auth(token))
+        assert res.status_code == 201, res.text
+        argv = _command_argv(fake)
+        assert "--model" not in argv and "--effort" not in argv
+        kept = client.app.state.sessions.launch_prefs.get("claude-code")  # type: ignore[attr-defined]
+        assert (kept.model, kept.effort) == ("opus", "high")
 
-        assert read_cli_defaults(RUNTIMES["codex"].config, home=tmp_path) == ("gpt-6.1-sol", "xhigh")
-        assert read_cli_defaults(RUNTIMES["claude-code"].config, home=tmp_path) == ("opus", "medium")
-
-        client, token, _ = _client(tmp_path, monkeypatch)
-        by_name = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
-        assert by_name["codex"]["default_model"] == "gpt-6.1-sol"
-        assert by_name["codex"]["default_effort"] == "xhigh"
-        assert by_name["claude-code"]["default_model"] == "opus"
-        assert by_name["claude-code"]["default_effort"] == "medium"
-
-    def test_headless_codex_passes_model_and_effort_and_remembers(self, tmp_path: Path) -> None:
+    def test_headless_codex_gets_its_effort_with_the_first_turn(self, tmp_path: Path) -> None:
         calls: list[tuple[str, dict[str, Any]]] = []
 
         class FakeCodexPort:
@@ -410,9 +256,17 @@ class TestLaunchPrefsPersistenceAndApi:
                 "approvalPolicy": "on-request",
                 "sandbox": "workspace-write",
                 "model": "gpt-5.4",
-                "reasoningEffort": "high",
             },
         )
+        source.send_text("thr-1", "Plan the launch")
+        source.send_text("thr-1", "And the party")
+        turns = [params for method, params in calls if method == "turn/start"]
+        assert [t.get("effort") for t in turns] == ["high", None]  # it holds for the turns after it
+
+
+def test_an_agent_s_start_session_takes_no_model_or_effort() -> None:
+    fields = StartArgs.model_json_schema()["properties"]
+    assert "prompt" in fields and not {"model", "effort"} & set(fields)
 
 
 class TestHubNodeLaunchPrefs:
@@ -490,17 +344,7 @@ class TestHubNodeLaunchPrefs:
         assert claude_rt.default_model == "opus"
         assert claude_rt.default_effort == "xhigh"
 
-        # A `runtimes` event from the node updates discovered models on the hub
-        updated_runtimes = node_app.state.launcher.runtimes()
-        for rt in updated_runtimes:
-            if rt.name == "antigravity":
-                rt.models = [ModelInfo(id="gemini-4-neon-high", label="Gemini Neon (High)")]
-        hub.on_event(name, "runtimes", [r.model_dump(mode="json") for r in updated_runtimes])
-        gpu_after = next(n for n in hub.infos() if n.name == name)
-        agy_rt = next(r for r in gpu_after.runtimes if r.name == "antigravity")
-        assert agy_rt.models == [ModelInfo(id="gemini-4-neon-high", label="Gemini Neon (High)")]
-
-    def test_older_node_without_launch_prefs_capability_receives_no_unknown_fields(
+    def test_an_older_node_is_named_for_a_pick_and_starts_without_one(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import asyncio
@@ -542,11 +386,14 @@ class TestHubNodeLaunchPrefs:
                 launch_prefs=False,
             )
             hub.take(name, link, legacy_hello)
-            await asyncio.to_thread(
-                hub_app.state.launcher.create,
-                CreateSession(runtime="claude-code", node=name, cwd=str(node_work), model="opus", effort="high"),
-                remember_prefs=True,
-            )
+            create = hub_app.state.launcher.create
+            for pick in ({"model": "opus"}, {"effort": "high"}):
+                picked = CreateSession(runtime="claude-code", node=name, cwd=str(node_work), **pick)
+                with pytest.raises(NodeOutdated, match=f"Update the node {name}: .* model or effort"):
+                    await asyncio.to_thread(create, picked, remember_prefs=True)
+            assert seen_params == []
+            plain = CreateSession(runtime="claude-code", node=name, cwd=str(node_work))
+            await asyncio.to_thread(create, plain, remember_prefs=True)
 
         asyncio.run(run())
         assert "remember_prefs" not in seen_params[0]

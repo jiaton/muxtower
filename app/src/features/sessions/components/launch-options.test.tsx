@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RuntimeInfo } from '@/lib/api/types'
-import { splitArgs } from '../model/launch'
+import { said, splitArgs } from '../model/launch'
 import { LaunchOptions } from './launch-options'
 
 const claude = {
@@ -18,6 +18,14 @@ describe('how a new session starts', () => {
     expect(splitArgs('  ')).toEqual([])
   })
 
+  it('says a model or effort only when one is shown, or when a remembered one is put back', () => {
+    expect(said(null, null)).toBeUndefined()
+    expect(said('', null)).toBeUndefined()
+    expect(said(null, 'opus')).toBe('opus')
+    expect(said(' sonnet ', 'opus')).toBe('sonnet')
+    expect(said('', 'opus')).toBe('')
+  })
+
   it('offers the runtime’s own modes, the agent’s default first, and warns of one that asks nothing', () => {
     let chosen: string | null = null
     const { rerender } = render(<LaunchOptions runtime={claude} mode={null} onMode={(m) => (chosen = m)} extra="" onExtra={() => {}} />)
@@ -30,7 +38,7 @@ describe('how a new session starts', () => {
     expect(screen.getByText(/without asking you/)).toBeInTheDocument()
   })
 
-  it('places concrete model and effort selectors inside Advanced without generic default options', () => {
+  it('offers the agent’s default first, shows the picks remembered, and names them beside Advanced', () => {
     const withModels = {
       ...claude,
       supports_model: true,
@@ -60,7 +68,7 @@ describe('how a new session starts', () => {
         onExtra={() => {}}
       />,
     )
-    const advanced = screen.getByText('Advanced').closest('details')
+    const advanced = screen.getByText('Advanced · Opus · High').closest('details') // closed, it still says what is sent
     expect(advanced).not.toBeNull()
     const modelSelect = screen.getByRole('combobox', { name: 'Model' })
     const effortSelect = screen.getByRole('combobox', { name: 'Effort' })
@@ -68,8 +76,8 @@ describe('how a new session starts', () => {
     expect(advanced).toContainElement(effortSelect)
     expect(modelSelect).toHaveValue('opus')
     expect(effortSelect).toHaveValue('high')
-    expect([...modelSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Opus', 'Sonnet', 'Custom…'])
-    expect([...effortSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Low', 'High'])
+    expect([...modelSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Agent’s default', 'Opus', 'Sonnet', 'Custom…'])
+    expect([...effortSelect.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Agent’s default', 'Low', 'High'])
 
     fireEvent.change(modelSelect, { target: { value: '__custom__' } })
     const customInput = screen.getByRole('textbox', { name: 'Custom model' })
@@ -78,6 +86,8 @@ describe('how a new session starts', () => {
 
     fireEvent.change(effortSelect, { target: { value: 'low' } })
     expect(pickedEffort).toBe('low')
+    fireEvent.change(effortSelect, { target: { value: '' } })
+    expect(pickedEffort).toBe('')
   })
 
   it('keeps Advanced model and effort visible when headless while hiding permission mode and extra args', () => {
@@ -109,7 +119,7 @@ describe('how a new session starts', () => {
         onExtra={() => {}}
       />,
     )
-    expect(screen.getByText('Advanced')).toBeInTheDocument()
+    expect(screen.getByText('Advanced · GPT-5.4 · High')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-5.4')
     expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('high')
     expect(screen.queryByRole('combobox', { name: 'Permission mode' })).toBeNull()

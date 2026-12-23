@@ -5,3 +5,8 @@ export function splitArgs(text: string): string[] {
 
 /** The mode a new session is asked to start in: none sent means the configured default. */
 export const AGENTS_OWN = 'agent'
+
+/** What a request says of the model or the effort: what the dialog shows (the pick, else the one remembered). Nothing at the
+ *  agent's default, but '' when that was picked over a remembered one, which it forgets. */
+export const said = (picked: string | null, remembered: string | null | undefined): string | undefined =>
+  (picked ?? remembered ?? '').trim() || (picked !== null && remembered ? '' : undefined)

@@ -43,6 +43,7 @@ class CodexThread:
     items: ThreadItems = field(default_factory=ThreadItems)
     status: dict[str, Any] = field(default_factory=dict)
     turn_id: str | None = None  # the turn in flight
+    effort: str | None = None  # picked as it was started, for its first turn to say
     error: dict[str, Any] | None = None  # why its last turn failed, until another starts
     failed_at: datetime | None = None
     requests: dict[str, Message] = field(default_factory=dict)  # waiting on the owner, oldest first

@@ -5421,7 +5421,7 @@ export interface components {
             binary: string;
             /**
              * Default Effort
-             * @description last effort level chosen by the owner on this machine, or null for the agent's own default
+             * @description effort the owner picked last on this machine, to show picked; null: the agent's own default
              */
             default_effort?: string | null;
             /**
@@ -5432,7 +5432,7 @@ export interface components {
             default_mode: string;
             /**
              * Default Model
-             * @description last model chosen by the owner on this machine, or null for the agent's own default
+             * @description model the owner picked last on this machine, to show picked; null: the agent's own default
              */
             default_model?: string | null;
             /**
@@ -5472,7 +5472,7 @@ export interface components {
             label: string;
             /**
              * Models
-             * @description known or discovered models for this runtime on this machine
+             * @description models to offer by name; any other id can be typed
              */
             models?: components["schemas"]["ModelInfo"][];
             /** Name */

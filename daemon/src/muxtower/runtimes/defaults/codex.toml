@@ -63,12 +63,9 @@ option_values = [
   "-C", "--cd", "-i", "--image", "--add-dir", "--enable", "--disable", "--local-provider",
 ]
 model_args = ["--model", "{model}"]
-model_options = ["-m", "--model"]
-model_discovery = "app-server-rpc"
-models_command = ["app-server"]
+model_options = ["-m", "--model", "model"]
 effort_args = ["-c", "model_reasoning_effort={effort}"]
 effort_options = ["model_reasoning_effort"]
-default_effort = "high"
 # Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)'
 prompt_last_lines = 4
@@ -270,12 +267,6 @@ label = "Ultra"
 [[effort_levels]]
 id = "persistent"
 label = "Persistent"
-
-[launch_defaults]
-file = "config.toml"
-format = "toml"
-model_key = "model"
-effort_key = "model_reasoning_effort"
 
 [submit]
 # `box`: only for the dialog rules, which tell a draft from a dialog by it; what is typed is read by `layout.typed`.

@@ -33,6 +33,7 @@ from muxtower.nodes.update import newer
 from muxtower.offers.models import told as told_offers
 from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
+from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
@@ -315,8 +316,6 @@ class Nodes:
             self._fresh_start_failed(name, data)
         elif kind == "running" and isinstance(data, list):
             self._running(name, data)
-        elif kind == "runtimes" and isinstance(data, list):
-            self._runtimes(name, data)
         elif kind == "usage" and isinstance(data, dict):
             self._usage(name, data)
         elif kind == "plan_usage" and self.plans is not None:
@@ -370,48 +369,15 @@ class Nodes:
         self.persist(node.record)
         self.bus.publish("sessions", None)
 
-    def _runtimes(self, name: str, raw: list[Any]) -> None:
-        try:
-            validated = [RuntimeInfo.model_validate(item).model_dump(mode="json") for item in raw]
-        except ValidationError:
-            logger.warning("node %s sent an invalid runtimes advertisement", name)
-            return
-        with self._lock:
-            node = self.nodes.get(name)
-            if node is None or node.record.runtimes == validated:
-                return
-            node.record.runtimes = validated
-        self.persist(node.record)
-
-    def remember_launch_prefs(
-        self, name: str, runtime: str, *, model: str | None = None, effort: str | None = None
-    ) -> None:
-        """Optimistically updates a node's advertised default_model/default_effort right after an owner start."""
+    def remember_launch_prefs(self, name: str, runtime: str, *, model: str | None, effort: str | None) -> None:
+        """The owner's pick, as the node has just stored it: what it says of its runtimes comes only as it links."""
+        picks = {"default_model": model, "default_effort": effort}
+        said = {k: None if v.strip() in ("", AGENTS_OWN) else v.strip() for k, v in picks.items() if v is not None}
         with self._lock:
             node = self.nodes.get(name)
             if node is None:
                 return
-            updated: list[dict[str, Any]] = []
-            changed = False
-            for raw in node.record.runtimes:
-                item = dict(raw)
-                if item.get("name") == runtime:
-                    if model is not None:
-                        next_model = model.strip()
-                        next_model_val = None if not next_model or next_model == "agent" else next_model
-                        if item.get("default_model") != next_model_val:
-                            item["default_model"] = next_model_val
-                            changed = True
-                    if effort is not None:
-                        next_effort = effort.strip()
-                        next_effort_val = None if not next_effort or next_effort == "agent" else next_effort
-                        if item.get("default_effort") != next_effort_val:
-                            item["default_effort"] = next_effort_val
-                            changed = True
-                updated.append(item)
-            if not changed:
-                return
-            node.record.runtimes = updated
+            node.record.runtimes = [r | said if r.get("name") == runtime else r for r in node.record.runtimes]
         self.persist(node.record)
 
     def _sessions(self, name: str, raw: list[dict[str, Any]]) -> None:

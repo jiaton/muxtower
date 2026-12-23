@@ -54,7 +54,7 @@ const ME: Me = {
 }
 const RUNTIMES: RuntimeInfo[] = [
   {
-    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent', supports_model: true, default_model: 'sonnet', default_effort: 'high',
+    name: 'claude-code', label: 'Claude Code', icon: RUNTIME_ICONS['claude-code']!.id, binary: 'claude', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent', supports_model: true,
     models: [
       { id: 'opus', label: 'Opus' },
       { id: 'sonnet', label: 'Sonnet' },
@@ -76,7 +76,7 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
   }, // prettier-ignore
   {
-    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent', supports_model: true, default_model: 'gpt-5.4', default_effort: 'high',
+    name: 'codex', label: 'Codex', icon: RUNTIME_ICONS.codex!.id, binary: 'codex', available: true, has_hooks: true, headless: false, first_images: true, first_images_headless: false, default_mode: 'agent', supports_model: true,
     models: [
       { id: 'gpt-5.4', label: 'GPT-5.4' },
       { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },

@@ -1,8 +1,9 @@
 """Per-runtime remembered model and effort choices for new sessions on this machine.
 
 Stored in SQLite (`launch_prefs`, migration 071) so every device (phone, desktop) sees the owner's last
-selection for each `(machine, runtime)` pair. Updated only on owner-initiated session starts, never by
-MCP sub-agent starts or CLI runs."""
+selection for each `(machine, runtime)` pair. Updated only when the owner starts a session with a
+pick (or puts one back to the agent's default), never by an agent's start or a CLI run. The app shows it, picked, in
+New session; nothing else adds it."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime

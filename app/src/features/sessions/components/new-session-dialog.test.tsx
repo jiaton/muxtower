@@ -256,7 +256,7 @@ it.each([
   expect(sent[0]).toMatchObject({ node: 'laptop', cwd: typed ?? '~/code/web-app' })
 })
 
-it('defaults model and effort per machine and runtime, and switches defaults when changing computer or agent', async () => {
+it('shows the model and effort last picked per machine and agent, and sends only what is shown', async () => {
   const sent: Record<string, unknown>[] = []
   const hubRuntimes = [
     {
@@ -289,9 +289,9 @@ it('defaults model and effort per machine and runtime, and switches defaults whe
       default_mode: 'agent',
       supports_model: true,
       models: [{ id: 'gpt-5.4', label: 'GPT-5.4' }],
-      default_model: 'gpt-5.4',
+      default_model: null,
       effort_levels: [{ id: 'xhigh', label: 'XHigh' }],
-      default_effort: 'xhigh',
+      default_effort: null,
     },
   ]
   const nodeRuntimes = [
@@ -328,10 +328,10 @@ it('defaults model and effort per machine and runtime, and switches defaults whe
   expect(modelSelect).toHaveValue('opus')
   expect(effortSelect).toHaveValue('high')
 
-  // Switching to another agent on the hub loads that agent's remembered defaults
+  // Nothing picked yet for this agent: its own default, and the request says neither
   fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
-  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-5.4')
-  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('xhigh')
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('')
+  expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('')
 
   // Switching to a remote node loads that node's remembered defaults for Claude Code
   fireEvent.click(screen.getByRole('button', { name: 'gpu-node' }))
@@ -344,4 +344,42 @@ it('defaults model and effort per machine and runtime, and switches defaults whe
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toMatchObject({ node: 'gpu-node', runtime: 'claude-code', model: 'sonnet', effort: 'high' })
+})
+
+it('sends no model or effort when neither was ever picked', async () => {
+  const sent: Record<string, unknown>[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'hub-box', default_folder: '~/projects' })),
+    http.get(
+      `${DAEMON_URL}/v1/runtimes`,
+      () =>
+      HttpResponse.json([
+        {
+          name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, has_hooks: true, headless: false,
+          default_mode: 'agent', supports_model: true, models: [{ id: 'opus', label: 'Opus' }], default_model: null,
+          effort_levels: [{ id: 'high', label: 'High' }], default_effort: null,
+        },
+      ]), // prettier-ignore
+    ),
+    http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>)
+      return HttpResponse.json({ id: 'new1', name: 'new1' })
+    }),
+  )
+  addDaemon()
+  const root = createRootRoute({ component: () => <NewSessionDialog open trigger={<span />} /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router} />
+    </Wrapper>,
+  )
+  expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).not.toHaveProperty('model')
+  expect(sent[0]).not.toHaveProperty('effort')
 })

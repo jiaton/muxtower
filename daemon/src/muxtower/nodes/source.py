@@ -54,10 +54,10 @@ def hub_id(node: str, session: Session) -> str:
 
 
 class NodeOutdated(Conflict):
-    """The node's muxtower predates a method the hub asks of it (`protocol.METHOD_SINCE`)."""
+    """The node's muxtower predates what the hub asks of it (a method: `protocol.METHOD_SINCE`)."""
 
-    def __init__(self, name: str) -> None:
-        super().__init__(f"Update the node {name}: its muxtower is too old for this.")
+    def __init__(self, name: str, what: str = "this") -> None:
+        super().__init__(f"Update the node {name}: its muxtower is too old for {what}.")
 
 
 class NodeSource(PaneInputSource):
@@ -427,9 +427,10 @@ class NodeSource(PaneInputSource):
         remember_prefs: bool = False,
     ) -> Session:
         link = self.nodes.link_of(name)
-        supports_launch_prefs = link.launch_prefs
+        if (request.model or request.effort) and not link.launch_prefs:
+            raise NodeOutdated(name, "a model or effort picked here (or start it with the agent's default)")
         excluded = {field for field in ("account_id", "resume", "model", "effort") if getattr(request, field) is None}
-        if not supports_launch_prefs:
+        if not link.launch_prefs:
             excluded.update({"model", "effort"})
         if not request.images:
             excluded.add("images")  # a node that does not know the field refuses the whole request
@@ -437,7 +438,7 @@ class NodeSource(PaneInputSource):
         if request.images:
             self._check_images(name, request, body)
         params: dict[str, Any] = {"request": body}
-        if remember_prefs and supports_launch_prefs:
+        if remember_prefs and link.launch_prefs:
             params["remember_prefs"] = True
         if continuation_source:
             if link.accounts is not None:
