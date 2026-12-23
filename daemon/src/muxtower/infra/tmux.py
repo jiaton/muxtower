@@ -139,6 +139,14 @@ def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
 STARTUP_SECONDS = 1.5  # an agent that exits within this of starting failed to start (`started`)
 
 
+def _is_launched(pane: PaneRef, now: PaneInfo) -> bool:
+    """Whether a pane is still the one just started. tmux 3.8 gives no pid for a dead one: known by the rest."""
+    if pane.launch_identity is None:
+        return False
+    server, pid, session = pane.launch_identity
+    return (server, session) == (now.server_id, now.session_id) and (pid == now.pid or (now.dead and not now.pid))
+
+
 def _pane_info(socket: str, line: str) -> PaneInfo | None:
     parts = line.split("\t")
     if len(parts) != 15:
@@ -235,7 +243,7 @@ class TmuxCli:
         configured = False
         while True:
             current = self.pane_info(pane)
-            if not current or pane.launch_identity != (current.server_id, current.pid, current.session_id):
+            if not current or not _is_launched(pane, current):
                 return "its pane disappeared or changed"
             if current.dead:
                 break
@@ -454,14 +462,14 @@ class TmuxCli:
         if not (
             server.isdecimal()
             and started.isdecimal()
-            and pane.pid
+            and (pane.pid or pane.dead)  # tmux 3.8 gives none for a dead pane: then none is expected
             and pane.session_id.isalnum()
             and pane.pane_id.startswith("%")
             and pane.pane_id[1:].isdecimal()
         ):
             return ""
         actual = "#{pid}:#{start_time}/#{pane_id}/#{pane_pid}/#{pane_dead}/#{MUXTOWER_SESSION_ID}"
-        expected = f"{pane.server_id}/{pane.pane_id}/{pane.pid}/{int(pane.dead)}/{pane.session_id}"
+        expected = f"{pane.server_id}/{pane.pane_id}/{pane.pid or ''}/{int(pane.dead)}/{pane.session_id}"
         return self._run(
             pane.socket,
             "if-shell",

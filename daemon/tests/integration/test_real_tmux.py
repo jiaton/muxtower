@@ -563,6 +563,9 @@ def test_startup_cannot_close_unmarked_or_replaced_panes(tmp_path: Path) -> None
                 time.sleep(0.05)
             assert dead.dead_status == 1
             assert tmux.started(ref) is not None
-            assert tmux.pane_info(ref) == dead
+            # tmux 3.8 gives no pid for a dead pane: one replaced, and dead too, cannot be told from the first there,
+            # and is closed. It is dead and the same session's. Unmarked, it is left alone on any tmux.
+            told_apart = bool(dead.pid) or not mark
+            assert tmux.pane_info(ref) == (dead if told_apart else None)
     finally:
         _drop(socket)
