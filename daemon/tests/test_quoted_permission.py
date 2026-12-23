@@ -101,8 +101,11 @@ def asked(name: str) -> list[HookEvent]:
     return [HookEvent(hook_event_name="PreToolUse", tool_name=tool)]
 
 
-def pressed(app: FastAPI, tmux: FakeTmux, screen: str, hooks: list[HookEvent]) -> tuple[FakePane, AgentState]:
+def pressed(
+    app: FastAPI, tmux: FakeTmux, screen: str, hooks: list[HookEvent], width: int | None = None
+) -> tuple[FakePane, AgentState]:
     pane = tmux.add_pane("default", "work", "claude")
+    pane.width = width
     pane.screen = screens.IDLE
     app.state.monitor.tick()
     [record] = app.state.sessions.repo.list()

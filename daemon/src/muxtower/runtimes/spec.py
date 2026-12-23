@@ -859,6 +859,8 @@ def _shape(line: str) -> str:
     so is all that a rule across the pane says: a session's name."""
     if rule := re.match(r"([─▔╌])\1{7,}[ \t]*", line):
         return rule.group(1) * 3 + (" …" if line[rule.end() :] else "")
+    if re.search(r"[ \t]─+[ \t]*$", line):  # the end of such a rule, whose name takes the whole pane
+        return "…"
     words = [w if re.fullmatch(r"[^\w\s]+|[A-Za-z][a-z']{0,14}[,.:;?!]?", w) else "…" for w in line.split()]
     return " ".join(words)[:80]
 
@@ -1060,7 +1062,7 @@ class Runtime:
         return first, last
 
     def dialog_lines(
-        self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False
+        self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False, width: int | None = None
     ) -> list[str] | None:
         """Where a dialog can be: the whole screen while no input box shows at the bottom; else only the panel
         framed right above the box (`panel_rule`), or nowhere (None). Nowhere too while it is not known
@@ -1074,19 +1076,19 @@ class Runtime:
         if box is None:
             # A tall draft can start above the prompt window. A composer match or timeout
             # rules out reading the draft as a dialog, even on a fresh approval capture.
-            return self._unframed_dialog(lines)
+            return self._unframed_dialog(lines, width)
         return lines[top + (0 if with_frame else 1) : box] if top is not None else None
 
-    def _without_name(self, lines: list[str]) -> list[str]:
+    def _without_name(self, lines: list[str], width: int | None) -> list[str]:
         """`lines` without the rule a named session's dialog closes with (`[layout] named_end`), as one of a session
         with no name shows."""
-        if self.layout is None or len(lines) < 2 or not self.layout.is_named_end(lines[-1]):
+        if self.layout is None or len(lines) < 2 or not self.layout.is_named_end(lines[-1], width):
             return lines
         rest = lines[:-1]
         return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
 
-    def _unframed_dialog(self, lines: list[str]) -> list[str] | None:
-        lines = self._without_name(lines)
+    def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
+        lines = self._without_name(lines, width)
         if self.submit_box is None:
             return lines
         draft = self._submit_match(lines)
@@ -1140,14 +1142,14 @@ class Runtime:
         classification.box_shown = (
             None if self.prompt is None and self.layout is None else not classification.box_missing
         )
-        classification.live_choices = self._choices_live(screen, classification)
+        classification.live_choices = self._choices_live(screen, classification, width)
         return classification
 
-    def _choices_live(self, screen: str, found: Classification) -> bool:
+    def _choices_live(self, screen: str, found: Classification, width: int | None) -> bool:
         if found.state not in APPROVABLE_STATES or found.menu is None:
             return False
         lines = screen.rstrip().splitlines()
-        dialog = self.dialog_lines(lines, self.box_at(lines))
+        dialog = self.dialog_lines(lines, self.box_at(lines), width=width)
         live = self._live_menu(left_of_preview(dialog)) if dialog else None
         return live is not None and live.options == found.menu.options
 
@@ -1156,11 +1158,11 @@ class Runtime:
         span = self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
-        framed_dialog = self.dialog_lines(lines, box)
+        framed_dialog = self.dialog_lines(lines, box, width=width)
         above = lines[:box] if isinstance(box, int) else lines
         read = self.layout.read(lines) if self.layout else None
         missing = read.composer is None if read else self.prompt is not None and not isinstance(box, int)
-        with_frame = self.dialog_lines(lines, box, with_frame=True)
+        with_frame = self.dialog_lines(lines, box, with_frame=True, width=width)
         place = self._place(with_frame, width) if with_frame else None
         slowest: tuple[str, float] | None = None
         for index, (rule, pattern) in enumerate(self.rules):

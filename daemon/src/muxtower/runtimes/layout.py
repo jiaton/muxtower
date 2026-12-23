@@ -43,6 +43,9 @@ class LayoutConfig(BaseModel):
     # The rule with the session's name in it that closes a dialog, right under its footer and the last line on the
     # screen: matched from the pane's left edge. The input box's top rule can look the same, over the box.
     named_end: str | None = None
+    # The same rule where a long name leaves few of its own characters before it, or none: taken only when it fills the
+    # pane exactly, whose width is known. (`named_end` asks for no width: a joined emoji measures wider than drawn.)
+    named_edge: str | None = None
 
     @field_validator(
         "bottom",
@@ -58,6 +61,7 @@ class LayoutConfig(BaseModel):
         "dialog",
         "dialog_end",
         "named_end",
+        "named_edge",
     )
     @classmethod
     def not_empty(cls, pattern: str | None) -> str | None:
@@ -94,10 +98,11 @@ class Layout:
         self.dialog = one("dialog", config.dialog) if config.dialog else None
         self.dialog_end = one("dialog_end", config.dialog_end) if config.dialog_end else None
         self.named_end = one("named_end", config.named_end) if config.named_end else None
+        self.named_edge = one("named_edge", config.named_edge) if config.named_edge else None
 
     def patterns(self) -> list[ScreenPattern]:
         found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.typed, self.aside]
-        found += [self.closing, self.above, self.draft, self.dialog, self.dialog_end, self.named_end]
+        found += [self.closing, self.above, self.draft, self.dialog, self.dialog_end, self.named_end, self.named_edge]
         return [p for p in found if p is not None]
 
     def read(self, lines: list[str]) -> Read:
@@ -131,8 +136,10 @@ class Layout:
     def is_dialog_line(self, line: str) -> bool:
         return self.dialog is not None and _fits(self.dialog, line)
 
-    def is_named_end(self, line: str) -> bool:
-        return self.named_end is not None and _fits(self.named_end, line)
+    def is_named_end(self, line: str, width: int | None) -> bool:
+        if self.named_end is not None and _fits(self.named_end, line):
+            return True
+        return self.named_edge is not None and cells(line.rstrip()) == width and _fits(self.named_edge, line)
 
     def ends_in_dialog(self, lines: list[str]) -> bool:
         found = self.dialog_end.search("\n".join(lines).rstrip()) if self.dialog_end is not None else None

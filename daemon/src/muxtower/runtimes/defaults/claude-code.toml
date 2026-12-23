@@ -110,6 +110,8 @@ aside = '[·✢✳✶✻✽*]\s+\S+\s+for\s+\d'
 # A dialog's or a panel's top rule.
 dialog = '[─▔]{8,}[ \t]*$'
 # In a session with a name, the last rule of a dialog says it: "──────── Made-up worker ─" (seen in 2.1.357).
+# A long name leaves less of the rule before it: 6 "─", or a space alone and the name cut with "…" (45 columns).
+named_edge = '(?:─| \S)[^\n]* ─[ \t]*$'
 named_end = '─{8,}[ \t]+\S[^\n]*[ \t]─+[ \t]*$'
 
 [concierge]

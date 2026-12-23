@@ -6,6 +6,7 @@ import logging
 import pytest
 from fastapi import FastAPI
 
+from muxtower.runtimes.cells import cells
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
 from tests import dialog_captures, named_captures
@@ -14,7 +15,9 @@ from tests.test_quoted_permission import no_wait, pressed
 
 __all__ = ["no_wait"]  # a fixture of every test here
 
-NAMED = {name: text for name, text in vars(named_captures).items() if name.isupper()}
+CAPTURES = {name: text for name, text in vars(named_captures).items() if name.isupper()}
+LONG = {name: text for name, text in CAPTURES.items() if name.startswith("NAME")}
+NAMED = {name: text for name, text in CAPTURES.items() if name not in LONG}
 OPTIONS = {
     "BASH": 4,
     "BASHPLAIN": 4,
@@ -36,11 +39,11 @@ def width(name: str) -> int:
 
 
 def edge(name: str) -> str:
-    return NAMED[name].rstrip().split("\n")[-1]
+    return CAPTURES[name].rstrip().split("\n")[-1]
 
 
 def unnamed(name: str) -> str:
-    return NAMED[name].rstrip().removesuffix(edge(name))
+    return CAPTURES[name].rstrip().removesuffix(edge(name))
 
 
 @pytest.mark.parametrize("name", NAMED)
@@ -128,3 +131,78 @@ def test_the_log_never_says_the_name(said: str, caplog: pytest.LogCaptureFixture
     with caplog.at_level(logging.WARNING):
         assert load_runtimes(None)["claude-code"].classify(screen, width=100).options == []
     assert [r.getMessage() for r in caplog.records if r.getMessage().startswith(RULE)] == [f"{RULE}─── …"]
+
+
+@pytest.mark.parametrize("name", LONG)
+def test_a_long_name_takes_no_choices_away(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    claude = load_runtimes(None)["claude-code"]
+    found = claude.classify(LONG[name], width=width(name))
+    plain = claude.classify(unnamed(name), width=width(name))
+    assert (found.state, found.rule) == (AgentState.NEEDS_PERMISSION, "tool-permission-generic")
+    assert (found.options, found.detail, found.live_choices) == (plain.options, plain.detail, plain.live_choices)
+    assert len(found.options) >= 3 and pressed(app, tmux, LONG[name], [], width(name))[0].sent == [("key", "Enter")]
+
+
+def quote(text: str) -> str:
+    return "● It asks like this:\n\n" + "\n".join(f"  {line}".rstrip() for line in text.split("\n"))
+
+
+SHORT = [name for name in LONG if len(edge(name)) - len(edge(name).lstrip("─")) < 8]
+NOT_THE_END = {
+    "narrower": lambda text, last: f"{text}{last[:-3]} ─\n",
+    "wider": lambda text, last: f"{text}{last[:-2]}x ─\n",
+    "not last": lambda text, last: f"{text}{last}\n Say yes\n",
+    "a box under it": lambda text, last: f"{quote(text)}{last}\n❯ \n{'─' * cells(last)}\n  ? for shortcuts\n",
+    "quoted whole, a named box under it": lambda text, last: (
+        f"{quote(text + last)}\n{last}\n❯ \n{'─' * cells(last)}\n  ? for shortcuts\n"
+    ),
+    "quoted whole, a plain box under it": lambda text, last: (
+        f"{quote(text + last)}\n{'─' * cells(last)}\n❯ \n{'─' * cells(last)}\n  ? for shortcuts\n"
+    ),
+    "apart from the footer": lambda text, last: f"{text}\n{last}\n",
+    "words above it": lambda text, last: f"{text} Say yes\n{last}\n",
+    "no footer above it": lambda text, last: text.rstrip().rpartition("\n")[0] + f"\n{last}\n",
+    "no rule at its end": lambda text, last: f"{text}{last[:-2]}ab\n",
+    "two spaces before it": lambda text, last: f"{text}  {last.lstrip(' ─')[1:].rjust(len(last) - 2, 'x')}\n",
+}
+
+
+@pytest.mark.parametrize("why", NOT_THE_END)
+@pytest.mark.parametrize("name", LONG)
+def test_what_is_not_that_line_gives_no_choices(app: FastAPI, tmux: FakeTmux, name: str, why: str) -> None:
+    if why in ("narrower", "wider") and name not in SHORT:
+        pytest.skip("told by its own rule, whatever the width")
+    screen = NOT_THE_END[why](unnamed(name), edge(name))
+    found = load_runtimes(None)["claude-code"].classify(screen, width=width(name))
+    assert found.options == [] and pressed(app, tmux, screen, [], width(name))[0].sent == []
+
+
+@pytest.mark.parametrize("last", [*named_captures.last_lines, named_captures.last_line_joined])
+def test_every_name_that_was_drawn_keeps_the_choices(app: FastAPI, tmux: FakeTmux, last: str) -> None:
+    """At 42 letters the name takes the whole line, with no "─" before it and no "…"."""
+    text = unnamed("BASHPLAIN_45X45")
+    found = load_runtimes(None)["claude-code"].classify(text + last, width=45)
+    assert (found.state, len(found.options)) == (AgentState.NEEDS_PERMISSION, 4)
+    assert pressed(app, tmux, text + last, [], 45)[0].sent == [("key", "Enter")]
+
+
+@pytest.mark.parametrize("last", named_captures.last_lines)
+@pytest.mark.parametrize("off", [-1, 1])
+def test_a_line_one_cell_off_the_pane_is_not_taken(last: str, off: int) -> None:
+    found = load_runtimes(None)["claude-code"].classify(unnamed("BASHPLAIN_45X45") + last, width=45 + off)
+    assert found.options == []
+
+
+@pytest.mark.parametrize("name", SHORT)
+def test_in_a_pane_of_unknown_width_a_long_name_is_not_known(name: str) -> None:
+    assert load_runtimes(None)["claude-code"].classify(LONG[name]).options == []
+
+
+@pytest.mark.parametrize("off", ["width", "indented"])
+@pytest.mark.parametrize("name", SHORT)
+def test_the_log_never_says_a_long_name(name: str, off: str, caplog: pytest.LogCaptureFixture) -> None:
+    screen = LONG[name] if off == "width" else f"{unnamed(name)}  {edge(name)}\n"
+    with caplog.at_level(logging.WARNING):
+        load_runtimes(None)["claude-code"].classify(screen, width=width(name) + 2)
+    [said] = [r.getMessage().removeprefix(RULE) for r in caplog.records if r.getMessage().startswith(RULE)]
+    assert said == "…"

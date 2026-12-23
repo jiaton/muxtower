@@ -1,6 +1,6 @@
 """Claude Code 2.1.357's dialogs as it draws them in a session with a name: the name closes the last rule on the screen,
 under the dialog's footer. <dialog>_<columns>X<rows>: the size of the pane. Words and names made up, folders
-replaced."""
+replaced. NAME<n>_*: a permission in a session whose name is about n characters long."""
 
 BASH_120X40 = """\
 ❯ Do the made-up thing
@@ -516,3 +516,230 @@ MCP_45X45 = """\
  tab to amend · esc to cancel
 ────────────────────── Made-up worker 2 mcp ─
 """
+NAME30_45X45 = """\
+❯ Do the made-up thing
+
+  Making a made-up file
+  ⎿  $ touch made-up.txt
+
+─────────────────────────────────────────────
+ Bash command
+ Make a made-up file
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch made-up.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /home/user/demo from this
+      project
+   3. Yes, and switch to auto mode · auto
+      mode handles these prompts for you
+   4. No
+
+ tab to amend · esc to cancel
+─────────── Made-up worker with thirty char ─
+"""
+NAME30_120X40 = """\
+❯ Do the made-up thing
+
+  Making a made-up file
+  ⎿  $ touch made-up.txt
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Make a made-up file
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch made-up.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /home/user/demo from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ tab to amend · esc to cancel
+────────────────────────────────────────────────────────────────────────────────────── Made-up worker with thirty char ─
+"""
+NAME35_45X45 = """\
+❯ Do the made-up thing
+
+● Update(made.txt)
+
+─────────────────────────────────────────────
+ Edit file
+ made.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1 -one
+ 1 +two
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to made.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits
+      (auto-approve file edits and common
+      file commands) for this session
+      (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel
+────── Made-up worker with 35 characters in ─
+"""
+NAME35_120X40 = """\
+❯ Do the made-up thing
+
+● Update(made.txt)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Edit file
+ made.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ 1 -one
+ 1 +two
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to make this edit to made.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel
+───────────────────────────────────────────────────────────────────────────────── Made-up worker with 35 characters in ─
+"""
+NAME44_45X45 = """\
+❯ Do the made-up thing
+
+● Fetch(https://example.com/)
+
+─────────────────────────────────────────────
+ Fetch
+ Claude wants to fetch content from
+ example.com
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ url: https://example.com/
+ prompt: What is it?
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to allow Claude to fetch this
+ content?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for
+      example.com
+   3. No, and tell Claude what to do
+      differently
+
+ enter to confirm · esc to cancel
+ Made-up worker with a name of forty-four … ─
+"""
+NAME44_120X40 = """\
+❯ Do the made-up thing
+
+● Fetch(https://example.com/)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Fetch
+ Claude wants to fetch content from example.com
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ url: https://example.com/
+ prompt: What is it?
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to allow Claude to fetch this content?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for example.com
+   3. No, and tell Claude what to do differently
+
+ enter to confirm · esc to cancel
+───────────────────────────────────────────────────────────────────────── Made-up worker with a name of forty-four abc ─
+"""
+NAME70_45X45 = """\
+❯ Do the made-up thing
+
+● Write(new.txt)
+
+─────────────────────────────────────────────
+ Create file
+ new.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   1 ───────────────────────────────────────
+     ──────
+   2  Bash command
+   3
+   4    echo made-up
+   5
+   6  Do you want to proceed?
+   7  ❯ 1. Yes
+   8    2. No
+   9
+  10  Esc to cancel · Tab to amend
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create new.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits
+      (auto-approve file edits and common
+      file commands) for this session
+      (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel
+ Made-up worker whose name goes on for far… ─
+"""
+NAME70_120X40 = """\
+❯ Do the made-up thing
+
+● Write(new.txt)
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Create file
+ new.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+   1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     ──────
+   2  Bash command
+   3
+   4    echo made-up
+   5
+   6  Do you want to proceed?
+   7  ❯ 1. Yes
+   8    2. No
+   9
+  10  Esc to cancel · Tab to amend
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create new.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel
+────────────────────────────────────────────── Made-up worker whose name goes on for far longer than any phone is wide ─
+"""
+
+# The last line of such dialogs at 45 columns: names of 38 to 43 letters, then long Chinese and emoji ones.
+last_lines = [
+    "──── Made-up worker with a name of abcdefgh ─",
+    "─── Made-up worker with a name of abcdefghi ─",
+    "── Made-up worker with a name of abcdefghij ─",
+    "─ Made-up worker with a name of abcdefghijk ─",
+    " Made-up worker with a name of abcdefghijkl ─",
+    " Made-up worker with a name of abcdefghijk… ─",
+    " a编造的工作会话名字很长很长很长很长很长很… ─",
+    "─ ab编造的工作会话名字很长很长很长很长很长… ─",
+    "── 编造的工作会话名字很长很长很长很长很长很 ─",
+    "─ a编造的工作会话名字很长很长很长很长很长很 ─",
+    "─ 🚀编造的工作会话名字很长很长很长很长很长… ─",
+    " Made-up 🚀 worker 🚀 with 🚀 rockets 🚀 a… ─",
+]
+# A joined emoji measures wider than it is drawn.
+last_line_joined = "────────────────────── 🛠️  Made-up 👩‍💻 worker ─"
