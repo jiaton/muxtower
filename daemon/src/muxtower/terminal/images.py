@@ -1,5 +1,6 @@
-"""Images sent with a message to an agent in a terminal: saved under the state directory and pasted in as
-their paths, which Claude Code (and Codex) take for the images themselves. Kept a day."""
+"""Images sent with a message to an agent on this machine: saved under the state directory, then pasted into its
+terminal as their paths, which Claude Code (and Codex) take for the images themselves, or named to Codex's
+app-server (`sources/codex/service.py`). Kept a day."""
 
 import base64
 import binascii

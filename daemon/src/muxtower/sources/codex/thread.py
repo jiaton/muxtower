@@ -205,6 +205,7 @@ def to_session(thread: CodexThread, shared: bool = False, errors: Errors | None 
             archive_ends_agent_history=True,
             headless=not shared,
             interrupt=True,
+            images=True,  # saved here, read by the app-server (`CodexSource.send_text`)
         ),
         state=state,
         state_source=StateSource.REMOTE,

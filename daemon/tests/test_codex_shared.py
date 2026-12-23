@@ -11,6 +11,7 @@ from muxtower.config import load_settings
 from muxtower.errors import Conflict
 from muxtower.sources.codex.ports import Message
 from muxtower.sources.codex.shared import SharedCodexSource
+from muxtower.terminal.images import ImageDrop
 from tests.fakes import FakeTmux
 
 TUI = "01a18200-0000-7000-8000-00000000000a"
@@ -74,7 +75,7 @@ def _client(tmp_path: Path, server: FakeShared) -> tuple[TestClient, SharedCodex
         config_file=tmp_path / "none.toml", env={},
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
-    source = SharedCodexSource(server)
+    source = SharedCodexSource(server, ImageDrop(tmp_path / "s" / "images"))
     app = create_app(settings, tmux=FakeTmux(), run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     return TestClient(app), source, {"Authorization": f"Bearer {token}"}
@@ -189,7 +190,7 @@ def test_a_codex_pane_that_is_a_shared_thread_is_listed_once_with_what_the_threa
         config_file=tmp_path / "none.toml", env={},
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
-    source = SharedCodexSource(server)
+    source = SharedCodexSource(server, ImageDrop(tmp_path / "s" / "images"))
     app = create_app(settings, tmux=tmux, run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     auth = {"Authorization": f"Bearer {token}"}

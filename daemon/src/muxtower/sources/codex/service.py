@@ -20,11 +20,11 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import Errors
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Conversation, ConversationNews, Session
-from muxtower.sources.codex.ports import AppServerPort, Message
+from muxtower.sources.codex.ports import AppServerPort, Message, PictureStore
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
 from muxtower.sources.codex.store import FileThreadStore
 from muxtower.sources.codex.thread import KEYS, RUNTIME, Applied, CodexThread, apply, to_session, waiting_flag
-from muxtower.terminal.models import NO_PICTURES, ImageInput
+from muxtower.terminal.models import ImageInput
 
 logger = logging.getLogger("muxtower.codex")
 
@@ -38,9 +38,12 @@ class CodexSource:
     headless = True  # it starts sessions without a terminal (`HeadlessStarter`); they say so (`Capabilities.headless`)
     loop_name = "codex-headless"  # its loop's task, as the logs name it
 
-    def __init__(self, port: AppServerPort, store: FileThreadStore, options: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, port: AppServerPort, store: FileThreadStore, pictures: PictureStore, options: dict[str, Any] | None = None
+    ) -> None:
         self.port = port
         self.store = store
+        self.pictures = pictures  # where a message's pictures are saved for the app-server to read
         self.errors: Errors | None = None  # how its runtime reads a failed turn's error
         self.options = {"approvalPolicy": "on-request", "sandbox": "workspace-write", **(options or {})}  # thread/start
         self.threads: dict[str, CodexThread] = {}
@@ -219,15 +222,25 @@ class CodexSource:
         return state
 
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:
-        if images:  # text only so far (`Capabilities.images` false): refused, never dropped
-            raise Conflict(NO_PICTURES)
+        message = [{"type": "localImage", "path": path} for path in self._saved(images or [])]
+        if text.strip() or not message:  # a picture alone goes without words
+            message.append({"type": "text", "text": text})
         with self._lock:
             turn_id = self._thread(session_id).turn_id
-        message = [{"type": "text", "text": text}]
         if turn_id:  # working: add to the turn in flight
             self.port.request("turn/steer", {"threadId": session_id, "expectedTurnId": turn_id, "input": message})
         else:
             self.port.request("turn/start", {"threadId": session_id, "input": message})
+
+    def _saved(self, images: list[ImageInput]) -> list[str]:
+        """The pictures' paths, each saved before anything is sent: the app-server reads the files itself, from a
+        working folder of its own (so absolute), and a turn whose file is missing goes on without it, telling only
+        the model."""
+        try:
+            return [str(self.pictures.save(image).absolute()) for image in images]
+        except OSError as exc:
+            logger.warning("a picture for a codex thread could not be saved: %s", exc)
+            raise Unavailable("the picture could not be saved: nothing was sent") from exc
 
     def send_key(self, session_id: str, key: str) -> None:
         if key not in KEYS:

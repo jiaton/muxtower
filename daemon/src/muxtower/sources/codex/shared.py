@@ -19,7 +19,7 @@ from typing import Any
 
 from muxtower.errors import Conflict, Unavailable
 from muxtower.sessions.models import Session
-from muxtower.sources.codex.ports import AppServerPort, Message
+from muxtower.sources.codex.ports import AppServerPort, Message, PictureStore
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.thread import Applied, CodexThread, to_session, when
 
@@ -46,8 +46,8 @@ class SharedCodexSource(CodexSource):
     headless = False  # its threads run in Codex's own clients; it starts none
     loop_name = "codex-shared"
 
-    def __init__(self, port: AppServerPort) -> None:
-        super().__init__(port, NoThreads())  # type: ignore[arg-type]
+    def __init__(self, port: AppServerPort, pictures: PictureStore) -> None:
+        super().__init__(port, NoThreads(), pictures)  # type: ignore[arg-type]
         self._looked = 0.0
         self._failed: dict[str, float] = {}
         self._excluded: set[str] = set()

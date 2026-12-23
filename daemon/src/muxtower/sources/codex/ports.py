@@ -1,5 +1,8 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol
+
+from muxtower.terminal.models import ImageInput
 
 
 @dataclass(frozen=True)
@@ -9,6 +12,12 @@ class Message:
     method: str
     params: dict[str, Any] = field(default_factory=dict)
     id: int | str | None = None
+
+
+class PictureStore(Protocol):
+    """Where a message's pictures are kept, on this machine, for the app-server to read (`terminal/images.py`)."""
+
+    def save(self, image: ImageInput) -> Path: ...
 
 
 class AppServerPort(Protocol):

@@ -8,6 +8,7 @@ from muxtower.config import load_settings
 from muxtower.sources.codex.ports import Message
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.store import FileThreadStore
+from muxtower.terminal.images import ImageDrop
 from tests.fakes import FakeTmux
 
 THREAD = "01a17a61-6052-7b03-a8fb-6cb77c5c52fc"
@@ -52,7 +53,9 @@ def _client(tmp_path: Path, server: FakeAppServer) -> tuple[TestClient, CodexSou
         config_file=tmp_path / "none.toml", env={},
         overrides={"state_dir": tmp_path / "s", "config_dir": tmp_path / "c", "serve_ui": False},
     )  # fmt: skip
-    source = CodexSource(server, FileThreadStore(tmp_path / "s" / "codex" / "threads.json"))
+    source = CodexSource(
+        server, FileThreadStore(tmp_path / "s" / "codex" / "threads.json"), ImageDrop(tmp_path / "s" / "images")
+    )
     app = create_app(settings, tmux=FakeTmux(), run_loops=False, sources=[source])
     _, token = app.state.tokens.create("phone")
     return TestClient(app), source, {"Authorization": f"Bearer {token}"}
@@ -175,7 +178,7 @@ def test_a_headless_thread_starts_the_way_the_config_says(tmp_path: Path) -> Non
     assert settings.codex.sandbox == "danger-full-access"
     server = FakeAppServer()
     options = {"sandbox": "danger-full-access", "approvalPolicy": "untrusted", "model": "gpt-x"}
-    source = CodexSource(server, FileThreadStore(tmp_path / "t.json"), options)
+    source = CodexSource(server, FileThreadStore(tmp_path / "t.json"), ImageDrop(tmp_path / "images"), options)
     source.start(str(tmp_path), None)
     assert server.calls[0] == ("thread/start", {"cwd": str(tmp_path), "approvalPolicy": "untrusted",
                                                 "sandbox": "danger-full-access", "model": "gpt-x"})  # fmt: skip

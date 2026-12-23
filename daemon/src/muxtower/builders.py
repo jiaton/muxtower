@@ -27,6 +27,7 @@ from muxtower.summaries.cli import SUMMARIZERS
 from muxtower.summaries.ports import Summarizer
 from muxtower.summaries.repository import SqliteSummaryRepository
 from muxtower.summaries.service import SummaryService
+from muxtower.terminal.images import ImageDrop
 
 logger = logging.getLogger("muxtower")
 
@@ -111,6 +112,11 @@ def build_asr(settings: Settings) -> AsrService:
     return AsrService(OpenAICompatibleTranscriber(cfg.provider, key, cfg.model), cfg.language, cfg.prompt)
 
 
+def _pictures(settings: Settings) -> ImageDrop:
+    """Where a message's pictures are saved for an agent on this machine to read, as a pane's are (`app.py`)."""
+    return ImageDrop(settings.state_dir / "images")
+
+
 def build_codex(settings: Settings) -> CodexSource | None:
     """Codex threads run headless in muxtower's own app-server, when on and Codex is installed."""
     cfg = settings.codex
@@ -123,7 +129,7 @@ def build_codex(settings: Settings) -> CodexSource | None:
         "approvalPolicy": cfg.approval_policy,
         **({"model": cfg.model} if cfg.model else {}),
     }
-    return CodexSource(server, FileThreadStore(home / "threads.json"), options)
+    return CodexSource(server, FileThreadStore(home / "threads.json"), _pictures(settings), options)
 
 
 def build_sources(settings: Settings, home_of: Callable[[str], Path | None]) -> list[LoopedSource]:
@@ -139,4 +145,4 @@ def build_codex_shared(settings: Settings, home: Path | None) -> SharedCodexSour
     cfg = settings.codex
     if not cfg.shared or home is None or shutil.which(cfg.binary) is None:
         return None
-    return SharedCodexSource(SharedAppServer(shared_socket(home), cfg.binary))
+    return SharedCodexSource(SharedAppServer(shared_socket(home), cfg.binary), _pictures(settings))
