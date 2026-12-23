@@ -78,7 +78,10 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     if name == "PermissionRequest" and event.tool_name in asking.plans:
         return state(AgentState.PLAN_REVIEW, event.tool_name, describe_tool_input(event.tool_input))
     if name == "PermissionRequest":
-        return state(AgentState.NEEDS_PERMISSION, event.tool_name, describe_tool_input(event.tool_input))
+        asked = state(AgentState.NEEDS_PERMISSION, event.tool_name, describe_tool_input(event.tool_input))
+        said = event.tool_input.get("description") if isinstance(event.tool_input, dict) else None
+        asked.description = said if isinstance(said, str) else None
+        return asked
     if name == "PreToolUse" and event.tool_name in asking.plans:
         return state(AgentState.PLAN_REVIEW, event.tool_name, describe_tool_input(event.tool_input))
     if name == "Notification":

@@ -52,6 +52,7 @@ class HookState:
     at: float  # monotonic
     tool_name: str | None = None
     detail: str | None = None
+    description: str | None = None  # what the agent says its tool call is for, drawn under `detail`; not stored
     last_message: str | None = None
     replied_at: float | None = None  # epoch seconds: when the turn that said `last_message` ended
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
@@ -139,7 +140,7 @@ class LiveSession:
     screen: ScreenState | None = None
     # The dialog the owner was last told of, while the screen shows it: back after a hook hid it, it is no news.
     told: Classification | None = None
-    told_by_hook: tuple[AgentState, float] | None = None  # told by a hook, its dialog not yet read on screen
+    told_by_hook: HookState | None = None  # the hook that told them last, while its dialog was not read on screen
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
     known_since: float = field(default_factory=time.monotonic)  # when this daemon first looked at it
@@ -223,32 +224,45 @@ def stays_up(previous: ScreenState | None, screen: ScreenState, hook: HookState 
 
 
 def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
-    """Whether a session that just came to need the owner (`entered`) is news to them, and what they are told of now.
-    A dialog the screen brings back is none while it is the one last told of: a hook's "working" had only hidden it.
-    What a hook asks is always news; its dialog, drawn a moment later, is what it told of."""
-    screen = live.screen
+    """Whether a session that just came to need the owner (`entered`) is news to them; keeps what they were told of.
+    What a hook asks always is. A dialog on screen is, unless the owner was told of that very one: by the screen, before
+    a hook's "working" hid it, or by the hook that asked for it. In doubt it is news: told twice, never not at all."""
+    screen, hook, rang = live.screen, live.hook, live.told_by_hook
     shown = screen.classification if screen and screen.classification.state in APPROVABLE_STATES else None
     if live.told is not None and (shown is None or not same_dialog(live.told, shown)):
         live.told = None
-    if entered and screen is not None and shown is not None and effective.source == StateSource.SCREEN:
-        state, at = live.told_by_hook or (None, 0.0)
-        drawn = state == shown.state and shown.kind != DIALOG and 0 <= screen.since - at <= STALE_HOOK_SECONDS
-        entered = live.told is None and not drawn
-    if effective.state in ATTENTION_STATES:
-        if shown is not None:
-            live.told, live.told_by_hook = shown, None
-        elif entered and live.hook is not None and effective.source == StateSource.HOOK:
-            live.told_by_hook = effective.state, live.hook.at
+    if rang is not None:
+        asked_since = hook is not None and hook is not rang and hook.state in APPROVABLE_STATES
+        if asked_since or (screen is not None and shown is None and _read_at(screen) > rang.at):
+            rang = None
+    if entered and effective.source == StateSource.HOOK:
+        rang = hook
+    if rang is not None and shown is not None and _asked_for(rang, shown):
+        live.told, rang = shown, None
+    if entered and shown is not None and effective.source == StateSource.SCREEN:
+        entered, live.told = live.told is None, shown
+    live.told_by_hook = rang
     return entered
+
+
+def _asked_for(hook: HookState, shown: Classification) -> bool:
+    """Whether the dialog on screen is the one `hook` asked for: the same tool, and all it asks about the same (spaces
+    aside: the screen wraps). What either does not say, or says cut short, is no agreement."""
+    if hook.state != shown.state or not (hook.tool_name and hook.detail and shown.detail):
+        return False
+    asked = "".join(f"{hook.detail} {hook.description or ''}".split())
+    return hook.tool_name == shown.tool_name and asked == "".join(shown.detail.split())
+
+
+def _read_at(screen: ScreenState) -> float:
+    return screen.since if screen.read_at is None else screen.read_at
 
 
 def _outlives(hook: HookState, screen: ScreenState) -> bool:
     """The dialog is still up after a hook said "working" (a parallel tool's, a subagent's): the screen was read again
     REDRAW_SECONDS after it, shows the dialog's own live choices, and is known not to show the input box. The time alone
     proves nothing: words a dialog uses can stay on screen for a whole turn."""
-    c = screen.classification
-    read_at = screen.since if screen.read_at is None else screen.read_at
-    return is_live(c) and read_at - hook.at >= REDRAW_SECONDS
+    return is_live(screen.classification) and _read_at(screen) - hook.at >= REDRAW_SECONDS
 
 
 def _hook_knows_better(hook: HookState | None, screen: ScreenState) -> bool:

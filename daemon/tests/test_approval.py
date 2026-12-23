@@ -134,8 +134,10 @@ class Clocked:
         self.raised += self.app.state.monitor.tick().attention.count(self.sid)
         return self.state()
 
-    def hook(self, name: str) -> str:
-        told = self.app.state.sessions.apply_hook(self.sid, "t", HookEvent(hook_event_name=name, tool_name="Bash"))
+    def hook(self, name: str, command: str = "rm -rf build/", description: str = "Remove the build directory") -> str:
+        asked = {"command": command, "description": description}
+        event = HookEvent(hook_event_name=name, tool_name="Bash", tool_input=asked)
+        told = self.app.state.sessions.apply_hook(self.sid, "t", event)
         self.raised += told == HookResult.ATTENTION
         return self.state()
 
@@ -165,6 +167,73 @@ def test_one_dialog_rings_once_however_many_hooks_come(
     session.pane.screen = screens.BUSY  # answered; the same command asked for again is another prompt
     assert session.look(5) == "busy"
     session.pane.screen = screens.PERMISSION
+    assert session.look(5) == "needs_permission" and session.raised == 2
+
+
+OTHER = screens.PERMISSION.replace("rm -rf build/", "npm test").replace("Remove the build directory", "Run the tests")
+
+
+@pytest.mark.parametrize("seen_under_the_first", [False, True])
+@pytest.mark.parametrize("later", [0.5, 10])
+def test_another_permission_behind_the_first_rings_too(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, later: float, seen_under_the_first: bool
+) -> None:
+    """Two parallel tools ask; the first is approved within a tick, so its own dialog is never read."""
+    session = Clocked(app, tmux, monkeypatch)
+    session.hook("PermissionRequest")
+    session.ahead += 0.2
+    session.hook("PermissionRequest", "npm test", "Run the tests")
+    assert session.raised == 1
+    session.pane.screen = OTHER
+    if seen_under_the_first:
+        session.look(0.2)
+    session.hook("PostToolUse")
+    session.look(later)
+    assert session.look(5) == "needs_permission" and session.raised == 2
+
+
+def test_a_permission_no_hook_told_of_rings_after_one_a_hook_did(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    session.hook("PermissionRequest")
+    session.hook("PostToolUse")  # answered
+    session.pane.screen = screens.BUSY
+    assert session.look(1) == "busy" and session.raised == 1
+    session.pane.screen = OTHER
+    assert session.look(5) == "needs_permission" and session.raised == 2
+
+
+def test_a_dialog_that_took_the_place_of_another_unsaid_rings_when_it_comes_back(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    session.pane.screen = screens.PERMISSION
+    session.look(1)
+    session.pane.screen = OTHER  # answered and the next one drawn between two looks: no change of state
+    session.look(1)
+    assert session.raised == 1
+    session.hook("PostToolUse")  # the first's, late
+    session.look(0.5)
+    assert session.look(5) == "needs_permission" and session.raised == 2
+
+
+@pytest.mark.parametrize(
+    ("command", "description"),
+    [
+        ("rm -rf", "Remove the build directory"),
+        ("rm -rf build/", ""),
+        ("rm -rf build/ dist/", "Remove the build directory"),
+    ],
+)
+def test_a_dialog_only_like_what_the_hook_asked_rings(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, command: str, description: str
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    session.hook("PermissionRequest", command, description)
+    session.hook("PostToolUse")
+    session.pane.screen = screens.PERMISSION
+    session.look(0.5)
     assert session.look(5) == "needs_permission" and session.raised == 2
 
 
