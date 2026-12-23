@@ -25,5 +25,6 @@ it.each([
   expect(useOutbox.getState().sent['hub/s1']!.map((m) => [m.text, m.failed, m.images])).toEqual([
     ['a long made-up message', 'its picture is gone: Retry sends only the words', undefined],
     ['words only', 'No answer from the daemon', undefined],
+    ['', 'its picture is gone', undefined], // nothing left to send, but never gone unsaid
   ])
 })

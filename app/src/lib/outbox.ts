@@ -93,16 +93,15 @@ export function lostOf(m: Outgoing, button: string): string | undefined {
 export const canSendAgain = (m: Outgoing) => !!m.text.trim() || hasAttachments(m)
 
 /** A message without its pictures' bytes (and, `uploads`, without the uploads to send again: its session or pairing
- *  ended). Its state stays: only what is said of one that failed changes. One of those with nothing left goes whole with
- *  its session or pairing, but stays past the limits (`bounded`), saying so: nothing else would tell it was lost. */
-function letGo(m: Outgoing, uploads: boolean): Outgoing[] {
+ *  ended). It never goes by itself, and its state stays: only what is said of one that failed changes, also when nothing
+ *  of it is left to send again. */
+function letGo(m: Outgoing, uploads: boolean): Outgoing {
   const gone = {
     pictures: (m.gone?.pictures ?? 0) + (m.images?.length ?? 0),
     uploads: [...(m.gone?.uploads ?? []), ...(uploads ? (m.attachments ?? []) : [])],
   }
   const left: Outgoing = { ...m, gone, images: undefined, ...(uploads ? { attachments: undefined } : {}) }
-  if (m.failed === undefined) return [left]
-  return uploads && !canSendAgain(left) ? [] : [{ ...left, failed: lostOf(left, 'Retry') }]
+  return m.failed === undefined ? left : { ...left, failed: lostOf(left, 'Retry') }
 }
 
 /** Past the limits, pictures go: first those of messages delivered (the conversation shows them soon), then of those
@@ -125,7 +124,7 @@ function bounded(sent: Outbox['sent']): Outbox['sent'] {
   if (!dropped.size) return sent
   const next: Outbox['sent'] = {}
   for (const [key, list] of Object.entries(sent)) {
-    const left = list.flatMap((m) => (dropped.has(m.id) ? letGo(m, false) : [m]))
+    const left = list.map((m) => (dropped.has(m.id) ? letGo(m, false) : m))
     if (left.some((m) => m.seq === undefined)) next[key] = left
   }
   return next
@@ -188,7 +187,7 @@ export const useOutbox = create<Outbox>()((set) => ({
       if (!held.length) return s
       const sent = { ...s.sent }
       for (const key of held) {
-        sent[key] = sent[key]!.flatMap((m) => (hasAttachments(m) ? letGo(m, true) : [m]))
+        sent[key] = sent[key]!.map((m) => (hasAttachments(m) ? letGo(m, true) : m))
         if (sent[key].every((m) => m.seq !== undefined)) delete sent[key]
       }
       return { sent }

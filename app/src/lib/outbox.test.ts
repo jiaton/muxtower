@@ -5,6 +5,7 @@ import {
   CONFIRM_MS,
   GRACE_MS,
   MAX_DRAFTS,
+  canSendAgain,
   confirmed,
   hasAttachments,
   isUnechoed,
@@ -385,6 +386,20 @@ describe('messages with pictures or files', () => {
     remove('hub/s1', [lone])
     expect(at('hub/s1')).toBeUndefined()
     useOutbox.setState({ sent: {} })
+  })
+
+  it('a failed picture sent alone stays once its session or pairing ends, saying it is gone, until put away', () => {
+    const { add, fail, remove } = useOutbox.getState()
+    const lone = add('hub/s1', '', 0, false, false, { images })
+    const file = add('hub/s1', '', 0, false, false, { files: ['plan.pdf'], attachments: ['0a1b2c3d'] })
+    for (const id of [lone, file]) fail('hub/s1', id, 'No answer from the daemon')
+    forgetTwice()
+    expect(at('hub/s1')!.map((m) => [m.id, m.failed, canSendAgain(m)])).toEqual([
+      [lone, 'its picture is gone', false],
+      [file, 'its file is gone', false],
+    ])
+    remove('hub/s1', [lone, file])
+    expect(at('hub/s1')).toBeUndefined()
   })
 
   it('a new conversation does not take a picture with a slash after it for a command that ran', () => {
