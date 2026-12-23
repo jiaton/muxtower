@@ -451,6 +451,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     loadingMore={terminal.loadingMore}
                     onFit={terminal.fit ? terminal.onFit : undefined}
                     onFitRequest={() => setFit(session.id, true)}
+                    fitting={terminal.fitting}
                   />
                 </>
               ) : null}

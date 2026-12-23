@@ -241,3 +241,83 @@ describe('a deliberate frame change always refits, even back to the size before'
     expect(console.info).toHaveBeenLastCalledWith('[terminal]', 'fitted to 98x30 (content)')
   })
 })
+
+describe('Fit width, offered by a view that fits', () => {
+  let linesWidth = 0
+  beforeEach(() => {
+    linesWidth = 800
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get: () => Math.max(boxWidth, linesWidth) })
+  })
+  afterEach(() => void Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth'))
+
+  const offer = () => screen.queryByRole('button', { name: 'Fit width' })
+  const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+  const view = (onFit: () => void, to = 50, fitting = false) => (
+    <TerminalView ansi={output(0, to)} fontSize={13} onFit={onFit} onFitRequest={() => {}} fitting={fitting} />
+  )
+
+  it('comes when another view makes the pane wider; a tap sends this view’s size again, and nothing else does', () => {
+    const onFit = vi.fn()
+    const { rerender } = render(view(onFit))
+    pass(5000)
+    expect(offer()).toBeNull() // the lines fit
+    linesWidth = 1300
+    rerender(view(onFit, 51))
+    expect(offer()).not.toBeNull()
+    pass(20_000)
+    expect(onFit).toHaveBeenCalledTimes(1) // never by itself: two views would fight over the pane
+    fireEvent.click(offer()!)
+    expect(offer()).toBeNull()
+    pass(300)
+    expect(onFit).toHaveBeenCalledTimes(2)
+    expect(onFit.mock.calls[1]).toEqual(onFit.mock.calls[0])
+    linesWidth = 800
+    rerender(view(onFit, 52))
+    pass(5000)
+    expect(offer()).toBeNull()
+  })
+
+  it('not while the view is resized or rotated and the agent draws again, however long the fit takes to arrive', () => {
+    const onFit = vi.fn()
+    const { rerender } = render(view(onFit))
+    pass(5000)
+    boxWidth = 400 // rotated: the lines are still the wide pane's
+    act(() => resized!())
+    rerender(view(onFit, 51))
+    expect(offer()).toBeNull()
+    pass(300)
+    expect(onFit).toHaveBeenCalledTimes(2)
+    rerender(view(onFit, 51, true))
+    pass(6000) // a slow link
+    expect(offer()).toBeNull()
+    rerender(view(onFit, 51))
+    pass(400)
+    expect(offer()).toBeNull() // arrived, not drawn yet
+    linesWidth = 400
+    rerender(view(onFit, 52))
+    pass(5000)
+    expect(offer()).toBeNull()
+  })
+
+  it('comes when the fit failed: the lines stay too wide', () => {
+    linesWidth = 1300
+    const onFit = vi.fn()
+    const { rerender } = render(view(onFit, 50, true))
+    pass(5000)
+    expect(offer()).toBeNull()
+    rerender(view(onFit))
+    pass(1600)
+    expect(offer()).not.toBeNull()
+  })
+
+  it('goes when the view itself becomes wide enough, with nothing drawn again', () => {
+    linesWidth = 1300
+    render(view(() => {}))
+    pass(2000)
+    expect(offer()).not.toBeNull()
+    boxWidth = 1300
+    act(() => resized!())
+    pass(5000)
+    expect(offer()).toBeNull()
+  })
+})

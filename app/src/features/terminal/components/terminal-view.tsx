@@ -24,14 +24,20 @@ interface Props {
   loadingMore?: boolean
   /** Called with the cols/rows that fit this view (only when fitting). */
   onFit?: (size: { cols: number; rows: number }) => void
-  /** Offered when lines are wider than the view and it is not fitting: turn fitting on. */
+  /** Offered when lines are wider than the view and it is not fitting: turn fitting on. (While fitting, the same
+   *  offer sends this view's size again.) */
   onFitRequest?: () => void
+  /** The size `onFit` last gave is still on its way to the pane. */
+  fitting?: boolean
   /** What shows is the screen as last seen, until the live one replaces it: marked as updating, and
    *  nothing is offered or measured from it (its width may be another size's). */
   stale?: boolean
 }
 
 const BOTTOM_SLACK = 24
+/** A fitting view whose lines are still too wide this long after its last fit is not merely waiting for the agent to
+ *  draw again: the pane has another size (another view's, or the fit failed). */
+const FIT_SETTLES_MS = 1500
 /** A change of this many rows or fewer (a bar shown over the view a moment: Live's) neither lays the
  *  lines out again nor resizes the pane (which has the agent repaint its whole screen): the view just stays
  *  at the bottom. A real change (the keyboard, the window) is more. */
@@ -43,7 +49,7 @@ const KEPT_ABOVE = 2000
  * the top or older lines added on top are removed/inserted, and the scroll position is corrected by
  * their height so the reader's place never jumps. At the bottom, the view follows new output.
  */
-export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, onFitRequest, stale = false }: Props) {
+export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, onFitRequest, fitting = false, stale = false }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const probe = useRef<HTMLDivElement>(null)
@@ -56,6 +62,18 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
   const atBottom = useRef(true)
   const [behind, setBehind] = useState(false)
   const [tooWide, setTooWide] = useState(false)
+  const checkWide = () => {
+    const scrollBox = scroller.current
+    if (scrollBox) setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
+  }
+  const [settled, setSettled] = useState(false) // no fit since FIT_SETTLES_MS
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const unsettle = () => {
+    setSettled(false)
+    clearTimeout(settling.current)
+    settling.current = setTimeout(() => setSettled(true), FIT_SETTLES_MS)
+  }
+  const refit = useRef<() => void>(undefined)
   const drawing = useRef(0) // when the screen now drawn arrived (`lib/diagnostics`: how long drawing takes)
   const [viewRows, setViewRows] = useState<number | undefined>(undefined) // measured while fitting
   const screens = useTerminalPrefs((s) => s.screens) // a fitted pane is this many views tall
@@ -119,7 +137,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     }
     shown.current = lines
 
-    setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
+    checkWide()
     if (atBottom.current) scrollBox.scrollTop = scrollBox.scrollHeight
     else {
       if (delta) scrollBox.scrollTop += delta // only a real correction: a write mid-gesture stops its momentum
@@ -138,16 +156,20 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     const scrollBox = scroller.current
     if (!scrollBox || !onFit) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    const guard = new FitGuard() // never the same size twice, never bouncing between two
+    let guard = new FitGuard() // never the same size twice, never bouncing between two
     const stable = new StableHeight() // what comes and goes around the view never resizes the pane
     const touch = window.matchMedia?.(TOUCH_QUERY).matches ?? false
     let change: FrameChange | undefined // a deliberate frame change since the last fit (`watchFrame`)
+    let measured = -1 // the width last measured
     let epoch = 0 // full screens entered and left: a new frame for StableHeight
     const measure = () => {
       // At the bottom, it stays there through the change at once (not a moment later, its last lines hidden).
       if (atBottom.current) scrollBox.scrollTop = scrollBox.scrollHeight
       setWideScale(scrollBox, probe.current, wideProbe.current)
       setEmojiScale(scrollBox, probe.current, emojiProbe.current)
+      checkWide() // a view made wider may show its lines whole, though the pane, and so its screen, stays as it is
+      if (scrollBox.clientWidth !== measured) unsettle() // resized or rotated: wider lines are to be expected for now
+      measured = scrollBox.clientWidth
       clearTimeout(timer)
       timer = setTimeout(() => {
         if (paneDrag.getState()) return
@@ -164,6 +186,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
         if (!guard.allow({ cols, rows }, Date.now(), cause)) return
         console.info('[terminal]', fitLine({ cols, rows }, cause, why))
         setViewRows(rows)
+        unsettle()
         onFit({ cols, rows })
       }, 250)
     }
@@ -180,8 +203,15 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
       change = c
       measure()
     })
+    refit.current = () => {
+      guard = new FitGuard() // asked for: this size is sent though it was before
+      unsettle()
+      measure()
+    }
     return () => {
+      refit.current = undefined
       clearTimeout(timer)
+      clearTimeout(settling.current)
       stopDrag()
       unwatch()
       observer.disconnect()
@@ -189,16 +219,16 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
     }
   }, [onFit, fontSize])
 
-  // Wider than the view (offered a refit where this view does not fit itself): checked as lines are drawn, and
-  // again when the web font arrives, which widens the lines and not the box.
-  useEffect(
-    () =>
-      onFontsLoaded(() => {
-        const scrollBox = scroller.current
-        if (scrollBox) setTooWide(scrollBox.scrollWidth > scrollBox.clientWidth + 2)
-      }),
-    [],
-  )
+  // A fit that took long to arrive: the agent draws again only now.
+  useEffect(() => {
+    if (onFit && !fitting) unsettle()
+  }, [onFit, fitting])
+
+  // Wider than the view (offered a refit): checked as lines are drawn, and again when the web font arrives, which
+  // widens the lines and not the box. A fitting view offers it once settled, and never refits by itself: two views
+  // of one session would keep resizing its pane under each other.
+  useEffect(() => onFontsLoaded(checkWide), [])
+  const offersFit = tooWide && !stale && (onFit ? settled && !fitting : onFitRequest !== undefined)
 
   const onScroll = () => {
     const scrollBox = scroller.current!
@@ -245,8 +275,14 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
           Updating…
         </Badge>
       ) : null}
-      {tooWide && onFitRequest && !onFit && !stale ? (
-        <Button size="sm" variant="secondary" floating className="absolute top-2 right-3" onClick={onFitRequest}>
+      {offersFit ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          floating
+          className="absolute top-2 right-3"
+          onClick={() => (onFit ? refit.current?.() : onFitRequest?.())}
+        >
           <MoveHorizontal /> Fit width
         </Button>
       ) : null}

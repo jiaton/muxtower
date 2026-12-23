@@ -131,5 +131,6 @@ export function useSessionTerminal(daemonId: string, session: Session, enabled: 
     onFit,
     loadMore,
     loadingMore,
+    fitting: paneSize.isPending,
   }
 }
