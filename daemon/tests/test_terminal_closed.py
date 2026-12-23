@@ -513,6 +513,114 @@ def test_a_daemon_restarted_meanwhile_finishes_the_stop(
     assert again.state.recovery.resume(sid).id == sid
 
 
+def _waits(app: FastAPI, table: Table, on_grace: Callable[[], None] = lambda: None) -> list[str]:
+    """What happens after an archive, in order: each grace waited out (`on_grace` runs in the first) and signal."""
+    told: list[str] = []
+    send = table.signal_same
+
+    def sleep(_: float) -> None:
+        told.append("wait")
+        if told == ["wait"]:
+            on_grace()
+
+    def signal_same(pid: int, mark: str, sig: int) -> bool:
+        if sent := send(pid, mark, sig):
+            told.append(f"{signal.Signals(sig).name} {pid}")
+        return sent
+
+    table.signal_same = signal_same  # type: ignore[method-assign]
+    app.state.sessions.stopping = StopEscalation(table, sleep=sleep, run=lambda work: work())
+    return told
+
+
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_a_normal_archive_ends_an_agent_that_ignores_the_hangup(
+    app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, stubborn: bool
+) -> None:
+    sid, _ = _start(app, tmux, tmp_path)
+    table.stubborn = {AGENT} if stubborn else set()
+    told = _waits(app, table)
+    assert app.state.archiver.archive(sid) and not tmux.panes
+    assert told[:3] == ["wait", f"SIGTERM {AGENT}", "wait"]  # the hangup has its grace first
+    assert told[3:4] == ([f"SIGKILL {AGENT}"] if stubborn else [])
+    assert {PANE, SERVER} <= set(table.procs) and AGENT not in table.procs  # what it started is not the agent
+    assert _state(app, sid) == "ended" and app.state.sessions.repo.endings() == ()
+
+
+@pytest.mark.parametrize("meanwhile", ["ended", "pid given away"])
+def test_one_the_hangup_ended_is_never_signalled(
+    transcript: Path, app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, meanwhile: str
+) -> None:
+    sid, _ = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+
+    def hung_up() -> None:
+        del table.procs[AGENT]
+        if meanwhile == "pid given away":
+            table.procs[AGENT] = ("later", ("claude",), 1)
+
+    told = _waits(app, table, hung_up)
+    app.state.archiver.archive(sid)
+    assert told == ["wait"] and table.sent == [] and app.state.sessions.repo.endings() == ()
+    assert app.state.recovery.resume(sid).id == sid
+
+
+def test_one_archived_before_the_first_look_is_found_as_its_pane_closes(
+    app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path
+) -> None:
+    made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path)))
+    pane = next(iter(tmux.panes.values()))
+    pane.info = replace(pane.info, pid=PANE)
+    assert app.state.sessions.repo.get(made.id).agent_process is None
+    app.state.archiver.archive(made.id)
+    assert table.sent == [(AGENT, signal.SIGTERM)]
+
+
+@pytest.mark.parametrize("runs", [True, False], ids=["its agent", "only its shell"])
+def test_archiving_an_adopted_pane_ends_its_agent_never_its_shell(
+    app: FastAPI, tmux: FakeTmux, table: Table, runs: bool
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.info = replace(pane.info, pid=PANE)
+    if not runs:
+        del table.procs[AGENT]
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    app.state.archiver.archive(record.id)
+    assert table.sent == ([(AGENT, signal.SIGTERM)] if runs else []) and PANE in table.procs
+
+
+def test_nothing_starts_its_conversation_within_the_hangups_grace_and_a_restart_finishes(
+    transcript: Path, make_app: Callable[..., FastAPI], app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path
+) -> None:
+    sid, _ = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+    waiting: list[Callable[[], None]] = []
+    app.state.sessions.stopping = StopEscalation(table, sleep=lambda _: None, run=waiting.append)
+    app.state.archiver.archive(sid)
+    _both_refuse(app, sid, tmp_path)
+    assert table.sent == [] and len(waiting) == 1  # a refused start does not cut the grace short
+    again = _use(make_app(), table)  # the daemon stopped within it
+    with TestClient(again):
+        pass
+    assert table.sent == [(AGENT, signal.SIGTERM)] and again.state.sessions.repo.endings() == ()
+    assert again.state.recovery.resume(sid).id == sid
+
+
+def test_a_pane_that_will_not_close_keeps_its_agent(
+    app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid, _ = _start(app, tmux, tmp_path)
+
+    def refuse(socket: str, name: str) -> None:
+        raise OSError("tmux did not answer")
+
+    monkeypatch.setattr(tmux, "kill_session", refuse)
+    with pytest.raises(OSError):
+        app.state.archiver.archive(sid)
+    assert _state(app, sid) == "live" and table.sent == [] and app.state.sessions.repo.endings() == ()
+
+
 def _number_taken(tmux: FakeTmux, pane: FakePane, monkeypatch: pytest.MonkeyPatch, screen: str = "") -> FakePane:
     """Another session's pane has its number now: reading it, or typing into it, fails the test. It
     runs a shell: an agent's would be adopted, and rightly read as its own."""

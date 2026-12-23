@@ -9,9 +9,10 @@ in a pane muxtower started where none does (a script, `node`), the pane's own pr
 agent. In an adopted pane where none does, nothing is noted: its shell is not the agent. Nor is what an agent started
 (a server meant to outlive it).
 
-The owner's archive stops that process. It can take the whole grace to go, so it is kept (`ending_agents`) until it is
-gone: nothing starts its conversation again before (`SessionService.one_agent`), and a start refused for it, or a
-daemon restarted meanwhile, tries the stop again if it is not under way."""
+Archiving stops that process: at once where the terminal had closed before (the owner's to ask), else (the archive
+closes the pane itself) once the hangup had its grace. It can take that long to go, so it is kept (`ending_agents`)
+until it is gone: nothing starts its conversation again before (`SessionService.one_agent`), and a start refused for
+it, or a daemon restarted meanwhile, tries the stop again if it is not under way."""
 
 import json
 import os

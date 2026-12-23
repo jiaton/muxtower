@@ -1,5 +1,5 @@
 """A runtime with `[stop] escalate` has what its closed pane left running sent SIGTERM, then SIGKILL, by
-pid, each checked to be the same process; one without it (every runtime today) gets the hangup only."""
+pid, each checked to be the same process; one without it has only its agent ended (`test_terminal_closed.py`)."""
 
 import dataclasses
 import logging
@@ -112,7 +112,7 @@ def test_a_pid_given_to_another_process_is_left_alone(
     assert reaper.sent == []
 
 
-def test_without_escalate_nothing_is_read_or_sent(
+def test_without_escalate_what_else_the_pane_ran_is_neither_read_nor_signalled(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     app = make_app()
@@ -163,7 +163,7 @@ def test_only_opencode_escalates_of_the_shipped_runtimes_and_a_bad_stop_turns_it
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     escalating = {name for name, rt in load_runtimes(None).items() if rt.config.stop and rt.config.stop.escalate}
-    assert escalating == {"opencode"}  # Claude Code and Codex: the hangup only, as before
+    assert escalating == {"opencode"}  # Claude Code and Codex: only the agent itself is ended
     (tmp_path / "shell.toml").write_text(
         'name = "shell"\nbinary = "sh"\n[stop]\ngrace_seconds = 600\nescalate = true\n'
     )

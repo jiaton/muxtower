@@ -91,11 +91,13 @@ class StopEscalation:
         self.run(lambda: self._escalate(closing))
 
     def end_left(
-        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object]
-    ) -> None:
-        """Returns at once. The owner archived a session whose agent outlived its terminal (`left_running.py`): that
-        one process, whatever its runtime says of `[stop] escalate` (nothing else would end it, and its hangup is
-        past): SIGTERM now, SIGKILL after `grace`, each only if it still is the same process; `over` is called last. The
+        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object],
+        hung_up: bool = True,
+    ) -> None:  # fmt: skip
+        """Returns at once. A session was archived and its agent (`left_running.py`) must go, whatever its runtime
+        says of `[stop] escalate`: SIGTERM to that one process, now when its terminal had closed before (its hangup is
+        past), else (not `hung_up`: its pane closes only now) once the hangup had `grace` to end it; SIGKILL after
+        `grace`, each only if it still is the same process; `over` is called last. The
         caller keeps it meanwhile, to ask again if this fails or the daemon restarts within the grace. Nothing is done
         while an earlier ask for that process is under way: no second SIGTERM within the grace."""
         with self._lock:
@@ -103,7 +105,7 @@ class StopEscalation:
                 return
             self._ending.add((pid, mark))
         try:
-            self.run(lambda: self._end_left(session_id, runtime, grace, pid, mark, over))
+            self.run(lambda: self._end_left(session_id, runtime, grace, pid, mark, over, hung_up))
         except Exception:  # no thread to be had: the caller keeps it, and asks again
             self._ended(pid, mark)
             logger.exception("session %s: ending the agent its closed terminal left running", session_id)
@@ -113,16 +115,20 @@ class StopEscalation:
             self._ending.discard((pid, mark))
 
     def _end_left(
-        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object]
-    ) -> None:
+        self, session_id: str, runtime: str, grace: float, pid: int, mark: str, over: Callable[[], object],
+        hung_up: bool,
+    ) -> None:  # fmt: skip
         try:
+            if not hung_up:
+                self.sleep(grace)
             if not self.reaper.signal_same(pid, mark, signal.SIGTERM):
                 over()
                 return
             self.sleep(grace)
             killed = self.reaper.signal_same(pid, mark, signal.SIGKILL)
             logger.info(
-                "session %s: archived with its terminal closed: %s pid %d sent SIGTERM%s", session_id, runtime, pid,
+                "session %s: archived%s: %s pid %d sent SIGTERM%s", session_id,
+                " with its terminal closed" if hung_up else ", and its agent ignored the hangup", runtime, pid,
                 ", then SIGKILL" if killed else "",
             )  # fmt: skip
             if killed:

@@ -463,11 +463,12 @@ class ServerConfig(BaseModel):
 
 
 class StopConfig(BaseModel):
-    """What follows when muxtower closes a session's pane (`sessions/stopping.py`). tmux's hangup is all an
-    agent gets unless `escalate`: then, `grace_seconds` later, the processes the pane ran that still run get
-    SIGTERM, and `grace_seconds` after that SIGKILL, by pid, each checked to be the same process.
+    """What follows when muxtower closes a session's pane (`sessions/stopping.py`). An agent that ignores tmux's
+    hangup gets SIGTERM `grace_seconds` later, and SIGKILL `grace_seconds` after that: the one process it was noted to
+    run as (`sessions/left_running.py`), or, with `escalate`, the processes the pane ran that still run; by pid,
+    each checked to be the same process.
 
-    It ends everything the pane started, to 8 generations (`infra/reaper.py`): the agent, its tools, and any
+    `escalate` ends everything the pane started, to 8 generations (`infra/reaper.py`): the agent, its tools, and any
     server or watcher the agent spawned that outlived the pane. A runtime TOML that turns it on says so."""
 
     grace_seconds: float = Field(default=5.0, ge=1, le=60)
