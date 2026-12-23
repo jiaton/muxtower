@@ -45,11 +45,17 @@ class Table:
         self.reads: list[int] = []
         self.walks = 0
         self.now = 100.0
+        self.ends_at: dict[int, float] = {}  # a process that ends by itself, when `now` gets there
 
     def family(self, pid: int) -> list[Proc]:
         self.walks += 1
         found = [Proc(p, 1.0, parent, names) for p, (_, names, parent) in self.procs.items()]
         return [p for p in found if p.pid >= pid]
+
+    def wait(self, seconds: float) -> None:
+        self.now += seconds
+        for pid in [p for p, at in self.ends_at.items() if at <= self.now]:
+            self.procs.pop(pid, None)
 
     def mark(self, pid: int) -> str | None:
         self.reads.append(pid)
@@ -73,7 +79,7 @@ def table() -> Table:
 
 def _use(app: FastAPI, table: Table) -> FastAPI:
     sessions = app.state.sessions
-    sessions.left = LeftRunning(sessions.repo, table, clock=lambda: table.now)
+    sessions.left = LeftRunning(sessions.repo, table, clock=lambda: table.now, sleep=table.wait)
     sessions.stopping = StopEscalation(table, sleep=lambda _: None, run=lambda work: work())
     return app
 
@@ -421,7 +427,7 @@ def _start_again(app: FastAPI, sid: str, folder: Path, way: str) -> None:
 
 @pytest.mark.parametrize("way", ["resume", "create"])
 @pytest.mark.parametrize("failed", ["SIGTERM", "SIGKILL", "no thread"])
-def test_a_refused_start_tries_a_stop_that_failed_again(
+def test_a_start_tries_a_stop_that_failed_again(
     transcript: Path, app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     failed: str, way: str,
 ) -> None:  # fmt: skip
@@ -447,11 +453,8 @@ def test_a_refused_start_tries_a_stop_that_failed_again(
         app.state.archiver.archive(sid)
     assert AGENT in table.procs and app.state.sessions.repo.endings()  # not stopped, and kept
     table.sent.clear()
-    with pytest.raises(Conflict, match="still being stopped: try again"):
-        _start_again(app, sid, tmp_path, way)
-    assert table.sent == [(AGENT, signal.SIGTERM), (AGENT, signal.SIGKILL)]  # once
-    assert not tmux.panes
     _start_again(app, sid, tmp_path, way)
+    assert table.sent == [(AGENT, signal.SIGTERM), (AGENT, signal.SIGKILL)]  # once
     assert len(tmux.panes) == 1 and app.state.sessions.repo.endings() == ()
 
 
@@ -599,6 +602,40 @@ def test_nothing_starts_its_conversation_within_the_hangups_grace_and_a_restart_
         pass
     assert table.sent == [(AGENT, signal.SIGTERM)] and again.state.sessions.repo.endings() == ()
     assert again.state.recovery.resume(sid).id == sid
+
+
+@pytest.mark.parametrize("way", ["resume", "create"])
+@pytest.mark.parametrize(("ends_after", "starts"), [(0.5, True), (1.95, True), (2.5, False)])
+def test_a_start_right_after_an_archive_waits_a_moment_for_the_agent_to_go(
+    transcript: Path, app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, table: Table,
+    tmp_path: Path, ends_after: float, starts: bool, way: str,
+) -> None:  # fmt: skip
+    sid, _ = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+    app.state.sessions.stopping = StopEscalation(table, sleep=lambda _: None, run=lambda _: None)  # in its grace
+    app.state.archiver.archive(sid)
+    began = table.now
+    table.ends_at[AGENT] = began + ends_after  # on the hangup
+    if way == "resume":
+        said = client.post(f"/v1/sessions/{sid}/resume", headers=auth)
+    else:
+        body = {"runtime": "claude", "cwd": str(tmp_path), "resume": CONVERSATION}
+        said = client.post("/v1/sessions", json=body, headers=auth)
+    assert table.now - began <= 2.0 + 1e-6 and table.sent == []
+    if starts:
+        assert said.is_success and len(tmux.panes) == 1 and ends_after <= table.now - began < ends_after + 0.11
+    else:
+        assert said.status_code == 409 and "still being stopped: try again" in said.text and not tmux.panes
+
+
+def test_a_start_with_no_agent_to_wait_for_does_not_wait(
+    transcript: Path, app: FastAPI, tmux: FakeTmux, table: Table, tmp_path: Path
+) -> None:
+    sid, _ = _start(app, tmux, tmp_path)
+    _talks(app, sid)
+    app.state.archiver.archive(sid)
+    began = table.now
+    assert app.state.recovery.resume(sid).id == sid and table.now == began
 
 
 def test_a_pane_that_will_not_close_keeps_its_agent(

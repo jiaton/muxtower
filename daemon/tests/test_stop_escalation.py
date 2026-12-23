@@ -71,10 +71,15 @@ class FakeReaper:
 
 
 def _escalating(app: FastAPI, reaper: FakeReaper, escalate: bool = True) -> None:
+    now = [100.0]
+
+    def wait(seconds: float) -> None:
+        now[0] += seconds
+
     runtime = app.state.sessions.runtimes["claude-code"]
     runtime.config = runtime.config.model_copy(update={"stop": StopConfig(grace_seconds=2, escalate=escalate)})
     app.state.sessions.stopping = StopEscalation(reaper, sleep=reaper.sleep, run=lambda work: work())
-    app.state.sessions.left = LeftRunning(app.state.sessions.repo, reaper)
+    app.state.sessions.left = LeftRunning(app.state.sessions.repo, reaper, clock=lambda: now[0], sleep=wait)
 
 
 def _start(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> str:

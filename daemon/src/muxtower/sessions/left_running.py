@@ -12,8 +12,9 @@ agent. In an adopted pane where none does, nothing is noted: its shell is not th
 Archiving stops that process: at once where the terminal had closed before (the owner's to ask), else (the archive
 closes the pane itself) once the hangup had its grace, then with what runs it there when its runtime escalates
 (`stopping.py`). It can take that long to go, so it is kept (`ending_agents`) until it is gone: nothing starts its
-conversation again before (`SessionService.one_agent`), and a start refused for it, or a daemon restarted meanwhile,
-tries the stop again if it is not under way."""
+conversation again before (`SessionService.one_agent`: a start waits for it a moment, `GONE_WITHIN_SECONDS`, as most
+end on the hangup, then is refused), and a start that finds it, or a daemon restarted meanwhile, tries the stop again
+if it is not under way."""
 
 import json
 import os
@@ -28,6 +29,8 @@ STILL_RUNS = "its agent still runs, though its terminal is closed"
 OWNER_ARCHIVES = f"{STILL_RUNS}: only the owner archives it, which stops the agent"
 STILL_STOPPING = "its agent is still being stopped: try again in a few seconds"
 LOOK_AGAIN_SECONDS = 10.0  # between two looks through a pane's processes for its agent
+GONE_WITHIN_SECONDS = 2.0  # a start waits so long for an agent being stopped
+GONE_LOOK_SECONDS = 0.1  # between two looks whether it is gone
 
 
 @dataclass(frozen=True)
@@ -72,9 +75,13 @@ class _Look:
 
 class LeftRunning:
     def __init__(
-        self, repo: SessionRepository, reaper: ProcessReaper, clock: Callable[[], float] = time.monotonic
+        self,
+        repo: SessionRepository,
+        reaper: ProcessReaper,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.repo, self.reaper, self.clock = repo, reaper, clock
+        self.repo, self.reaper, self.clock, self.sleep = repo, reaper, clock, sleep
         self._looks: dict[str, _Look] = {}
 
     def note(self, record: SessionRecord, pane: PaneInfo, binary: str) -> None:
@@ -115,6 +122,15 @@ class LeftRunning:
             else:
                 self.repo.drop_ending(ending.session_id, ending.process)
         return found
+
+    def soon(self, gone: Callable[[], bool]) -> bool:
+        """Blocking. Whether `gone` comes true within `GONE_WITHIN_SECONDS`, looked at until then."""
+        until = self.clock() + GONE_WITHIN_SECONDS
+        while not gone():
+            if (rest := until - self.clock()) <= 0:
+                return False
+            self.sleep(min(GONE_LOOK_SECONDS, rest))
+        return True
 
     def forget(self, session_id: str) -> None:
         self._looks.pop(session_id, None)
