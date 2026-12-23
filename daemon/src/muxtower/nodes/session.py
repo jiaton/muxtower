@@ -21,6 +21,7 @@ logger = logging.getLogger("muxtower.hub")
 RESEND_SECONDS = 60.0
 PROCESS_SECONDS = 5.0
 PLANS_SECONDS = 2.0  # how often it looks whether its plans were read again (memory only)
+OFFERS_SECONDS = 15.0  # how often its routes are looked at (Tailscale itself is read at most every 60 s)
 USAGE_SECONDS = 10.0  # how often its Claude Code processes are looked at (files, no network)
 DEBOUNCE_SECONDS = 0.3
 
@@ -53,6 +54,7 @@ class LinkSession:
         self.dirty.set()
         loops = (
             self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans(), self.security(),
+            self.offers(),
         )  # fmt: skip
         tasks = [asyncio.create_task(t) for t in loops]
         try:
@@ -128,6 +130,20 @@ class LinkSession:
                 told = [s.model_dump(mode="json") for s in incidents.told()]
                 await self.ws.send(protocol.event("security", told))
             await asyncio.sleep(PLANS_SECONDS)
+
+    async def offers(self) -> None:
+        """Every way this daemon answers (`connection/offers.py`), whole: on every link, then each time it changes
+        (LAN mode and Funnel change while linked). An older hub ignores the event."""
+        read, sent = self.api.offers, None
+        if read is None:
+            await asyncio.Event().wait()
+            return
+        while True:
+            offers = (await asyncio.to_thread(read)).model_dump(mode="json")
+            if offers != sent:
+                await self.ws.send(protocol.event("offers", offers))
+                sent = offers
+            await asyncio.sleep(OFFERS_SECONDS)
 
     async def pump(self) -> None:
         while True:

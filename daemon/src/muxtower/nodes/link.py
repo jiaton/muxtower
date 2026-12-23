@@ -9,6 +9,7 @@ from typing import Any
 from muxtower.agents.account_models import AccountInfo
 from muxtower.errors import Unavailable
 from muxtower.nodes import protocol
+from muxtower.offers.models import Offers
 
 logger = logging.getLogger("muxtower.nodes")
 
@@ -25,6 +26,7 @@ class NodeLink:
         self.closed = False
         self.protocol_version = protocol.OLDEST
         self.accounts: list[AccountInfo] | None = None
+        self.offers: Offers | None = None  # how the app could reach the node itself, as it last said (`offers`)
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         if self.closed:

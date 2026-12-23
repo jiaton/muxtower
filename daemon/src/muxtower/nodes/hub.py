@@ -30,6 +30,7 @@ from muxtower.nodes.models import NodeInfo
 from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
 from muxtower.nodes.update import newer
+from muxtower.offers.models import told as told_offers
 from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
@@ -194,6 +195,7 @@ class Nodes:
             default_folder=node.default_folder,
             home_folder=node.home_folder,
             accounts=node.link.accounts if node.online and node.link else None,
+            offers=node.link.offers if node.online and node.link else None,
         )  # fmt: skip
 
     def set_default_folder(self, name: str, folder: str | None) -> None:
@@ -258,6 +260,7 @@ class Nodes:
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
             link.accounts = hello.accounts
+            link.offers = None  # not known until it says (`offers`): an older node never does
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
             if self.icons is not None:  # checked here, few and small: on the loop with the rest of the hello
                 checked = [checked_icon(frame.svg.encode(), f"from node {name}") for frame in hello.icons]
@@ -317,6 +320,15 @@ class Nodes:
             self.plans(name, data)
         elif kind == "security" and self.security is not None:
             self.security(name, data)
+        elif kind == "offers":
+            self._offers(name, data)
+
+    def _offers(self, name: str, data: Any) -> None:
+        offers = told_offers(data)
+        with self._lock:
+            node = self.nodes.get(name)
+            if node is not None and node.link is not None:
+                node.link.offers = offers
 
     def tell_all(self, kind: str, data: Any) -> None:
         """From any thread: an event to every node linked now."""

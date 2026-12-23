@@ -6,7 +6,7 @@ again at that moment, never from a request's headers (`tests/test_connection_spo
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from muxtower.connection import words
@@ -22,9 +22,11 @@ from muxtower.connection.models import (
     TurnOffError,
     TurnOffState,
 )
+from muxtower.connection.offers import offers_of, without_addresses
 from muxtower.connection.ports import TailscalePort, TailscaleUnread
 from muxtower.connection.serve_config import ServedPort, TailnetState, floor
 from muxtower.errors import Conflict
+from muxtower.offers.models import Offers
 
 logger = logging.getLogger("muxtower.connection")
 
@@ -43,6 +45,8 @@ class Listening:
     extra_hosts: list[str]
     lan: Callable[[str | None], bool]
     lan_reach: Callable[[], LanReach | None] = lambda: None  # LAN mode as set; None: off
+    lan_addresses: Callable[[], Iterable[str]] = lambda: ()  # what LAN mode's listeners hold now
+    public_url: str | None = None
 
 
 class ConnectionService:
@@ -82,7 +86,16 @@ class ConnectionService:
             funnel_url=state.url(closable.port) if owner and state and closable else None,
             turn_off=self._turn_off(off=state is not None and not funnel),
             lan=words.lan(reach) if reach else None,
+            offers=self._offers(state) if owner else without_addresses(self._offers(state)),
         )  # fmt: skip
+
+    def offers(self) -> Offers:
+        """Blocking (Tailscale, read at most every FRESH_SECONDS). Every way this daemon answers, for its hub."""
+        return self._offers(self._tailnet()[0])
+
+    def _offers(self, state: TailnetState | None) -> Offers:
+        at = self.listening
+        return offers_of(at.host, at.port, at.extra_hosts, at.lan_addresses(), at.public_url, state)
 
     def _tailnet(self, again: bool = False) -> Read:
         """At most FRESH_SECONDS old. While another request reads, the last answer as it is (none yet: not known), so

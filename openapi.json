@@ -1176,6 +1176,17 @@
             "$ref": "#/components/schemas/Listener",
             "description": "which of the daemon's listeners took the request"
           },
+          "offers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Offers"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "every way this daemon answers, from its own settings and Tailscale, never from this request; null from an older daemon. Its addresses are null for the muxtower command's token"
+          },
           "reach": {
             "$ref": "#/components/schemas/Reach"
           },
@@ -3332,7 +3343,7 @@
         "type": "string"
       },
       "LanShown": {
-        "description": "LAN mode on this machine, whichever way the request came. No network, router or address is named.",
+        "description": "LAN mode on this machine, whichever way the request came. No network or router is named here; the addresses\nLAN mode holds now are among `ConnectionPath.offers`.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -4271,6 +4282,17 @@
             "title": "Name",
             "type": "string"
           },
+          "offers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Offers"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "every way it answers, as it said over its link (which it opened to this hub); null: an older node, one offline, or not told yet: not known, never none"
+          },
           "online": {
             "title": "Online",
             "type": "boolean"
@@ -4355,6 +4377,72 @@
         ],
         "title": "NotifyLevel",
         "type": "string"
+      },
+      "Offer": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/OfferKind"
+          },
+          "reach": {
+            "$ref": "#/components/schemas/Reach",
+            "description": "who else could take it; `unknown` for `public_url`, which may be anything"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "where it answers; null: every interface, no one address to name",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "url",
+          "reach"
+        ],
+        "title": "Offer",
+        "type": "object"
+      },
+      "OfferKind": {
+        "description": "A way this daemon answers, from its own settings and Tailscale, never from a request.",
+        "enum": [
+          "loopback",
+          "network",
+          "lan",
+          "tailscale",
+          "funnel",
+          "public_url"
+        ],
+        "title": "OfferKind",
+        "type": "string"
+      },
+      "Offers": {
+        "description": "Every way a daemon answers, whichever one a request took.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Offer"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tailscale_read": {
+            "description": "false: Tailscale could not be read there (or is not installed), so a tailnet or Funnel route may be missing: never read the list as complete",
+            "title": "Tailscale Read",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "tailscale_read"
+        ],
+        "title": "Offers",
+        "type": "object"
       },
       "OnDue": {
         "description": "What the hub does when an item falls due: remind the owner (a push), or hand it off (one team task).",

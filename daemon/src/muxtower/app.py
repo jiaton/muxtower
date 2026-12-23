@@ -797,10 +797,14 @@ def create_app(
             *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),
         ]
     connection = ConnectionService(
-        Listening(settings.host, settings.port, settings.extra_hosts, lan.guards, lambda: lan_reach(lan.config)),
+        Listening(
+            settings.host, settings.port, settings.extra_hosts, lan.guards, lambda: lan_reach(lan.config),
+            lan_addresses=lan.addresses, public_url=settings.public_url,
+        ),
         TailscaleCli(),
         lambda who, what, detail: audit.record(who, what, detail=detail),
     )  # fmt: skip
+    node_api.offers = connection.offers  # what the hub shows of this machine, if it is a node
     client_address = ClientAddress(settings.trusted_proxies)
     state = dict(
         settings=settings, daemon_name=daemon_name, machine_labels=machine_labels, tokens=tokens,

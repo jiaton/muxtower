@@ -3236,6 +3236,8 @@ export interface components {
             lan?: components["schemas"]["LanShown"] | null;
             /** @description which of the daemon's listeners took the request */
             listener: components["schemas"]["Listener"];
+            /** @description every way this daemon answers, from its own settings and Tailscale, never from this request; null from an older daemon. Its addresses are null for the muxtower command's token */
+            offers?: components["schemas"]["Offers"] | null;
             reach: components["schemas"]["Reach"];
             /**
              * Reported
@@ -4241,7 +4243,8 @@ export interface components {
         LanReach: "approved" | "ranges" | "every";
         /**
          * LanShown
-         * @description LAN mode on this machine, whichever way the request came. No network, router or address is named.
+         * @description LAN mode on this machine, whichever way the request came. No network or router is named here; the addresses
+         *     LAN mode holds now are among `ConnectionPath.offers`.
          */
         LanShown: {
             /** Detail */
@@ -4640,6 +4643,8 @@ export interface components {
             last_seen?: string | null;
             /** Name */
             name: string;
+            /** @description every way it answers, as it said over its link (which it opened to this hub); null: an older node, one offline, or not told yet: not known, never none */
+            offers?: components["schemas"]["Offers"] | null;
             /** Online */
             online: boolean;
             /**
@@ -4682,6 +4687,36 @@ export interface components {
          * @enum {string}
          */
         NotifyLevel: "all" | "needs" | "off";
+        /** Offer */
+        Offer: {
+            kind: components["schemas"]["OfferKind"];
+            /** @description who else could take it; `unknown` for `public_url`, which may be anything */
+            reach: components["schemas"]["Reach"];
+            /**
+             * Url
+             * @description where it answers; null: every interface, no one address to name
+             */
+            url: string | null;
+        };
+        /**
+         * OfferKind
+         * @description A way this daemon answers, from its own settings and Tailscale, never from a request.
+         * @enum {string}
+         */
+        OfferKind: "loopback" | "network" | "lan" | "tailscale" | "funnel" | "public_url";
+        /**
+         * Offers
+         * @description Every way a daemon answers, whichever one a request took.
+         */
+        Offers: {
+            /** Items */
+            items: components["schemas"]["Offer"][];
+            /**
+             * Tailscale Read
+             * @description false: Tailscale could not be read there (or is not installed), so a tailnet or Funnel route may be missing: never read the list as complete
+             */
+            tailscale_read: boolean;
+        };
         /**
          * OnDue
          * @description What the hub does when an item falls due: remind the owner (a push), or hand it off (one team task).

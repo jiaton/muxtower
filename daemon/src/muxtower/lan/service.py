@@ -94,6 +94,10 @@ class LanService:
         off = self._unreadable or self._disabled or self._config.mode is None
         return None if off else self._config
 
+    def addresses(self) -> list[str]:
+        """The addresses LAN mode's listeners hold now (none while it is off)."""
+        return sorted(self.server.bound()) if self.server and self.config is not None else []
+
     def guards(self, local_address: str | None) -> bool:
         """A request that came in on one of LAN mode's own listeners: its Host header is checked."""
         return bool(self.server and local_address and local_address in self.server.bound())
