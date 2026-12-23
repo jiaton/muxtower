@@ -275,12 +275,14 @@ class TerminalAnswers:
 
     def _review(self, only: PendingQuestion | None, worded: bool) -> Menu | None:
         """The review's menu. `only`: the one question asked, a multi-select, which its Submit may answer at once
-        (Claude Code 2.1.356) or bring to a review (older builds); None once it is gone without one."""
+        (Claude Code 2.1.356) or bring to a review (older builds). After several (None), the last answer may send
+        them all (as Codex's questions seem to: no review of its is known): only the input box back at the bottom says
+        so, never a screen that merely shows no review. None once it is gone without one."""
 
         def ready(screen: str, menu: Menu | None) -> bool:
             if menu is not None and find(menu, SUBMIT) is not None:
                 return True
-            return only is not None and self._ticked_gone(only, screen, worded)
+            return self._closed(screen) is True if only is None else self._ticked_gone(only, screen, worded)
 
         found = self._settled(ready)
         if found is False:
@@ -326,7 +328,7 @@ class TerminalAnswers:
                 worded = self._says(question, self.shown)
                 # A row read as its own choice; one joined to the option above it (an older reading) sits under it.
                 self._press(menu, at if _plain(menu.options[at].label) in DONE else at + 1)
-        if len(questions) > 1 or questions[0].multi_select:  # a review; a single choice is done once picked
+        if len(questions) > 1 or questions[0].multi_select:  # a review, mostly; a single choice is done once picked
             menu = self._review(questions[0] if len(questions) == 1 else None, worded)
             if menu is None:
                 return

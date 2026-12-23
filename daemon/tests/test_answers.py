@@ -227,8 +227,24 @@ def auto_submit(dialog: AutoSubmitDialog, answers: list[list[str]], clock: Calla
     TerminalAnswers(codex, dialog.screen, send, NO_WORDS, lambda _: None, clock).run(dialog.questions, answers)
 
 
-@pytest.mark.xfail(strict=True, reason="fixed by the next commits")
 def test_multi_question_dialog_answers_and_auto_submits() -> None:
     dialog = AutoSubmitDialog([question("Which colour?", ["Red", "Blue"]), SIZE])
     auto_submit(dialog, [["Blue"], ["Small"]], iter(range(100)).__next__)
     assert dialog.submitted and dialog.picked == [["Blue"], ["Small"]]
+
+
+@pytest.mark.parametrize("after", ["", "a dialog nobody knows", "still the last question"])
+def test_answers_are_not_taken_for_sent_until_the_input_box_is_back(after: str) -> None:
+    class Unsure(AutoSubmitDialog):
+        def screen(self) -> str:
+            if not self.submitted:
+                return super().screen()
+            if after != "still the last question":
+                return after
+            self.tab, self.submitted = 1, False  # drawn again, its cursor elsewhere
+            self.cursor = 1
+            return super().screen()
+
+    dialog = Unsure([question("Which colour?", ["Red", "Blue"]), SIZE])
+    with pytest.raises(Conflict, match="not offered for submitting"):
+        auto_submit(dialog, [["Blue"], ["Small"]], iter(range(100)).__next__)
