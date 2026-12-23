@@ -5,10 +5,14 @@ selection for each `(machine, runtime)` pair. Updated only when the owner starts
 pick (or puts one back to the agent's default), never by an agent's start or a CLI run. The app shows it, picked, in
 New session; nothing else adds it."""
 
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from muxtower.infra.db import Database
+
+logger = logging.getLogger("muxtower.launch_prefs")
 
 
 @dataclass(frozen=True)
@@ -59,3 +63,14 @@ class LaunchPrefsStore:
             )
             conn.commit()
         return LaunchPref(model=next_model, effort=next_effort)
+
+
+def remember_pick(save: Callable[..., object], runtime: str, model: str | None, effort: str | None) -> None:
+    """Keeps what the owner picked for a session that has just started. It runs, and its first message may still have to
+    go: a pick that cannot be kept is logged, never an error of the start (which would be tried again)."""
+    if model is None and effort is None:
+        return
+    try:
+        save(runtime, model=model, effort=effort)
+    except Exception:
+        logger.exception("could not remember the model and effort picked for %s", runtime)

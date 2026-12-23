@@ -103,6 +103,14 @@ class RuntimeInfo(BaseModel):
     permission_modes: list[ModeInfo] = Field(default_factory=list, description="least to most permissive")
     default_mode: str = Field(default="agent", description='new sessions\' mode unless asked: "agent" adds none')
     supports_model: bool = Field(default=False, description="whether this runtime accepts a model choice at launch")
+    model_options: list[str] = Field(
+        default_factory=list, description="arguments that set the model already (a bare name: a key of `-c`)"
+    )
+    effort_options: list[str] = Field(default_factory=list, description="arguments that set the effort already")
+    args_set: list[str] = Field(
+        default_factory=list,
+        description='of "model" and "effort", those `launch.args` sets here for sessions in a terminal: none to pick',
+    )
     models: list[ModelInfo] = Field(
         default_factory=list, description="models to offer by name; any other id can be typed"
     )

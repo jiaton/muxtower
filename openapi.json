@@ -5968,6 +5968,14 @@
       },
       "RuntimeInfo": {
         "properties": {
+          "args_set": {
+            "description": "of \"model\" and \"effort\", those `launch.args` sets here for sessions in a terminal: none to pick",
+            "items": {
+              "type": "string"
+            },
+            "title": "Args Set",
+            "type": "array"
+          },
           "available": {
             "title": "Available",
             "type": "boolean"
@@ -6014,6 +6022,14 @@
             "title": "Effort Levels",
             "type": "array"
           },
+          "effort_options": {
+            "description": "arguments that set the effort already",
+            "items": {
+              "type": "string"
+            },
+            "title": "Effort Options",
+            "type": "array"
+          },
           "first_images": {
             "default": false,
             "description": "in a terminal, its first message can carry pictures",
@@ -6052,6 +6068,14 @@
             "description": "its name as people read it (\"Claude Code\"); the source of truth for it",
             "title": "Label",
             "type": "string"
+          },
+          "model_options": {
+            "description": "arguments that set the model already (a bare name: a key of `-c`)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Options",
+            "type": "array"
           },
           "models": {
             "description": "models to offer by name; any other id can be typed",

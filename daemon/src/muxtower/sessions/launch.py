@@ -33,7 +33,7 @@ def normalize_model(config: RuntimeConfig, model: str | None, *, headless: bool 
     cleaned = model.strip()
     if not cleaned or cleaned == AGENTS_OWN:
         return ""
-    if cleaned.startswith("-") or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+    if cleaned.startswith("-") or not cleaned.isprintable() or any(ch.isspace() for ch in cleaned):
         raise Invalid(f"invalid model {model!r}")
     if not headless and not config.model_args:
         raise Invalid(f"{config.name} does not accept a model option")
@@ -56,17 +56,35 @@ def normalize_effort(config: RuntimeConfig, effort: str | None, *, headless: boo
 
 
 def has_option(args: Sequence[str], options: Sequence[str]) -> bool:
-    """Whether `args` give one of `options`: `--model x`, `--model=x`, or a bare name as a config key (`-c name=x`)."""
+    """Whether `args` give one of `options`: `--model x`, `--model=x`, `-mx`, or a bare name as a config key
+    (`-c name=x`, `-cname=x`). The app asks the same of the arguments typed there (`setsOption`, `launch.ts`)."""
+    flags = [o for o in options if o.startswith("-")]
     keys = [o for o in options if not o.startswith("-")]
     for i, arg in enumerate(args):
-        flag, _, value = arg.partition("=")
-        if flag in options and flag.startswith("-"):
+        if any(_gives(arg, flag) is not None for flag in flags):
             return True
-        if flag in _CONFIG_FLAGS:
-            said = value if value else args[i + 1] if i + 1 < len(args) else ""
-            if said.split("=", 1)[0].strip() in keys:
+        for flag in _CONFIG_FLAGS:
+            said = _gives(arg, flag)
+            if said == "":
+                said = args[i + 1] if i + 1 < len(args) else ""
+            if said and said.split("=", 1)[0].strip() in keys:
                 return True
     return False
+
+
+def _gives(arg: str, flag: str) -> str | None:
+    """What `arg` gives `flag` in itself: "" when its value comes next, None when it is another argument."""
+    if arg == flag:
+        return ""
+    if arg.startswith(f"{flag}="):
+        return arg[len(flag) + 1 :]
+    return arg[2:] if len(flag) == 2 and arg.startswith(flag) else None
+
+
+def args_set(config: RuntimeConfig, args: Sequence[str]) -> list[str]:
+    """Which of the model and the effort `args` set already."""
+    options = {"model": config.model_options, "effort": config.effort_options}
+    return [what for what, names in options.items() if has_option(args, names)]
 
 
 def _picked(

@@ -42,7 +42,7 @@ from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import launch_args, normalize_effort, normalize_model
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
-from muxtower.sessions.launch_prefs import LaunchPrefsStore
+from muxtower.sessions.launch_prefs import LaunchPrefsStore, remember_pick
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, merge, news
@@ -288,8 +288,8 @@ class SessionService:
             account_id=request.account_id,
             resume=request.resume,
         )
-        if remember_prefs and self.launch_prefs is not None and (model is not None or effort is not None):
-            self.launch_prefs.save(runtime.name, model=model, effort=effort)
+        if remember_prefs and self.launch_prefs is not None:
+            remember_pick(self.launch_prefs.save, runtime.name, model, effort)
         return created
 
     @staticmethod

@@ -260,6 +260,7 @@ it('shows the model and effort last picked per machine and agent, and sends only
   const sent: Record<string, unknown>[] = []
   const hubRuntimes = [
     {
+      model_options: ['--model'],
       name: 'claude-code',
       label: 'Claude Code',
       binary: 'claude',
@@ -339,6 +340,15 @@ it('shows the model and effort last picked per machine and agent, and sends only
   expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('sonnet')
   expect(screen.getByRole('combobox', { name: 'Effort' })).toHaveValue('low')
 
+  // Arguments that set the model leave none to pick, the remembered one neither shown nor sent
+  const extra = screen.getByRole('textbox', { name: /Extra arguments/ })
+  fireEvent.change(extra, { target: { value: '--model haiku' } })
+  expect(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled()
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveDisplayValue('Set by the extra arguments')
+  expect(screen.getByText('Advanced · Low')).toBeInTheDocument()
+  fireEvent.change(extra, { target: { value: '' } })
+  expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue('sonnet')
+
   // Changing effort to a concrete level sends both explicit model and effort
   fireEvent.change(screen.getByRole('combobox', { name: 'Effort' }), { target: { value: 'high' } })
   fireEvent.click(screen.getByRole('button', { name: 'Start' }))
@@ -346,7 +356,7 @@ it('shows the model and effort last picked per machine and agent, and sends only
   expect(sent[0]).toMatchObject({ node: 'gpu-node', runtime: 'claude-code', model: 'sonnet', effort: 'high' })
 })
 
-it('sends no model or effort when neither was ever picked', async () => {
+it('sends no model when none was ever picked, nor the effort remembered once launch.args sets one', async () => {
   const sent: Record<string, unknown>[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'hub-box', default_folder: '~/projects' })),
@@ -357,7 +367,7 @@ it('sends no model or effort when neither was ever picked', async () => {
         {
           name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, has_hooks: true, headless: false,
           default_mode: 'agent', supports_model: true, models: [{ id: 'opus', label: 'Opus' }], default_model: null,
-          effort_levels: [{ id: 'high', label: 'High' }], default_effort: null,
+          effort_levels: [{ id: 'high', label: 'High' }], default_effort: 'high', args_set: ['effort'],
         },
       ]), // prettier-ignore
     ),

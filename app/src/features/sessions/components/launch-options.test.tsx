@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { RuntimeInfo } from '@/lib/api/types'
-import { said, splitArgs } from '../model/launch'
+import { said, setBy, setsOption, splitArgs } from '../model/launch'
 import { LaunchOptions } from './launch-options'
 
 const claude = {
@@ -24,6 +24,19 @@ describe('how a new session starts', () => {
     expect(said(null, 'opus')).toBe('opus')
     expect(said(' sonnet ', 'opus')).toBe('sonnet')
     expect(said('', 'opus')).toBe('')
+  })
+
+  it('reads arguments that set the model or the effort already, as the daemon does', () => {
+    const codex = ['-m', '--model', 'model']
+    for (const typed of ['--model o3', '--model=o3', '-m o3', '-mo3', '-c model=o3', '-cmodel=o3', '--config=model=o3'])
+      expect(setsOption(splitArgs(typed), codex), typed).toBe(true)
+    for (const typed of ['', '--models o3', '-c model_reasoning_effort=low', '-c', 'model=o3'])
+      expect(setsOption(splitArgs(typed), codex), typed).toBe(false)
+    const runtime = { ...claude, model_options: ['--model'], effort_options: ['--effort'], args_set: ['effort'] } as RuntimeInfo
+    expect(setBy('model', runtime, '--model opus', false)).toBe('the extra arguments')
+    expect(setBy('effort', runtime, '', false)).toBe('launch.args')
+    expect(setBy('effort', runtime, '', true)).toBeNull() // no terminal: it gets neither
+    expect(setBy('model', claude, '--model opus', false)).toBeNull() // an older daemon says no options
   })
 
   it('offers the runtime’s own modes, the agent’s default first, and warns of one that asks nothing', () => {

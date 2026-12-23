@@ -15,6 +15,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from muxtower.approval.models import ApprovalResult
@@ -25,6 +26,7 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import MAX_FRAME_BYTES, supports
 from muxtower.runtimes.models import AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile
+from muxtower.sessions.launch_prefs import remember_pick
 from muxtower.sessions.models import (
     Capabilities,
     Conversation,
@@ -467,8 +469,10 @@ class NodeSource(PaneInputSource):
         result = Session.model_validate(raw)
         node = self.nodes.node(name)
         self.nodes.remember(node, result)
-        if remember_prefs and (request.model is not None or request.effort is not None):
-            self.nodes.remember_launch_prefs(name, result.runtime, model=request.model, effort=request.effort)
+        if remember_prefs:
+            remember_pick(
+                partial(self.nodes.remember_launch_prefs, name), result.runtime, request.model, request.effort
+            )
         return self.view(node, result)
 
     # --- screens (from the stream, on the event loop: never waits) ----------------------------

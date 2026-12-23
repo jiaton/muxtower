@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -31,6 +32,11 @@ from muxtower.terminal.images import ImageDrop
 from tests.fakes import FakeTmux
 
 RUNTIMES = load_runtimes(None)
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+
+def _full_disk(*_: object, **__: object) -> None:
+    raise OSError("disk full")
 
 
 def _client(
@@ -98,7 +104,9 @@ class TestLaunchArgsAllRuntimes:
             with pytest.raises(Invalid, match="already set its effort"):
                 launch_args(config, "agent", defaults, extra, effort="high")
 
-    @pytest.mark.parametrize("own", [["--model=o3"], ["-c", "model=o3"], ["--config=model=o3"]])
+    @pytest.mark.parametrize(
+        "own", [["--model=o3"], ["-mo3"], ["-c", "model=o3"], ["--config=model=o3"], ["-cmodel=o3"], ["-c=model=o3"]]
+    )
     def test_a_model_is_known_in_each_way_codex_takes_it(self, own: list[str]) -> None:
         config = RUNTIMES["codex"].config
         with pytest.raises(Invalid, match="already set its model"):
@@ -122,7 +130,15 @@ class TestLaunchArgsAllRuntimes:
 
     def test_rejects_invalid_model_and_effort(self) -> None:
         claude = RUNTIMES["claude-code"].config
-        for bad in ("--dangerously-skip-permissions", "-m", "opus high", "opus\nhi", "opus\x1b[31m"):
+        for bad in (
+            "--dangerously-skip-permissions",
+            "-m",
+            "opus high",
+            "opus\nhi",
+            "opus\x1b[31m",
+            "op\u200bus",
+            "opus\x9b",
+        ):
             with pytest.raises(Invalid):
                 launch_args(claude, "agent", [], [], model=bad)
         with pytest.raises(Invalid, match="effort level"):
@@ -221,6 +237,57 @@ class TestLaunchPrefsPersistenceAndApi:
         assert "--model" not in argv and "--effort" not in argv
         kept = client.app.state.sessions.launch_prefs.get("claude-code")  # type: ignore[attr-defined]
         assert (kept.model, kept.effort) == ("opus", "high")
+
+    def test_what_launch_args_set_is_said_so_none_is_picked_beside_it(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client, token, _ = _client(tmp_path, monkeypatch)
+        client.app.state.sessions.launch_defaults = lambda name: (  # type: ignore[attr-defined]
+            "agent", {"claude-code": ["--model", "haiku"], "codex": ["-cmodel_reasoning_effort=low"]}.get(name, []),
+        )  # fmt: skip
+        by_name = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}
+        assert {name: r["args_set"] for name, r in by_name.items() if r["args_set"]} == {
+            "claude-code": ["model"],
+            "codex": ["effort"],
+        }
+        assert by_name["codex"]["model_options"] == ["-m", "--model", "model"]
+
+    @pytest.mark.parametrize("pictures", [False, True])
+    def test_a_pick_that_cannot_be_kept_never_fails_the_start(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, pictures: bool
+    ) -> None:
+        client, token, fake = _client(tmp_path, monkeypatch)
+        state = client.app.state  # type: ignore[attr-defined]
+        monkeypatch.setattr(state.sessions.launch_prefs, "save", _full_disk)
+        held: list[tuple[str, str | None]] = []
+        monkeypatch.setattr(state.directory, "hold_first", lambda sid, body: held.append((sid, body.text)))
+        body = {"runtime": "claude-code", "cwd": str(tmp_path), "model": "opus", "prompt": "Plan the launch"}
+        if pictures:
+            body["images"] = [{"media_type": "image/png", "data": PNG}]
+        res = client.post("/v1/sessions", json=body, headers=_auth(token))
+        assert res.status_code == 201, res.text
+        assert [s["id"] for s in client.get("/v1/sessions", headers=_auth(token)).json()] == [res.json()["id"]]
+        assert held == ([(res.json()["id"], "Plan the launch")] if pictures else [])
+        assert ("Plan the launch" in _command_argv(fake)[-1]) is not pictures
+        assert "could not remember the model and effort" in caplog.text
+
+    def test_a_headless_start_whose_pick_cannot_be_kept_still_sends_its_first_message(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        client, _, _ = _client(tmp_path, monkeypatch)
+        state = client.app.state  # type: ignore[attr-defined]
+        monkeypatch.setattr(state.sessions.launch_prefs, "save", _full_disk)
+        sent: list[tuple[str, str | None]] = []
+        started = SimpleNamespace(id="thr-1")
+        starter = SimpleNamespace(runtime="codex", takes_images=False, start=lambda *_, **__: started)
+        monkeypatch.setitem(state.launcher.starters, "codex", starter)
+        monkeypatch.setattr(state.directory, "send_input", lambda sid, body: sent.append((sid, body.text)))
+        monkeypatch.setattr(state.directory, "get", lambda sid: started)
+        request = CreateSession(
+            runtime="codex", cwd=str(tmp_path), headless=True, model="gpt-5.4", effort="high", prompt="Plan the launch"
+        )
+        assert state.launcher.create(request, remember_prefs=True) is started
+        assert sent == [("thr-1", "Plan the launch")]
 
     def test_headless_codex_gets_its_effort_with_the_first_turn(self, tmp_path: Path) -> None:
         calls: list[tuple[str, dict[str, Any]]] = []
@@ -324,6 +391,18 @@ class TestHubNodeLaunchPrefs:
                 remember_prefs=True,
             )
             assert created.node == name
+
+            with monkeypatch.context() as m:  # neither side can keep the pick: the session runs all the same
+                m.setattr(hub, "remember_launch_prefs", _full_disk)
+                m.setattr(node_app.state.sessions.launch_prefs, "save", _full_disk)
+                again = CreateSession(
+                    runtime="claude-code", node=name, cwd=str(node_work), model="haiku", prompt="Plan the launch"
+                )
+                other = await asyncio.to_thread(hub_app.state.launcher.create, again, remember_prefs=True)
+                assert other.node == name and other.id != created.id
+                assert "Plan the launch" in _command_argv(node_tmux)[-1]
+                seen_create.pop()
+                node_tmux.panes.popitem()
 
         asyncio.run(run())
         assert seen_create and seen_create[0]["remember_prefs"] is True

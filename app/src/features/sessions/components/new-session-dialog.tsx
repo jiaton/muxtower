@@ -14,7 +14,7 @@ import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
 import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
-import { said, splitArgs } from '../model/launch'
+import { said, setBy, splitArgs } from '../model/launch'
 import { SessionLaunchError } from './session-launch-error'
 import { LaunchOptions } from './launch-options'
 import { FirstMessage, useFirstPictures } from './first-message'
@@ -142,8 +142,10 @@ export function NewSessionDialog({
               if (!images) return // the dialog went meanwhile
             }
             setLaunchDaemonId(current.id)
-            const chosenModel = info?.supports_model ? said(model, info.default_model) : undefined
-            const chosenEffort = info?.effort_levels?.length ? said(effort, info.default_effort) : undefined
+            const chosenModel =
+              info?.supports_model && !setBy('model', info, extra, asHeadless) ? said(model, info.default_model) : undefined
+            const chosenEffort =
+              info?.effort_levels?.length && !setBy('effort', info, extra, asHeadless) ? said(effort, info.default_effort) : undefined
             create.mutate(
               {
                 runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,

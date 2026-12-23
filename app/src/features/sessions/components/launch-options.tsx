@@ -4,7 +4,7 @@ import { Banner } from '@/components/ui/banner'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import type { RuntimeInfo } from '@/lib/api/types'
-import { AGENTS_OWN } from '../model/launch'
+import { AGENTS_OWN, setBy } from '../model/launch'
 import { Label } from '@/components/ui/label'
 import { ink } from '@/components/ui/intents'
 
@@ -12,8 +12,8 @@ const CUSTOM_MODEL = '__custom__'
 
 /** How a new session starts: its permission mode (the runtime's own list; by default what the daemon is set
  *  to, else the agent's own settings) and, under Advanced, model, reasoning effort (the agent's default
- *  first; the ones picked last shown picked, and named beside "Advanced") and extra arguments. Warns of a
- *  mode that asks nothing or has no sandbox. */
+ *  first; the ones picked last shown picked, and named beside "Advanced"; none to pick
+ *  where arguments set it already) and extra arguments. Warns of a mode that asks nothing or has no sandbox. */
 export function LaunchOptions({
   runtime,
   headless = false,
@@ -47,11 +47,13 @@ export function LaunchOptions({
 
   const supportsModel = Boolean(runtime?.supports_model && onModel)
   const models = runtime?.models ?? []
-  const shownModel = model ?? runtime?.default_model ?? ''
-  const typedModel = customModel || (shownModel !== '' && !models.some((m) => m.id === shownModel))
+  const modelBy = setBy('model', runtime, extra, headless)
+  const shownModel = modelBy ? '' : (model ?? runtime?.default_model ?? '')
+  const typedModel = (!modelBy && customModel) || (shownModel !== '' && !models.some((m) => m.id === shownModel))
 
   const efforts = onEffort ? (runtime?.effort_levels ?? []) : []
-  const shownEffort = effort ?? runtime?.default_effort ?? ''
+  const effortBy = setBy('effort', runtime, extra, headless)
+  const shownEffort = effortBy ? '' : (effort ?? runtime?.default_effort ?? '')
   const picks = [
     supportsModel ? (models.find((m) => m.id === shownModel)?.label ?? shownModel) : '',
     efforts.find((e) => e.id === shownEffort)?.label ?? '',
@@ -93,6 +95,7 @@ export function LaunchOptions({
                     <Label>
                       Model
                       <Select
+                        disabled={!!modelBy}
                         value={typedModel ? CUSTOM_MODEL : shownModel}
                         onChange={(e) => {
                           const custom = e.target.value === CUSTOM_MODEL
@@ -101,7 +104,7 @@ export function LaunchOptions({
                         }}
                         aria-label="Model"
                       >
-                        <option value="">Agent’s default</option>
+                        <option value="">{modelBy ? `Set by ${modelBy}` : 'Agent’s default'}</option>
                         {models.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.label}
@@ -129,8 +132,8 @@ export function LaunchOptions({
                 {efforts.length ? (
                   <Label>
                     Effort
-                    <Select value={shownEffort} onChange={(e) => onEffort?.(e.target.value)} aria-label="Effort">
-                      <option value="">Agent’s default</option>
+                    <Select disabled={!!effortBy} value={shownEffort} onChange={(e) => onEffort?.(e.target.value)} aria-label="Effort">
+                      <option value="">{effortBy ? `Set by ${effortBy}` : 'Agent’s default'}</option>
                       {efforts.map((level) => (
                         <option key={level.id} value={level.id}>
                           {level.label}
@@ -147,7 +150,7 @@ export function LaunchOptions({
                 <Input
                   value={extra}
                   onChange={(e) => onExtra(e.target.value)}
-                  placeholder="--model opus"
+                  placeholder="--add-dir ../docs"
                   className={ink.code}
                   spellCheck={false}
                   autoCapitalize="off"

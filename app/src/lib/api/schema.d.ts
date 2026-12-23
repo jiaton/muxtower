@@ -5415,6 +5415,11 @@ export interface components {
         RunState: "fetching" | "installing" | "verifying" | "restarting" | "done" | "failed";
         /** RuntimeInfo */
         RuntimeInfo: {
+            /**
+             * Args Set
+             * @description of "model" and "effort", those `launch.args` sets here for sessions in a terminal: none to pick
+             */
+            args_set?: string[];
             /** Available */
             available: boolean;
             /** Binary */
@@ -5440,6 +5445,11 @@ export interface components {
              * @description reasoning effort levels this runtime accepts at launch
              */
             effort_levels?: components["schemas"]["EffortInfo"][];
+            /**
+             * Effort Options
+             * @description arguments that set the effort already
+             */
+            effort_options?: string[];
             /**
              * First Images
              * @description in a terminal, its first message can carry pictures
@@ -5470,6 +5480,11 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Model Options
+             * @description arguments that set the model already (a bare name: a key of `-c`)
+             */
+            model_options?: string[];
             /**
              * Models
              * @description models to offer by name; any other id can be typed

@@ -8,8 +8,8 @@ from typing import Protocol
 from muxtower.errors import Conflict, ConflictCode, Invalid
 from muxtower.runtimes.models import EffortInfo, ModeInfo, ModelInfo, RuntimeInfo
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.launch import normalize_effort, normalize_model
-from muxtower.sessions.launch_prefs import LaunchPref
+from muxtower.sessions.launch import args_set, normalize_effort, normalize_model
+from muxtower.sessions.launch_prefs import LaunchPref, remember_pick
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
 from muxtower.terminal.images import decoded
@@ -67,6 +67,9 @@ class Launcher:
                     ],
                     default_mode=local.launch_defaults(rt.name)[0],
                     supports_model=bool(rt.config.model_args) or headless,
+                    model_options=rt.config.model_options,
+                    effort_options=rt.config.effort_options,
+                    args_set=args_set(rt.config, local.launch_defaults(rt.name)[1]),
                     models=[ModelInfo(id=m.id, label=m.label) for m in rt.config.models],
                     default_model=pref.model or None,
                     effort_levels=efforts,
@@ -125,8 +128,8 @@ class Launcher:
             raise Invalid(f"not a directory: {cwd}")
         started = starter.start(cwd, request.name, model=model or None, effort=effort or None)
         prefs = self.directory.local.launch_prefs
-        if remember_prefs and prefs is not None and (model is not None or effort is not None):
-            prefs.save(rt.name, model=model, effort=effort)
+        if remember_prefs and prefs is not None:
+            remember_pick(prefs.save, rt.name, model, effort)
         if (
             request.prompt or request.images
         ):  # a headless thread takes no first prompt as it starts: its first message, sent now
