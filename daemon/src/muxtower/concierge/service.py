@@ -236,7 +236,8 @@ class ConciergeService:
             return
         if concierge.state == AgentState.BUSY and time.monotonic() - self._held_since < HOLD_SECONDS:
             return
-        # Remote Control takes the message whole; typed into a terminal, a newline would send it early.
+        # A line each where Remote Control is on: it takes the message whole, and a Claude Code pane also on it, typed
+        # into, gets it as one bracketed paste (`terminal/as_sent.py`). Elsewhere all on one line, " | " between.
         lines = [e.line for e in waiting[-SEND_AT_MOST:]]
         if (skipped := len(waiting) - SEND_AT_MOST) > 0:
             since, until = waiting[0].number - 1, waiting[skipped - 1].number

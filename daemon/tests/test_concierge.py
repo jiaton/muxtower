@@ -21,9 +21,11 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.live import HookState
 from muxtower.sessions.models import Conversation, CreateSession, Session, UpdateSession
 from tests import screens
-from tests.fakes import FakeTmux, is_concierge, mcp_bearer, mcp_config
+from tests.fakes import FakePane, FakeTmux, is_concierge, mcp_bearer, mcp_config
+from tests.test_own_pane import GONE, _forbid, _lose
 
 pytestmark = pytest.mark.usefixtures("signed_in")  # automatic: a signed-in runtime that can host it
+AGENT = "0b9f8a52-6a1c-4d3e-9f10-2a7c5e8d4b61"
 
 
 def _rpc(client: TestClient, token: str, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -180,6 +182,45 @@ def test_a_dialog_only_the_screen_shows_yet_keeps_the_concierges_updates_back(
     assert pane.sent == []
     assert [e.number for e in concierge.events.undelivered()] == [1]
     pane.screen = screens.IDLE
+    concierge.deliver()
+    concierge.deliver()
+    assert [sent for sent in pane.sent if "[muxtower event" in sent[1]] == [("paste", "[muxtower event #1 · …] one")]
+    assert concierge.events.undelivered() == []
+
+
+@pytest.mark.parametrize("gone", GONE)
+def test_updates_wait_while_the_concierges_own_pane_is_gone_and_go_once_it_runs_again(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gone: str
+) -> None:
+    app, concierge = _concierge(make_app, tmp_path)
+    concierge.ensure()
+    sessions, session_id = app.state.sessions, str(concierge.session_id)
+
+    def at_its_prompt() -> FakePane:
+        live = sessions.live_of(session_id)
+        live.hook, live.effective = HookState(AgentState.IDLE, at=time.monotonic()), None
+        pane = next(p for p in tmux.panes.values() if is_concierge(p))
+        pane.screen = screens.IDLE
+        return pane
+
+    pane = at_its_prompt()
+    sessions.know_agent(sessions.repo.get(session_id), f"/home/dev/.claude/projects/x/{AGENT}.jsonl")
+    concierge.events.add(1, datetime.now().astimezone(), "s1", "[muxtower event #1 · …] one")
+    _lose(tmux, pane, gone)  # no tick has seen it: the session still looks idle
+    with monkeypatch.context() as patch:
+        _forbid(tmux, patch)
+        concierge.deliver()
+    assert [e.number for e in concierge.events.undelivered()] == [1]
+    # The machine restarts: interrupted, then started again in a pane of its own.
+    tmux.panes.clear()
+    tmux.servers["muxtower"] = None
+    app.state.monitor.tick()
+    concierge.deliver()
+    assert [e.number for e in concierge.events.undelivered()] == [1]
+    tmux.servers["muxtower"] = "5:55"
+    (started,) = app.state.recovery.recover([session_id])
+    assert started.id == session_id
+    pane = at_its_prompt()
     concierge.deliver()
     concierge.deliver()
     assert [sent for sent in pane.sent if "[muxtower event" in sent[1]] == [("paste", "[muxtower event #1 · …] one")]

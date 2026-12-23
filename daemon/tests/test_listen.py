@@ -5,7 +5,7 @@ at most so many a day; the target goes with the phone's connection."""
 import asyncio
 import threading
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -387,6 +387,38 @@ def test_past_the_cap_a_press_that_waited_for_the_quiet_watcher_is_still_told_th
     watcher, press = _together(listen, s, asks=(_watcher, _press))
     assert watcher is None and getattr(press, "error", None) == "limit"
     assert s.asked == []
+
+
+@pytest.mark.parametrize("ends", ["made", "failed", "broken"])
+def test_a_summary_has_left_the_map_when_those_waiting_hear_of_it(monkeypatch: pytest.MonkeyPatch, ends: str) -> None:
+    """Else one that asks again on hearing it (a press after the quiet watcher) could find the finished one."""
+    d, s = Directory(), Held(fails=RuntimeError("cut at 90 s") if ends == "failed" else None)
+    s.go.set()
+    listen = _service(d, s, cap=10)
+    d.turn("first", "reply one")
+    in_flight: list[int] = []  # how many the map held as each was told
+
+    class Told(Future[Any]):
+        def set_result(self, result: Any) -> None:
+            in_flight.append(len(listen._making))
+            super().set_result(result)
+
+        def set_exception(self, exception: BaseException | None) -> None:
+            in_flight.append(len(listen._making))
+            super().set_exception(exception)
+
+    monkeypatch.setattr("muxtower.listen.service.Future", Told)
+    if ends == "broken":
+
+        def broken(_sid: str, pressed: bool = False) -> Any:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(listen, "speak", broken)
+        with pytest.raises(OSError, match="disk full"):
+            _press(listen)
+    else:
+        assert getattr(_press(listen), "error", None) == (None if ends == "made" else "failed")
+    assert in_flight == [0]
 
 
 def test_the_watcher_tells_a_summary_made_since_the_turn_ended_not_one_of_an_earlier_turn_that_read_the_same() -> None:
