@@ -4,6 +4,7 @@ Everything is faked: no OpenCode runs, no socket is opened."""
 
 import logging
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -371,6 +372,33 @@ def _texts(app: FastAPI, session_id: str) -> list[str | None]:
     directory = app.state.directory
     with directory._held_lock:
         return [item.body.text for item in directory._held.get(session_id, {}).values()]
+
+
+def test_what_waits_for_the_owner_never_goes_by_itself_and_holds_up_nothing(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    """Its machine restarted under it: what was held then was meant for another run of its agent."""
+    session_id, link = _held_two(linked_app, tmux, tmp_path)
+    directory = linked_app.state.directory
+    repo = directory.local.repo
+    record = repo.get(session_id)
+    record.interrupted_at = datetime.now(UTC)
+    repo.upsert(record)
+    directory.input_ended(session_id)
+    record.interrupted_at = None  # started again
+    repo.upsert(record)
+    assert directory._linker(session_id) is not None
+    directory.deliver_held()
+    assert server.posts() == [] and _texts(linked_app, session_id) == ["second", "third"]
+    assert directory.send_or_hold(session_id, SendInput(text="new")) is False  # at once, ahead of them
+    assert server.posts()[-1][1] == {"parts": [{"type": "text", "text": "new"}]}
+    link.on_event(status("ses_a", "busy"))
+    assert directory.send_or_hold(session_id, SendInput(text="next")) is True
+    link.on_event(status("ses_a", "idle"))
+    directory.deliver_held()
+    assert server.posts()[-1][1] == {"parts": [{"type": "text", "text": "next"}]}
+    directory.deliver_held()
+    assert len(server.posts()) == 2 and _texts(linked_app, session_id) == ["second", "third"]
 
 
 def test_a_held_message_nothing_was_sent_of_goes_back_at_the_head(

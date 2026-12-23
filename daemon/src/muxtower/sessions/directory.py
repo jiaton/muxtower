@@ -1017,9 +1017,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return False
 
     def _send_or_hold_linked(self, session_id: str, body: SendInput) -> bool:
-        """A linked pane's message (under its input lock): sent while its session is idle and nothing waits
-        before it; else held, and sent by itself at its next idle (`_deliver_session_input`). OpenCode would take a
-        message while it works too; holding it here keeps what it does then out of the question."""
+        """A linked pane's message (under its input lock): sent while its session is idle and nothing that goes in by
+        itself waits before it (as in `send_or_hold`); else held, and sent by itself at its next idle
+        (`_deliver_session_input`). OpenCode would take a message while it works too; holding it here keeps what it
+        does then out of the question."""
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
@@ -1027,7 +1028,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("that text dialog is no longer open")
         with self._held_lock:
             waiting = self._held.get(session_id, {})
-            held = session.state != AgentState.IDLE or bool(waiting) or not self._takes_message(session_id)
+            before_it = any(item.deliver_after for item in waiting.values())
+            held = session.state != AgentState.IDLE or before_it or not self._takes_message(session_id)
             if held:
                 waiting[uuid4().hex] = HeldInput(body, True)
                 self._held[session_id] = waiting
@@ -1356,10 +1358,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return
         if self._linker(session_id) is not None:
             if session.state == AgentState.IDLE and self._takes_message(session_id):  # one turn per message
-                with self._held_lock:
-                    first = next(iter(self._held.get(session_id, {})), None)
-                if first is not None:
-                    self._deliver_linked(session_id, first)
+                if (key := self._next_automatic(session_id)) is not None:
+                    self._deliver_linked(session_id, key)
             return
         if session.pending and session.pending.login:
             self._mark_login(session_id)
@@ -1376,10 +1376,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return
             if self._drop_held_in_login(session_id):
                 return
-            with self._held_lock:
-                automatic = next(
-                    (key for key, item in self._held.get(session_id, {}).items() if item.deliver_after), None
-                )
+            automatic = self._next_automatic(session_id)
             if automatic is None or shown_is_dialog(shown) or self._at_prompt(session):
                 return
             body = self._take_held(session_id, automatic)
@@ -1394,6 +1391,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self._put_back(session_id, automatic, HeldInput(body, False))
                 return
             self._clear_login_notice(session_id)
+
+    def _next_automatic(self, session_id: str) -> str | None:
+        """The first message held that goes in by itself; one that waits for the owner never does."""
+        with self._held_lock:
+            return next((key for key, item in self._held.get(session_id, {}).items() if item.deliver_after), None)
 
     def held(self, session_id: str) -> int:
         with self._held_lock:
