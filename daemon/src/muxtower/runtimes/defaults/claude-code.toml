@@ -103,6 +103,10 @@ above = '─{8,}'
 composer = '❯(?![ \t\u00a0]*\d+\.[ \t])'
 # A dialog drawn between rules: a cursor on a choice, or its footer of keys under the lower one.
 not_composer = '^[ \t]*❯[ \t]*\d+\.[ \t]|(?i:enter\s+to\s+(?:submit|confirm|continue|select)|esc\s+to\s+(?:cancel|exit|go\s+back))'
+# Shell mode: "!" in the place of "❯", alone or before the command (2.1.357).
+shell = '!'
+mark = '!'
+sign = '❯'
 typed = '❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}'
 item = '[●⏺❯>!]|[·✢✳✶✻✽*][ \t]'
 # "✻ Worked for 1m 48s", drawn once a turn is over, also under its error.

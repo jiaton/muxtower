@@ -83,6 +83,10 @@ composer = '[›»](?![ \t]*\d+\.)'
 not_composer = '^[ \t]*[›>][ \t]*\d+\.|(?i:enter\s+(?:to\s+)?(?:submit|confirm|continue)|esc\s+(?:to\s+)?cancel)'
 # The draft's lines, then its footer: no later "›" or ">" line, indented or not (a dialog's).
 typed = '[›»](?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n(?![ \t]*[›>])[^\n]*)*\Z'
+# Shell mode: "!" in the place of "›", alone or before the command, over the composer's own rule (0.177.3).
+shell = '!(?![^ \t\u00a0\n])[^\n]*(?:\n(?:[ \t]+[^\n]*)?)*\n─{8,}[ \t]*$'
+mark = '!'
+sign = '›'
 item = '(?:[■•◦›»⚠✔✗✘]|─+[ \t])[ \t]*\S'
 # A permission, a plan or trust: the cursor on a choice at the pane's edge (what a draft quotes is indented), then its
 # footer. A question or a tool's approval: indented, over its own footer, which breaks at " | " in a narrow pane.

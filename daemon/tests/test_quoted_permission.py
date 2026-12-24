@@ -393,4 +393,5 @@ def test_a_dialog_never_reads_as_an_agent_with_nothing_to_ask(name: str) -> None
     for text in (screen, f"{ends[0]}\n a hint not seen before\n{ends[2]}\n", ends[0].rstrip() + "\n"):
         for how, shown, width in variants(CLAUDE, text):
             # Not `classify`: the proof keeps what it reads, and makes these copies of each sample itself.
-            assert CLAUDE._classified(shown, None, width).state in APPROVABLE_STATES, how
+            lines = CLAUDE._plain_box(shown.rstrip().splitlines())
+            assert CLAUDE._classified(shown, lines, None, width).state in APPROVABLE_STATES, how

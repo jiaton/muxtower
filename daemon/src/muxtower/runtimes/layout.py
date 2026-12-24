@@ -31,6 +31,12 @@ class LayoutConfig(BaseModel):
     # What is typed in that block, group 1, matched at its start: read whatever it says, a dialog's words too. Without
     # it, `SubmitConfig.box` finds it.
     typed: str | None = None
+    # The same block in the agent's shell mode, where what is typed runs as a command: it opens with `mark` in the place
+    # of `sign` (both plain text), and `shell` is matched at its start. It then reads as the input box opened with
+    # `sign`, holding all it shows, its mark first: never empty. All three, or none.
+    shell: str | None = None
+    mark: str | None = None
+    sign: str | None = None
     item: str  # the line an item of the conversation starts with
     aside: str | None = None  # matched at an item's start: no item, drawn like one (messages waiting to be sent)
 
@@ -57,6 +63,9 @@ class LayoutConfig(BaseModel):
         "composer",
         "not_composer",
         "typed",
+        "shell",
+        "mark",
+        "sign",
         "item",
         "aside",
         "dialog",
@@ -78,6 +87,10 @@ class Read:
     status: list[str] | None = None  # what is under the box's edge; None: no box, or one that has none
 
 
+class PlainLines(list[str]):
+    """Lines as `Layout.plain` gives them: not gone through again by the next reader."""
+
+
 def _fits(pattern: ScreenPattern, text: str) -> bool:
     found = pattern.match(text)
     return found is not None and found is not TIMED_OUT
@@ -95,6 +108,8 @@ class Layout:
         self.above = one("above", config.above) if config.above else None
         self.draft = one("draft", config.draft)
         self.typed = one("typed", config.typed) if config.typed else None
+        self.shell = one("shell", config.shell) if config.shell and config.mark and config.sign else None
+        self.mark, self.sign = config.mark or "", config.sign or ""
         self.aside = one("aside", config.aside) if config.aside else None
         self.dialog = one("dialog", config.dialog) if config.dialog else None
         self.dialog_end = one("dialog_end", config.dialog_end) if config.dialog_end else None
@@ -102,12 +117,21 @@ class Layout:
         self.named_edge = one("named_edge", config.named_edge) if config.named_edge else None
 
     def patterns(self) -> list[ScreenPattern]:
-        found = [self.bottom, self.under, self.composer, self.item, self.not_composer, self.typed, self.aside]
+        found = [
+            self.bottom,
+            self.under,
+            self.composer,
+            self.item,
+            self.not_composer,
+            self.typed,
+            self.shell,
+            self.aside,
+        ]
         found += [self.closing, self.above, self.draft, self.dialog, self.dialog_end, self.named_end, self.named_edge]
         return [p for p in found if p is not None]
 
     def read(self, lines: list[str]) -> Read:
-        block = self.block(lines)
+        block, lines = self.block(lines), self.plain(lines)
         composer = block if block is not None and self._is_composer("\n".join(lines[block:])) else None
         if block is None or self.closing is None:
             return Read(composer, self._last_item(lines[:block]))
@@ -176,9 +200,27 @@ class Layout:
                 return None
         return None
 
-    def plain_top(self, lines: list[str]) -> list[str]:
+    def plain(self, lines: list[str]) -> list[str]:
+        """`lines` with the input box as it is mostly drawn: a plain rule over it, where a long name takes that one, and
+        its usual sign, where it is in shell mode. Whatever looks for the box, or for what is typed in it, looks here:
+        all find the same one."""
+        if isinstance(lines, PlainLines):
+            return lines
+        lines = PlainLines(self._plain_top(lines))
+        if (at := self.shell_at(lines)) is not None:
+            lines[at] = f"{self.sign} {lines[at].rstrip()}"
+        return lines
+
+    def shell_at(self, lines: list[str]) -> int | None:
+        """The line the input box starts on, while it is in shell mode."""
+        if self.shell is None or not any(line.startswith(self.mark) for line in lines):  # before the slower look
+            return None
+        at = self.block(lines)
+        return at if at is not None and _fits(self.shell, "\n".join(lines[at:])) else None
+
+    def _plain_top(self, lines: list[str]) -> list[str]:
         """`lines` with the input box's top rule as a session with a short name, or none, has it: a long name in it
-        leaves too little of the rule for `above`. Whatever looks for the box looks here, so all find the same one."""
+        leaves too little of the rule for `above`."""
         if self.closing is None or self.above is None or self.named_edge is None:
             return lines
         edge = next((at for at in range(len(lines) - 1, -1, -1) if _fits(self.closing, lines[at])), 0)

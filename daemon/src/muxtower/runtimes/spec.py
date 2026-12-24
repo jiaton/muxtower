@@ -1082,13 +1082,13 @@ class Runtime:
         span = self._box_span(lines)
         return span if span is None or span is TIMED_OUT else span[0]
 
-    def _plain_top(self, lines: list[str]) -> list[str]:
-        """For the patterns that know the input box by a plain rule above it (`Layout.plain_top`)."""
-        return self.layout.plain_top(lines) if self.layout is not None else lines
+    def _plain_box(self, lines: list[str]) -> list[str]:
+        """For the patterns that know the input box as it is mostly drawn (`Layout.plain`)."""
+        return self.layout.plain(lines) if self.layout is not None else lines
 
     def _box_span(self, lines: list[str]) -> tuple[int, int] | None | Unfinished:
         """The first and the last line of the `prompt` match, while the box shows at the bottom."""
-        lines = self._plain_top(lines)
+        lines = self._plain_box(lines)
         shown = max(len(lines) - self.config.prompt_last_lines, 0)
         found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
         if found is None or found is TIMED_OUT:
@@ -1126,7 +1126,7 @@ class Runtime:
         return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
 
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
-        lines = self._plain_top(self._without_name(lines, width))
+        lines = self._plain_box(self._without_name(lines, width))
         if self.submit_box is None:
             return lines
         draft = self._submit_match(lines)
@@ -1176,23 +1176,23 @@ class Runtime:
     def classify(self, screen: str, now: datetime | None = None, width: int | None = None) -> Classification:
         """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives; `width`: how
         many cells wide its pane was as it was read (None: not known, and then neither is where a dialog opens)."""
-        classification = self._classified(screen, now, width)
+        lines = self._plain_box(screen.rstrip().splitlines())
+        classification = self._classified(screen, lines, now, width)
         classification.box_shown = (
             None if self.prompt is None and self.layout is None else not classification.box_missing
         )
-        classification.live_choices = self._choices_live(screen, classification, width)
+        classification.live_choices = self._choices_live(lines, classification, width)
         return classification
 
-    def _choices_live(self, screen: str, found: Classification, width: int | None) -> bool:
+    def _choices_live(self, lines: list[str], found: Classification, width: int | None) -> bool:
         if found.state not in APPROVABLE_STATES or found.menu is None:
             return False
-        lines = screen.rstrip().splitlines()
         dialog = self.dialog_lines(lines, self.box_at(lines), width=width)
         live = self._live_menu(left_of_preview(dialog)) if dialog else None
         return live is not None and live.options == found.menu.options
 
-    def _classified(self, screen: str, now: datetime | None, width: int | None) -> Classification:
-        lines = screen.rstrip().splitlines()
+    def _classified(self, screen: str, lines: list[str], now: datetime | None, width: int | None) -> Classification:
+        """`lines`: the screen's, its input box as `Layout.plain` draws it."""
         span = self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
@@ -1696,7 +1696,7 @@ class Runtime:
     def _submit_match(self, lines: list[str]) -> Found:
         if self.config.submit is None or self.submit_box is None:
             return None
-        lines = self._plain_top(lines)
+        lines = self._plain_box(lines)
         found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
         if found is None or found is TIMED_OUT or not self.footer_guard:
             return found
@@ -1719,7 +1719,7 @@ class Runtime:
             return None, 0
         if self.layout is None or self.layout.typed is None:
             return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
-        at = self.layout.block(lines)
+        at, lines = self.layout.block(lines), self.layout.plain(lines)
         found = None if at is None else self.layout.typed.match("\n".join(lines[at:]))
         if at is None or found is None or found is TIMED_OUT:
             return found, at or 0
@@ -1755,6 +1755,11 @@ class Runtime:
         # No placeholder of it is known: whatever is in it counts as typed.
         found = self.layout.typed.match("\n".join(lines[at:])) if self.layout.typed else None
         return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
+
+    def shell_mode(self, ansi: str) -> bool:
+        """Its input box shows in shell mode: what is typed there, or already is, runs as a command."""
+        lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
+        return self.layout is not None and self.layout.shell_at(lines) is not None
 
     def input_disabled(self, ansi: str) -> bool:
         """Its input box shows, and takes no message now (`SubmitConfig.disabled`), read on a capture with colours. Says
@@ -1802,6 +1807,8 @@ class Runtime:
         if matched is None:
             return None
         typed, at = matched
+        if self.layout is not None and self.layout.shell_at(plain) is not None:
+            return typed  # its mark is no placeholder, nor what may be suggested after it
         if not typed.strip():
             return self._typed_below(plain, at, cursor)
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):

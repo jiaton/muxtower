@@ -20,6 +20,7 @@ MIN_ROWS = 40
 
 
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
+SHELL_MODE = "the agent's input box is in shell mode, where a message would run as a command: leave that there first"
 logger = logging.getLogger("muxtower.terminal")
 
 
@@ -150,14 +151,18 @@ class TerminalService:
         runtime = self.sessions.runtime_of(record)
         if runtime is None or runtime.config.submit is None:
             return
-        if self._holds_text(record, runtime) and not (
-            push and self.submits.push(record, runtime) and not self._holds_text(record, runtime)
-        ):
-            raise BoxTaken(BOX_TAKEN)
+        held = self._holds_text(record, runtime)
+        if held and push and self.submits.push(record, runtime):
+            held = self._holds_text(record, runtime)
+        if held:
+            raise BoxTaken(held)
 
-    def _holds_text(self, record: SessionRecord, runtime: Runtime) -> bool:
+    def _holds_text(self, record: SessionRecord, runtime: Runtime) -> str | None:
+        """Why nothing can be typed there: its box holds text, or is in shell mode, empty or not. None: it can."""
         captured = self.sessions.tmux.capture_box(record.pane)
-        return captured is not None and bool(runtime.typed_text(*captured))
+        if captured is None or not runtime.typed_text(*captured):
+            return None
+        return SHELL_MODE if runtime.shell_mode(captured[0]) else BOX_TAKEN
 
     def resize(self, session_id: str, body: Resize) -> None:
         """Fit the pane to a viewer. Any session may be resized because release() gives the size back."""
