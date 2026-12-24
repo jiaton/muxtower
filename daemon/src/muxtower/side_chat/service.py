@@ -1,5 +1,6 @@
 """Side questions stay on the machine and in the login that own the thread."""
 
+import re
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -9,14 +10,19 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from muxtower.errors import Conflict, Invalid
+from muxtower.agents.home import AgentHome
+from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
+from muxtower.sessions.ports import LiveConversations
 from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.side_chat.adapters import ADAPTERS, Parent
 from muxtower.side_chat.context import INSTRUCTIONS, build_payload, format_session_context
 from muxtower.side_chat.identity import side_key
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatReply, SideChatRole, SideChatThread
 from muxtower.side_chat.ports import SideChatRunner, SideChatStore
+
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}")  # one that can be named to a CLI
 
 
 def _require(session: Session, thread: str) -> None:
@@ -126,13 +132,31 @@ class SideChatService:
             with self._lock:
                 del self._in_flight[sid]
 
+    def _is_conversation(self, session: Session, home: AgentHome, agent_id: str | None) -> bool:
+        """Whether the pane's remote session, where it has one, is this conversation: the same id, or, for a Remote
+        Control bridge, what the live process that holds it says it has. Unknown is no."""
+        if not session.remote_id or session.remote_id == agent_id:
+            return True
+        readers = self.directory.local.account_readers
+        reader = readers.processes(home) if readers else None
+        return isinstance(reader, LiveConversations) and reader.running_conversation(session.remote_id) == agent_id
+
+    def _model(self, sid: str) -> str | None:
+        """The model of the session's last response, where its usage is read."""
+        try:
+            model = self.directory.token_usage(sid, None).model
+        except NotFound:
+            return None
+        return model if model and MODEL.fullmatch(model) else None
+
     def _answer(self, session: Session, thread: str, body: AskSideChat) -> str:
         local = self.directory.local
         sid = session.id
         record = local.record(sid)
         runtime = local.runtime_of(record)
         accounts = local.accounts
-        if not runtime or not runtime.config.side_fork or not accounts or side_key(record) != thread:
+        adapter = ADAPTERS.get(runtime.config.side_fork) if runtime else None
+        if not runtime or not adapter or not accounts or side_key(record) != thread:
             raise Conflict("Side chat is unavailable.")
         config = runtime.config
         if not record.account and any(accounts.env.get(k) for k in config.auth_overrides):
@@ -148,7 +172,7 @@ class SideChatService:
             or not Path(path).is_file()
             or not home.contains(path)
             or agent_id_of(path, config.transcript) != record.agent_id
-            or (session.remote_id and session.remote_id != record.agent_id)
+            or not self._is_conversation(session, home, record.agent_id)
         ):
             raise Conflict("The active conversation cannot be verified.")
         context = ""
@@ -164,6 +188,12 @@ class SideChatService:
             quote=body.quote,
         )
         self._current(sid, thread)
+        parent = str(path) if adapter.parent is Parent.TRANSCRIPT else record.agent_id
         return self.runner.ask(
-            config, home.root, None if body.excerpt else record.agent_id, INSTRUCTIONS + "\n\n" + payload
+            config,
+            home.root,
+            None if body.excerpt else parent,
+            " ".join(filter(None, (INSTRUCTIONS, adapter.note))) + "\n\n" + payload,
+            home_value=str(binding.root) if binding else accounts.env.get(config.account_home_env or "") or None,
+            model=self._model(sid) if body.excerpt else None,
         )

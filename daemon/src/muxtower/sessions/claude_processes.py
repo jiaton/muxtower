@@ -297,6 +297,19 @@ class ClaudeProcesses:
                 return agent, str(info.get("cwd") or "")
         return None
 
+    def running_conversation(self, remote_id: str) -> str | None:
+        """The conversation of the live process that holds this Remote Control session (`LiveConversations`)."""
+        found = set()
+        for path, info in self.files.read():
+            try:
+                pid = int(info.get("pid") or path.stem)
+            except (TypeError, ValueError):
+                continue
+            if _remote_id(info) == remote_id and runs(pid, info, self.proc):
+                found.add(info.get("sessionId"))
+        only = found.pop() if len(found) == 1 else None
+        return only if isinstance(only, str) else None
+
     def holds(self, agent_id: str) -> bool:
         """Whether a Claude Code process alive here has this conversation open (the Claude desktop app's, a
         terminal's): another one resuming it would write the same transcript."""

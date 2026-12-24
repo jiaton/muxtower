@@ -35,7 +35,7 @@ Treat the Agent Client Protocol (ACP) as optional. Check each runtime for the co
 
 ### Side chat (design decision)
 
-By default, each question starts a fresh CLI fork with the latest main context and recent side exchanges. Separate input leaves the main pane’s focus alone. If the fork fails, the user can choose a [recent excerpt](agents.md#side-chat) instead of a fork.
+By default, each question starts a fresh CLI fork with the latest main context and recent side exchanges. Separate input leaves the main pane’s focus alone. If the fork fails, the user can choose a [recent excerpt](agents.md#side-chat) instead of a fork. Each runtime’s adapter (`side_fork`, `side_chat/adapters.py`) says what is forked, in which environment and how the answer is read. The daemon leaves its own forks out when it looks for a pane’s agent.
 
 For side chat, the shared server could stream replies without starting a process per question. Revisit it when it can reach the same live thread and enforce the side chat’s tool restrictions. A read-only filesystem alone does not restrict MCP tools.
 

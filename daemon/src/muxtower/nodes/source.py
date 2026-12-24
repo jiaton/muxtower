@@ -51,6 +51,8 @@ FRAME_ROOM = 64 * 1024  # of a frame, for what goes around a request
 CARRIES_SECONDS = 30.0  # a node reads its transcripts' first lines (cached after the first time)
 OFFLINE = Capabilities(screen=False, conversation=False, keys=[], resize=False, terminate=False, rename=False)
 
+NO_SIDE_CHAT = {"side_chat": None, "side_chat_cost_note": None}
+
 
 def hub_id(node: str, session: Session) -> str:
     return session.id if session.source == SessionSource.REMOTE_CONTROL else f"{node}{SEPARATOR}{session.id}"
@@ -120,7 +122,7 @@ class NodeSource(PaneInputSource):
             update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
         view = session.model_copy(update=update)
         if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
-            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update={"side_chat": None})})
+            return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=NO_SIDE_CHAT)})
         return view
 
     def listed_as(self, name: str, session: Session) -> str | None:

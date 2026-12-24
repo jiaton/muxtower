@@ -176,11 +176,18 @@ def _ps_parents() -> Iterator[tuple[int, int]]:
             yield int(fields[0]), int(fields[1])
 
 
+# The daemon's own side questions (`side_chat/cli.py`), by pid while each runs: agents' CLIs it started itself, which
+# are no pane's agent although the daemon may run in a pane.
+OWN_FORKS: set[int] = set()
+
+
 def family(pid: int, children: Children, depth: int) -> Iterator[int]:
-    """The process and those it started, down to `depth` generations, parents first."""
+    """The process and those it started, down to `depth` generations, parents first; without `OWN_FORKS`."""
     yield pid
     if depth:
         for child in children(pid):
+            if child in OWN_FORKS:
+                continue
             yield from family(child, children, depth - 1)
 
 

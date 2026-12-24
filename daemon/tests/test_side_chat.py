@@ -90,7 +90,7 @@ def test_in_flight_and_stale(active: tuple[str, str, Mock], app: FastAPI) -> Non
     service = app.state.side_chat
     body = AskSideChat(question="First")
 
-    def during(*args: object) -> str:
+    def during(*args: object, **more: object) -> str:
         assert service.thread(sid, key).pending == body
         with pytest.raises(Conflict):
             service.clear(sid, key)

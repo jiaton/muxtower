@@ -354,7 +354,8 @@ def create_app(
         daemon_name, settings.usage, lambda: list(monitor.timings),
         lambda sid: session.name if (session := directory.find(sid)) else None,
     )  # fmt: skip
-    side_chat = SideChatService(directory, SqliteSideChatStore(db), CliSideChatRunner(), node_sessions.side_chat)
+    side_runner = CliSideChatRunner(daemon_name)
+    side_chat = SideChatService(directory, SqliteSideChatStore(db), side_runner, node_sessions.side_chat)
     directory.side_chat_clear = side_chat.store.clear
     node_api = NodeApi(directory, launcher, archiver, placements, audit, processes)
     node_api.side_chat = side_chat.local
@@ -561,6 +562,7 @@ def create_app(
                 await asyncio.to_thread(incidents.flush)
             except Exception:
                 logger.exception("security incidents: could not write the open one at shutdown")
+            await asyncio.to_thread(side_runner.close)
             await asyncio.to_thread(account_logins.close)
             await asyncio.to_thread(linker.close_all)
         for source in looped:

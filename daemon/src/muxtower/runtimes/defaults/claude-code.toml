@@ -8,6 +8,7 @@ icon = "asterisk.svg"  # a generic shape, not a vendor's mark (docs/agents.md â€
 trigger_start_mode = "auto"
 # Summarizes long replies with `claude -p` when summaries.provider names this runtime
 summarizer = "claude-print"
+side_fork = "claude-print" # side questions: a fork of the conversation in print mode, without tools (side_chat/adapters.py)
 # Links its panes to its process files, transcripts and Remote Control ids (agents/plugins.py)
 processes = "claude"
 # Its transcripts: ~/.claude/projects/<folder>/<id>.jsonl (sessions/transcript_formats.py)

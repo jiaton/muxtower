@@ -223,6 +223,16 @@ class ConversationLookup(TranscriptLookup, Protocol):
 
 
 @runtime_checkable
+class LiveConversations(Protocol):
+    """Which conversation a running process has, from what the process itself says now."""
+
+    def running_conversation(self, remote_id: str) -> str | None:
+        """The conversation of the live process that holds this Remote Control session. None: no live one does, or
+        two disagree. Never read from what an ended process left."""
+        ...
+
+
+@runtime_checkable
 class HeadlessStarter(Protocol):
     """A source that also starts sessions of one runtime without a terminal, where `headless` says so."""
 

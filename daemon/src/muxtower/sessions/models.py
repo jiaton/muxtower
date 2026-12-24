@@ -264,6 +264,11 @@ class Capabilities(BaseModel):
         default=None,
         description="Opaque current thread key for /side-chat, absent if unavailable",
     )
+    side_chat_cost_note: bool | None = Field(
+        default=None,
+        description="a side question runs on this session's own account and reads its whole conversation, so the "
+        "first one on a long conversation costs more: to say before asking. Absent: nothing to say",
+    )
 
 
 class ResumeBlock(BaseModel):

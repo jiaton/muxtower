@@ -3072,6 +3072,11 @@ export interface components {
              */
             side_chat?: string | null;
             /**
+             * Side Chat Cost Note
+             * @description a side question runs on this session's own account and reads its whole conversation, so the first one on a long conversation costs more: to say before asking. Absent: nothing to say
+             */
+            side_chat_cost_note?: boolean | null;
+            /**
              * Submit Checked
              * @description a message typed into it is confirmed as submitted (its runtime's `[submit]`): one whose Enter was not taken is said in `unsent`; false (an older daemon too): nothing tells, only its conversation does
              * @default false

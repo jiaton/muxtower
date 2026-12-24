@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from muxtower.infra import procfs
 from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionRepository, SessionSource
 from muxtower.terminal.ports import PaneInfo, ProcessReaper
 
@@ -94,7 +95,8 @@ class LeftRunning:
             if (look.sure and self.runs(record)) or now - look.at < LOOK_AGAIN_SECONDS:
                 return
         name = os.path.basename(binary)
-        found = next((p.pid for p in self.reaper.family(pane.pid) if name and name in p.names), None)
+        running = (p for p in self.reaper.family(pane.pid) if p.pid not in procfs.OWN_FORKS)
+        found = next((p.pid for p in running if name and name in p.names), None)
         self._looks[record.id] = _Look(pane.pid, now, found is not None)
         pid = found or (pane.pid if record.source == SessionSource.LAUNCHED else None)
         mark = self.reaper.mark(pid) if pid else None
