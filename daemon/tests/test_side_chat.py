@@ -65,8 +65,9 @@ def test_http(
 
 
 def test_another_agents_address_is_no_matter(
-    active: tuple[str, str, Mock], app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    active: tuple[str, str, Mock], app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    tmux.launch_environment = {"ANTHROPIC_BASE_URL": "https://gateway.example.com"}
     sid, key, _ = active
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.com")
     folder = Path(app.state.sessions.record(sid).cwd) / ".claude"

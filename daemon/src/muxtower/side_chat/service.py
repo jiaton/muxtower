@@ -162,7 +162,9 @@ class SideChatService:
         config = runtime.config
         if not record.account and any(accounts.env.get(k) for k in config.auth_overrides):
             raise Conflict("Side chat needs a CLI login without environment credentials.")
-        if any(accounts.env.get(name) for name in adapter.address_env):
+        address = {name: accounts.env.get(name) for name in adapter.address_env}
+        # A tmux server started elsewhere, or before this daemon, may give its sessions an address this daemon has not.
+        if any(address.values()) or (address and not local.tmux.launch_env_matches(record.pane.socket, address)):
             raise Conflict("Side chat doesn't run through a custom API address yet.")
         binding = accounts.resolve(config, session.account_id, record.account)
         home = accounts.home_for(config, binding)

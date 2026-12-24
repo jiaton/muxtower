@@ -116,6 +116,17 @@ def test_a_custom_address_is_refused(active: Active, monkeypatch: pytest.MonkeyP
     assert active.ask() == "Answer"
 
 
+@pytest.mark.parametrize("excerpt", [False, True])
+def test_a_custom_address_of_the_tmux_server_is_refused(active: Active, tmux: FakeTmux, excerpt: bool) -> None:
+    """The daemon has none, the server its sessions start in does."""
+    tmux.launch_environment = {"ANTHROPIC_BASE_URL": "https://gateway.example.com"}
+    with pytest.raises(Conflict, match=r"^Side chat doesn't run through a custom API address yet\.$"):
+        active.ask(AskSideChat(question="Now?", excerpt=excerpt))
+    assert not active.runner.called
+    tmux.launch_environment = {"MADE_UP": "x"}
+    assert active.ask() == "Answer"
+
+
 SETTINGS = ("login/settings.json", ".claude/settings.json", ".claude/settings.local.json")
 NAMING = [{"env": {name: "made-up-value"}} for name in (
     "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
