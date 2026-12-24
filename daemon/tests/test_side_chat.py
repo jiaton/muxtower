@@ -64,6 +64,14 @@ def test_http(
     assert ask.call_count == 3
 
 
+def test_another_agents_address_is_no_matter(
+    active: tuple[str, str, Mock], app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid, key, _ = active
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.com")
+    assert app.state.side_chat.ask(sid, key, AskSideChat(question="Now?")).assistant_message.content == "Answer"
+
+
 def test_explicit_excerpt(active: tuple[str, str, Mock], app: FastAPI) -> None:
     sid, key, ask = active
     service = app.state.side_chat

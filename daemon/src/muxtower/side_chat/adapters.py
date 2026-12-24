@@ -66,6 +66,9 @@ class ForkAdapter:
     environment: Callable[[Place], dict[str, str]]
     answer: Callable[[Path, int, bytes], str]  # (cwd, exit code, output); ValueError: there is none
     note: str = ""  # added to the instructions
+    # Variables that send the session's requests to another address. The fork is not given them, so it would go past
+    # that address: refused while the daemon has one.
+    address_env: tuple[str, ...] = ()
     cost_note: bool = False  # `Capabilities.side_chat_cost_note`
 
 
@@ -192,6 +195,7 @@ ADAPTERS = {
         answer=_printed,
         note="The main session may still be working on its last request. A tool call shown as interrupted in the "
         "conversation may still be running there.",
+        address_env=("ANTHROPIC_BASE_URL",),
         cost_note=True,
     ),
 }

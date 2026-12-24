@@ -58,7 +58,7 @@ def active(make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest
     home = tmp_path / "login"
     home.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     (home / ".credentials.json").write_text('{"claudeAiOauth":{"accessToken":"made-up","refreshToken":"made-up"}}')
     return Active(make_app(), home, tmp_path)  # made once its login folder is set: its readers look there
@@ -103,6 +103,17 @@ def test_an_account_names_its_folder(active: Active, monkeypatch: pytest.MonkeyP
     active.local.repo.upsert(replace(active.local.record(active.sid), account=binding))
     assert active.ask() == "Answer"
     assert active.runner.call_args.kwargs["home_value"] == str(active.home)
+
+
+@pytest.mark.parametrize("excerpt", [False, True])
+def test_a_custom_address_is_refused(active: Active, monkeypatch: pytest.MonkeyPatch, excerpt: bool) -> None:
+    """The session's requests go through a gateway: a fork, not told of it, would go past it."""
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.com")
+    with pytest.raises(Conflict, match=r"^Side chat doesn't run through a custom API address yet\.$"):
+        active.ask(AskSideChat(question="Now?", excerpt=excerpt))
+    assert not active.runner.called
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "")
+    assert active.ask() == "Answer"
 
 
 def test_remote_control_on(active: Active) -> None:

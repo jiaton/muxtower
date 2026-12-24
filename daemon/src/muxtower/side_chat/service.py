@@ -161,6 +161,8 @@ class SideChatService:
         config = runtime.config
         if not record.account and any(accounts.env.get(k) for k in config.auth_overrides):
             raise Conflict("Side chat needs a CLI login without environment credentials.")
+        if any(accounts.env.get(name) for name in adapter.address_env):
+            raise Conflict("Side chat doesn't run through a custom API address yet.")
         binding = accounts.resolve(config, session.account_id, record.account)
         home = accounts.home_for(config, binding)
         if home is None or str(home.root) != record.launch_home:
