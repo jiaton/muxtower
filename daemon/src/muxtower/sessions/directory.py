@@ -905,6 +905,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if runtime is None:
             return False
         captured = self.local.tmux.capture_box(record.pane)
+        self.terminal.note_cursor(session_id, runtime, captured)
         if captured is not None and runtime.composer_empty(*captured):
             return True
         if runtime.reads_box:

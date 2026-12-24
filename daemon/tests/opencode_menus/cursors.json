@@ -1,0 +1,22 @@
+{
+  "after-100x45": [5, 39],
+  "after-45x13": [5, 6],
+  "closed-after-100x45": [5, 39],
+  "closed-after-45x13": [5, 6],
+  "detached-100x45": [16, 23],
+  "detached-45x13": [5, 6],
+  "draft-100x45": [31, 23],
+  "draft-45x13": [20, 6],
+  "during-100x45": [5, 39],
+  "during-45x13": [5, 5],
+  "menu-after-100x45": [24, 14],
+  "menu-after-45x13": [5, 6],
+  "menu-start-100x45": [24, 14],
+  "menu-start-45x13": [5, 6],
+  "other-window-during-100x45": [5, 39],
+  "other-window-during-45x13": [5, 5],
+  "sessions-after-100x45": [10, 14],
+  "sessions-after-45x13": [5, 6],
+  "sessions-start-100x45": [10, 14],
+  "sessions-start-45x13": [5, 6]
+}

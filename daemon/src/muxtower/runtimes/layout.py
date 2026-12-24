@@ -237,6 +237,14 @@ class Layout:
             between.append(cut(line, width)[left.end() :])
         return "\n".join(between)
 
+    def has_keys(self, lines: list[str], cursor: tuple[int, int] | None) -> bool:
+        """Whether what is typed goes into the box that shows: a menu can be drawn over a `framed` one and leave it
+        whole, and has tmux's `cursor` (x, y) then. True where that is not said, and for a box with no frame."""
+        if not self.framed or self.closing is None or cursor is None:
+            return True
+        framed = self._framed(lines, self.closing)
+        return framed is not None and framed[0] <= cursor[1] < framed[1]
+
     def is_hint(self, typed: str) -> bool:
         return self.hint is not None and _fits(self.hint, " ".join(typed.split()))
 

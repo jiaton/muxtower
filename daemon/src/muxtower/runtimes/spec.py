@@ -1751,6 +1751,11 @@ class Runtime:
         return self.config.submit is not None or (self.layout is not None and self.layout.typed is not None)
 
     @property
+    def asks_cursor(self) -> bool:
+        """Whether where the cursor is says that its box has the keys (`Layout.has_keys`)."""
+        return self.layout is not None and self.layout.framed
+
+    @property
     def takes_first_images(self) -> bool:
         """Whether a first message with pictures can wait for its input box: its layout tells when that box is empty,
         and its messages are typed there (not given to a server of its own, `[server]`)."""
@@ -1762,6 +1767,8 @@ class Runtime:
             return False
         lines = [ANSI.sub("", line) for line in self.chat_of(ansi)[0].rstrip().splitlines()]
         if self.layout.read(lines).composer is None or self.typed_text(ansi, cursor) != "" or self.input_disabled(ansi):
+            return False
+        if not self.layout.has_keys(lines, cursor):
             return False
         if self.layout.closing is None:
             # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with
@@ -1825,6 +1832,8 @@ class Runtime:
             return BoxState.TAKEN
         if self.layout is not None and self.layout.read(lines).composer is None:
             return BoxState.NOT_KNOWN  # empty, with a dialog under it that its layout names: the keys are the dialog's
+        if self.layout is not None and not self.layout.has_keys(lines, cursor):
+            return BoxState.NOT_KNOWN  # empty, with a menu over it: asked last, as a draft or shell mode stays one
         return BoxState.EMPTY
 
     def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:

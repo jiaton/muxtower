@@ -45,6 +45,7 @@ class TerminalService:
         self.submits = SubmitChecks(sessions, monitor)  # whether what was typed was sent (`submit.py`)
         self.sleep: Callable[[float], None] = time.sleep
         self._unseen: set[str] = set()  # sessions whose input box was not seen, as logged: until it is again
+        self._no_cursor: set[str] = set()  # those whose cursor tmux did not say, as logged
 
     def screen(self, session_id: str, history: int) -> Screen:
         record = self.sessions.record(session_id)
@@ -193,11 +194,23 @@ class TerminalService:
         seconds = STARTING_SECONDS if started < STARTED_SECONDS else UNSEEN_SECONDS
         looks = round(seconds / LOOK_SECONDS) if wait else 0
         while True:
-            state = runtime.box_state(self.sessions.tmux.capture_box(record.pane), message=message)
+            captured = self.sessions.tmux.capture_box(record.pane)
+            self.note_cursor(record.id, runtime, captured)
+            state = runtime.box_state(captured, message=message)
             if state is not BoxState.NOT_KNOWN or looks <= 0:
                 return state
             looks -= 1
             self.sleep(LOOK_SECONDS)
+
+    def note_cursor(
+        self, session_id: str, runtime: Runtime, captured: tuple[str, tuple[int, int] | None] | None
+    ) -> None:
+        """Said once in the log when tmux gives no cursor for a box that is told by it: an empty one is then taken for
+        one that has the keys, a menu over it or not."""
+        if captured is None or captured[1] is not None or not runtime.asks_cursor or session_id in self._no_cursor:
+            return
+        self._no_cursor.add(session_id)
+        logger.warning("session %s: tmux gave no cursor: a menu over its empty input box would not be seen", session_id)
 
     def _note_box(self, session_id: str, state: BoxState) -> None:
         """Said once in the log while it is not seen, without a word of its screen."""
