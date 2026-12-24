@@ -199,10 +199,15 @@ def test_prose_and_the_status_bar_are_no_footer(line: str) -> None:
     assert not FOOTER.is_footer(line)
 
 
+def no_rule(line: str) -> bool:
+    return False
+
+
 def test_a_wrapped_footer_counts_only_as_a_whole_of_hints() -> None:
     wrapped = ["  Pick one", "", "  ←/→ to switch · enter to", "  select · esc to cancel"]
-    assert FOOTER.footer_line(wrapped) == 2
+    assert FOOTER.joined(wrapped, no_rule) == [*wrapped[:2], "  ←/→ to switch · enter to select · esc to cancel"]
     prose = ["  Pick one", "", "  Some words about it, then", "  enter to select · esc to cancel"]
+    assert FOOTER.joined(prose, no_rule) == prose
     assert FOOTER.footer_line(prose) == 3  # the hint line alone is the footer; the prose above is not part of it
     assert not FOOTER.is_footer("Some words about it, then enter to select · esc to cancel")
 

@@ -1144,7 +1144,7 @@ class Runtime:
         if self.layout is None or len(lines) < 2 or not self.layout.is_named_end(lines[-1], width):
             return lines
         rest = self._footer_joined(lines[:-1])
-        return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
+        return rest if self.interaction.is_footer(rest[-1]) or self.interaction.new_hints(rest[-1]) else lines
 
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
         lines = self._plain_box(self._without_name(lines, width))
@@ -1395,25 +1395,11 @@ class Runtime:
         asks = (self._words(said), "")
         return Place(shown[start:], False, None, True, said=said, asks=asks)
 
-    def _nothing_after(self, lines: list[str], last: int, widest: int) -> bool:
-        """Below line `last` only blank lines, chrome, lines across the pane and one footer. `widest`: the widest
-        line of the dialog, which tells a footer that wraps from words right under one."""
-        at, footers = last + 1, 0
-        while at < len(lines):
-            line = lines[at].strip()
-            if not line or self.interaction.is_chrome(line) or (self.layout and self.layout.is_dialog_line(lines[at])):
-                at += 1
-                continue
-            end = self.interaction.footer_ends(lines, at)
-            # A footer whose first line alone is one, wrapped before a "·".
-            joined = lines[at - 1].strip() + " " + line if footers and lines[at - 1].strip() else ""
-            wrapped = self.interaction.is_footer(joined) and self.interaction.wraps(lines, at - 1, widest)
-            if end is None and wrapped:
-                end = at
-            if end is None or (footers and not wrapped):
-                return False
-            at, footers = end + 1, 1
-        return True
+    def _nothing_after(self, lines: list[str]) -> bool:
+        """Only blank lines, chrome, lines across the pane and one footer (on one row: `Interaction.joined`)."""
+        rows = [line for line in lines if line.strip() and not self.interaction.is_chrome(line)]
+        rows = [line for line in rows if not self._is_rule(line)]
+        return not rows or (len(rows) == 1 and self.interaction.is_footer(rows[0]))
 
     def _whole(self, lines: list[str], item: list[str]) -> Place:
         """A dialog from the line it opens with: every list in it is its own or quoted above its own."""
@@ -1469,13 +1455,16 @@ class Runtime:
         if menu.goes_on and after and self._hidden(after[0]) is not None:
             after = after[1:]
         under = self.interaction.without_own(after)
-        widest = max(map(_cells, lines))
-        if self._nothing_after(under, -1, widest):
+        if self._nothing_after(under):
             return None
-        if new := self.interaction.new_hints(under, widest):
+        rows = [line for line in under if line.strip() and not self.interaction.is_chrome(line)]
+        if len(rows) == 1 and (new := self.interaction.new_hints(rows[0])):
             self._log_new_hints(new)
             return None
-        at = next(n for n in range(len(under)) if not self._nothing_after(under[: n + 1], -1, widest))
+        # Up to each line in turn, its footer on one row: a wrapped one's second row is not what is unknown.
+        widest, last = max(map(_cells, lines)), len(under) - 1
+        upto = (self.interaction.joined(under[: n + 1], self._is_rule, widest) for n in range(last))
+        at = next((n for n, shown in enumerate(upto) if not self._nothing_after(shown)), last)
         end = lines.index(under[at], len(lines) - len(after))
         return under[at].strip(), [self._own_words(shown, menu) for shown in (lines, lines[: end + 1], lines[:end])]
 
@@ -1625,7 +1614,7 @@ class Runtime:
         """A footer among the lines after an input box's match: a dialog's cursor row, not the box. Logged once per
         runtime with the footer's keys alone (no screen text), so a status-bar hint not yet in `not_footer` or
         `chrome` shows in the log, not as a prompt that never ends."""
-        footer = self.interaction.held_footer(self._footer_joined(after))
+        footer = self.interaction.held_footer(after, self._is_rule)
         if footer is None:
             return False
         if not self._footer_guard_logged:
