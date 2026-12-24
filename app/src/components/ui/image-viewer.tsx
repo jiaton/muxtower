@@ -99,7 +99,7 @@ export function ImageViewer({
           description={description?.(at)}
           className="sm:max-w-5xl"
           onKeyDown={(e) => {
-            if (save) return // the menu's keys, not the viewer's
+            if (save?.index === at) return // the menu's keys, not the viewer's
             if (e.defaultPrevented || e.target instanceof HTMLVideoElement || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
             if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
             e.preventDefault()

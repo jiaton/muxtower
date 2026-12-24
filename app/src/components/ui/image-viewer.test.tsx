@@ -280,6 +280,27 @@ describe('a finger held on a picture', () => {
     expect(closed).not.toHaveBeenCalled()
   })
 
+  it('the arrow keys work again when the gallery moves on under the menu', async () => {
+    const turn = vi.fn()
+    const at = (index: number) => (
+      <ImageViewer
+        count={3}
+        index={index}
+        onIndexChange={turn}
+        onClose={closed}
+        title={() => 'Gallery'}
+        slide={(i) => <img src={`blob:${i}`} alt="" />}
+      />
+    )
+    const { rerender } = render(at(0))
+    await hold()
+    rerender(at(1))
+    await wait(0)
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
+    expect(turn).toHaveBeenCalledWith(2)
+  })
+
   it('a picture read late is never saved as the next one', async () => {
     render(<Pictures />)
     await hold()
