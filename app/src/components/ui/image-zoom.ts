@@ -9,6 +9,7 @@ export const MIN_ZOOM = 1
 export const MAX_ZOOM = 5
 export const DOUBLE_TAP_ZOOM = 2
 export const ZOOM_RESET_EPSILON = 1.01
+export const UNSEEN_ZOOM = 1.05 // up to this it looks like no zoom: one small step of a wheel
 
 const WHEEL_LINE_PX = 32
 const WHEEL_PAGE_PX = 400

@@ -248,3 +248,26 @@ it('zooms in on a slow scroll too, whose every step is small, and out again to e
   scroll(2, 100)
   expect(inner.style.transform).toBe('')
 })
+
+it.each([-1, -5, -15])(
+  'a zoom too small to see (one wheel step of %i px) keeps neither a drag nor a double click from working',
+  (deltaY) => {
+    const { stage, inner, go } = setup()
+    const mouse = { pointerId: 1, pointerType: 'mouse', clientY: 200 }
+    const nudge = () => {
+      fireEvent.wheel(stage, { clientX: 200, clientY: 200, deltaY })
+      expect(inner.style.transform).toContain('scale(1.0')
+    }
+    nudge()
+    fireEvent.pointerDown(stage, { ...mouse, clientX: 300 })
+    fireEvent.pointerMove(stage, { ...mouse, clientX: 150 })
+    fireEvent.pointerUp(stage, { ...mouse, clientX: 150 })
+    expect(go).toHaveBeenCalledExactlyOnceWith(2)
+    nudge()
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(stage, { ...mouse, clientX: 200 })
+      fireEvent.pointerUp(stage, { ...mouse, clientX: 200 })
+    }
+    expect(inner.style.transform).toContain('scale(2)')
+  },
+)

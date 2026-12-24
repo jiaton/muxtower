@@ -4,6 +4,7 @@ import {
   DOUBLE_TAP_ZOOM,
   IDENTITY_ZOOM,
   measureStage,
+  UNSEEN_ZOOM,
   ZOOM_RESET_EPSILON,
   zoomAtPoint,
   type StageMetrics,
@@ -154,6 +155,8 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onHold?:
       const control = e.target instanceof HTMLVideoElement && e.clientY > e.target.getBoundingClientRect().bottom - CONTROLS_PX
       if (image) stage.setPointerCapture?.(e.pointerId)
       origin = point(e)
+      // Else a drag would pan a picture that looks unzoomed, and a double tap only undo that.
+      if (!pointers.size && current.scale <= UNSEEN_ZOOM) paint(IDENTITY_ZOOM)
       base = current
       pointers.set(e.pointerId, origin)
       if (control || pointers.size > 1) {
