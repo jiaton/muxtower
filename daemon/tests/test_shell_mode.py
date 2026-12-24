@@ -144,7 +144,7 @@ def test_nothing_is_typed_into_it(
                 _tool(client, token, "send_task", to="worker", text="Tidy up the notes")
             app.state.team_tasks.deliver()
             [task] = client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()
-            assert (task["status"], task["held_reason"]) in (("held", "input_box"), ("delivered", None))
+            assert (task["status"], task["held_reason"]) in (("held", "input_box_shell"), ("delivered", None))
             return bool(task["status"] == "delivered")
         text = SendInput(text="Tidy up the notes", enter=True)
         app.state.directory._held[worker.id] = {"one": HeldInput(text, True)}

@@ -1047,7 +1047,8 @@
           "recovery_incomplete",
           "input_box_taken",
           "input_disabled",
-          "input_box_not_known"
+          "input_box_not_known",
+          "input_box_shell"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -2713,6 +2714,7 @@
         "enum": [
           "prompt",
           "input_box",
+          "input_box_shell",
           "input_disabled",
           "input_box_not_known",
           "error",

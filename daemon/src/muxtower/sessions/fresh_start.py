@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from muxtower.config import DEFAULT_FRESH_START_MESSAGE
-from muxtower.errors import BoxNotKnown, BoxTaken, Conflict, NotFound
+from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict, NotFound
 from muxtower.infra.db import Database
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
@@ -174,7 +174,7 @@ def box_refusal(box: BoxState) -> Conflict | None:
     if box is BoxState.TAKEN:
         return BoxTaken("its input box holds text: send or clear it first")
     if box is BoxState.SHELL:
-        return BoxTaken("its input box is in shell mode, where the clear command would run as one: leave that first")
+        return BoxInShell("its input box is in shell mode, where the clear command would run as one: leave that first")
     if box is BoxState.NOT_KNOWN:
         return BoxNotKnown(UNSEEN_THEN)
     return None

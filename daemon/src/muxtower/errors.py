@@ -17,6 +17,7 @@ class ConflictCode(StrEnum):
     INPUT_BOX_TAKEN = "input_box_taken"
     INPUT_DISABLED = "input_disabled"
     INPUT_BOX_NOT_KNOWN = "input_box_not_known"
+    INPUT_BOX_SHELL = "input_box_shell"
 
 
 class LoginConflict(BaseModel):
@@ -128,12 +129,25 @@ class BoxTaken(Conflict):
     """The agent's input box holds text (a draft, a message not sent): nothing is typed after it. Its code crosses
     a node's link, where the class does not (`ConflictCode.INPUT_BOX_TAKEN`)."""
 
+    def __init__(self, detail: str, code: ConflictCode = ConflictCode.INPUT_BOX_TAKEN) -> None:
+        super().__init__(detail, code=code)
+
+
+class BoxInShell(BoxTaken):
+    """The agent's input box is in shell mode, empty or not (`BoxState.SHELL`): what is typed there runs as a command.
+    A box taken in every way but the words, so its code is its own."""
+
     def __init__(self, detail: str) -> None:
-        super().__init__(detail, code=ConflictCode.INPUT_BOX_TAKEN)
+        super().__init__(detail, ConflictCode.INPUT_BOX_SHELL)
 
 
 def box_taken(exc: Exception) -> bool:
-    return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_TAKEN
+    """Also one in shell mode (`box_in_shell`)."""
+    return box_in_shell(exc) or (isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_TAKEN)
+
+
+def box_in_shell(exc: Exception) -> bool:
+    return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_SHELL
 
 
 class InputDisabled(Conflict):

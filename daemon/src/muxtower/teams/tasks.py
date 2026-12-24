@@ -34,7 +34,16 @@ from functools import partial
 from typing import Any
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.errors import NOT_SEEN, Conflict, Invalid, NotFound, box_not_known, box_taken, input_disabled
+from muxtower.errors import (
+    NOT_SEEN,
+    Conflict,
+    Invalid,
+    NotFound,
+    box_in_shell,
+    box_not_known,
+    box_taken,
+    input_disabled,
+)
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
 from muxtower.runtimes.models import AgentState
@@ -65,7 +74,9 @@ RETRY_SECONDS = 30.0  # held tasks are tried again this often, besides on a new 
 MISSING_SECONDS = 120.0  # a receiver not found is waited for this long before its task is undeliverable
 EXCERPT_CHARS = 200  # how much of a task not delivered is quoted back
 BOUNCE_LABEL = "muxtower event"  # who a task back about one not delivered is from (`bounce`)
-WAITS = frozenset({"waiting", "box_taken", "input_disabled", "box_not_known", "failed"})  # still held (`_send`)
+WAITS = frozenset({  # still held (`_send`)
+    "waiting", "box_taken", "box_in_shell", "input_disabled", "box_not_known", "failed",
+})  # fmt: skip
 READY_SECONDS = 120.0  # how long a session just started again is waited for to be idle (`after_start`)
 
 
@@ -83,6 +94,13 @@ def box_note(name: str, receiver: Session | None) -> str:
             "once that is sent or the box is cleared"
         )
     return f"{name}'s input box holds text (a draft or a message not sent): it gets the task once the box is empty"
+
+
+def shell_note(name: str) -> str:
+    return (
+        f"{name}'s input box is in shell mode, where the task would run as a command: it gets the task once shell mode "
+        "is left there and the box is empty"
+    )
 
 
 def disabled_note(name: str) -> str:
@@ -103,6 +121,8 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
     name = receiver.name if receiver else task.to_id
     if task.held_reason == HeldReason.INPUT_BOX:
         return box_note(name, receiver)
+    if task.held_reason == HeldReason.INPUT_BOX_SHELL:
+        return shell_note(name)
     if task.held_reason == HeldReason.INPUT_DISABLED:
         return disabled_note(name)
     if task.held_reason == HeldReason.INPUT_BOX_NOT_KNOWN:
@@ -357,8 +377,8 @@ class TaskService:
 
     def _send(self, task: Task, session: Session | None) -> str:
         """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text),
-        input_disabled (it takes no message now), box_not_known (the box is not seen) or failed: the last five, it
-        stays held."""
+        box_in_shell (it is in shell mode), input_disabled (it takes no message now), box_not_known (the box is not
+        seen) or failed: the last six, it stays held."""
         if session is None:
             since = self._missing.setdefault(task.id, self.clock())
             if self.clock() - since < MISSING_SECONDS:  # not listed (yet, again): its source may be catching up
@@ -395,6 +415,9 @@ class TaskService:
                 self._held(task, HeldReason.ERROR if failed else HeldReason.PROMPT)
                 return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
+            if box_in_shell(exc):
+                self._held(task, HeldReason.INPUT_BOX_SHELL)
+                return "box_in_shell"
             if box_taken(exc):
                 self._held(task, HeldReason.INPUT_BOX)
                 return "box_taken"

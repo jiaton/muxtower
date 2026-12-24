@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import NOT_SEEN, AgentEnded, BoxNotKnown, BoxTaken, InputDisabled, NotFound
+from muxtower.errors import NOT_SEEN, AgentEnded, BoxInShell, BoxNotKnown, BoxTaken, InputDisabled, NotFound
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.login import LOGIN_ARGS
@@ -174,7 +174,7 @@ class TerminalService:
         if state is BoxState.TAKEN:
             raise BoxTaken(BOX_TAKEN)
         if state is BoxState.SHELL:
-            raise BoxTaken(SHELL_MODE)
+            raise BoxInShell(SHELL_MODE)
         if state is BoxState.DISABLED:
             raise InputDisabled
         if state is BoxState.NOT_KNOWN and unseen_ok:

@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import BoxNotKnown, BoxTaken, Conflict, box_not_known, box_taken
+from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict, box_in_shell, box_not_known, box_taken
 from muxtower.matching import TIMED_OUT
 from muxtower.nodes.protocol import error_of, status_of
 from muxtower.runtimes.box import BoxState
@@ -215,7 +215,7 @@ def test_the_owners_word_is_no_way_into_shell_mode(
     pane.screen = getattr(shell_captures, name)
     assert app.state.terminal.box_state(sid) is BoxState.SHELL
     refused = post(client, auth, sid, box_unseen_ok=True)
-    assert refused.status_code == 409 and "shell mode" in refused.json()["detail"] and pane.sent == []
+    assert refused.json()["code"] == "input_box_shell" and "shell mode" in refused.json()["detail"] and pane.sent == []
 
 
 def test_a_fresh_start_says_shell_mode_too(fresh_team: Any) -> None:  # noqa: F811
@@ -377,6 +377,25 @@ def test_a_task_waits_and_its_sender_is_told_once(
     assert [t.rpartition("] ")[2] for t in typed(pane)] == ["Add retries.", "Then its tests."]
 
 
+def test_a_task_for_a_box_in_shell_mode_says_so_until_it_is_left(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    shown = lambda: client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()[0]  # noqa: E731
+    pane.screen = shell_captures.CLAUDE_EMPTY_45
+    _tool(client, token, "send_task", to="worker", text="Add retries.")
+    app.state.team_tasks.deliver()
+    assert (shown()["status"], shown()["held_reason"]) == ("held", "input_box_shell")
+    assert "shell mode" in shown()["held_note"] and "holds text" not in shown()["held_note"]
+    assert "shell mode" in _tool(client, token, "my_team") and pane.sent == []
+    pane.screen = box("half a draft")
+    app.state.team_tasks.deliver()
+    assert shown()["held_reason"] == "input_box"
+    pane.screen = box("")
+    app.state.team_tasks.deliver()
+    assert shown()["status"] == "delivered"
+
+
 def test_the_owner_is_told_of_their_own_task(app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path) -> None:
     _, worker, pane = team(app, client, tmux, tmp_path)
     tasks, clock, told = app.state.team_tasks, Later(), []
@@ -404,6 +423,9 @@ def test_the_refusal_keeps_its_kind_across_a_nodes_link() -> None:
     refused = BoxNotKnown()
     over = error_of(status_of(refused), str(refused), refused.response.model_dump(mode="json"))
     assert box_not_known(refused) and box_not_known(over) and not box_taken(over)
+    shell = BoxInShell("x")
+    over = error_of(status_of(shell), str(shell), shell.response.model_dump(mode="json"))
+    assert box_in_shell(over) and box_taken(over) and not box_in_shell(BoxTaken("x"))
     assert not box_not_known(BoxTaken("x")) and not box_not_known(Conflict("a dialog is up"))
 
 
