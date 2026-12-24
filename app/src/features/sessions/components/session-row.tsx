@@ -144,7 +144,14 @@ export function SessionRow({
         }}
       >
         <AvatarTile
-          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} scheduled={hasFollowups(session)} />}
+          corner={
+            <StatusSquare
+              state={session.state}
+              assistant={isAssistant(session)}
+              unread={session.unread}
+              scheduled={hasFollowups(session)}
+            />
+          }
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards

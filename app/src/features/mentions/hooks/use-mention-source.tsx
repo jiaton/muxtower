@@ -11,8 +11,7 @@ import { hasFollowups } from '@/features/sessions/model/facets'
 const tone = (s: Session) =>
   needsYou(s) ? 'warn' : s.state === 'busy' || hasFollowups(s) ? 'ok' : s.state === 'error' ? 'error' : ('idle' as const)
 
-const stateText = (s: Session) =>
-  needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : hasFollowups(s) ? 'waiting' : s.state
+const stateText = (s: Session) => (needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : hasFollowups(s) ? 'waiting' : s.state)
 
 function sessionRow(s: Session): TokenRow {
   const handle = handleOf(s)

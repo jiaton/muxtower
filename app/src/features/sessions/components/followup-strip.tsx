@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Clock, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { HeaderStrip } from '@/components/ui/header-grid'
+import { ink } from '@/components/ui/intents'
 import type { FollowupSummary } from '@/lib/api/types'
 import { useCancelFollowup, useRunFollowupNow } from '../api/use-session-mutations'
 
@@ -48,7 +49,7 @@ export function FollowupStrip({ daemonId, followups }: { daemonId: string; follo
                   disabled={busy}
                   title="Run this follow-up now"
                   onClick={() => runNow.mutate(item.id)}
-                  className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+                  className="inline-flex items-center gap-1"
                 >
                   <Play className="size-3" aria-hidden /> Run now
                 </Button>
@@ -58,18 +59,18 @@ export function FollowupStrip({ daemonId, followups }: { daemonId: string; follo
                   disabled={busy}
                   title="Cancel this follow-up"
                   onClick={() => cancel.mutate(item.id)}
-                  className="inline-flex items-center gap-0.5 text-xs text-fg-muted hover:text-fg"
+                  className="inline-flex items-center gap-0.5"
                 >
                   <X className="size-3" aria-hidden /> Cancel
                 </Button>
               </span>
             }
           >
-            <span className="font-medium text-fg">
+            <span className={ink.strong}>
               Follow-up {remaining}
               {runs}
             </span>
-            <span className="mx-1.5 text-fg-faint">·</span>
+            <span className={`${ink.faint} mx-1.5`}>·</span>
             <span>{item.instruction}</span>
           </HeaderStrip>
         )

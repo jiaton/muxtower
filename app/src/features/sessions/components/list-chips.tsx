@@ -13,7 +13,13 @@ import { ScrollRow } from '@/components/ui/scroll-row'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCountsKnown } from '../hooks/use-counts-known'
 
-const VIEW_CHIP: Partial<Record<View, string>> = { all: 'All', needs: 'Needs you', unread: 'Unread', working: 'Working', waiting: 'Waiting' }
+const VIEW_CHIP: Partial<Record<View, string>> = {
+  all: 'All',
+  needs: 'Needs you',
+  unread: 'Unread',
+  working: 'Working',
+  waiting: 'Waiting',
+}
 
 /** One row of what to show, one at a time (where the sidebar is not shown): everything, what needs you,
  *  what finished unread, what works, then each device, then each agent when there is more than one, with
@@ -34,7 +40,9 @@ export function ListChips({
   const scoped = Boolean(query.device || query.folder || query.agent || query.source || query.account)
   const deviceOnly = Boolean(query.device && !query.agent && !query.source && !query.account)
   const agentOnly = Boolean(query.agent && !query.device && !query.source && !query.account)
-  const views = VIEWS.filter((view) => !ASIDE_VIEWS.includes(view) && (view !== 'waiting' || facets.views.waiting > 0 || query.view === 'waiting'))
+  const views = VIEWS.filter(
+    (view) => !ASIDE_VIEWS.includes(view) && (view !== 'waiting' || facets.views.waiting > 0 || query.view === 'waiting'),
+  )
   const devices = facets.devices.length > 1 ? facets.devices : []
   const current = `${query.view}\u0000${query.device ?? ''}\u0000${query.folder ?? ''}\u0000${query.agent ?? ''}`
 
