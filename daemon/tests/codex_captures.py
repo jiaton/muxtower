@@ -1,6 +1,6 @@
 """Codex 0.177.3's dialogs as it draws them, from the owner's message on where it shows. <dialog>_<columns>X<rows>: the
 size of the pane each was captured in. Words made up, folders replaced. NOTES_*: a question with its notes open.
-TWO_*, LAST_*: the first and the last of two questions.
+TWO_*, LAST_*: the first and the last of two questions, LAST_NOTES_*: with notes.
 UPGRADE_*: offered at start-up, over nothing. REPLY_*: a reply that quotes a whole dialog, with the box under it.
 DRAFT_*: a draft that does."""
 
@@ -880,4 +880,51 @@ LAST_45X13 = """\
   option 1/3 | tab to add notes
   enter to submit all
   ←/→ to navigate questions
+"""
+LAST_NOTES_100X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add details in notes (tab)
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  › fig jam
+  ────────────────────────────────────────────────────────────────────────────────────────────────
+  tab or esc to clear notes | enter to submit all
+"""
+LAST_NOTES_45X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+  ─────────────────────────────────────────
+  › fig jam
+  ─────────────────────────────────────────
+  tab or esc to clear notes
+  enter to submit all
+"""
+LAST_NOTES_45X13 = """\
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+  tab or esc to clear notes
+  enter to submit all
 """
