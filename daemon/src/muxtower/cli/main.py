@@ -20,6 +20,7 @@ import sys
 from collections import Counter
 
 from muxtower import __version__
+from muxtower.cli import mac_folders
 from muxtower.cli.client import Daemon, DaemonError, LocalDaemon
 from muxtower.cli.expose import add_expose_parser
 from muxtower.cli.pair import cmd_pair
@@ -32,6 +33,7 @@ from muxtower.continuing.models import RestoredContinued
 from muxtower.hooks.agy_install import LOCAL_HOOKS
 from muxtower.infra.db import Database
 from muxtower.nodes.protocol import OLDEST, PROTOCOL
+from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import Listing, Session
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore
 
@@ -100,8 +102,22 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
 
 
 def cmd_run(args: argparse.Namespace, daemon: LocalDaemon) -> int:
-    daemon.ensure_running()
-    body = {"runtime": args.agent, "cwd": os.getcwd(), "name": args.name, "args": args.args}
+    cwd = os.getcwd()
+    command: list[str] | None = None  # what starts it from this terminal instead
+    if sys.platform == "darwin" and sys.stdin.isatty() and mac_folders.may_be_blocked(cwd, mac_folders.own_homes()):
+        settings = daemon.settings
+        runtimes = load_runtimes(settings.config_dir / "runtimes").values()
+        binary = next((r.config.binary for r in runtimes if args.agent in (r.name, r.config.binary)), None)
+        if binary is not None:  # one it does not know: the daemon says which it does
+            command = mac_folders.tmux_command(binary, args.args, args.name, args.detach)
+            chosen = mac_folders.offer(command, mac_folders.DEFAULT_SERVER in settings.adopt_sockets)
+            if chosen == "stop":
+                return 1
+            command = command if chosen == "terminal" else None
+    daemon.ensure_running()  # only now: "not at all" starts nothing
+    if command is not None:
+        mac_folders.start_in_terminal(command)
+    body = {"runtime": args.agent, "cwd": cwd, "name": args.name, "args": args.args}
     session = Session.model_validate(daemon.request("POST", "/v1/sessions", body))
     print(f"started {session.name} ({session.runtime})")
     if args.detach or not sys.stdin.isatty():

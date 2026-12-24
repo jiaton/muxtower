@@ -33,7 +33,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | | |
 |---|---|
 | `muxtower` | status: is the daemon running, its live sessions and which need you (archived and hidden ones are only counted, in one line); sessions a restart interrupted are listed below, to start again (all, some, or not now) |
-| `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it |
+| `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it. On macOS, in Documents, Desktop, Downloads or iCloud Drive, it offers to start the agent from this terminal instead: macOS may block an agent muxtower's background service starts there |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
 | `muxtower setup` | set this machine up, in plain questions: tmux and agents, a background service, how the phone connects (LAN or Tailscale), pairing; again later to change one |
