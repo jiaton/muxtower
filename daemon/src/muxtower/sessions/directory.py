@@ -146,8 +146,9 @@ PREVIEW_CHARS = 120  # of a held message, in its notice
 
 
 # What `SessionDirectory.owners_prompt` finds.
-TRUST_PROMPT = "a trust prompt"
-SIGN_IN = "a sign-in screen"
+TRUST_PROMPT = "a trust prompt is the owner's to answer"
+SIGN_IN = "a sign-in screen is the owner's to answer"
+UNNAMED = "muxtower can't tell what this dialog is; the owner answers it"
 
 
 def shown_is_dialog(shown: Classification | None) -> bool:
@@ -1658,10 +1659,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return session.state
 
     def owners_prompt(self, session_id: str) -> str | None:
-        """What only the owner answers, never an agent (MCP approve, send_message), when it is up: a trust prompt
-        (`needs_trust`: a folder, an MCP server, hooks to review) or a sign-in screen (a rule's `login`: how to sign
-        in, the code; or a CLI's sign-in in a terminal of its own, `Session.login_terminal`). As it was last read, or
-        as its screen reads now."""
+        """Why what is up there is only the owner's to answer, never an agent's (MCP approve, send_message): a trust
+        prompt (`needs_trust`: a folder, an MCP server, hooks to review), a sign-in screen (a rule's `login`: how to
+        sign in, the code; or a CLI's sign-in in a terminal of its own, `Session.login_terminal`), or a dialog that
+        cannot be told (`RuleConfig.unnamed`), which may be either. As it was last read, or as its screen reads now.
+
+        One exception: a question that the agent's own hook or server reports is known, though its screen alone reads as
+        a catch-all (Claude Code's with boxes to tick): an agent may answer it. Only a question: a permission, a plan, a
+        trust prompt or a sign-in over a screen that cannot be told stays the owner's, whoever reports it."""
         session = self.get(session_id)
         if session.state == AgentState.NEEDS_TRUST:
             return TRUST_PROMPT
@@ -1670,14 +1675,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         runtime = self._dialog_runtime(session)
         if runtime is None:
             return None
+        told = session.state == AgentState.NEEDS_ANSWER and bool(session.pending and session.pending.questions)
         try:
             text = self.screen(session_id, 0).text
         except (NotFound, Conflict, Unavailable):  # unread: as it was last read
-            return None
+            return UNNAMED if not told and runtime.cannot_name(session.matched_rule) else None
         shown = runtime.classify(text)
         if shown.state == AgentState.NEEDS_TRUST:
             return TRUST_PROMPT
-        return SIGN_IN if shown.login else None
+        if shown.login:
+            return SIGN_IN
+        return UNNAMED if not told and runtime.cannot_name(shown.rule) else None
 
     def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
         asked = self.find(session_id)

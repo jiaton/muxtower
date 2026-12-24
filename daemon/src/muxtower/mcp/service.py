@@ -246,8 +246,8 @@ class McpTools:
         return "\n".join(out)
 
     def _not_the_owners(self, s: Session) -> None:
-        if prompt := self.directory.owners_prompt(s.id):
-            raise Conflict(f"{s.name} shows {prompt}: {prompt} is the owner's to answer")
+        if why := self.directory.owners_prompt(s.id):
+            raise Conflict(f"{s.name} waits on a prompt: {why}")
 
     def send_message(self, args: MessageArgs) -> str:
         s = self._target(args.session_id)

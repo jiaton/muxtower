@@ -341,6 +341,7 @@ pattern = '(?m)^▔{8,}[ \t]*\n[ \t]*[A-Za-z][\w./()-]*(?: [\w./()-]+)*(?:[ \t]{
 # the status bar under the box ("⏵⏵ … (shift+tab to cycle)", "esc to interrupt"), shown with no box.
 name = "dialog-footer"
 state = "needs_answer"
+unnamed = true
 kind = "dialog"
 pattern = '(?m)^(?![^\n]*(?:⏵|(?i:shift\+tab|esc\s+to\s+inter)))[ \t]*(?:[^\n]*·[ \t]+)?(?:(?i:Esc|Enter|Space|Tab)|Ctrl\+\S+|[↑↓←→](?:/[↑↓←→])?)[ \t]+to[ \t]+\w[^\n]*(?:\n[ \t]*)*\Z'
 dialog = true
@@ -351,6 +352,7 @@ detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 # In a short pane the first or last one drawn has a scroll arrow ("  ↓ 2. No").
 name = "dialog-menu"
 state = "needs_answer"
+unnamed = true
 kind = "dialog"
 pattern = '(?m)\A(?=.*^[ \t]*❯[ \t]*\d+\.[ \t]+\S)(?=.*^[ \t]+(?:[↑↓][ \t]*)?\d+\.[ \t]+\S)'
 dialog = true
@@ -360,6 +362,7 @@ detail = ['\A[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*([^\n]+)']
 # Choices to tick: two checkbox lines ("[ ] …", "[x] …", "◯ …", "◉ …").
 name = "dialog-checkboxes"
 state = "needs_answer"
+unnamed = true
 kind = "dialog"
 pattern = '(?m)^[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S[^\n]*\n(?:[^\n]*\n)*?[ \t]*(?:❯[ \t]*)?(?:\[[ xX✔✓]\]|[◯◉☐☒☑])[ \t]+\S'
 dialog = true

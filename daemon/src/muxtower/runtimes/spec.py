@@ -151,6 +151,9 @@ class RuleConfig(BaseModel):
     # The owner's text waits while it shows, even where the runtime sends text into its dialogs
     # (`hold_dialog_input = false`): one whose Enter would answer it.
     hold_input: StrictBool = False
+    # A catch-all: it sees that a dialog is up, not which one (its title cut off by a short pane, or one not known). It
+    # may be a trust prompt or a sign-in, so no agent answers it (`SessionDirectory.owners_prompt`).
+    unnamed: StrictBool = False
     # The agent's workspace-trust dialog, which muxtower may answer for a folder of the team's own repository
     # (`teamtrust/`): a `needs_trust` dialog whose `detail` is the folder it asks about, never one that asks to
     # trust an MCP server, bypass mode or hooks. Needs the runtime's `[trust]`.
@@ -171,8 +174,8 @@ class RuleConfig(BaseModel):
             raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
         if self.deliver_after and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
-        if (self.deny is not None or self.hold_input) and self.state not in APPROVABLE_STATES:
-            raise ValueError("deny and hold_input are for a dialog: give it a dialog state")
+        if (self.deny is not None or self.hold_input or self.unnamed) and self.state not in APPROVABLE_STATES:
+            raise ValueError("deny, hold_input and unnamed are for a dialog: give it a dialog state")
         if self.team_trust and (self.state != AgentState.NEEDS_TRUST or not self.detail or not self.trust_option):
             raise ValueError(
                 "team_trust is for a needs_trust dialog with a detail pattern (the folder it names) and a trust_option"
@@ -2128,6 +2131,10 @@ class Runtime:
         return (typed and self.config.hold_dialog_input) or any(
             r.hold_input for r in self.config.rules if r.name == rule
         )
+
+    def cannot_name(self, rule: str | None) -> bool:
+        """Whether `rule` tells only that a dialog is up, not which (`RuleConfig.unnamed`)."""
+        return any(r.unnamed for r in self.config.rules if r.name == rule)
 
     def has_own_deny(self, rule: str | None) -> bool:
         return any(r.deny is not None for r in self.config.rules if r.name == rule)
