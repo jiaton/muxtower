@@ -53,6 +53,7 @@ from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
     AlsoWriting,
     Conversation,
+    FollowupSummary,
     FreshStartMessage,
     HeldInputDelivery,
     HeldInputKind,
@@ -228,6 +229,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
+        self.session_followups: Callable[[str], list[FollowupSummary]] | None = None  # set by the app: `followups/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.older_fresh_start: Callable[[str], bool] = lambda _: False
@@ -718,6 +720,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         session = self.get(session_id)
         if session.archived_at:
             raise Conflict("this session is archived")
+        if not push and session.matched_rule == "auto-retry" and self.local.auto_retry_cancel is not None:
+            if self.local.auto_retry_cancel(session_id):
+                live = self.local.live.get(session_id)
+                if live is not None:
+                    live.effective = None
         if session.terminal_closed:
             raise AgentEnded(f"{STILL_RUNS}: it takes nothing")
         if session.offline:  # its agent is not running (a Remote Control CLI ended): nobody would read it
@@ -1652,6 +1659,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             linker.interrupt(session_id)  # its server's abort, of the session (or subagent) at work, if any
             return session.state
         if session.state != AgentState.BUSY:  # idle, or waiting on the owner: Escape there would deny the prompt
+            return session.state
+        if self.local.auto_retry_cancel is not None and self.local.auto_retry_cancel(session_id):
+            live = self.local.live.get(session_id)
+            if live is not None:
+                live.effective = None
             return session.state
         runtime = self.local.runtimes.get(session.runtime)
         steps = runtime.config.interrupt if runtime else []

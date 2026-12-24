@@ -157,6 +157,7 @@ function countFacets(entries: SessionEntry[]): Facets {
       needs: needingYou(counted),
       unread: counted.filter((e) => statusOf(e.session) === 'unread').length,
       working: counted.filter((e) => statusOf(e.session) === 'working').length,
+      waiting: counted.filter((e) => statusOf(e.session) === 'waiting').length,
       hidden: entries.filter((e) => placeOf(e.session) === 'hidden').length,
       archived: entries.filter((e) => placeOf(e.session) === 'archived').length,
       interrupted: entries.filter((e) => placeOf(e.session) === 'interrupted').length,

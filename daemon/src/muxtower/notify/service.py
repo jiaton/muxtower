@@ -166,7 +166,7 @@ class PushService:
                 self._failed.pop(session_id, None)
         if view is None or view.needs_attention or view.state == AgentState.BUSY or view.role == SessionRole.CONCIERGE:
             return 0
-        if view.notify != NotifyLevel.ALL or view.auto_read:
+        if view.followups or view.notify != NotifyLevel.ALL or view.auto_read:
             return 0
         marks = self.sessions.marks
         if view.hidden or (marks and marks.seen_within(session_id, WATCHING_SECONDS)):

@@ -22,6 +22,7 @@ binary = "codex"
 version_args = ["--version"]
 prompt_args = ["--", "{prompt}"]  # its first prompt: the last argument, after `--`
 hooks = "codex"
+computer_use = "desktop-cua"
 account_home_env = "CODEX_HOME"
 account_default_folder = ".codex"
 auth_overrides = ["OPENAI_API_KEY", "CODEX_API_KEY"]

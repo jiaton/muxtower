@@ -79,6 +79,7 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
+import { FollowupStrip } from '@/features/sessions/components/followup-strip'
 
 export const Route = createFileRoute('/_sessions/d/$daemonId/s/$sessionId')({ component: SessionPage })
 
@@ -396,6 +397,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       {session.held_inputs?.length || session.login_input_notice_id || session.held_not_sent ? (
         <HeldInputControls daemonId={daemonId} session={session} />
       ) : null}
+
+      {session.followups?.length ? <FollowupStrip daemonId={daemonId} followups={session.followups} /> : null}
 
       {!session.needs_attention && session.pending?.kind === PANEL_KIND ? (
         // The agent's own panel the owner opened (/config…): nothing asked, only a way to close it.

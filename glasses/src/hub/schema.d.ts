@@ -381,6 +381,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/followups/{followup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Cancel Followup */
+        delete: operations["cancel_followup_v1_followups__followup_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/followups/{followup_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Followup Now */
+        post: operations["run_followup_now_v1_followups__followup_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -1452,6 +1486,24 @@ export interface paths {
         put?: never;
         /** Deny */
         post: operations["deny_v1_sessions__session_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/followups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Session Followups */
+        get: operations["list_session_followups_v1_sessions__session_id__followups_get"];
+        put?: never;
+        /** Create Session Followup */
+        post: operations["create_session_followup_v1_sessions__session_id__followups_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3725,6 +3777,89 @@ export interface components {
              */
             via: "webhook" | "cli" | "test";
         };
+        /** Followup */
+        Followup: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Delay Seconds */
+            delay_seconds: number;
+            /** Id */
+            id: string;
+            /** Instruction */
+            instruction: string;
+            /** Last Error */
+            last_error?: string | null;
+            /** Last Fired At */
+            last_fired_at?: string | null;
+            /**
+             * Max Runs
+             * @default 1
+             */
+            max_runs: number;
+            /**
+             * Next Run At
+             * Format: date-time
+             */
+            next_run_at: string;
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
+            /**
+             * Runs Done
+             * @default 0
+             */
+            runs_done: number;
+            /** Session Id */
+            session_id: string;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "done" | "cancelled" | "failed";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * FollowupSummary
+         * @description A pending scheduled follow-up for this session (`followups/`).
+         */
+        FollowupSummary: {
+            /** Delay Seconds */
+            delay_seconds: number;
+            /** Id */
+            id: string;
+            /** Instruction */
+            instruction: string;
+            /**
+             * Max Runs
+             * @default 1
+             */
+            max_runs: number;
+            /**
+             * Next Run At
+             * Format: date-time
+             */
+            next_run_at: string;
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
+            /**
+             * Runs Done
+             * @default 0
+             */
+            runs_done: number;
+        };
         /**
          * FreshStartMessage
          * @description What a fresh start tells the session once its conversation is empty, as it will be sent.
@@ -4585,6 +4720,28 @@ export interface components {
             id: string;
             /** Label */
             label: string;
+        };
+        /** NewFollowupRequest */
+        NewFollowupRequest: {
+            /**
+             * Delay
+             * @description duration like '5m', '90s', '1h', or integer seconds (30s..7d)
+             */
+            delay: string | number;
+            /** Instruction */
+            instruction: string;
+            /** Max Runs */
+            max_runs?: number | null;
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
+            /**
+             * Replace Existing
+             * @default false
+             */
+            replace_existing: boolean;
         };
         /** NewInboxItem */
         NewInboxItem: {
@@ -5907,6 +6064,11 @@ export interface components {
              * @description the folder spelling for display and grouping, otherwise cwd
              */
             folder_cwd?: string | null;
+            /**
+             * Followups
+             * @description pending scheduled follow-ups for this session (listed by the hub)
+             */
+            followups?: components["schemas"]["FollowupSummary"][];
             /**
              * Fork Of
              * @description the session it was forked from, as listed here (a side chat's too)
@@ -8346,6 +8508,68 @@ export interface operations {
             };
         };
     };
+    cancel_followup_v1_followups__followup_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                followup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Followup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_followup_now_v1_followups__followup_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                followup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Followup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_v1_health_get: {
         parameters: {
             query?: never;
@@ -10403,6 +10627,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_session_followups_v1_sessions__session_id__followups_get: {
+        parameters: {
+            query?: {
+                all?: boolean;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Followup"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_session_followup_v1_sessions__session_id__followups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFollowupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Followup"];
                 };
             };
             /** @description Validation Error */

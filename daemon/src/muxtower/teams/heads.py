@@ -32,6 +32,7 @@ MESSAGE = "[muxtower message from"
 EVENT = "[muxtower event"
 EVENT_LABEL = "muxtower"  # who an event is from, as the conversation says it
 REMINDER = "muxtower (Todo reminder)"  # Todo's weekly nudge to the concierge: muxtower's, not the owner's
+FOLLOWUP = "muxtower (Follow-up scheduler)"  # a scheduled follow-up wakeup: muxtower's, not the owner's
 TRIGGER_NAME = r"[a-z0-9][a-z0-9_-]{0,47}"  # a trigger's name (`triggers/models.py` NAME)
 DEVICE = "(a device, not a session)"
 NO_ROLE = "no role"
@@ -141,7 +142,7 @@ def read_head(text: str | None) -> Head | None:
         return Head(via, device, None, None, head.end()) if device else None
     if trigger := _TRIGGER_LABEL.match(label):  # a trigger's task, headed
         return Head(via, trigger["trigger"], None, None, head.end(), "trigger")
-    if label in (REMINDER, "muxtower (Inbox reminder)"):  # old reminders in saved conversations
+    if label in (REMINDER, "muxtower (Inbox reminder)", FOLLOWUP):  # old reminders & follow-ups in saved conversations
         return Head(via, EVENT_LABEL, None, None, head.end(), "event")
     session = _SESSION.match(label)
     if session is None:

@@ -88,6 +88,10 @@ class CodexSettings(BaseModel):
     sandbox: Literal["read-only", "workspace-write", "danger-full-access"] = "workspace-write"
     approval_policy: Literal["untrusted", "on-request", "never"] = "on-request"
     model: str | None = None  # Codex's own default when unset
+    # Opt-in on macOS: wire Codex.app's signed `node_repl` as `mcp_servers.cua_repl` on muxtower-launched CLI
+    # sessions so they can use native macOS Computer Use and logged-in Chrome without modifying `~/.codex/config.toml`.
+    computer_use: bool = False
+    app_path: str | None = None  # optional override for Codex.app bundle path
 
 
 class SummarySettings(BaseModel):

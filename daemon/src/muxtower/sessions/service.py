@@ -151,8 +151,13 @@ class SessionService:
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
         # (the prompt as the hook gives it; None when it does not).
         self.prompt_submitted: Callable[[str, str | None], None] = lambda _id, _prompt: None
+        # Set by the app (`sessions/auto_retry.py`): keeps a session BUSY while waiting for a transient retry.
+        self.auto_retry_keep_busy: Callable[[SessionRecord, AgentState], bool] | None = None
+        self.auto_retry_cancel: Callable[[str], bool] | None = None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
+        # Optional runtime-specific launch arguments (e.g. macOS desktop Computer Use), set by the app.
+        self.computer_use_args: Callable[[RuntimeConfig, Path | None], list[str]] = lambda _spec, _home: []
         self.launch_prefs: LaunchPrefsStore | None = None
         # Which kind of a plan's choices Approve picks (`approval/plans.py`, read each time), set by the app.
         self.plan_pick: Callable[[], PlanPick] = lambda: "auto"
@@ -213,7 +218,21 @@ class SessionService:
             live.effective = self._merge(record, live)
         return live.effective
 
+    def raw_effective(self, record: SessionRecord) -> Effective:
+        """Underlying CLI effective state without the auto-retry BUSY overlay."""
+        return self._raw_merge(record, self.live_of(record.id))
+
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
+        eff = self._raw_merge(record, live)
+        if (
+            eff.state in (AgentState.IDLE, AgentState.ERROR)
+            and self.auto_retry_keep_busy is not None
+            and self.auto_retry_keep_busy(record, eff.state)
+        ):
+            return Effective(AgentState.BUSY, StateSource.HOOK, "auto-retry", None)
+        return eff
+
+    def _raw_merge(self, record: SessionRecord, live: LiveSession) -> Effective:
         if live.conflict:
             return merge(None, None, time.monotonic())
         if live.multiple_threads:
@@ -286,6 +305,9 @@ class SessionService:
         mode = request.permission_mode or default_mode
         model = normalize_model(runtime.config, request.model)
         effort = normalize_effort(runtime.config, request.effort)
+        cua_args = self.computer_use_args(runtime.config, None)
+        if cua_args and not any("mcp_servers.cua_repl" in a for a in (*default_args, *request.args)):
+            default_args = [*default_args, *cua_args]
         args = launch_args(runtime.config, mode, default_args, request.args, model=model, effort=effort)
         if request.resume is not None:
             if not runtime.config.resume:

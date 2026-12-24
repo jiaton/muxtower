@@ -45,6 +45,18 @@ class TriggerAsk(BaseModel):
     instruction: str | None = Field(default=None, description="what its events ask the agent to do")
 
 
+class FollowupSummary(BaseModel):
+    """A pending scheduled follow-up for this session (`followups/`)."""
+
+    id: str
+    instruction: str
+    delay_seconds: int
+    next_run_at: datetime
+    runs_done: int = 0
+    max_runs: int = 1
+    repeat: bool = False
+
+
 class TurnError(BaseModel):
     """Why a session's last turn failed; it stands until a later turn."""
 
@@ -545,6 +557,10 @@ class Session(BaseModel):
         default_factory=list,
         description="triggers its agent made that wait for the owner's approval (listed by the hub): the session "
         "needs the owner while any does, as with `needs_attention`, though its agent is not held up by it",
+    )
+    followups: list[FollowupSummary] = Field(
+        default_factory=list,
+        description="pending scheduled follow-ups for this session (listed by the hub)",
     )
     last_message: str | None
     auto_approve: bool

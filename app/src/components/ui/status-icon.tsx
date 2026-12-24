@@ -28,12 +28,20 @@ const ICONS: Record<AgentState, typeof CircleDot> = {
 type Mark = 'unread' | 'assistant' | AgentState
 
 /** Which mark a state shows: a finished turn not yet looked at, the concierge at rest, else the state. */
-function markOf(state: AgentState, assistant?: boolean, unread?: boolean): Mark {
+function markOf(state: AgentState, assistant?: boolean, unread?: boolean, scheduled?: boolean): Mark {
   const resting = state === 'idle' || state === 'unknown'
+  if (resting && scheduled) return 'busy'
   return resting && unread ? 'unread' : resting && assistant ? 'assistant' : state
 }
 
-const labelOf = (mark: Mark) => (mark === 'unread' ? 'Finished, unread' : mark === 'assistant' ? STATE_LABEL.idle : STATE_LABEL[mark])
+const labelOf = (mark: Mark, scheduled?: boolean) =>
+  scheduled && mark === 'busy'
+    ? 'Waiting for follow-up'
+    : mark === 'unread'
+      ? 'Finished, unread'
+      : mark === 'assistant'
+        ? STATE_LABEL.idle
+        : STATE_LABEL[mark]
 
 /** A session's state at a glance (with its name for screen readers). `assistant` marks the concierge;
  *  `unread`, a finished turn the owner has not looked at. */
@@ -41,16 +49,24 @@ export function StatusIcon({
   state,
   assistant,
   unread,
+  scheduled,
   className,
 }: {
   state: AgentState
   assistant?: boolean
   unread?: boolean
+  scheduled?: boolean
   className?: string
 }) {
-  const mark = markOf(state, assistant, unread)
+  const mark = markOf(state, assistant, unread, scheduled)
   const Icon = mark === 'unread' ? CircleCheck : mark === 'assistant' ? Sparkles : ICONS[mark]
-  return <Icon role="img" aria-label={labelOf(mark)} className={cn('size-4 shrink-0', stateInk[mark], className)} />
+  return (
+    <Icon
+      role="img"
+      aria-label={labelOf(mark, scheduled && (state === 'idle' || state === 'unknown'))}
+      className={cn('size-4 shrink-0', stateInk[mark], className)}
+    />
+  )
 }
 
 /** The same states as a square of their colour (the session row's avatar corner); the colours and the
@@ -100,9 +116,19 @@ const GLYPH: Partial<Record<Mark, ReactNode>> = {
 /** A session's state as a small square of its colour (14 px), named for screen readers (`StatusIcon`'s
  *  words), with a glyph where it needs you (`GLYPH`); busy pulses (still under reduced motion). For a
  *  corner of something else (`AvatarTile`): ringed in the ground it stands on (`--row-ground`). */
-export function StatusSquare({ state, assistant, unread }: { state: AgentState; assistant?: boolean; unread?: boolean }) {
-  const mark = markOf(state, assistant, unread)
-  const label = labelOf(mark)
+export function StatusSquare({
+  state,
+  assistant,
+  unread,
+  scheduled,
+}: {
+  state: AgentState
+  assistant?: boolean
+  unread?: boolean
+  scheduled?: boolean
+}) {
+  const mark = markOf(state, assistant, unread, scheduled)
+  const label = labelOf(mark, scheduled && (state === 'idle' || state === 'unknown'))
   const glyph = GLYPH[mark]
   return (
     <span
