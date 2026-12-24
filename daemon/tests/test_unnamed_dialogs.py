@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from muxtower.hooks.events import HookEvent
 from muxtower.runtimes.models import AgentState, PendingQuestion
-from muxtower.runtimes.spec import RuleConfig, load_runtimes
+from muxtower.runtimes.spec import INTERACTION_RULE, RuleConfig, load_runtimes
 from muxtower.sessions.models import PendingAction, StateSource
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
@@ -37,6 +37,27 @@ CLAUDE_CUT = {
     "login": below(screens.LOGIN_SELECT, "Select login method:"),
     "first login": below(screens.FIRST_LOGIN, "Select login method:"),
 }
+# Told by its key hints alone, over the status bar: no rule of the runtime's file matches it.
+HINTS_ONLY = f"""\
+● Working on it.
+
+{"─" * 100}
+ Made-up panel
+
+   Some words here
+
+ Ctrl+A to show all projects · Esc to close
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+# Told by its cursor on a choice, its list indented with no-break spaces: the choices are read, its rules miss it.
+MENU = "Made-up menu\n\n❯ 1. One\n\u00a0\u00a02. Two\n"
+BY_HINTS = [
+    MENU,
+    HINTS_ONLY,
+    screens.UNKNOWN_DIALOG_STATUS,
+    "\n".join(screens.ASK_TABS_TALL_STATUS.split("\n")[3:]),
+    screens.TRUST + "  ⏵⏵ auto mode on (shift+tab to cycle)\n",
+]
 UNNAMED = [
     *[("codex", screen) for screen in CODEX_CUT.values()],
     ("codex", screens.CODEX_QUOTED_CHOICES),
@@ -44,6 +65,7 @@ UNNAMED = [
     ("claude", screens.DIALOG_RESUME),
     ("claude", screens.DIALOG_MENU_ONLY),
     ("claude", screens.DIALOG_CHECKBOXES),
+    *[("claude", screen) for screen in BY_HINTS],
 ]
 BEFORE = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS}
 CALLS: tuple[tuple[str, dict[str, str]], ...] = (
@@ -155,6 +177,18 @@ def test_only_a_question_the_agents_server_reports_is_an_agents_to_answer(
     )  # fmt: skip
     monkeypatch.setattr(app.state.directory, "get", lambda _: shown)
     assert app.state.directory.owners_prompt(sid) == why
+
+
+@pytest.mark.parametrize("screen", BY_HINTS)
+def test_what_only_the_interaction_area_tells_has_no_name(screen: str) -> None:
+    claude = load_runtimes(None)["claude-code"]
+    found = claude.classify(screen)
+    assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, INTERACTION_RULE)
+    assert claude.cannot_name(INTERACTION_RULE)
+
+
+def test_a_menu_can_be_told_by_its_cursor_alone() -> None:
+    assert [option.key for option in load_runtimes(None)["claude-code"].classify(MENU).options] == ["1", "2"]
 
 
 def test_which_shipped_rules_name_no_dialog() -> None:

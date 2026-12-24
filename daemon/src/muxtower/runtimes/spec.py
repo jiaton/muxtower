@@ -2133,8 +2133,8 @@ class Runtime:
         )
 
     def cannot_name(self, rule: str | None) -> bool:
-        """Whether `rule` tells only that a dialog is up, not which (`RuleConfig.unnamed`)."""
-        return any(r.unnamed for r in self.config.rules if r.name == rule)
+        """Whether `rule` tells only that a dialog is up, not which (`RuleConfig.unnamed`, or its key hints alone)."""
+        return rule == INTERACTION_RULE or any(r.unnamed for r in self.config.rules if r.name == rule)
 
     def has_own_deny(self, rule: str | None) -> bool:
         return any(r.deny is not None for r in self.config.rules if r.name == rule)
