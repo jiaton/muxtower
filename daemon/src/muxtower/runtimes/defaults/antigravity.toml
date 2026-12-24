@@ -50,6 +50,7 @@ rule_only = true
 default = []
 
 # Only a complete dialog with a "choices" group exposes manual arrow/Enter actions.
+# A choice may wrap: it goes on to the next number. Under the owner's message it is read all the same, under a draft never.
 # Login, onboarding and trust stay in the terminal, including cancellation.
 [[rules]]
 name = "sign-in"
@@ -64,27 +65,8 @@ state = "needs_trust"
 deny = []
 pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trust this folder\n[> ] No, exit\n\n?  ↑/↓ Navigate · enter Confirm\Z'
 
-[[rules]]
-name = "file-edit"
-state = "needs_permission"
-pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change\n[> ] 2\. No, reject this change)\n\n  ↑/↓ Navigate · f full diff\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^ *(Accept this file edit\?)$']
-
-[[rules]]
-name = "tool-permission"
-state = "needs_permission"
-pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow tool call\n(?:[> ] [23]\. Yes, and always allow tool [^\n]+\n){0,2}[> ] [234]\. No, deny tool call(?:\n[> ] [3-6]\. No, and always deny tool [^\n]+){0,2})\n\n  ↑/↓ Navigate · tab Amend\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^ *(Allow calling this tool\?)$']
-
-[[rules]]
-name = "command"
-state = "needs_permission"
-pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command\n(?:[> ] [23]\. Yes, and always allow [^\n]+\n){0,2}[> ] [234]\. No, cancel)\n\n  ↑/↓ Navigate · tab Amend · ctrl\+g edit/expand command\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^ *(Run this command\?)$']
-
-# Any other permission (its top off a low pane, its choices wrapped or half drawn), told by its own keys at the very
-# bottom, which may wrap or be cut at the edge: the owner is asked, and offered no choices, as they are not surely read.
-# Under a retained queue nothing is pressed at all: Esc could be the composer's.
+# Under a retained queue no key is pressed, no choice offered and no agent answers: Enter or Esc could be the composer's.
+# Before the rules that read choices: a low pane can show the queue's own line and not the ">" over it.
 [[rules]]
 name = "permission-queued"
 state = "needs_permission"
@@ -93,6 +75,34 @@ deny = []
 pattern = '(?m)\A(?>(?s:.*?)^ *Press up to edit queued messages\n)(?s:.*?)^ *↑/↓\s+Navigate\s+·\s+(?:f|tab)\s[^\n]*+(?:\n(?! *(?:esc to cancel|↑/↓|─{8,}))[ \t]*+\S[^\n]*+)*+\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Accept this file edit\?|Allow calling this tool\?|Run this command\?)$']
 
+[[rules]]
+name = "question-queued"
+state = "needs_answer"
+unnamed = true
+deny = []
+pattern = '(?m)\A(?>(?s:.*?)^ *Press up to edit queued messages\n)(?s:.*?)^ *↑/↓\s+Navigate\s+·\s+(?:space\s|enter\s+Sub)[^\n]*+(?:\n(?! *(?:esc to cancel|↑/↓|─{8,}))[ \t]*+\S[^\n]*+)*+\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^Question \d+/\d+: ([^\n]+(?:\n(?![> ] \d+\. )[^\n]*\S[^\n]*)*)(?!(?s:.*)^Question \d+/\d+: )']
+
+[[rules]]
+name = "file-edit"
+state = "needs_permission"
+pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes,\s+accept\s+this\s+change\n[> ] 2\. No,\s+reject\s+this\s+change)\n\n *↑/↓\s+Navigate\s+·\s+f\s+full\s+diff\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Accept this file edit\?)$']
+
+[[rules]]
+name = "tool-permission"
+state = "needs_permission"
+pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes,\s+allow\s+tool\s+call\n(?:[> ] \d+\. Yes,\s+and\s+always\s+allow\s+tool\s+[^\n]*+(?:\n(?![> ] \d+\. |─{8,})[ \t]*+\S[^\n]*+)*+\n)*[> ] \d+\. No,\s+deny\s+tool\s+call(?:\n[> ] \d+\. No,\s+and\s+always\s+deny\s+tool\s+[^\n]*+(?:\n(?![> ] \d+\. |─{8,})[ \t]*+\S[^\n]*+)*+)*)\n\n *↑/↓\s+Navigate\s+·\s+tab\s+Amend\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Allow calling this tool\?)$']
+
+[[rules]]
+name = "command"
+state = "needs_permission"
+pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes,\s+run\s+command\n(?:[> ] \d+\. Yes,\s+and\s+always\s+allow\s+[^\n]*+(?:\n(?![> ] \d+\. |─{8,})[ \t]*+\S[^\n]*+)*+\n)*[> ] \d+\. No,\s+cancel)\n\n *↑/↓\s+Navigate\s+·\s+tab\s+Amend\s+·\s+ctrl\+g\s+edit/expand\s+command\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Run this command\?)$']
+
+# Any other permission (its top off a low pane, its choices wrapped or half drawn), told by its own keys at the very
+# bottom, which may wrap or be cut at the edge: the owner is asked, and offered no choices, as they are not surely read.
 [[rules]]
 name = "permission-form"
 state = "needs_permission"
@@ -103,8 +113,8 @@ detail = ['(?m)^ *(Accept this file edit\?|Allow calling this tool\?|Run this co
 [[rules]]
 name = "question"
 state = "needs_answer"
-pattern = '(?m)^Question \d+/\d+: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:\n[> ] \d+\. (?!\[)\S[^\n]*)+)\n\n  ↑/↓ Navigate · enter Submit · esc Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
-detail = ['(?m)^Question \d+/\d+: ([^\n]+)\n[> ] 1\. ']
+pattern = '(?m)^Question \d+/\d+: [^\n]*+(?:\n(?![> ] \d+\. |─{8,}|Question \d+/\d+: )[ \t]*+\S[^\n]*+)*+\n\n?(?P<choices>[> ] 1\. (?!\[)\S[^\n]*+(?:\n(?![> ] \d+\. |─{8,})[ \t]*+\S[^\n]*+)*+(?:\n[> ] \d+\. (?!\[)\S[^\n]*+(?:\n(?![> ] \d+\. |─{8,})[ \t]*+\S[^\n]*+)*+)+)\n\n *↑/↓\s+Navigate\s+·\s+enter\s+Submit\s+·\s+esc\s+Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^Question \d+/\d+: ([^\n]+(?:\n(?![> ] \d+\. )[^\n]*\S[^\n]*)*)\n\n?[> ] 1\. ']
 
 # Any other question of a form (several answers, wrapped text, its top cut off by a low pane), told by its own keys at the
 # very bottom, which may wrap or be cut at the edge: the owner is asked, and answers in the terminal, as its choices are

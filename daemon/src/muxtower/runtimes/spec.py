@@ -1274,7 +1274,8 @@ class Runtime:
                     if self.config.menu.rule_only:
                         rows = found.groupdict().get("choices")
                         if rows and dialog is not None:
-                            menu = self._captured_menu(dialog, rows.splitlines(), rule.choice_lines)
+                            asked = len(dialog) - 1 - found.string.count("\n", found.start())
+                            menu = self._captured_menu(dialog, asked, rows.splitlines(), rule.choice_lines)
                             if menu is None:
                                 continue
                     else:
@@ -1930,17 +1931,19 @@ class Runtime:
                 return detail if len(detail) <= most else detail[: most - 1].rstrip() + "…"
         return None
 
-    def _captured_menu(self, dialog: list[str], rows: list[str], choice_lines: int = 1) -> Menu | None:
-        """A complete list from the matched dialog, each choice `choice_lines` lines (its label, then its
-        description). A redraw can leave two highlights, duplicate numbers or a missing row. Never navigate a
-        partial list."""
+    def _captured_menu(self, dialog: list[str], asked: int, rows: list[str], choice_lines: int = 1) -> Menu | None:
+        """A complete list from the matched dialog, whose question is line `asked`: each choice a number and its words,
+        however they wrap, or `choice_lines` lines (its label, then its description). A redraw can leave two
+        highlights, duplicate numbers or a missing row. Never navigate a partial list."""
         cursor = self.config.menu.cursor
-        # A second cursor above the list can be the start of a draft quoting the entire dialog.
-        if sum(line.lstrip().startswith(cursor) for line in dialog) != 1:
+        if sum(line.lstrip().startswith(cursor) for line in dialog[asked:]) != 1:
+            return None
+        if any(line.lstrip().startswith(cursor) and not self._is_message(dialog, i)
+               for i, line in enumerate(dialog[:asked])):  # fmt: skip
             return None
         if len(rows) % choice_lines:
             return None
-        labels = rows[::choice_lines]
+        labels = rows[::choice_lines] if choice_lines > 1 else self._unwrapped(rows)
         highlighted = [i for i, row in enumerate(labels) if row.lstrip().startswith(cursor)]
         if len(highlighted) != 1 or len(labels) < 2:
             return None
@@ -1950,6 +1953,23 @@ class Runtime:
         if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
             return None
         return _described(menu, rows, choice_lines)
+
+    def _is_message(self, lines: list[str], at: int) -> bool:
+        """The cursor's glyph there opens one of the owner's messages in the conversation: a blank line above it, and
+        no list's choice. Else it can be a draft that quotes all that is under it: its box's edge is above it, or
+        nothing is, the screen starting there."""
+        return at > 0 and not lines[at - 1].strip() and not self._is_choice(lines[at])
+
+    def _unwrapped(self, rows: list[str]) -> list[str]:
+        """A numbered list's choices, a line each: what does not start with a number goes on the one above."""
+        cursor, choices = self.config.menu.cursor, list[str]()
+        for row in rows:
+            if not choices or _NUMBERED.match(row.lstrip().removeprefix(cursor).strip()):
+                choices.append(row.rstrip())
+            else:
+                said = row.strip()
+                choices[-1] += ("" if _wide(choices[-1][-1:], said[:1]) else " ") + said
+        return choices
 
     def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line. A lone cursor line is the prompt input. With

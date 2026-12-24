@@ -1,6 +1,6 @@
-"""An Antigravity dialog is told by its own keys at the very bottom, wherever it starts and however it wraps. Where its
-choices are not surely read the owner is asked, and nothing is offered. The screens are made up from its layout: how it
-wraps was not seen."""
+"""An Antigravity dialog is told by its own keys at the very bottom, wherever it starts and however it wraps. Its
+choices are read under the owner's message too, never under what may be a draft. Where they are not surely read, the
+owner is asked and nothing is offered. The screens are made up from its layout: how it wraps was not seen."""
 
 import time
 
@@ -32,17 +32,72 @@ def narrow(text: str, width: int) -> str:
     return "\n".join([*lines, bar[:width].rstrip()])
 
 
-@each
-def test_a_permission_under_the_owner_s_message_needs_the_owner(name: str) -> None:
-    found = AGY.classify(MESSAGE + PERMISSIONS[name])
-    assert (found.state, found.detail) == (AgentState.NEEDS_PERMISSION, QUESTION_OF[name])
+LISTS = {**PERMISSIONS, "question": screens.AGY_QUESTION}
 
 
-@each
-@pytest.mark.parametrize("width", [60, 45, 30])
-@pytest.mark.parametrize("above", ["", MESSAGE])
-def test_a_wrapped_permission_needs_the_owner(name: str, width: int, above: str) -> None:
-    assert AGY.classify(above + narrow(PERMISSIONS[name], width)).state == AgentState.NEEDS_PERMISSION
+@pytest.mark.parametrize("name", LISTS)
+@pytest.mark.parametrize("width", [100, 60, 45, 30])
+@pytest.mark.parametrize("above", ["", MESSAGE, MESSAGE.replace("go on", "go on\nwith 1. and 2. of it")])
+def test_choices_are_read_under_the_owner_s_message_and_however_they_wrap(name: str, width: int, above: str) -> None:
+    alone, found = AGY.classify(LISTS[name]), AGY.classify(above + narrow(LISTS[name], width))
+    assert alone.menu is not None and found.menu is not None
+    assert (found.state, found.rule, found.detail) == (alone.state, name_of(name), alone.detail)
+    assert (found.options, found.menu.cursor) == (alone.options, alone.menu.cursor)
+
+
+def name_of(name: str) -> str:
+    return {"edit": "file-edit", "tool": "tool-permission"}.get(name, name)
+
+
+def test_a_wrapped_question_and_its_long_choices_are_read() -> None:
+    text = screens.AGY_QUESTION.replace("Pick a build", "Which part of the garden\nshould come first?\n")
+    text = text.replace("Debug", "The herb bed next to the\nkitchen door").replace(
+        "Release", "编造的长长的选\n项\n  3. None"
+    )
+    found = AGY.classify(MESSAGE + text)
+    assert (found.rule, found.detail) == ("question", "Which part of the garden\nshould come first?")
+    assert [o.label for o in found.options] == ["The herb bed next to the kitchen door", "编造的长长的选项", "None"]
+
+
+@pytest.mark.parametrize("name", LISTS)
+@pytest.mark.parametrize("above", [
+    "> Review this\n",  # on the first row: its box's edge can be just off the screen
+    "Earlier words\n> Review this\n",  # no blank line above it, as a message has
+    f"Earlier words\n{RULE}\n> Review this\n\n", "Earlier words\n\n> 1. Review this\n\n",
+    screens.AGY_EDIT + "\n\n", screens.AGY_QUEUED + "\n",
+])  # fmt: skip
+def test_no_choices_under_what_may_be_a_draft_or_another_list(name: str, above: str) -> None:
+    for width in (100, 45):
+        assert not AGY.classify(above + narrow(LISTS[name], width)).options
+
+
+@pytest.mark.parametrize("name", LISTS)
+@pytest.mark.parametrize("width", [100, 45])
+def test_no_choices_under_a_queue_whose_box_is_off_the_screen(name: str, width: int) -> None:
+    """A low pane still shows the queue's own line, not the ">" over it."""
+    queue = screens.AGY_QUEUED.split("\n")
+    for top in range(len(queue)):
+        found = AGY.classify("\n".join([*queue[top:], narrow(LISTS[name], width)]))
+        assert not found.options and AGY.cannot_name(found.rule), queue[top]
+
+
+@pytest.mark.parametrize(("name", "option", "keys"), [
+    ("edit", "2", ["Down", "Enter"]), ("tool", "3", ["Down", "Down", "Enter"]),
+    ("command", "1", ["Up", "Up", "Up", "Enter"]), ("question", "2", ["Down", "Enter"]),
+])  # fmt: skip
+@pytest.mark.parametrize("width", [100, 45])
+def test_a_choice_under_a_message_is_picked_by_the_owner_alone(
+    name: str, option: str, keys: list[str], width: int, app: FastAPI, tmux: FakeTmux
+) -> None:
+    pane = tmux.add_pane("default", "work", "agy")
+    pane.screen = MESSAGE + narrow(LISTS[name], width)
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    with pytest.raises(Conflict):
+        app.state.approvals.approve(record.id, None)
+    assert not pane.sent
+    app.state.approvals.approve(record.id, option)
+    assert pane.sent == [("key", key) for key in keys]
 
 
 @each

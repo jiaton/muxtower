@@ -6,9 +6,7 @@
 runtimes/defaults/antigravity.toml	errors.text:quota.pattern	run	1	words of one sentence, which may wrap: no distance from anything
 runtimes/defaults/antigravity.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/antigravity.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
-runtimes/defaults/antigravity.toml	rules:command.pattern	run	1	how many choices the dialog has, no distance
 runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	a label on one line, its description on one: wrapped in a narrow pane they are not read; moves with the dialogs (L13)
-runtimes/defaults/antigravity.toml	rules:tool-permission.pattern	run	2	how many choices the dialog has, no distance
 runtimes/defaults/claude-code.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	context.tool_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
