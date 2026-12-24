@@ -497,6 +497,35 @@ def test_the_owner_can_send_a_first_message_all_the_same(app: FastAPI, tmux: Fak
     _arrived_once(s)
 
 
+def test_the_audit_says_what_was_sent_anyway(app: FastAPI, tmux: FakeTmux) -> None:
+    s = Started(app, tmux)  # its first message, held
+    s.shows(screens.TRANSCRIPT_VIEW, ticks=2)
+    ok, [held] = {"box_unseen_ok": True}, s.held()
+    s.client.post(f"/v1/sessions/{s.id}/held-inputs/{held['id']}/type-now", params=ok, headers=s.auth)
+    for body in ({}, ok):
+        post(s.client, s.auth, s.id, **body)
+    s.shows(screens.PLAN)
+    post(s.client, s.auth, s.id, **ok)  # held: it goes later, and not on that word
+    s.shows(screens.TRANSCRIPT_VIEW)
+    [held] = s.held()
+    s.client.post(f"/v1/sessions/{s.id}/held-inputs/{held['id']}/send", params=ok, headers=s.auth)
+    s.client.post(f"/v1/sessions/{s.id}/fresh-start", params=ok, headers=s.auth)
+    s.shows(box(""))
+    post(s.client, s.auth, s.id)
+    with app.state.audit.db.connect() as conn:
+        rows = conn.execute("SELECT action, detail FROM audit_log WHERE session_id = ? ORDER BY id", (s.id,)).fetchall()
+    what = "text chars=5 enter=True"
+    said = [(action, detail) for action, detail in rows if action != "create"]
+    assert said[:5] == [
+        ("typed held input", "anyway"),
+        ("input failed", f"status=409 {what}"),
+        ("input", f"{what} anyway"),
+        ("input", f"{what} held"),
+        ("sent held input", "anyway"),
+    ]
+    assert said[-1] == ("input", what)
+
+
 # --- a fresh start ----------------------------------------------------------------------------------------------------
 
 

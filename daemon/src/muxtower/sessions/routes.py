@@ -38,6 +38,11 @@ from muxtower.terminal.models import Resize, Screen, SendInput
 router = APIRouter(prefix="/v1", tags=["sessions"])
 
 
+def _anyway(box_unseen_ok: bool) -> str | None:
+    """For the audit: the owner had it typed though the agent's input box could not be seen."""
+    return "anyway" if box_unseen_ok else None
+
+
 UnseenOk = Annotated[
     bool,
     Query(
@@ -281,7 +286,8 @@ def send_input(
         # Kept too: a send that failed leaves a trace where the daemon's own log may not be kept.
         audit.record(device.name, "input failed", session_id, f"status={status_of(error)} {what}")
         raise
-    audit.record(device.name, "input", session_id, what + (" held" if held else ""))
+    how = " held" if held else " anyway" if body.box_unseen_ok else ""  # what is held keeps no such word
+    audit.record(device.name, "input", session_id, what + how)
     if body.text and body.enter and not held and (session := directory.find(session_id)) is not None:
         after.add_task(slash_routes.record, request, session.runtime, body.text)
     return Response(status_code=202 if held else 204)
@@ -293,7 +299,7 @@ def type_held_input(
     box_unseen_ok: UnseenOk = False,
 ) -> None:  # fmt: skip
     directory.resolve_held(session_id, input_id, type_now=True, box_unseen_ok=box_unseen_ok)
-    audit.record(device.name, "typed held input", session_id)
+    audit.record(device.name, "typed held input", session_id, _anyway(box_unseen_ok))
 
 
 @router.post(
@@ -314,7 +320,7 @@ def send_held_input(
 ) -> None:
     """Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`."""
     directory.send_held(session_id, input_id, box_unseen_ok=box_unseen_ok)
-    audit.record(device.name, "sent held input", session_id)
+    audit.record(device.name, "sent held input", session_id, _anyway(box_unseen_ok))
 
 
 @router.delete("/sessions/{session_id}/held-inputs/{input_id}", status_code=204)
@@ -419,7 +425,7 @@ def fresh_start(
     took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
     if it failed. The owner's action only: no MCP tool does it."""
     said = directory.fresh_start(session_id, check_only=False, box_unseen_ok=box_unseen_ok)
-    audit.record(device.name, "fresh_start", session_id)  # never what it is told
+    audit.record(device.name, "fresh_start", session_id, _anyway(box_unseen_ok))  # never what it is told
     return said
 
 
