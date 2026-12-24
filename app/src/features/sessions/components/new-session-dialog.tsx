@@ -65,13 +65,14 @@ export function NewSessionDialog({
   const lastRuntime = useNewSessionPrefs((s) => s.runtime)
   const rememberRuntime = useNewSessionPrefs((s) => s.setRuntime)
   const [picked, setRuntime] = useState<string | null>(null)
-  // the agent picked here, else the one started last, as long as this computer has it
+  // the agent picked here, else the one asked for, else the one started last, as long as this computer has it
   const available = (runtimes.data ?? []).filter((r) => r.available).map((r) => r.name)
-  const runtime = picked ?? (available.includes(lastRuntime) || !available.length ? lastRuntime : available[0])
+  const wanted = preset?.runtime && (available.includes(preset.runtime) || !available.length) ? preset.runtime : lastRuntime
+  const runtime = picked ?? (available.includes(wanted) || !available.length ? wanted : available[0])
   const [name, setName] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [accountId, setAccountId] = useState<string | null>(null)
-  const [headless, setHeadless] = useState(false)
+  const [pickedAccount, setAccountId] = useState<string | null>() // undefined: not chosen here yet
+  const [headless, setHeadless] = useState(preset?.headless ?? false)
   const [mode, setMode] = useState<string | null>(null)
   const [model, setModel] = useState<string | null>(null)
   const [effort, setEffort] = useState<string | null>(null)
@@ -87,6 +88,10 @@ export function NewSessionDialog({
   const picturesWait = pictures.pending > 0 || (pictures.items.length > 0 && !takesPictures)
   const me = useDaemonMe(current?.id ?? '')
   const accounts = asHeadless ? [] : ((nodeName ? node?.accounts : me.data?.accounts) ?? []).filter((a) => a.runtime === runtime)
+  const asked = pickedAccount === undefined ? preset?.account : undefined
+  const accountId = pickedAccount ?? accounts.find((a) => a.id === asked || a.label === asked)?.id ?? null
+  // Never started as Default only because the accounts are not known yet.
+  const accountWaits = Boolean(asked) && !asHeadless && !nodeName && me.isPending
   const accountUnavailable = accountId !== null && !accounts.some((account) => account.id === accountId)
   // The machine's default folder: shown in the empty field, and where it starts if left empty.
   const home = (nodeName ? node?.home_folder : me.data?.home_folder) ?? null
@@ -128,7 +133,7 @@ export function NewSessionDialog({
           className="flex flex-col gap-4"
           onSubmit={async (e) => {
             e.preventDefault()
-            if (create.isPending || reading || picturesWait || (nodeName && !node) || accountUnavailable) return
+            if (create.isPending || reading || picturesWait || (nodeName && !node) || accountUnavailable || accountWaits) return
             setUnread(null)
             let images: ImageInput[] | undefined = []
             if (pictures.items.length) {
@@ -350,7 +355,10 @@ export function NewSessionDialog({
           />
           {unread ? <Banner tone="error">{unread}</Banner> : null}
           {create.isError ? <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} /> : null}
-          <Button type="submit" disabled={create.isPending || reading || picturesWait || accountUnavailable || (!!nodeName && !node)}>
+          <Button
+            type="submit"
+            disabled={create.isPending || reading || picturesWait || accountUnavailable || accountWaits || (!!nodeName && !node)}
+          >
             {create.isPending || reading ? 'Starting…' : 'Start'}
           </Button>
         </form>

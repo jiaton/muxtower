@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { type SessionEntry } from './facets'
 import { facetsOf, folderSuggestions } from './counts'
-import { computerOf, inScope, presetForDevice, presetForFolder, presetForProject, presetForScope, presetForSession } from './new-here'
+import {
+  computerOf,
+  inFilter,
+  inScope,
+  presetForDevice,
+  presetForFilter,
+  presetForFolder,
+  presetForProject,
+  presetForScope,
+  presetForSession,
+} from './new-here'
 
 const daemon = { id: 'd1', name: 'nas' } as never
 const NODES = ['mac']
@@ -170,5 +180,47 @@ describe('a new session where the list is narrowed to', () => {
     expect(scope({ device: 'nas', folder: '~/old' })).toBeNull() // archived
     expect(scope({})).toBeNull()
     expect(scope({ agent: 'Claude Code', account: 'work', source: 'Headless', q: 'shop' })).toBeNull()
+  })
+})
+
+describe('a new session as the list is filtered (its header\'s "+")', () => {
+  const codex = { runtime: 'codex', runtime_label: 'Codex' }
+  const all = [
+    hub({ id: 'a', runtime: 'claude-code', runtime_label: 'Claude Code', project: 'acme/shop', project_auto: true, project_anchor: '/home/me/code/shop' }),
+    nodeTmux({ id: 'mac~b', ...codex, project: null, account: 'Work', account_id: 'work' }),
+    nodeTmux({ id: 'mac~c', ...codex, project: null, source: 'codex', capabilities: { headless: true } as Session['capabilities'] }),
+  ].map(entry) // prettier-ignore
+  const filter = (query: Partial<Parameters<typeof inScope>[1]>) => {
+    const narrowed = { view: 'all', group: 'project', ...query } as const
+    return presetForFilter(inFilter(all, narrowed), NODES, narrowed)
+  }
+
+  it('a place: there, and the name says so', () => {
+    expect(filter({ project: 'acme/shop' })).toEqual({
+      label: 'New session in acme/shop',
+      preset: { daemonId: 'd1', node: null, cwd: '/home/me/code/shop', project: 'acme/shop' },
+    })
+  })
+  it('an agent, or without a terminal: that one chosen, wherever', () => {
+    expect(filter({ agent: 'Codex' })).toEqual({
+      label: 'New Codex session', preset: { daemonId: '', node: null, cwd: '', runtime: 'codex' },
+    }) // prettier-ignore
+    expect(filter({ source: 'Headless' })).toEqual({
+      label: 'New headless session', preset: { daemonId: '', node: null, cwd: '', runtime: 'codex', headless: true },
+    }) // prettier-ignore
+  })
+  it('an account: with its agent, on a computer that has it', () => {
+    expect(filter({ account: 'Work' })).toEqual({
+      label: 'New session as Work', preset: { daemonId: 'd1', node: 'mac', cwd: '', runtime: 'codex', account: 'work' },
+    }) // prettier-ignore
+  })
+  it('both: both', () => {
+    expect(filter({ device: 'mac', agent: 'Codex' })).toEqual({
+      label: 'New Codex session in mac', preset: { daemonId: 'd1', node: 'mac', cwd: '', runtime: 'codex' },
+    }) // prettier-ignore
+  })
+  it('only a view, words or another source, or nothing there: none', () => {
+    for (const query of [{}, { view: 'needs' as const }, { q: 'shop' }, { source: 'tmux' }, { agent: 'Gone' }, { project: 'gone' }])
+      expect(filter(query)).toBeNull()
   })
 })

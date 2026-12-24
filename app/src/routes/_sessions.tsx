@@ -1,7 +1,6 @@
 import { Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
-import { Archive, BellOff, CheckCheck, EyeOff, Plus, RotateCcw, SearchX } from 'lucide-react'
+import { Archive, BellOff, CheckCheck, EyeOff, RotateCcw, SearchX } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
-import { HeaderButton } from '@/components/ui/header-link'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
@@ -16,7 +15,7 @@ import { ListChips } from '@/features/sessions/components/list-chips'
 import { ListMenu, ScopeChip, SearchField } from '@/features/sessions/components/list-controls'
 import { useSidebarPull } from '@/features/sessions/hooks/use-sidebar-pull'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
-import { NewSessionDialog } from '@/features/sessions/components/new-session-dialog'
+import { NewSessionButton } from '@/features/sessions/components/new-session-button'
 import { SessionList } from '@/features/sessions/components/session-list'
 import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
@@ -170,7 +169,7 @@ function SessionsLayout() {
                     size={controlSize}
                   />
                   {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
-                  <NewSessionDialog trigger={<HeaderButton icon={<Plus />} label="New session" size={controlSize} />} />
+                  <NewSessionButton entries={entries} query={query} size={controlSize} />
                 </>
               }
             >

@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
@@ -7,6 +7,7 @@ import { useLayoutPrefs } from '@/lib/layout-prefs'
 import { PHONE_QUERY, SIDEBAR_QUERY, SPLIT_QUERY, TOUCH_QUERY } from '@/lib/use-media-query'
 import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
+import { useNewSessionRequest } from '@/features/sessions/store'
 import { Route } from './_sessions'
 
 // The list's header, its first row: where the sidebar is not docked, the panel-left, the title and its count,
@@ -50,7 +51,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 /** The real list, under the ids the app's route tree gives it. */
-function openList() {
+function openList(at = '/') {
   addDaemon()
   const root = createRootRoute()
   const layout = createRoute({ getParentRoute: () => root, id: '_sessions', component: Route.options.component })
@@ -58,7 +59,7 @@ function openList() {
   const page = (path: string) => createRoute({ getParentRoute: () => root, path, component: () => null })
   const router = createRouter({
     routeTree: root.addChildren([layout.addChildren([home]), page('/inbox'), page('/settings')]),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
+    history: createMemoryHistory({ initialEntries: [at] }),
   })
   const Wrapper = wrapper()
   return render(
@@ -110,4 +111,14 @@ it('with the sidebar docked: no Todo or Settings link and no panel-left in the h
   expect(controls()).toEqual(['List options', 'New session'])
   expect(within(header()).queryByRole('link', { name: /^Todo/ })).toBeNull()
   expect(within(header()).queryByRole('link', { name: /^Settings/ })).toBeNull()
+})
+
+it('its "+" says what the filter fills in, and starts there; with no filter it is a new session anywhere', async () => {
+  screenIs(...DESKTOP)
+  openList('/?device=build-box&folder=~%2Fweb')
+  await screen.findByRole('heading', { level: 1 }, { timeout: 10_000 })
+  const plus = await within(header()).findByRole('button', { name: 'New session in web' })
+  expect(plus).toHaveAttribute('title', 'New session in web')
+  fireEvent.click(plus)
+  expect(useNewSessionRequest.getState().preset).toMatchObject({ cwd: '/home/me/web' })
 })

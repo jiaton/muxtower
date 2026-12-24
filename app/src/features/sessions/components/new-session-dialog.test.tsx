@@ -1,7 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { expect, it } from 'vitest'
+import { beforeAll, expect, it } from 'vitest'
 import type { AccountInfo, NodeInfo } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -13,15 +13,14 @@ function show(
   accounts?: AccountInfo[],
   nodes: Partial<NodeInfo>[] = [],
   me: Record<string, unknown> = {},
+  runtimes: Record<string, unknown>[] = [{ name: 'claude-code', binary: 'claude', available: true, headless: false }],
 ) {
   const sent: Record<string, unknown>[] = []
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () =>
       HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects', accounts, ...me }),
     ),
-    http.get(`${DAEMON_URL}/v1/runtimes`, () =>
-      HttpResponse.json([{ name: 'claude-code', binary: 'claude', available: true, headless: false }]),
-    ),
+    http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
@@ -448,4 +447,40 @@ it('sends no model when none was ever picked, nor the effort remembered once lau
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).not.toHaveProperty('model')
   expect(sent[0]).not.toHaveProperty('effort')
+})
+
+beforeAll(() => {
+  // Radix's switch measures itself.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+})
+const TWO_AGENTS = [
+  { name: 'claude-code', binary: 'claude', available: true, headless: false },
+  { name: 'codex', binary: 'codex', available: true, headless: true },
+]
+it('chooses the agent and the account it is given, or without a terminal', async () => {
+  const work: AccountInfo = { id: 'work', runtime: 'codex', label: 'Work' }
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '', runtime: 'codex', account: 'Work' }), [work], [], {}, TWO_AGENTS)
+  expect(await screen.findByRole('button', { name: 'Work' })).toHaveAttribute('aria-pressed', 'true')
+  await pressStart()
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ runtime: 'codex', account_id: 'work', headless: false })
+  cleanup()
+  const headless = show((daemonId) => ({ daemonId, node: null, cwd: '', runtime: 'codex', headless: true }), [], [], {}, TWO_AGENTS)
+  expect(await screen.findByRole('switch', { name: 'Headless' })).toBeChecked()
+  await pressStart()
+  await waitFor(() => expect(headless).toHaveLength(1))
+  expect(headless[0]).toMatchObject({ runtime: 'codex', headless: true })
+})
+
+it('falls back to its own choices where the computer has neither that agent nor that account', async () => {
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '', runtime: 'gone', account: 'Work', headless: true }), [])
+  await screen.findByRole('button', { name: 'claude-code' })
+  await pressStart()
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ runtime: 'claude-code', headless: false })
+  expect(sent[0]).not.toHaveProperty('account_id')
 })

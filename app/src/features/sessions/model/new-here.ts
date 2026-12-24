@@ -1,7 +1,17 @@
 import type { Session } from '@/lib/api/types'
 import { belongingsOf } from './belongs'
 import { OTHER } from './chip-groups'
-import { UNKNOWN_FOLDER, folderName, folderPath, isAssistant, projectOf, workingFolderPath, type SessionEntry } from './facets'
+import {
+  SOURCE_LABEL,
+  UNKNOWN_ACCOUNT,
+  UNKNOWN_FOLDER,
+  folderName,
+  folderPath,
+  isAssistant,
+  projectOf,
+  workingFolderPath,
+  type SessionEntry,
+} from './facets'
 import { filterEntries } from './filter'
 import { homeOf, worktreeOf } from './places'
 import type { SessionQuery } from './query'
@@ -13,6 +23,10 @@ export interface NewSessionPreset {
   node: string | null
   cwd: string
   project?: string
+  /** Chosen ahead where that computer has it: the agent, the account (its id, else its name), no terminal. */
+  runtime?: string
+  account?: string
+  headless?: boolean
   /** The project was set (by the owner or an agent), so the new session is set to it too. Otherwise it is
    *  left to work out its own (`project_auto`): the same project for one started where its git is, and a
    *  folder outside git stays a folder, never a set project of the folder's name. */
@@ -127,9 +141,10 @@ function projectIn({ project, chip }: SessionQuery): string | undefined {
  *  none when it is narrowed to no project, folder or device. */
 export function inScope(entries: SessionEntry[], query: SessionQuery): SessionEntry[] {
   const { group, device, folder, project, chip } = query
-  if (!projectIn(query) && !folder && !device) return []
-  return filterEntries(entries, { view: 'all', group, device, folder, project, chip }).filter((e) => !isAssistant(e.session))
+  return hasPlace(query) ? listed(entries, { view: 'all', group, device, folder, project, chip }) : []
 }
+const hasPlace = (query: SessionQuery) => Boolean(projectIn(query) || query.folder || query.device)
+const listed = (entries: SessionEntry[], query: SessionQuery) => filterEntries(entries, query).filter((e) => !isAssistant(e.session))
 
 /** A new session in the place the list is narrowed to (`entries`: `inScope`), and what that place is called: its
  *  project, else its folder, else its device, as that one's header would start it. Null where none can start. */
@@ -161,4 +176,44 @@ export function presetForScope(
   // The folder of its own sessions, else one that only holds other folders, as it is written (`~/projects`).
   const own = entries.filter((e) => homeOf(e.session) === folder)
   return named(folderName(folder), own.length ? presetForFolder(own, nodes) : presetForFolder(entries, nodes, folder))
+}
+
+/** What else a query chooses of a new session: its agent, its account, or that it runs without a terminal. */
+const choicesIn = ({ agent, account, source }: SessionQuery) => ({
+  agent,
+  account: account === UNKNOWN_ACCOUNT ? undefined : account,
+  headless: source === SOURCE_LABEL.headless,
+})
+
+/** The listed sessions a new one is modelled on: of the place, agent, account and headless source a query asks for;
+ *  none when it asks for none of them. */
+export function inFilter(entries: SessionEntry[], query: SessionQuery): SessionEntry[] {
+  const { agent, account, headless } = choicesIn(query)
+  if (!hasPlace(query) && !agent && !account && !headless) return []
+  return listed(entries, { ...query, view: 'all', q: undefined, account, source: headless ? query.source : undefined })
+}
+
+/** A new session as the list is filtered (`entries`: `inFilter`), and the button's name, which says all it fills in.
+ *  Null when that is nothing: a blank one. */
+export function presetForFilter(
+  entries: SessionEntry[],
+  nodes: readonly string[],
+  query: SessionQuery,
+): { label: string; preset: NewSessionPreset } | null {
+  const { agent, account, headless } = choicesIn(query)
+  const place = hasPlace(query) ? presetForScope(entries, nodes, query) : null
+  const like = agent || account || headless ? entries[0]?.session : undefined
+  if (!place && !like) return null
+  // An account is kept on a computer: without a place, one where it is used.
+  const base = place?.preset ?? (account ? presetForDevice(entries, nodes) : null) ?? { daemonId: '', node: null, cwd: '' }
+  const kind = like && [agent, headless && 'headless'].filter(Boolean).join(' ')
+  return {
+    label: `New ${kind ? `${kind} ` : ''}session${place ? ` in ${place.name}` : ''}${like && account ? ` as ${account}` : ''}`,
+    preset: {
+      ...base,
+      ...(like ? { runtime: like.runtime } : {}),
+      ...(like && account ? { account: like.account_id ?? account } : {}),
+      ...(like && headless ? { headless } : {}),
+    },
+  }
 }
