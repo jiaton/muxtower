@@ -1,55 +1,77 @@
-import { afterEach, expect, it, vi } from 'vitest'
-import { imageFilename, prepareStageImage, savePreparedImage } from './image-save'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { imageFile, imageFilename, saveImage } from './image-save'
 
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15)'
+const picture = () => new File(['png'], 'shot.png', { type: 'image/png' })
+const image = () => Object.assign(document.createElement('img'), { src: 'blob:http://localhost/photo', alt: 'Chart' })
+
+let clicked: HTMLAnchorElement[]
+beforeEach(() => {
+  clicked = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push(this)
+  })
+  URL.createObjectURL = vi.fn(() => 'blob:download')
+  URL.revokeObjectURL = vi.fn()
+})
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
-it('builds a safe image filename and appends an extension matching the MIME type when missing', () => {
-  expect(imageFilename('Picture 1', 'image/png')).toBe('Picture 1.png')
-  expect(imageFilename('photo.jpeg', 'image/jpeg')).toBe('photo.jpeg')
-  expect(imageFilename('a/b:c', 'image/webp')).toBe('a-b-c.webp')
-  expect(imageFilename('', 'image/svg+xml')).toBe('image.svg')
+it.each([
+  ['Picture 1', 'image/png', 'Picture 1.png'],
+  ['photo.jpeg', 'image/jpeg', 'photo.jpeg'],
+  ['/home/dev/acme/shots/login.png', 'image/png', 'login.png'],
+  ['C:\\Users\\dev\\login.png', 'image/png', 'login.png'],
+  ['../../.secret/', 'image/webp', 'secret.webp'],
+  ['../..', 'image/svg+xml', 'image.svg'],
+  ['', 'image/svg+xml', 'image.svg'],
+  ['a:b?.png', 'image/png', 'a-b-.png'],
+  ['shot\u202egnp.\n.png', 'image/png', 'shotgnp..png'],
+  ['notes', '', 'notes'],
+])('names %j (%s) %j', (title, type, name) => {
+  expect(imageFilename(title, type)).toBe(name)
 })
 
-it('prepares a blob image or inline SVG from the stage and falls back to URL when fetch fails', async () => {
-  const stage = document.createElement('div')
-  const img = document.createElement('img')
-  img.src = 'blob:http://localhost/photo'
-  img.alt = 'Chart'
-  stage.append(img)
-
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['png'], { type: 'image/png' }) }))
-  const ready = await prepareStageImage(stage, 'Chart')
-  expect(ready?.filename).toBe('Chart.png')
-  expect(ready?.file?.type).toBe('image/png')
-
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('CORS')))
-  const fallback = await prepareStageImage(stage, 'Chart')
-  expect(fallback).toEqual({ file: null, fallbackUrl: 'blob:http://localhost/photo', filename: 'Chart' })
-
-  const svgStage = document.createElement('div')
-  svgStage.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
-  const svgReady = await prepareStageImage(svgStage, 'Flow')
-  expect(svgReady?.filename).toBe('Flow.svg')
-  expect(svgReady?.file?.type).toBe('image/svg+xml')
+it('reads the picture shown, under its title', async () => {
+  const fetched = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['<svg/>'], { type: 'image/svg+xml;charset=utf-8' }) })
+  vi.stubGlobal('fetch', fetched)
+  const file = await imageFile(image(), 'docs/flow')
+  expect(fetched).toHaveBeenCalledWith('blob:http://localhost/photo')
+  expect([file?.name, file?.type, file?.size]).toEqual(['flow.svg', 'image/svg+xml', 6])
 })
 
-it('shares via navigator.share on Apple touch devices and downloads via saveBlob elsewhere', async () => {
-  const file = new File(['png'], 'shot.png', { type: 'image/png' })
-  const share = vi.fn().mockResolvedValue(undefined)
-  const canShare = vi.fn().mockReturnValue(true)
-  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', maxTouchPoints: 5, share, canShare })
+it('a picture that cannot be read is no file, and its address is never opened', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('gone')))
+  expect(await imageFile(image(), 'Chart')).toBeNull()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }))
+  expect(await imageFile(image(), 'Chart')).toBeNull()
+  expect(clicked).toEqual([])
+})
 
-  await savePreparedImage({ file, fallbackUrl: null, filename: 'shot.png' })
+function device(userAgent: string, share: () => Promise<void>, canShare = true) {
+  const shared = vi.fn(share)
+  vi.stubGlobal('navigator', { userAgent, maxTouchPoints: 5, share: shared, canShare: () => canShare })
+  return shared
+}
+
+it('an iPhone opens its Share Sheet, and closing that saves nothing', async () => {
+  const file = picture()
+  const share = device(IPHONE, () => Promise.reject(new DOMException('closed', 'AbortError')))
+  await saveImage(file)
   expect(share).toHaveBeenCalledWith({ files: [file] })
+  expect(clicked).toEqual([])
+})
 
-  vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 15)', maxTouchPoints: 5, share, canShare })
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-  URL.createObjectURL = vi.fn(() => 'blob:download')
-  URL.revokeObjectURL = vi.fn()
-  await savePreparedImage({ file, fallbackUrl: null, filename: 'shot.png' })
-  expect(share).toHaveBeenCalledTimes(1)
-  expect(click).toHaveBeenCalledTimes(1)
+it.each([
+  ['another device', ANDROID, () => Promise.resolve(), true, 0],
+  ['an iPhone that cannot share it', IPHONE, () => Promise.resolve(), false, 0],
+  ['an iPhone whose Share Sheet fails', IPHONE, () => Promise.reject(new DOMException('no', 'NotAllowedError')), true, 1],
+])('%s downloads it', async (_, userAgent, share, canShare, asked) => {
+  const shared = device(userAgent, share, canShare)
+  await saveImage(picture())
+  expect(shared).toHaveBeenCalledTimes(asked)
+  expect(clicked.map((a) => [a.download, a.href, a.target])).toEqual([['shot.png', 'blob:download', '']])
 })

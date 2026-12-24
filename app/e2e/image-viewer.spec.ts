@@ -1,16 +1,22 @@
-import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { expect, test, type Page } from '@playwright/test'
 import { openDemo } from './demo'
 import { settled } from './settled'
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, reducedMotion: 'reduce' })
 
-test('a pinch follows its midpoint, then the remaining finger pans without changing slides', async ({ page }) => {
+async function openPicture(page: Page) {
   await openDemo(page, '#/d/demo/s/web-app')
   await page.getByRole('radio', { name: /^Conversation/ }).click()
   await page.getByRole('img', { name: 'billing-vat.png' }).click()
-  const picture = page.getByTestId('image-stage').getByRole('img', { name: 'billing-vat.png' })
+  const picture = page.getByTestId('image-stage').locator('img')
   await picture.evaluate((img: HTMLImageElement) => img.decode())
   await settled(page)
+  return picture
+}
+
+test('a pinch follows its midpoint, then the remaining finger pans without changing slides', async ({ page }) => {
+  const picture = await openPicture(page)
   const before = (await picture.boundingBox())!
   const center = Math.round(before.x + before.width / 2)
   const y = Math.round(before.y + before.height / 2)
@@ -38,4 +44,51 @@ test('a pinch follows its midpoint, then the remaining finger pans without chang
   await touch('touchEnd')
   await check(65)
   expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1)
+})
+
+test('a finger held on the picture saves it, and lifting that finger does nothing more', async ({ page }) => {
+  const picture = await openPicture(page)
+  const cdp = await page.context().newCDPSession(page)
+  const { x, y, width, height } = (await picture.boundingBox())!
+  const at = { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
+  const down = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+  const up = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const menu = page.getByRole('menu')
+  const size = async () => Math.round((await picture.boundingBox())!.width)
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = [])
+    window.addEventListener('click', () => seen.push('click'), true)
+    window.addEventListener('contextmenu', (e) => setTimeout(() => e.defaultPrevented || seen.push('browser menu')), true)
+  })
+
+  await down()
+  await expect(menu).toBeVisible()
+  await page.waitForFunction((from) => performance.now() - from > 700, await page.evaluate(() => performance.now())) // past the browser's own long press
+  await up()
+  await settled(page)
+  await expect(menu).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([])
+
+  const downloading = page.waitForEvent('download')
+  await menu.getByRole('menuitem', { name: 'Save image' }).tap()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('billing-vat.png')
+  const shown = await picture.evaluate(async (img: HTMLImageElement) => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())])
+  expect([...(await readFile(await download.path()))]).toEqual(shown)
+  await expect(menu).toHaveCount(0)
+
+  // The next gesture is a new one: a double tap zooms in, a hold there keeps the zoom, a tap outside closes the menu alone.
+  await down()
+  await up()
+  await down()
+  await up()
+  await expect.poll(size).toBeGreaterThan(width * 1.5)
+  const zoomed = await size()
+  await down()
+  await expect(menu).toBeVisible()
+  await up()
+  await page.touchscreen.tap(195, 60)
+  await expect(menu).toHaveCount(0)
+  await expect(picture).toBeVisible()
+  expect(await size()).toBe(zoomed)
 })

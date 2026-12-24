@@ -14,14 +14,14 @@ const SWIPE_PX = 50
 const TAP_SLOP_PX = 10
 const DOUBLE_TAP_MS = 300
 const DOUBLE_TAP_DIST_PX = 48
-const LONG_PRESS_MS = 450
+const HOLD_MS = 450 // before Android's own long-press menu (500 ms)
 const CONTROLS_PX = 72 // native play/pause row and timeline at the foot of a video
 
 const point = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY })
 
 /** Lifetime of one gallery stage. Keep motion off React's render path and measure at the
  *  start of an interaction or on layout changes, never as the fingers move. */
-export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPress?: () => void) {
+export function bindStage(stage: HTMLElement, go: (by: number) => void, onHold?: (image: HTMLImageElement, at: Point) => void) {
   const content = stage.firstElementChild as HTMLElement
   const events = new AbortController()
   const { signal } = events
@@ -37,10 +37,9 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
   let moved = false
   let tap: (Point & { time: number }) | null = null
   let holdTimer: number | undefined
-  let held = false
+  let held = false // a hold's finger is still down, or was the last one
 
-  const clearHold = () => {
-    if (holdTimer === undefined) return
+  function clearHold() {
     window.clearTimeout(holdTimer)
     holdTimer = undefined
   }
@@ -60,9 +59,9 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
     paint({ scale: current.scale, ...clampPan(current.scale, current.x, current.y, bounds()) })
   }
 
-  function reset() {
+  /** Lets go of every finger; the picture stays where it is. */
+  function release() {
     clearHold()
-    held = false
     tap = null
     metrics = undefined
     pinch?.()
@@ -70,6 +69,10 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
     for (const id of pointers.keys()) if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id)
     pointers.clear()
     multi = false
+  }
+
+  function reset() {
+    release()
     paint(IDENTITY_ZOOM)
   }
 
@@ -142,6 +145,7 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
     'pointerdown',
     (e) => {
       e.stopPropagation()
+      held = false
       if (e.button !== 0 || (e.target instanceof Element && e.target.closest('button, a, input'))) return
       if (blocked && e.pointerType === 'touch' && e.isPrimary) resume()
       if (blocked) return
@@ -157,18 +161,16 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
         tap = null
       } else {
         moved = false
-        held = false
         if (current.scale > 1) metrics = undefined
-        if (onLongPress && e.pointerType === 'touch' && !content.querySelector('video') && (image || content.querySelector('svg'))) {
+        const { pointerType } = e
+        const at = origin
+        if (onHold && image && pointerType === 'touch')
           holdTimer = window.setTimeout(() => {
-            holdTimer = undefined
-            held = true
-            tap = null
-            for (const id of pointers.keys()) if (stage.hasPointerCapture?.(id)) stage.releasePointerCapture(id)
-            pointers.clear()
-            onLongPress()
-          }, LONG_PRESS_MS)
-        }
+            if (!image) return
+            held = blocked = true // nothing more from these fingers
+            release()
+            onHold(image, at)
+          }, HOLD_MS)
       }
     },
     { signal },
@@ -197,10 +199,6 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
     (e) => {
       e.stopPropagation()
       clearHold()
-      if (held) {
-        held = false
-        return
-      }
       if (!pointers.delete(e.pointerId)) return
       if (multi) {
         if (current.scale <= ZOOM_RESET_EPSILON) paint(IDENTITY_ZOOM)
@@ -241,6 +239,14 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onLongPr
       if (!image && e.pointerType === 'mouse') cancel(e)
     },
     { signal },
+  )
+  // The finger that held is lifted over what the hold opened: no click there.
+  stage.addEventListener(
+    'touchend',
+    (e) => {
+      if (held && e.cancelable) e.preventDefault()
+    },
+    { signal, passive: false },
   )
   stage.addEventListener(
     'contextmenu',

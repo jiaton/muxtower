@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { useState } from 'react'
-import { expect, it, vi } from 'vitest'
+import { useState, type ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ImageViewer } from './image-viewer'
 import { VideoPlayer } from './video'
 
@@ -178,64 +178,143 @@ it.each([1, 2])('leaves the whole video slide native, including letterbox and pl
   vi.restoreAllMocks()
 })
 
-it('opens a save menu on touch long-press of an image, cancels on move or video, and downloads on Save image', async () => {
-  vi.useFakeTimers()
-  // jsdom has no PointerEvent: keep pointerId and pointerType on dispatched events
+describe('a finger held on a picture', () => {
+  // jsdom has no PointerEvent: keep what the stage reads of one
   class FakePointerEvent extends MouseEvent {
     pointerId: number
     pointerType: string
+    isPrimary = true
     constructor(type: string, init: PointerEventInit = {}) {
-      super(type, init)
+      super(type, { bubbles: true, cancelable: true, ...init })
       this.pointerId = init.pointerId ?? 1
-      this.pointerType = init.pointerType ?? 'mouse'
+      this.pointerType = init.pointerType ?? 'touch'
     }
   }
-  vi.stubGlobal('PointerEvent', FakePointerEvent)
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-  URL.createObjectURL = vi.fn(() => 'blob:saved')
-  URL.revokeObjectURL = vi.fn()
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ blob: async () => new Blob(['png'], { type: 'image/png' }) }))
+  const clicked: string[] = []
+  const reads = new Map<string, (blob: Blob | null) => void>()
 
-  function SrcViewer() {
+  beforeEach(() => {
+    clicked.length = 0
+    reads.clear()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('PointerEvent', FakePointerEvent)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (url: string) =>
+          new Promise((resolve) => reads.set(url, (blob) => resolve(blob ? { ok: true, blob: async () => blob } : { ok: false }))),
+      ),
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download)
+    })
+    URL.createObjectURL = vi.fn(() => 'blob:saved')
+    URL.revokeObjectURL = vi.fn()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  const names = ['first', 'second']
+  const closed = vi.fn()
+  function Pictures({ slide }: { slide?: () => ReactNode }) {
     const [index, setIndex] = useState<number | null>(0)
     return (
       <ImageViewer
-        count={1}
+        count={2}
         index={index}
         onIndexChange={setIndex}
-        onClose={() => setIndex(null)}
-        title={() => 'Screenshot'}
-        slide={() => <img src="blob:shot" alt="Screenshot" />}
+        onClose={closed}
+        title={(i) => `shots/${names[i]}.png`}
+        slide={slide ?? ((i) => <img key={i} src={`blob:${names[i]}`} alt={names[i]} />)}
       />
     )
   }
+  const stage = () => screen.getByTestId('image-stage')
+  const pointer = (type: string, init: PointerEventInit = {}) =>
+    fireEvent(stage(), new FakePointerEvent(type, { clientX: 100, clientY: 100, ...init }))
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const hold = async () => {
+    pointer('pointerdown')
+    await wait(460)
+    pointer('pointerup')
+  }
+  const read = async (name: string, blob: Blob | null = new Blob(['png'], { type: 'image/png' })) => {
+    reads.get(`blob:${name}`)!(blob)
+    await wait(0)
+  }
+  const saveItem = () => screen.getByRole('menuitem')
 
-  render(<SrcViewer />)
-  const stage = screen.getByTestId('image-stage')
-
-  // Moving past tap slop cancels long-press
-  fireEvent(stage, new FakePointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 1, pointerType: 'touch' }))
-  fireEvent(stage, new FakePointerEvent('pointermove', { bubbles: true, clientX: 130, clientY: 100, pointerId: 1, pointerType: 'touch' }))
-  await vi.advanceTimersByTimeAsync(500)
-  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 130, clientY: 100, pointerId: 1, pointerType: 'touch' }))
-  expect(screen.queryByRole('menu', { name: 'Image actions' })).toBeNull()
-
-  // Holding stationary opens the save sheet; releasing does not close it or trigger zoom
-  fireEvent(stage, new FakePointerEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100, pointerId: 2, pointerType: 'touch' }))
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(460)
+  it('offers to save it, once it is read, under its own name alone', async () => {
+    render(<Pictures />)
+    await hold()
+    expect(saveItem()).toHaveAttribute('aria-disabled', 'true')
+    await read('first')
+    expect(saveItem()).toHaveTextContent('Save image')
+    fireEvent.click(saveItem())
+    await wait(0)
+    expect(clicked).toEqual(['first.png'])
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('dialog')).toHaveFocus()
   })
-  fireEvent(stage, new FakePointerEvent('pointerup', { bubbles: true, clientX: 100, clientY: 100, pointerId: 2, pointerType: 'touch' }))
-  expect(screen.getByRole('menu', { name: 'Image actions' })).toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Save image' }))
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(0)
+  it('says so when it cannot be read', async () => {
+    render(<Pictures />)
+    await hold()
+    await read('first', null)
+    expect(saveItem()).toHaveTextContent('This picture can’t be saved')
+    fireEvent.click(saveItem())
+    expect(clicked).toEqual([])
   })
-  expect(screen.queryByRole('menu', { name: 'Image actions' })).toBeNull()
-  expect(click).toHaveBeenCalledTimes(1)
 
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-  vi.restoreAllMocks()
+  it('Esc closes the menu alone, and the arrow keys stay its own', async () => {
+    render(<Pictures />)
+    await hold()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowRight' })
+    expect(screen.getByRole('img', { name: 'first', hidden: true })).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await wait(0)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(closed).not.toHaveBeenCalled()
+  })
+
+  it('a picture read late is never saved as the next one', async () => {
+    render(<Pictures />)
+    await hold()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await wait(0)
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' })
+    await hold()
+    await read('first')
+    expect(saveItem()).toHaveAttribute('aria-disabled', 'true')
+    await read('second')
+    fireEvent.click(saveItem())
+    await wait(0)
+    expect(clicked).toEqual(['second.png'])
+  })
+
+  it.each([
+    ['a finger that moves', () => pointer('pointermove', { clientX: 130 })],
+    ['a second finger', () => pointer('pointerdown', { pointerId: 2, clientX: 200 })],
+    ['a finger lifted sooner', () => pointer('pointerup')],
+  ])('%s opens nothing', async (_, then) => {
+    render(<Pictures />)
+    pointer('pointerdown')
+    then()
+    await wait(500)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it.each([
+    ['a mouse', undefined, 'mouse'],
+    ['a video', () => <video />, 'touch'],
+    ['a picture not loaded (an icon in its place)', () => <svg />, 'touch'],
+  ])('%s opens nothing', async (_, slide, pointerType) => {
+    render(<Pictures slide={slide} />)
+    pointer('pointerdown', { pointerType })
+    await wait(500)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
 })
