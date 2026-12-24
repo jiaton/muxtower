@@ -89,8 +89,10 @@ def test_a_session_started_in_it_before_is_not_started_again_in_another(
     record, runtime = sessions.record(sid), sessions.resolve_runtime("codex")
     says(app, "codex-cli 0.172.0")
     panes = len(tmux.panes)
-    with pytest.raises(Conflict, match=SAID):
+    with pytest.raises(Conflict, match=SAID) as refused:
         sessions.launch(runtime, str(tmp_path), resume_args(record, runtime.config), None, hooks=True, again=record)
+    said = str(refused.value)  # what is so: there is no mode to pick for it
+    assert "cannot be started again on this Codex" in said and "Pick" not in said
     assert len(tmux.panes) == panes and sessions.record(sid).launch_args == ["--ask-for-approval", "untrusted"]
 
 

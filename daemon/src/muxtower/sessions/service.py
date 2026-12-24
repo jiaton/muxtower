@@ -437,7 +437,7 @@ class SessionService:
         concierge = concierge_id is not None or self.is_concierge(session_id)
         runtime = self.concierge_runtime(runtime, concierge)
         binding, home = self._launchable(runtime, hooks, again, account_id, resume)
-        check_mode(runtime.config, args, lambda: self._version(runtime))
+        check_mode(runtime.config, args, lambda: self._version(runtime), again=again is not None)
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.

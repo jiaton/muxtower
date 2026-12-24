@@ -134,10 +134,12 @@ def mode_of(args: list[str] | None, config: RuntimeConfig) -> str | None:
     return None
 
 
-def check_mode(config: RuntimeConfig, args: Sequence[str], version: Callable[[], str | None]) -> None:
+def check_mode(
+    config: RuntimeConfig, args: Sequence[str], version: Callable[[], str | None], again: bool = False
+) -> None:
     """Conflict when `args` start it in a mode that its CLI installed here no longer has (`PermissionMode.gone_in`): it
     would exit on them, and no other mode is the owner's pick. `version` is asked only for such a mode; not known,
-    its CLI decides."""
+    its CLI decides. `again`: a session started again keeps the mode it was started in, so there is none to pick."""
     mode = find(config, mode_of(list(args), config))
     if (
         mode is None
@@ -147,9 +149,14 @@ def check_mode(config: RuntimeConfig, args: Sequence[str], version: Callable[[],
     ):
         return
     others = ", ".join(m.label for m in config.permission_modes if m.gone_in is None and not m.dangerous)
+    then = (
+        f"This session keeps the mode it was started in, so it cannot be started again on this {config.display_label}"
+        if again
+        else f"Pick another mode ({others}), for this session or as the default in Settings › New sessions"
+    )
     raise Conflict(
         f"{config.display_label} {installed} removed the permission mode {mode.id!r} ({mode.label}); it is gone since "
-        f"{mode.gone_in}. Pick another mode ({others}), for this session or as the default in Settings › New sessions"
+        f"{mode.gone_in}. {then}"
     )
 
 
