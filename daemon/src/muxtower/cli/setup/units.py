@@ -9,6 +9,7 @@ import os
 import plistlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from xml.parsers.expat import ExpatError
 
 from muxtower.cli.setup.system import LABEL
 
@@ -21,7 +22,14 @@ LOCATION = ("MUXTOWER_CONFIG", "MUXTOWER_STATE_DIR", "XDG_CONFIG_HOME", "XDG_STA
 @dataclass(frozen=True)
 class Carried:
     env: dict[str, str]
-    dropped: list[str] = field(default_factory=list)  # PATH entries left out, and why
+    missing: list[str] = field(default_factory=list)  # PATH entries left out: no such folder
+    virtualenv: str = ""  # and the active virtualenv's bin
+
+    @property
+    def dropped(self) -> list[str]:
+        """Every PATH entry left out, and why."""
+        venv = [f"{self.virtualenv} (the active virtualenv's)"] if self.virtualenv else []
+        return venv + [f"{entry} (no such folder)" for entry in self.missing]
 
 
 def carried(env: Mapping[str, str], exists: Callable[[str], bool] = os.path.isdir) -> Carried:
@@ -30,19 +38,20 @@ def carried(env: Mapping[str, str], exists: Callable[[str], bool] = os.path.isdi
     venv = env.get("VIRTUAL_ENV")
     venv_bin = os.path.join(venv, "bin") if venv else None
     kept: list[str] = []
-    dropped: list[str] = []
+    missing: list[str] = []
+    virtualenv = ""
     for entry in env.get("PATH", "").split(os.pathsep):
-        if not entry or entry in kept:
+        if not entry or entry in kept or entry in missing:
             continue
         if venv_bin and os.path.normpath(entry) == os.path.normpath(venv_bin):
-            dropped.append(f"{entry} (the active virtualenv's)")
+            virtualenv = entry
         elif not os.path.isabs(entry) or not exists(entry):
-            dropped.append(f"{entry} (no such folder)")
+            missing.append(entry)
         else:
             kept.append(entry)
     out = {"PATH": os.pathsep.join(kept or ["/usr/local/bin", "/usr/bin", "/bin"])}
     out |= {key: env[key] for key in LOCATION if env.get(key)}
-    return Carried(out, dropped)
+    return Carried(out, missing, virtualenv)
 
 
 def _systemd(value: str, dollar: bool) -> str:
@@ -103,5 +112,5 @@ def is_ours_unit(text: str) -> bool:
 def is_ours_plist(data: bytes) -> bool:
     try:
         return bool(plistlib.loads(data).get(PLIST_MARK) == PLIST_MARK_VALUE)
-    except (plistlib.InvalidFileException, ValueError, AttributeError):
+    except (ExpatError, ValueError, AttributeError):
         return False

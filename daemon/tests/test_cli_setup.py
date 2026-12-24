@@ -12,7 +12,7 @@ import pytest
 from muxtower.cli import main as cli_main
 from muxtower.cli.setup import STEPS, connection, first_start, offer, pairing, setup
 from muxtower.cli.setup.managed import unit_path
-from muxtower.cli.setup.steps import Option, Outcome, Step, choose, clean, pick_steps, run_steps
+from muxtower.cli.setup.steps import Mark, Option, Outcome, Status, Step, choose, clean, pick_steps, run_steps
 from muxtower.config import config_path
 from tests.setup_fakes import Machine, no_subprocess  # noqa: F401
 
@@ -22,9 +22,9 @@ pytestmark = pytest.mark.usefixtures("no_subprocess")
 def step(key: str, ok: bool = True, seen: list[str] | None = None) -> Step:
     def apply(ctx: Any, option: Option) -> Outcome:
         (seen if seen is not None else []).append(f"{key}:{option.key}")
-        return Outcome(ok, [] if ok else [f"{key} failed"])
+        return Outcome(ok, f"{key} done" if ok else f"{key} failed", changed=ok)
 
-    return Step(key, key.title(), "Which?", lambda _: f"{key} now",
+    return Step(key, key.title(), "Which?", lambda _: Status(Mark.OK, f"{key} now"),
                 lambda _: [Option("a", "First"), Option("b", "Second")], apply)  # fmt: skip
 
 
@@ -45,7 +45,11 @@ def test_a_failed_step_is_said_and_the_next_one_runs(tmp_path: Path) -> None:
     machine = Machine(tmp_path, answers=["2", ""])
     done = run_steps(machine.context(), [step("one", ok=False, seen=seen), step("two", seen=seen)])
     assert seen == ["one:b", "two:a"] and [o.ok for _, o in done] == [False, True]
-    assert "one failed" in machine.said and "  One: one now (not done, see above)" in machine.said
+    text = machine.text()
+    assert "Step 1 of 2 · One" in text and "Step 2 of 2 · Two" in text
+    assert "✗ problem  one failed" in text and "✓ ok       two done" in text
+    changed, not_done = text.split("Summary")[1].split("Not done (see above):")
+    assert "Changed:" in changed and "Two: two now" in changed and "One: one now" in not_done
 
 
 def test_on_a_machine_set_up_before_only_the_picked_steps_run(tmp_path: Path) -> None:
@@ -127,8 +131,9 @@ def test_yes_walks_every_step_with_its_defaults_and_marks_it_finished(
     text = machine.text()
     assert "Background service: not installed" in text  # Not now, the default: nothing installed into the system
     assert machine.system.changing() == [] and not unit_path(machine.env, machine.home).exists()
-    assert "== Checks ==" in text and "agents found: claude, codex" in text
-    assert "== Background service ==" in text and "== Phone connection ==" in text and "== Pair a phone ==" in text
+    assert "Step 1 of 4 · Checks" in text and "agents found: claude, codex" in text
+    assert "Step 2 of 4 · Background service" in text and "Step 3 of 4 · Phone connection" in text
+    assert "Step 4 of 4 · Pair a phone" in text
     assert (machine.state / first_start.MARKER).read_text().startswith("finished")
     assert not machine.config.exists()  # Later, the default: nothing exposed
 
@@ -166,7 +171,7 @@ def test_setup_run_again_changes_only_what_is_picked(tmp_path: Path) -> None:
     machine = Machine(tmp_path, answers=[""])
     first_start.mark(machine.state, "finished", datetime(2026, 1, 2, tzinfo=UTC))
     setup(machine.context(), tty=True)
-    assert "Change which?" in machine.asked[-1] and "==" not in machine.text()
+    assert "Change which?" in machine.asked[-1] and "Step" not in machine.text()
     assert [s.key for s in STEPS] == ["check", "service", "connection", "pair"]
 
 
@@ -199,7 +204,7 @@ def test_connection_offers_later_first_on_a_fresh_machine_and_says_what_each_mea
     assert [o.key for o in options] == ["later", "lan", "tailscale", "both"]
     assert "NOT encrypted" in options[1].detail and "encrypted" in options[2].detail
     assert "not installed here" in options[2].detail
-    assert connection.current(ctx) == "this machine only"
+    assert connection.current(ctx).text == "this machine only"
 
 
 def test_lan_runs_expose_lan_with_its_question(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,7 +221,7 @@ def test_lan_runs_expose_lan_with_its_question(tmp_path: Path, monkeypatch: pyte
     )
     ctx = machine.context()
     ctx.reload()
-    assert connection.current(ctx) == "LAN: approved networks (1)"
+    assert connection.current(ctx).text == "LAN: approved networks (1)"
     assert [o.key for o in connection.options(ctx)] == ["keep", "tailscale", "lan_off"]
 
 
@@ -230,7 +235,7 @@ def test_keep_changes_nothing_and_off_is_its_own_option(tmp_path: Path, monkeypa
     before = machine.config.read_bytes()
     assert connection.apply(ctx, Option("keep", "Keep")).ok and exposed.calls == []
     assert machine.config.read_bytes() == before
-    assert connection.current(ctx) == "Tailscale: https://build-box.example-tailnet.ts.net"
+    assert connection.current(ctx).text == "Tailscale: https://build-box.example-tailnet.ts.net"
     connection.apply(ctx, Option("tailscale_off", "Turn Tailscale off"))
     assert exposed.calls[0][0] == "tailscale" and exposed.calls[0][1].off is True
 
@@ -259,14 +264,14 @@ def test_pairing_waits_for_a_device_made_after_the_code(tmp_path: Path, monkeypa
     outcome = pairing.apply(machine.context(now=lambda: datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)),
                             Option("pair", "Show"))  # fmt: skip
     assert machine.daemon.started == 1
-    assert outcome.ok and outcome.lines == ["Paired: Ada's phone[2J"]
+    assert outcome.ok and outcome.result == "Paired: Ada's phone[2J"
 
 
 def test_pairing_stops_waiting_when_the_code_expires(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     machine = Machine(tmp_path)
     paired(machine, monkeypatch, [[]])
     outcome = pairing.apply(machine.context(), Option("pair", "Show"))
-    assert not outcome.ok and "expired" in outcome.lines[0] and machine.ticks >= 300
+    assert not outcome.ok and "expired" in outcome.result and machine.ticks >= 300
 
 
 def test_a_node_of_a_hub_defaults_to_pairing_on_the_hub(tmp_path: Path) -> None:
@@ -276,7 +281,7 @@ def test_a_node_of_a_hub_defaults_to_pairing_on_the_hub(tmp_path: Path) -> None:
     ctx = machine.context()
     options = pairing.options(ctx)
     assert options[0].key == "later" and "https://hub.example]0;x" in options[0].detail
-    assert pairing.current(ctx) == "0 devices paired; this machine reports to the hub https://hub.example]0;x"
+    assert pairing.current(ctx).text == "0 devices paired; this machine reports to the hub https://hub.example]0;x"
 
 
 def test_no_agent_found_names_what_the_runtime_files_look_for(tmp_path: Path) -> None:
@@ -285,7 +290,7 @@ def test_no_agent_found_names_what_the_runtime_files_look_for(tmp_path: Path) ->
 
     machine = Machine(tmp_path)
     machine.system.binaries = {"tmux"}
-    said = check.current(machine.context())
+    said = check.current(machine.context()).text
     binaries = {rt.config.binary for rt in load_runtimes(machine.settings().config_dir / "runtimes").values()}
     assert "no agent found (looked for: " in said and all(b in said for b in binaries)
 

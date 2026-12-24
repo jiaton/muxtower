@@ -9,7 +9,9 @@ import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
+from typing import Protocol
 
 from muxtower.cli.client import LocalDaemon
 from muxtower.cli.setup.system import System
@@ -22,13 +24,35 @@ def clean(text: object) -> str:
     return "".join(c for c in str(text) if unicodedata.category(c) not in ("Cc", "Cf"))
 
 
+class Mark(StrEnum):
+    """How something stands, said with every status and result; the word itself is what the screen prints."""
+
+    OK = "ok"
+    WARNING = "warning"
+    PROBLEM = "problem"
+
+
+class Screen(Protocol):
+    """What setup draws with (`screen.py`). Every text is cleaned there; none is read as markup."""
+
+    def header(self, title: str) -> None: ...
+
+    def status(self, mark: Mark, text: str) -> None: ...
+
+    def line(self, text: str) -> None: ...
+
+    def note(self, text: str) -> None: ...
+
+    def choices(self, question: str, options: "list[Option]") -> None: ...
+
+
 @dataclass
 class Context:
     daemon: LocalDaemon
     load: Callable[[], Settings]  # the settings as the config file says now (a step may change it)
     system: System
     ask: Callable[[str], str]
-    out: Callable[[str], None]
+    screen: Screen
     platform: str
     env: Mapping[str, str]
     home: Path
@@ -40,7 +64,7 @@ class Context:
     module_file: str  # muxtower's own `__file__`
     inside_claude: bool = False
     temp_dir: str = field(default_factory=tempfile.gettempdir)  # an install under it lasts for this run only
-    steps_run: list[str] = field(default_factory=list)
+    verbose: bool = False
 
     @property
     def settings(self) -> Settings:
@@ -53,7 +77,7 @@ class Context:
 
     def say(self, *lines: str) -> None:
         for line in lines:
-            self.out(clean(line))
+            self.screen.line(line)
 
 
 @dataclass(frozen=True)
@@ -64,9 +88,25 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Status:
+    mark: Mark
+    text: str
+
+
+@dataclass(frozen=True)
 class Outcome:
+    """What applying an option did: one short result, and only what the owner may need besides."""
+
     ok: bool
-    lines: list[str] = field(default_factory=list)
+    result: str
+    notes: list[str] = field(default_factory=list)  # always shown: a command to run, what happens later
+    details: list[str] = field(default_factory=list)  # with --verbose
+    changed: bool = False  # something on this machine is not as it was
+    warning: bool = False  # done, but not all is well
+
+    @property
+    def mark(self) -> Mark:
+        return (Mark.WARNING if self.warning else Mark.OK) if self.ok else Mark.PROBLEM
 
 
 @dataclass(frozen=True)
@@ -74,7 +114,7 @@ class Step:
     key: str
     title: str
     question: str
-    current: Callable[[Context], str]
+    current: Callable[[Context], Status]
     options: Callable[[Context], list[Option]]
     apply: Callable[[Context, Option], Outcome]
 
@@ -82,7 +122,7 @@ class Step:
 TRIES = 3
 
 
-def wait_up(ctx: Context, seconds: float = 10.0) -> bool:
+def wait_up(ctx: Context, seconds: float = 30.0) -> bool:
     """Whether the daemon answers within `seconds` (a service just started)."""
     end = ctx.clock() + seconds
     while ctx.clock() < end:
@@ -100,6 +140,7 @@ def choose(ctx: Context, options: list[Option], prompt: str) -> Option:
         try:
             answer = ctx.ask(prompt).strip()
         except EOFError:
+            ctx.say("")  # Ctrl-D leaves the cursor on the question's line
             return options[0]
         if not answer:
             return options[0]
@@ -118,44 +159,59 @@ def yes(ctx: Context, question: str, default: bool, no_answer: bool | None = Non
     return default if not answer else answer in ("y", "yes")
 
 
-def run_step(ctx: Context, step: Step) -> Outcome:
-    ctx.say("", f"== {step.title} ==", f"Now: {step.current(ctx)}")
+def run_step(ctx: Context, step: Step, number: int = 1, total: int = 1) -> Outcome:
+    ctx.screen.header(f"Step {number} of {total} · {step.title}" if total > 1 else step.title)
+    now = step.current(ctx)
+    ctx.screen.status(now.mark, now.text)
     options = step.options(ctx)
     if len(options) > 1:
-        ctx.say(step.question)
-        for number, option in enumerate(options, 1):
-            ctx.say(f"  {number}. {option.label}" + (" (Enter)" if number == 1 else ""))
-            if option.detail:
-                ctx.say(f"     {option.detail}")
-    picked = choose(ctx, options, "Choice: ")
+        ctx.screen.choices(step.question, options)
+    picked = choose(ctx, options, "Choice (Enter: 1): ")
     outcome = step.apply(ctx, picked)
-    ctx.say(*outcome.lines)
-    ctx.steps_run.append(step.key)
+    ctx.screen.status(outcome.mark, outcome.result)
+    for note in outcome.notes + (outcome.details if ctx.verbose else []):
+        ctx.screen.note(note)
     return outcome
 
 
 def run_steps(ctx: Context, steps: list[Step]) -> list[tuple[Step, Outcome]]:
     """Each step in turn; a failed one is said and the next runs. Ctrl-C ends the walk (what was done stays)."""
     done: list[tuple[Step, Outcome]] = []
-    for step in steps:
+    for number, step in enumerate(steps, 1):
         try:
-            outcome = run_step(ctx, step)
+            outcome = run_step(ctx, step, number, len(steps))
         except KeyboardInterrupt:
             ctx.say("", "Setup stopped; what was done stays. `muxtower setup` goes on from here.")
             break
         done.append((step, outcome))
         ctx.reload()
     if done:
-        ctx.say("", "Setup:")
-        for step, outcome in done:
-            ctx.say(f"  {step.title}: {step.current(ctx)}" + ("" if outcome.ok else " (not done, see above)"))
+        summary(ctx, done, steps[len(done) :])
     return done
+
+
+def summary(ctx: Context, done: list[tuple[Step, Outcome]], left: list[Step]) -> None:
+    """What changed and what did not, each as it stands now."""
+    ctx.screen.header("Summary")
+    groups = [
+        ("Changed", [s for s, o in done if o.ok and o.changed]),
+        ("Not changed", [s for s, o in done if o.ok and not o.changed]),
+        ("Not done (see above)", [s for s, o in done if not o.ok]),
+        ("Not reached", left),
+    ]
+    for title, steps in groups:
+        if steps:
+            ctx.say(f"{title}:")
+        for step in steps:
+            now = step.current(ctx)
+            ctx.screen.status(now.mark, f"{step.title}: {now.text}")
 
 
 def report(ctx: Context, steps: list[Step]) -> None:
     """Each step's current value, changing nothing."""
     for number, step in enumerate(steps, 1):
-        ctx.say(f"{number}. {step.title}: {step.current(ctx)}")
+        now = step.current(ctx)
+        ctx.screen.status(now.mark, f"{number}. {step.title}: {now.text}")
 
 
 def pick_steps(ctx: Context, steps: list[Step]) -> list[Step]:

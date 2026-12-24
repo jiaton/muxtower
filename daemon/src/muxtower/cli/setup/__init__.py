@@ -34,7 +34,8 @@ NO_TERMINAL = (
 )
 
 
-def real_context(daemon: LocalDaemon) -> Context:
+def real_context(daemon: LocalDaemon, terminal: bool, verbose: bool = False) -> Context:
+    from muxtower.cli.setup.screen import RichScreen  # here: `muxtower run` imports this package without Rich
     from muxtower.updates.install import stable_python
 
     return Context(
@@ -42,7 +43,7 @@ def real_context(daemon: LocalDaemon) -> Context:
         load=load_settings,
         system=RealSystem(),
         ask=input,
-        out=print,
+        screen=RichScreen(terminal=terminal),
         platform=sys.platform,
         env=dict(os.environ),
         home=Path.home(),
@@ -53,6 +54,7 @@ def real_context(daemon: LocalDaemon) -> Context:
         prefix=sys.prefix,
         module_file=muxtower.__file__ or "",
         inside_claude=STARTED_INSIDE_CLAUDE,
+        verbose=verbose,
     )
 
 
@@ -75,7 +77,9 @@ def setup(ctx: Context, tty: bool, step: str | None = None) -> int:
 
 
 def cmd_setup(args: argparse.Namespace, daemon: LocalDaemon) -> int:
-    return setup(real_context(daemon), _tty(), args.step)
+    tty = _tty()
+    asks = tty and not agent_shell(dict(os.environ), STARTED_INSIDE_CLAUDE)
+    return setup(real_context(daemon, asks, args.verbose), tty, args.step)
 
 
 def offer(ctx: Context, tty: bool, with_pair: bool) -> None:
@@ -103,10 +107,11 @@ def offer_first(daemon: LocalDaemon, with_pair: bool) -> None:
         return
     if set_up(daemon.settings, config_path(env)):
         return
-    offer(real_context(daemon), tty, with_pair)
+    offer(real_context(daemon, tty), tty, with_pair)
 
 
 def add_setup_parser(sub: Any) -> None:
     p = sub.add_parser("setup", help="set up this machine: checks, background service, phone connection, pairing")
     p.add_argument("step", nargs="?", choices=[s.key for s in STEPS], help="go to one step")
+    p.add_argument("--verbose", action="store_true", help="also say each file written and each PATH folder left out")
     p.set_defaults(func=cmd_setup)

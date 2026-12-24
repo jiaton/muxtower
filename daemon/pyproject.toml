@@ -16,6 +16,7 @@ dependencies = [
     "httpx>=0.27",  # vendored claude_rc (Remote Control), joining a hub
     "websockets>=14",  # Codex's app-server, a node's link to its hub
     "regex>=2024.11.6",  # runtime patterns: a time limit on a match, the interpreter free meanwhile
+    "rich>=13.9",  # what `muxtower setup` draws (cli/setup/screen.py, imported only there)
 ]
 
 [project.urls]

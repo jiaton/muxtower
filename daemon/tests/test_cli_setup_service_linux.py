@@ -88,7 +88,7 @@ def test_no_choice_installs_no_service(tmp_path: Path, answers: list[str]) -> No
     assert setup(machine.context(), tty=True, step="service") == 0
     assert machine.system.changing() == []
     assert not unit_path(machine.env, machine.home).exists()
-    assert "1. Not now (Enter)" in machine.text() and "Files & Folders" not in machine.text()
+    assert "› 1  Not now     (default: Enter)" in machine.text() and "Files & Folders" not in machine.text()
 
 
 def test_linger_is_asked_only_once_the_service_was_picked(tmp_path: Path) -> None:
@@ -121,7 +121,7 @@ def test_linger_says_what_it_does_and_is_on_unless_told_no_or_nothing(
 
 def test_install_writes_enables_starts_and_turns_linger_on(tmp_path: Path) -> None:
     machine = linux(tmp_path, answers=["2", ""])  # Install, linger yes
-    run_step(machine.context(), service.SERVICE)
+    run_step(machine.context(verbose=True), service.SERVICE)
     path = unit_path(machine.env, machine.home)
     assert path.read_text().startswith(MARK) and f'"{machine.python}" "-m" "muxtower" "serve"' in path.read_text()
     assert stat.S_IMODE(path.stat().st_mode) == 0o644
@@ -131,7 +131,7 @@ def test_install_writes_enables_starts_and_turns_linger_on(tmp_path: Path) -> No
         ["systemctl", "--user", "start", "muxtower.service"],
         ["loginctl", "--no-ask-password", "enable-linger"],
     ]
-    assert "Started" in machine.text() and "Linger on" in machine.text()
+    assert "Installed and started" in machine.text() and "Linger on" in machine.text()
     assert "Carries: PATH" in machine.text()
 
 
@@ -151,7 +151,7 @@ def test_a_daemon_not_run_by_the_service_keeps_the_port_and_the_service_is_not_s
     assert not machine.system.ran("systemctl", "--user", "start")
     assert "holds the port" in machine.text()
     machine.system.answers["systemctl --user is-enabled"] = Ran(0, "enabled\n")
-    assert service.current(machine.context()).startswith(
+    assert service.current(machine.context()).text.startswith(
         "installed (systemd), not running; a daemon not run by the service holds the port"
     )
 
@@ -162,7 +162,7 @@ def test_a_running_service_is_never_restarted_and_an_unchanged_unit_not_rewritte
     path.parent.mkdir(parents=True)
     path.write_text(unit(machine.python, carried(machine.env).env))
     run_step(machine.context(), service.SERVICE)  # Update
-    assert "is up to date" in machine.text()
+    assert "Up to date, running" in machine.text()
     assert not machine.system.ran("systemctl", "--user", "daemon-reload")
     assert not any(c[2] in ("start", "stop", "restart") for c in machine.system.calls if c[0] == "systemctl")
     machine.env["PATH"] = "/usr/bin"  # a new PATH: rewritten, reloaded, and the restart left to the owner
@@ -170,7 +170,7 @@ def test_a_running_service_is_never_restarted_and_an_unchanged_unit_not_rewritte
     run_step(machine.context(), service.SERVICE)
     assert machine.system.ran("systemctl", "--user", "daemon-reload")
     assert not any(c[2] in ("start", "stop", "restart") for c in machine.system.calls if c[0] == "systemctl")
-    assert "systemctl --user restart muxtower` when convenient" in machine.text()
+    assert "when convenient: `systemctl --user restart muxtower`" in machine.text()
 
 
 def test_a_unit_setup_did_not_write_is_never_changed_or_removed(tmp_path: Path) -> None:
@@ -180,7 +180,7 @@ def test_a_unit_setup_did_not_write_is_never_changed_or_removed(tmp_path: Path) 
     path.write_text("[Service]\nExecStart=/home/ada/.local/bin/muxtower serve\n")
     ctx = machine.context()
     assert [o.key for o in service.options(ctx)] == ["keep"]
-    assert "left alone" in service.current(ctx)
+    assert "a service you wrote runs muxtower: muxtower.service" in service.current(ctx).text
     for key in ("install", "remove"):
         assert not service.apply(ctx, Option(key, key)).ok
     assert path.read_text().startswith("[Service]")
@@ -202,10 +202,10 @@ def test_remove_asks_before_stopping_the_daemon(tmp_path: Path, stop: bool) -> N
 def test_without_a_user_manager_only_not_now_and_the_unit_to_write_by_hand(tmp_path: Path) -> None:
     machine = linux(tmp_path, user_manager=False)
     ctx = machine.context()
-    assert "no systemd user manager" in service.current(ctx)
+    assert "no systemd user manager" in service.current(ctx).text
     assert [o.key for o in service.options(ctx)] == ["later"]
     outcome = service.apply(ctx, Option("install", "Install it"))
-    assert not outcome.ok and MARK in outcome.lines
+    assert not outcome.ok and MARK in outcome.notes
     assert {c[2] for c in machine.system.calls} == {"show-environment"}
 
 
@@ -231,7 +231,7 @@ def test_setup_refuses_a_service_for_an_install_that_will_not_last(tmp_path: Pat
     else:
         machine.inside_claude = True
     ctx = machine.context()
-    assert said in service.current(ctx)
+    assert said in service.current(ctx).text
     assert [o.key for o in service.options(ctx)] == ["later"]
     assert not service.apply(ctx, Option("install", "Install it")).ok
     assert not unit_path(machine.env, machine.home).exists()

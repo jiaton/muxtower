@@ -48,7 +48,7 @@ def test_no_choice_installs_no_agent(tmp_path: Path, answers: list[str]) -> None
     assert setup(machine.context(), tty=True, step="service") == 0
     assert machine.system.changing() == [] and not plist_path(machine.home).exists()
     # what launchd's daemon may lack is said before the choice
-    assert "1. Not now (Enter)" in machine.text() and "Files & Folders access" in machine.text()
+    assert "› 1  Not now     (default: Enter)" in machine.text() and "Files & Folders access" in machine.text()
 
 
 def test_install_loads_the_agent_when_no_daemon_runs(tmp_path: Path) -> None:
@@ -58,7 +58,7 @@ def test_install_loads_the_agent_when_no_daemon_runs(tmp_path: Path) -> None:
     assert plistlib.loads(path.read_bytes())["ProgramArguments"][0] == machine.python
     assert stat.S_IMODE(path.stat().st_mode) == 0o644
     assert ["launchctl", "bootstrap", f"gui/{UID}", str(path)] in machine.system.calls
-    assert "Started" in machine.text()
+    assert "Installed and started" in machine.text()
 
 
 def test_install_does_not_load_the_agent_while_another_daemon_holds_the_port(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ def test_brew_services_is_left_to_brew(tmp_path: Path) -> None:
     brew_plist(machine.home).parent.mkdir(parents=True)
     brew_plist(machine.home).write_bytes(plistlib.dumps({"Label": "homebrew.mxcl.muxtower"}))
     ctx = machine.context()
-    assert [o.key for o in service.options(ctx)] == ["keep"] and "brew services" in service.current(ctx)
+    assert [o.key for o in service.options(ctx)] == ["keep"] and "brew services" in service.current(ctx).text
 
 
 @pytest.mark.parametrize("stop", [False, True])
@@ -83,7 +83,7 @@ def test_remove_unloads_a_running_agent_only_when_told_to(tmp_path: Path, stop: 
     path = plist_path(machine.home)
     path.parent.mkdir(parents=True)
     path.write_bytes(plist(machine.python, {"PATH": "/usr/bin"}, "/tmp/daemon.log"))  # noqa: S108
-    assert service.current(machine.context()) == "installed (launchd), running"
+    assert service.current(machine.context()).text == "installed (launchd), running"
     run_step(machine.context(), service.SERVICE)
     assert not path.exists()
     assert machine.system.ran("launchctl", "bootout") is stop

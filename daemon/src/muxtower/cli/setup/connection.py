@@ -9,7 +9,7 @@ from collections.abc import Callable
 from muxtower.cli.expose import cmd_expose, is_tailnet_url, machine_name
 from muxtower.cli.expose_lan import cmd_lan
 from muxtower.cli.lan_view import config_file
-from muxtower.cli.setup.steps import Context, Option, Outcome, Step
+from muxtower.cli.setup.steps import Context, Mark, Option, Outcome, Status, Step
 from muxtower.infra.tailscale import find_tailscale
 from muxtower.lan.config import ConfigUnreadable, Mode, read
 
@@ -32,7 +32,15 @@ def _tailscale(ctx: Context) -> str | None:
     return url if is_tailnet_url(url) else None
 
 
-def current(ctx: Context) -> str:
+def _broken(ctx: Context) -> bool:
+    try:
+        read(config_file(ctx.settings))
+    except ConfigUnreadable:
+        return True
+    return False
+
+
+def current(ctx: Context) -> Status:
     said = []
     if lan := _lan(ctx):
         said.append(f"LAN: {lan}")
@@ -40,7 +48,7 @@ def current(ctx: Context) -> str:
         said.append(f"Tailscale: {tailscale}")
     elif ctx.settings.public_url:
         said.append(f"HTTPS address: {ctx.settings.public_url}")
-    return "; ".join(said) or "this machine only"
+    return Status(Mark.PROBLEM if _broken(ctx) else Mark.OK, "; ".join(said) or "this machine only")
 
 
 def _tailscale_detail() -> str:
@@ -96,11 +104,15 @@ def apply(ctx: Context, option: Option) -> Outcome:
         "lan_off": [lambda: _expose_lan(ctx, True)],
         "tailscale_off": [lambda: _expose_tailscale(ctx, True)],
     }.get(option.key, [])
+    if not runs:
+        return Outcome(True, "Kept as it is" if option.key == "keep" else "Nothing exposed: this machine only")
+    before = current(ctx)
     ok = True
     for run in runs:
         ok = run() == 0 and ok
         ctx.reload()
-    return Outcome(ok)
+    now = current(ctx)
+    return Outcome(ok, now.text if ok else "Not done, see above", changed=now != before)
 
 
 CONNECTION = Step("connection", "Phone connection", "How should your phone reach muxtower?", current, options, apply)

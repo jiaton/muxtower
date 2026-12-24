@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from muxtower.cli.client import DaemonError
 from muxtower.cli.pair import cmd_pair
-from muxtower.cli.setup.steps import Context, Option, Outcome, Step, clean
+from muxtower.cli.setup.steps import Context, Mark, Option, Outcome, Status, Step, clean
 
 POLL_SECONDS = 2.0
 
@@ -28,15 +28,15 @@ def _hub(ctx: Context) -> str | None:
     return clean(hub["url"]) if isinstance(hub, dict) and hub.get("url") else None
 
 
-def current(ctx: Context) -> str:
+def current(ctx: Context) -> Status:
     if not ctx.daemon.running():
-        return "the daemon is not running (pairing starts it)"
+        return Status(Mark.OK, "the daemon is not running (pairing starts it)")
     devices = _devices(ctx)
     if devices is None:
-        return "the daemon did not say which devices are paired"
+        return Status(Mark.WARNING, "the daemon did not say which devices are paired")
     hub = _hub(ctx)
     said = f"{len(devices)} device{'s' if len(devices) != 1 else ''} paired"
-    return f"{said}; this machine reports to the hub {hub}" if hub else said
+    return Status(Mark.OK, f"{said}; this machine reports to the hub {hub}" if hub else said)
 
 
 def options(ctx: Context) -> list[Option]:
@@ -67,28 +67,28 @@ def wait_for_scan(ctx: Context, since: datetime, before: set[str]) -> Outcome:
             for device in _devices(ctx) or []:
                 created = _created(device)
                 if created is not None and created >= since and device.get("name") not in before:
-                    return Outcome(True, [f"Paired: {clean(device.get('name', ''))}"])
+                    return Outcome(True, f"Paired: {clean(device.get('name', ''))}", changed=True)
             ctx.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
-        return Outcome(True, ["Stopped waiting; the code still works until it expires."])
-    return Outcome(False, ["No device paired before the code expired: `muxtower pair` makes a new one."])
+        return Outcome(True, "Stopped waiting; the code still works until it expires", warning=True)
+    return Outcome(False, "No device paired before the code expired: `muxtower pair` makes a new one")
 
 
 def apply(ctx: Context, option: Option) -> Outcome:
     if option.key != "pair":
-        return Outcome(True)
+        return Outcome(True, "No phone paired now: `muxtower pair` any time")
     try:
         ctx.daemon.ensure_running()
     except DaemonError as exc:
-        return Outcome(False, [f"The daemon is not running: {exc}"])
+        return Outcome(False, f"The daemon is not running: {exc}")
     before = {str(d.get("name")) for d in _devices(ctx) or []}
     since = ctx.now().replace(microsecond=0)  # a time kept to the second still counts
     args = argparse.Namespace(url=None, app=None, revoke=None, join=None, code=None, leave=False, lan=False)
     try:
         if cmd_pair(args, ctx.daemon) != 0:
-            return Outcome(False, ["No pairing code: see above."])
+            return Outcome(False, "No pairing code: see above")
     except DaemonError as exc:
-        return Outcome(False, [f"No pairing code: {exc}"])
+        return Outcome(False, f"No pairing code: {exc}")
     return wait_for_scan(ctx, since, before)
 
 

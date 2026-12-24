@@ -42,66 +42,73 @@ def text(ctx: Context, env: Mapping[str, str] | None = None) -> str:
 def install(ctx: Context, now: "State", env: Mapping[str, str]) -> Outcome:
     path = unit_path(ctx.env, ctx.home)
     wanted = text(ctx, env)
-    lines: list[str] = []
     changed = not path.exists() or path.read_text() != wanted
+    details = [f"Wrote {path}" if changed else f"{path} is up to date"]
     if changed:
         write_atomic(path, wanted.encode(), 0o644)
-        lines.append(f"Wrote {path}")
         if not ctx.system.run([*USER, "daemon-reload"]).ok:
-            return Outcome(False, [*lines, "systemctl --user daemon-reload failed."])
-    else:
-        lines.append(f"{path} is up to date")
+            return Outcome(
+                False, "Not installed: `systemctl --user daemon-reload` failed", details=details, changed=True
+            )
     if not now.enabled:
         if not ctx.system.run([*USER, "enable", UNIT]).ok:
-            return Outcome(False, [*lines, f"systemctl --user enable {UNIT} failed."])
-        lines.append("Enabled: it starts when you log in.")
-    if now.running:
-        if changed:
-            lines.append(
-                "The service runs the daemon now; the change applies when it restarts: "
-                "`systemctl --user restart muxtower` when convenient (sessions keep running)."
+            return Outcome(
+                False, f"Not installed: `systemctl --user enable {UNIT}` failed", details=details, changed=True
             )
+        details.append("Enabled: it starts when you log in")
+    done = changed or not now.enabled
+    warning = False
+    if now.running:
+        said, notes = "Up to date, running", []
+        if changed:
+            said = "Updated; the change applies when it restarts (sessions keep running)"
+            notes = ["To restart it when convenient: `systemctl --user restart muxtower`"]
     elif ctx.daemon.running():
-        lines += [
-            "A daemon not run by the service holds the port; it keeps running, and the service takes over at "
-            "the next login or boot.",
-            "To switch now: stop that daemon, then `systemctl --user start muxtower`.",
-        ]
+        warning = True
+        said = "Installed; takes over at the next login or boot: a daemon started another way holds the port"
+        notes = ["To switch now: stop that daemon, then `systemctl --user start muxtower`"]
     elif ctx.system.run([*USER, "start", UNIT]).ok and wait_up(ctx):
-        lines.append(f"Started; logs: journalctl --user -u muxtower (address {ctx.settings.local_url}).")
+        done = True
+        said, notes = "Installed and started; it starts at each login", ["Log: `journalctl --user -u muxtower`"]
     else:
-        return Outcome(False, [*lines, "It did not start: journalctl --user -u muxtower says why."])
-    lines += _linger(ctx, now.linger)
-    return Outcome(True, lines)
+        return Outcome(
+            False, "muxtower's own service did not start", ["`journalctl --user -u muxtower` says why"], details, done
+        )
+    lingers, changed_linger, problem = _linger(ctx, now.linger)
+    return Outcome(True, said, notes + lingers, details, changed=done or changed_linger, warning=warning or problem)
 
 
-def _linger(ctx: Context, on: bool | None) -> list[str]:
-    """Asked only after the owner picked the service: Enter is yes, but no answer (Ctrl-D) changes no setting."""
+def _linger(ctx: Context, on: bool | None) -> tuple[list[str], bool, bool]:
+    """(what to say, whether it was turned on, whether it could not be). Asked only after the owner picked the
+    service: Enter is yes, but no answer (Ctrl-D) changes no setting."""
     if on is not False:
-        return []
+        return [], False, False
     if not yes(ctx, LINGER, True, no_answer=False):
-        return ["Linger off: muxtower runs while you are logged in."]
+        return ["Linger off: muxtower runs while you are logged in"], False, False
     if ctx.system.run(["loginctl", "--no-ask-password", "enable-linger"]).ok:
-        return ["Linger on: muxtower keeps running while you are logged out and starts at boot."]
-    return [
-        f"Linger needs an administrator here: run `sudo loginctl enable-linger {ctx.system.user()}`. "
-        "Until then muxtower runs only while you are logged in."
-    ]
+        return ["Linger on: muxtower keeps running while you are logged out and starts at boot"], True, False
+    return (
+        [
+            f"Linger needs an administrator here: run `sudo loginctl enable-linger {ctx.system.user()}`. "
+            "Until then muxtower runs only while you are logged in"
+        ],
+        False,
+        True,
+    )
 
 
 def remove(ctx: Context, running: bool) -> Outcome:
     path = unit_path(ctx.env, ctx.home)
-    lines: list[str] = []
-    if running and yes(ctx, "Stop the running daemon now? Your sessions keep running in tmux.", False):
-        if ctx.system.run([*USER, "stop", UNIT]).ok:
-            lines.append("Stopped the daemon.")
-            running = False
+    said = "Removed"
+    if running:
+        said = "Removed; the daemon keeps running until it stops, and no longer starts at login"
+        if yes(ctx, "Stop the running daemon now? Your sessions keep running in tmux.", False):
+            if ctx.system.run([*USER, "stop", UNIT]).ok:
+                said = "Removed, and the daemon stopped"
     ctx.system.run([*USER, "disable", UNIT])
     path.unlink(missing_ok=True)
     ctx.system.run([*USER, "daemon-reload"])
-    lines.append(f"Removed {path}.")
-    if running:
-        lines.append("The daemon keeps running until it stops; it no longer starts at login.")
+    notes = []
     if linger(ctx):
-        lines.append(f"Linger stays on (other services may use it): `loginctl disable-linger {ctx.system.user()}`.")
-    return Outcome(True, lines)
+        notes = [f"Linger stays on (other services may use it): `loginctl disable-linger {ctx.system.user()}`"]
+    return Outcome(True, said, notes, [f"Removed {path}"], changed=True)

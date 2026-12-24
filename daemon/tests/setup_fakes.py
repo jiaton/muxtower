@@ -2,6 +2,7 @@
 script, a terminal of scripted answers, a daemon that answers or not. Made-up machine: user ada (uid 501) on
 build-box, muxtower installed with pipx under /home/ada."""
 
+import io
 import subprocess
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from typing import Any
 import pytest
 
 from muxtower.cli.client import LocalDaemon
+from muxtower.cli.setup.screen import RichScreen
 from muxtower.cli.setup.steps import Context
 from muxtower.cli.setup.system import Ran, allowed
 from muxtower.config import Settings, load_settings
@@ -40,9 +42,10 @@ class FakeSystem:
         self.effects: dict[str, Callable[[], None]] = {}  # done when a call starts so (a started service answers)
         self.binaries = binaries if binaries is not None else {"tmux", "claude"}
         self.calls: list[list[str]] = []
+        self.found: set[str] = set()
 
     def run(self, argv: list[str]) -> Ran:
-        assert allowed(argv, USER, UID), f"setup ran an argument list the real system refuses: {argv}"
+        assert allowed(argv, USER, UID, self.found), f"setup ran an argument list the real system refuses: {argv}"
         self.calls.append(argv)
         joined = " ".join(argv)
         for start, effect in self.effects.items():
@@ -105,7 +108,7 @@ class Machine:
         self.platform = platform
         self.answers = list(answers or [])
         self.asked: list[str] = []
-        self.said: list[str] = []
+        self.shown = io.StringIO()
         self.system = FakeSystem()
         self.daemon = FakeDaemon(self.settings())
         prefix = self.home / ".local" / "share" / "pipx" / "venvs" / "muxtower"
@@ -137,7 +140,7 @@ class Machine:
             "load": self.settings,
             "system": self.system,
             "ask": self.ask,
-            "out": self.said.append,
+            "screen": RichScreen(self.shown, terminal=False),
             "platform": self.platform,
             "env": self.env,
             "home": self.home,
@@ -153,7 +156,8 @@ class Machine:
         return Context(**(values | changes))
 
     def text(self) -> str:
-        return "\n".join(self.said)
+        """What setup printed, as a pipe gets it: the real screen, without colour."""
+        return self.shown.getvalue()
 
 
 # Every way to give no choice at a question: Enter, Ctrl-D (the answers run out), three wrong answers.

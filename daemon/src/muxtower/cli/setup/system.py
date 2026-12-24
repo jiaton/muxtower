@@ -1,13 +1,15 @@
 """The service managers `muxtower setup` calls (systemctl, loginctl, launchctl), behind one port so tests fake them.
 
 The real adapter runs only the argument lists `allowed` names: these subcommands, this user, muxtower's own unit,
-label or plist. Anything else raises before a process starts, so a mistake in setup can never run another command,
-another unit's or another user's, or sudo."""
+label or plist, and a service that already runs muxtower once setup found it (`others.py`). Anything else raises
+before a process starts, so a mistake in setup can never run another command, another unit's or another user's, or
+sudo."""
 
 import getpass
 import os
 import shutil
 import subprocess
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -30,6 +32,8 @@ class Ran:
 
 
 class System(Protocol):
+    found: set[str]  # labels, units and plist paths of the services `others.py` found
+
     def run(self, argv: list[str]) -> Ran: ...
 
     def which(self, name: str) -> str | None: ...
@@ -43,8 +47,8 @@ SYSTEMCTL_BARE = {"show-environment", "daemon-reload"}
 SYSTEMCTL_UNIT = {"enable", "disable", "start", "stop", "is-active", "is-enabled"}
 
 
-def allowed(argv: list[str], user: str, uid: int) -> bool:
-    """Whether setup may run `argv` (see the module's doc)."""
+def allowed(argv: list[str], user: str, uid: int, found: Collection[str] = ()) -> bool:
+    """Whether setup may run `argv` (see the module's doc); `found`: the other services it may stop and put back."""
     if not argv:
         return False
     tool, rest = argv[0], argv[1:]
@@ -55,25 +59,33 @@ def allowed(argv: list[str], user: str, uid: int) -> bool:
         if sub in SYSTEMCTL_BARE:
             return args == []
         if sub in SYSTEMCTL_UNIT:
-            return args == [UNIT]
+            return len(args) == 1 and (args[0] == UNIT or args[0] in found)
         if sub == "show":
-            return args[:1] == [UNIT] and all(a.startswith("--property=") or a == "--value" for a in args[1:])
+            return (
+                bool(args)
+                and (args[0] == UNIT or args[0] in found)
+                and all(a.startswith("--property=") or a == "--value" for a in args[1:])
+            )
         return False
     if tool == "loginctl":
         return rest in (["show-user", user, "--property=Linger", "--value"], ["--no-ask-password", "enable-linger"])
     if tool == "launchctl":
         domain = f"gui/{uid}"
+        jobs = {f"{domain}/{label}" for label in (LABEL, *found)}
         if len(rest) == 2 and rest[0] in ("print", "bootout", "kickstart"):
-            return rest[1] == f"{domain}/{LABEL}"
+            return rest[1] in jobs
         if len(rest) == 3 and rest[0] == "bootstrap":
-            return rest[1] == domain and Path(rest[2]).name == PLIST
+            return rest[1] == domain and (Path(rest[2]).name == PLIST or rest[2] in found)
         return False
     return False
 
 
 class RealSystem:
+    def __init__(self) -> None:
+        self.found: set[str] = set()
+
     def run(self, argv: list[str]) -> Ran:
-        if not allowed(argv, self.user(), self.uid()):
+        if not allowed(argv, self.user(), self.uid(), self.found):
             raise ValueError(f"muxtower setup does not run {argv[:3]}")
         binary = shutil.which(argv[0]) or argv[0]
         env = {**os.environ, "LC_ALL": "C"}
