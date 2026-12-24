@@ -7038,6 +7038,12 @@
             "description": "identifies the notice that messages held during a login were not sent",
             "title": "Login Input Notice Id"
           },
+          "login_terminal": {
+            "default": false,
+            "description": "no agent runs in it, only its CLI's sign-in, which waits for the owner's code: nothing from an agent goes in there",
+            "title": "Login Terminal",
+            "type": "boolean"
+          },
           "machine": {
             "anyOf": [
               {

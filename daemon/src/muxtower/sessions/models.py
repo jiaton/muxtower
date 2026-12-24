@@ -392,6 +392,11 @@ class Session(BaseModel):
         "ends, its state as its hooks report it. It takes no message, key or answer, and cannot be started again; "
         "archiving it stops the running agent (SIGTERM, then SIGKILL)",
     )
+    login_terminal: bool = Field(
+        default=False,
+        description="no agent runs in it, only its CLI's sign-in, which waits for the owner's code: nothing from an "
+        "agent goes in there",
+    )
     suggestion: str | None = Field(
         default=None,
         description="the prompt its agent suggests in its empty input line after a turn (Claude Code's faint "

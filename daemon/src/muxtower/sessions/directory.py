@@ -765,7 +765,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start
         with one of the session's shell prefixes (and so run as a shell command there), or when it would start a slash
-        command its runtime does not let agents send (`refuse_slash`)."""
+        command its runtime does not let agents send (`refuse_slash`), and whatever it says in a sign-in's terminal,
+        where no agent would read it (`Session.login_terminal`)."""
+        if session.login_terminal:
+            raise Conflict(f"{session.name} is a sign-in, no agent: only the owner types there")
         runtime = self.local.runtimes.get(session.runtime)
         where = f"{session.name} ({session.id})"
         refuse(text, session_prefixes(session, runtime), where)
@@ -864,7 +867,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
         """Send a teammate's message only after checking the pane under the same lock as owner input."""
         with self._input_lock(session_id):
-            if self._first_waiting(session_id) is not None:
+            if self._first_waiting(session_id) is not None or self.get(session_id).login_terminal:
                 return False
             state = self.get(session_id).state
             after_error = bool(body.after_error) and state == AgentState.ERROR
@@ -1651,11 +1654,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def owners_prompt(self, session_id: str) -> str | None:
         """What only the owner answers, never an agent (MCP approve, send_message), when it is up: a trust prompt
         (`needs_trust`: a folder, an MCP server, hooks to review) or a sign-in screen (a rule's `login`: how to sign
-        in, the code). As it was last read, or as its screen reads now."""
+        in, the code; or a CLI's sign-in in a terminal of its own, `Session.login_terminal`). As it was last read, or
+        as its screen reads now."""
         session = self.get(session_id)
         if session.state == AgentState.NEEDS_TRUST:
             return TRUST_PROMPT
-        if session.pending and session.pending.login:
+        if session.login_terminal or (session.pending and session.pending.login):
             return SIGN_IN
         runtime = self._dialog_runtime(session)
         if runtime is None:

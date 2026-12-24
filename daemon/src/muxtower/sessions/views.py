@@ -54,6 +54,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         alt_screen=live.alt_screen,
         terminal_attached=live.attached,
         in_background=live.in_background,
+        login_terminal=record.login_terminal,
         suggestion=live.suggestion,
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
         capabilities=Capabilities(

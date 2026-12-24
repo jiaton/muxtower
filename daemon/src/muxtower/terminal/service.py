@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import NOT_SEEN, AgentEnded, BoxInShell, BoxNotKnown, BoxTaken, InputDisabled, NotFound
+from muxtower.errors import NOT_SEEN, AgentEnded, BoxInShell, BoxNotKnown, BoxTaken, Conflict, InputDisabled, NotFound
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.monitor import Monitor
@@ -28,6 +28,7 @@ UNSEEN_SECONDS = 1.0  # how long it is looked for before a send is refused
 STARTING_SECONDS = 5.0  # the same, for a session started in the last `STARTED_SECONDS`: its agent may still draw
 STARTED_SECONDS = 60.0
 
+SIGN_IN_ONLY = "this is a sign-in, no agent: only the owner types there"
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
 SHELL_MODE = "the agent's input box is in shell mode, where a message would run as a command: leave that there first"
 logger = logging.getLogger("muxtower.terminal")
@@ -61,6 +62,8 @@ class TerminalService:
         answer the dialog it shows, where no input box is."""
         record = self.sessions.record(session_id)
         self.sessions.require_pane(record)
+        if record.login_terminal and sender not in (Sender.OWNER, Sender.HELD):
+            raise Conflict(SIGN_IN_ONLY)  # whatever it is, a command or a key too: no agent there would take it
         checked = pasted = False
         text = ""
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed

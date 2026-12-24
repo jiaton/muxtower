@@ -2,6 +2,7 @@
 while one shows, as last read or as the screen reads now (any runtime's `needs_trust` rule, or one with `login`).
 Other prompts are theirs to answer as before. Made-up data."""
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuleConfig, Step
 from muxtower.terminal.models import SendInput
@@ -120,3 +122,54 @@ def test_a_runtime_that_lists_no_choices_for_trust_recommends_none() -> None:
     rt.prefer.pop(AgentState.NEEDS_TRUST)  # no entry: still none (no fall back to [approve].default "^Yes")
     assert rt.choose_option(AgentState.NEEDS_TRUST, options) is None
     assert rt.choose_option(AgentState.NEEDS_PERMISSION, options) == "2"  # other states fall back as before
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_nothing_from_an_agent_goes_into_a_login_terminal(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, restarted: bool
+) -> None:
+    """`claude auth login` in a terminal of its own: no agent, no dialog, and its screen reads as idle."""
+    app = make_app()
+    _, token = app.state.tokens.create("phone")
+    auth = {"Authorization": f"Bearer {token}"}
+    sid = TestClient(app).post("/v1/claude-login", headers=auth).json()["session"]["id"]
+    if restarted:
+        app = make_app()
+    client = TestClient(app)
+    [pane] = tmux.panes.values()
+    pane.screen = "Opening browser to sign in…\nPaste code here if prompted > "
+    app.state.monitor.tick()
+    assert client.get(f"/v1/sessions/{sid}", headers=auth).json()["login_terminal"] is True
+    said: tuple[tuple[str, dict[str, str]], ...] = (
+        ("approve", {}),
+        ("approve", {"option": "1"}),
+        ("send_message", {"text": "1"}),
+        ("send_message", {"text": "/compact"}),
+    )
+    for tool, arguments in said:
+        refused = call(client, token, tool, session_id=sid, **arguments)
+        assert refused["isError"], refused
+        assert "a sign-in screen is the owner's to answer" in refused["content"][0]["text"], refused
+    for tool in ("deny", "interrupt"):
+        call(client, token, tool, session_id=sid)
+        assert pane.sent == [], tool
+    directory = app.state.directory
+    assert directory.send_if_no_dialog(sid, SendInput(text="an event", enter=True)) is False
+    with pytest.raises(Conflict, match="only the owner types there"):  # a task, an event, a fresh start's handover
+        directory.refuse_unowned_text(directory.get(sid), "a task")
+    assert pane.sent == []
+    code = {"text": "made-up-code#state", "enter": True}
+    assert client.post(f"/v1/sessions/{sid}/input", headers=auth, json=code).status_code == 204
+    assert pane.sent == [("text", "made-up-code#state"), ("key", "Enter")]
+
+
+def test_a_task_to_a_login_terminal_is_refused_to_its_sender(app: FastAPI, client: TestClient, auth: dict[str, str],
+                                                            tmux: FakeTmux) -> None:  # fmt: skip
+    sid = client.post("/v1/claude-login", headers=auth).json()["session"]["id"]
+    worker = tmux.add_pane("default", "work", "claude")
+    worker.screen = screens.IDLE_BOX
+    app.state.monitor.tick()
+    [sender] = [s.id for s in app.state.directory.list() if s.id != sid]
+    with pytest.raises(Conflict, match="only the owner types there"):
+        app.state.team_tasks.send(sender, "agent", sid, "do this")
+    assert all(pane.sent == [] for pane in tmux.panes.values())

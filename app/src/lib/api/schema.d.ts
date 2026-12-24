@@ -5955,6 +5955,12 @@ export interface components {
              */
             login_input_notice_id?: string | null;
             /**
+             * Login Terminal
+             * @description no agent runs in it, only its CLI's sign-in, which waits for the owner's code: nothing from an agent goes in there
+             * @default false
+             */
+            login_terminal: boolean;
+            /**
              * Machine
              * @description where it runs, as the owner named it
              */

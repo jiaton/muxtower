@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
 from muxtower.config import load_settings
-from muxtower.errors import BoxNotKnown, LoginExpired
+from muxtower.errors import Conflict, LoginExpired
 from muxtower.infra.bus import EventBus
 from muxtower.notify.models import Subscribe
 from muxtower.notify.service import PushService
@@ -130,12 +130,24 @@ def test_the_code_is_typed_into_it_as_the_app_sends_it(
     assert len(pane.sent) == 2  # its Enter is not pressed again
 
 
-def test_only_the_owners_words_are_typed_into_it_unseen(app: FastAPI, client: TestClient, auth: dict[str, str],
-                                                       tmux: FakeTmux) -> None:  # fmt: skip
+@pytest.mark.parametrize("sender", [Sender.TEAM, Sender.MUXTOWER])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"text": "a teammate's", "enter": True},
+        {"text": "/compact", "enter": True},
+        {"text": "/clear", "enter": True},
+        {"text": "not sent", "enter": False},
+        {"key": "Enter"},
+    ],
+)
+def test_nothing_but_the_owners_is_typed_into_it(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, sender: Sender, body: dict[str, Any]
+) -> None:
     _shows_its_link(tmux)
     sid = client.post("/v1/claude-login", headers=auth).json()["session"]["id"]
-    with pytest.raises(BoxNotKnown):
-        app.state.directory.send_input(sid, SendInput(text="a teammate's", enter=True), sender=Sender.TEAM)
+    with pytest.raises(Conflict, match="only the owner types there"):
+        app.state.directory.send_input(sid, SendInput(**body), sender=sender)
     (pane,) = tmux.panes.values()
     assert pane.sent == []
 
