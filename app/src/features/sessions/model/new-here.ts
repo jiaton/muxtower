@@ -1,5 +1,10 @@
 import type { Session } from '@/lib/api/types'
-import { folderPath, projectOf, workingFolderPath, type SessionEntry } from './facets'
+import { belongingsOf } from './belongs'
+import { OTHER } from './chip-groups'
+import { UNKNOWN_FOLDER, folderName, folderPath, isAssistant, projectOf, workingFolderPath, type SessionEntry } from './facets'
+import { filterEntries } from './filter'
+import { homeOf, worktreeOf } from './places'
+import type { SessionQuery } from './query'
 
 /** Where a new session starts, given in advance: the daemon, the computer joined to it (null: the
  *  daemon's own), the folder (empty: the machine's default) and, when it joins one, the team project. */
@@ -109,4 +114,51 @@ export function presetForProject(entries: SessionEntry[], nodes: readonly string
   const cwd = [...folders].sort((x, y) => y[1] - x[1])[0]?.[0] ?? ''
   const members = entries.map((e) => e.session).filter((s) => s.project === project)
   return { daemonId: there[0]!.entry.daemon.id, node: there[0]!.node, cwd, ...(team && members.length ? joins(project, members) : {}) }
+}
+
+/** The project (or, as chips name it, the folder) a query is narrowed to: its own, or a chip's that holds only it. */
+function projectIn({ project, chip }: SessionQuery): string | undefined {
+  if (project) return project
+  const only = chip?.projects.length === 1 && !chip.sessions.length && !chip.roles?.length ? chip.projects[0] : undefined
+  return only === OTHER ? undefined : only
+}
+
+/** The listed sessions of the place a query is narrowed to, whatever else it asks (a view, an agent, words):
+ *  none when it is narrowed to no project, folder or device. */
+export function inScope(entries: SessionEntry[], query: SessionQuery): SessionEntry[] {
+  const { group, device, folder, project, chip } = query
+  if (!projectIn(query) && !folder && !device) return []
+  return filterEntries(entries, { view: 'all', group, device, folder, project, chip }).filter((e) => !isAssistant(e.session))
+}
+
+/** A new session in the place the list is narrowed to (`entries`: `inScope`), and what that place is called: its
+ *  project, else its folder, else its device, as that one's header would start it. Null where none can start. */
+export function presetForScope(
+  entries: SessionEntry[],
+  nodes: readonly string[],
+  query: SessionQuery,
+): { name: string; preset: NewSessionPreset } | null {
+  const named = (name: string, preset: NewSessionPreset | null) => preset && { name, preset }
+  const project = projectIn(query)
+  if (project) {
+    const places = belongingsOf(entries)
+    return named(
+      project,
+      presetForProject(
+        entries,
+        nodes,
+        project,
+        entries.some((e) => places(e).kind === 'project'),
+      ),
+    )
+  }
+  const { folder, device } = query
+  if (!folder) return device ? named(device, presetForDevice(entries, nodes)) : null
+  if (folder === UNKNOWN_FOLDER) return null
+  const tree = entries.map((e) => worktreeOf(e.session)).find((w) => w?.label === folder)
+  if (tree) return named(tree.name, presetForFolder(entries, nodes, tree.path))
+  if (entries.some((e) => projectOf(e.session) === folder)) return named(folder, presetForProject(entries, nodes, folder))
+  // The folder of its own sessions, else one that only holds other folders, as it is written (`~/projects`).
+  const own = entries.filter((e) => homeOf(e.session) === folder)
+  return named(folderName(folder), own.length ? presetForFolder(own, nodes) : presetForFolder(entries, nodes, folder))
 }

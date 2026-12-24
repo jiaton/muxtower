@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
 import { useLayoutPrefs } from '@/lib/layout-prefs'
@@ -9,7 +9,7 @@ import { PaletteHost } from './palette-host'
 beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })))
 afterEach(() => act(() => usePalette.getState().setOpen(false)))
 
-function show() {
+function show(at = '/') {
   addDaemon()
   const root = createRootRoute({
     component: () => (
@@ -19,7 +19,7 @@ function show() {
       </>
     ),
   })
-  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: [at] }) })
   const Wrapper = wrapper()
   render(
     <Wrapper>
@@ -133,4 +133,31 @@ it('searches inside conversations once typing pauses, says a late node is still 
   expect(asked).toContain('chart@mac')
   fireEvent.click(found[0]!)
   expect(useJump.getState().to?.seq).toBe(4096)
+})
+
+it('offers a new session where the list is narrowed to, and nothing more where it is not', async () => {
+  const { http, HttpResponse } = await import('msw')
+  const { server, DAEMON_URL } = await import('@/test/server')
+  const { useNewSessionRequest } = await import('@/features/sessions/store')
+  const session = {
+    id: 's1', name: 'Plan the launch', runtime: 'claude-code', source: 'launched', machine: 'box', on_host: true, node: null,
+    cwd: '/srv/acme/shop', project: 'acme/shop', project_auto: true, state: 'idle', updated_at: '2026-01-02T03:04:05Z', capabilities: {},
+  } // prettier-ignore
+  server.use(http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([session])))
+  const offered = () => screen.queryAllByRole('option', { name: /^New session/ }).map((o) => o.textContent)
+  show('/?project=acme%2Fshop')
+  await screen.findByRole('textbox', { name: 'Elsewhere' })
+  fireEvent.keyDown(window, { code: 'KeyK', key: 'k', ctrlKey: true })
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'new session' } })
+  await vi.waitFor(() => expect(offered()).toEqual(['New session…', 'New session in acme/shop']))
+  fireEvent.click(screen.getByRole('option', { name: 'New session in acme/shop' }))
+  expect(useNewSessionRequest.getState().preset).toMatchObject({ node: null, cwd: '/srv/acme/shop', project: 'acme/shop' })
+  cleanup()
+  show()
+  await screen.findByRole('textbox', { name: 'Elsewhere' })
+  fireEvent.keyDown(window, { code: 'KeyK', key: 'k', ctrlKey: true })
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'launch' } })
+  expect(await screen.findByRole('option', { name: /Plan the launch/ })).toBeInTheDocument() // the list is there
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'new session' } })
+  expect(offered()).toEqual(['New session…'])
 })

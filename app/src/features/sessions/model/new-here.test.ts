@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { type SessionEntry } from './facets'
 import { facetsOf, folderSuggestions } from './counts'
-import { computerOf, presetForDevice, presetForFolder, presetForProject, presetForSession } from './new-here'
+import { computerOf, inScope, presetForDevice, presetForFolder, presetForProject, presetForScope, presetForSession } from './new-here'
 
 const daemon = { id: 'd1', name: 'nas' } as never
 const NODES = ['mac']
@@ -113,4 +113,62 @@ it('uses the logical project path and combines suggestions for both cwd spelling
   expect(facetsOf(withoutGit).devices[0]?.folders).toMatchObject([{ label: '~/projects/shop', count: 2 }])
   const working = { ...physical, working_dir: '/storage/shop/docs' }
   expect(presetForSession('d1', working, NODES)?.cwd).toBe(`${root}/docs`)
+})
+
+describe('a new session where the list is narrowed to', () => {
+  const git = (repo: string, worktree = repo, branch = 'main') => ({ repo, worktree, branch }) as Session['git']
+  const all = [
+    hub({ id: 'a', project: 'acme/shop', project_auto: true, project_source: 'git remote', cwd: '/home/me/code/shop', git: git('/home/me/code/shop') }),
+    hub({
+      id: 'b', project: 'acme/shop', project_auto: true, project_source: 'git remote', cwd: '/home/me/trees/cart',
+      git: git('/home/me/code/shop', '/home/me/trees/cart', 'cart'),
+    }),
+    nodeTmux({ id: 'mac~c', project: 'acme/app', project_auto: false, project_source: 'set', cwd: '/Users/me/code/app' }),
+    hub({ id: 'd', cwd: '/home/me/notes/ideas', project: null }),
+    cloud(),
+    hub({ id: 'e', cwd: '/home/me/old', project: null, listing: 'archived' }),
+  ].map(entry) // prettier-ignore
+  const scope = (query: Partial<Parameters<typeof inScope>[1]>) => {
+    const narrowed = { view: 'all', group: 'project', ...query } as const
+    return presetForScope(inScope(all, narrowed), NODES, narrowed)
+  }
+
+  it('a project, by its filter or a chip of only it: as its header\'s "+"', () => {
+    const shop = { name: 'acme/shop', preset: { daemonId: 'd1', node: null, cwd: '/home/me/code/shop', project: 'acme/shop' } }
+    expect(scope({ project: 'acme/shop' })).toEqual(shop)
+    expect(scope({ chip: { projects: ['acme/shop'], sessions: [] } })).toEqual(shop)
+    expect(scope({ project: 'acme/app' })?.preset).toMatchObject({ node: 'mac', project: 'acme/app', setProject: true })
+    expect(scope({ chip: { projects: ['ideas'], sessions: [] } })).toEqual({
+      name: 'ideas', preset: { daemonId: 'd1', node: null, cwd: '/home/me/notes/ideas' },
+    }) // prettier-ignore
+  })
+
+  it('a chip of more than one project, of sessions, of roles, or Other: none', () => {
+    for (const chip of [
+      { projects: ['acme/shop', 'acme/app'], sessions: [] },
+      { projects: ['acme/shop'], sessions: ['d'] },
+      { projects: ['acme/shop'], sessions: [], roles: ['pm'] },
+      { projects: [':other'], sessions: [] },
+    ])
+      expect(scope({ chip })).toBeNull()
+  })
+
+  it('a folder of a device: the project, the worktree, the folder, or one that only holds others', () => {
+    const device = 'nas'
+    expect(scope({ device, folder: 'acme/shop' })).toMatchObject({
+      name: 'acme/shop', preset: { cwd: '/home/me/code/shop', project: 'acme/shop' },
+    }) // prettier-ignore
+    expect(scope({ device, folder: '~/trees/cart' })).toMatchObject({ name: 'cart', preset: { cwd: '/home/me/trees/cart' } })
+    expect(scope({ device, folder: '~/notes/ideas' })).toMatchObject({ name: 'ideas', preset: { cwd: '/home/me/notes/ideas' } })
+    expect(scope({ device, folder: '~/notes' })).toMatchObject({ name: 'notes', preset: { node: null, cwd: '~/notes' } })
+  })
+
+  it('a device: its default folder; where nothing can start, or nothing narrows it to a place: none', () => {
+    expect(scope({ device: 'mac' })).toEqual({ name: 'mac', preset: { daemonId: 'd1', node: 'mac', cwd: '' } })
+    expect(presetForScope([entry(cloud())], NODES, { view: 'all', group: 'project', device: 'nas' })).toBeNull()
+    expect(scope({ project: 'gone' })).toBeNull()
+    expect(scope({ device: 'nas', folder: '~/old' })).toBeNull() // archived
+    expect(scope({})).toBeNull()
+    expect(scope({ agent: 'Claude Code', account: 'work', source: 'Headless', q: 'shop' })).toBeNull()
+  })
 })

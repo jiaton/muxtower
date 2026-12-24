@@ -1,5 +1,5 @@
 import { APP_LAYOUT } from '@/features/settings/model/app-layout'
-import { useMatch, useNavigate } from '@tanstack/react-router'
+import { useMatch, useNavigate, useSearch } from '@tanstack/react-router'
 import { chordMatches, overlayOpen, paletteKeys, SHORTCUTS } from '@/lib/shortcuts'
 import { useEffect, useMemo, useState } from 'react'
 import { CommandPalette, type PaletteItem, type PaletteSection } from '@/components/ui/command-palette'
@@ -11,8 +11,11 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { SessionActions, type SessionAction } from '@/features/sessions/components/session-actions'
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
 import { isAssistant, machineShown, entryKey, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
-import { presetForSession } from '@/features/sessions/model/new-here'
-import { shownView, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
+import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
+import { chipMembers } from '@/features/sessions/model/chip-groups'
+import { inScope, presetForScope, presetForSession, type NewSessionPreset } from '@/features/sessions/model/new-here'
+import { parseListSearch, toQuery } from '@/features/sessions/model/search'
+import { shownView, useListPrefs, useNewSessionRequest, useSessionViews } from '@/features/sessions/store'
 import { toggleLive } from '@/features/voice/live/engine'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs } from '@/lib/layout-prefs'
 import { SIDEBAR_QUERY, SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
@@ -84,6 +87,9 @@ export function PaletteHost() {
   )
 }
 
+const startsAlike = (a: NewSessionPreset, b: NewSessionPreset) =>
+  a.daemonId === b.daemonId && a.node === b.node && a.cwd === b.cwd && a.project === b.project
+
 function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; current?: SessionEntry; actions?: SessionAction[] }) {
   const { open, query, setOpen, setQuery } = usePalette()
   const recent = useRecentSessions((s) => s.keys)
@@ -97,6 +103,16 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const setView = useSessionViews((s) => s.setView)
   const chosenView = useSessionViews((s) => (current ? s.views[current.key] : undefined))
   const nodes = useNodeNames(current?.daemon.id ?? '')
+  // Where the list is narrowed to, as its URL says.
+  const search = useSearch({ strict: false, select: (s) => parseListSearch(s as Record<string, unknown>), structuralSharing: true })
+  const { groups } = useChipGroupsState()
+  const group = useListPrefs((s) => s.group)
+  const narrowed = useMemo(
+    () => ({ ...toQuery(search, group), chip: chipMembers(search.chip, groups) ?? undefined }),
+    [search, group, groups],
+  )
+  const scoped = useMemo(() => (open ? inScope(entries, narrowed) : []), [open, entries, narrowed])
+  const scopedNodes = useNodeNames(scoped[0]?.daemon.id ?? '')
   const sessions = useMemo(() => (open ? paletteSessions(entries, query, recent) : []), [open, entries, query, recent])
   const text = useTextSearch(query, open)
   const jump = useJump((s) => s.go)
@@ -107,8 +123,11 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
 
   const commands: Command[] = []
   commands.push({ id: 'new', label: 'New session…', run: () => startNew({ daemonId: '', node: null, cwd: '' }) })
+  const here = current ? presetForSession(current.daemon.id, current.session, nodes) : null
+  const there = presetForScope(scoped, scopedNodes, narrowed)
+  if (there && !(here && startsAlike(here, there.preset)))
+    commands.push({ id: 'new-there', label: `New session in ${there.name}`, run: () => startNew(there.preset) })
   if (current) {
-    const here = presetForSession(current.daemon.id, current.session, nodes)
     if (here) commands.push({ id: 'new-here', label: 'New session here', run: () => startNew(here) })
     commands.push({ id: 'live', label: 'Toggle Live', keys: paletteKeys('live'), run: () => void toggleLive() })
     if (attachFile) commands.push({ id: 'attach', label: 'Attach a file…', run: attachFile })

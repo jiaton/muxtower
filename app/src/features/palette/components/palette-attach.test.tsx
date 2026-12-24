@@ -23,6 +23,7 @@ vi.mock('@tanstack/react-router', async (actual) => ({
     return opts?.select ? opts.select(match) : match
   },
   useNavigate: () => () => undefined,
+  useSearch: () => ({}),
 }))
 vi.mock('@/features/sessions/hooks/use-session-entries', () => ({ useSessionEntries: () => ({ entries: [entry] }) }))
 vi.mock('@/features/sessions/components/session-actions', () => ({
