@@ -116,6 +116,8 @@ class TranscriptReads:
         further back than the items kept in memory (MAX_ITEMS)."""
         kind = kind_of(key, path)
         needles = {written.encode(), json.dumps(written)[1:-1].encode()}
+        if written.startswith("/"):  # or as a file address, which may spell it otherwise (%20)
+            needles |= {b"file:///", b"FILE:///"}
         try:
             with kind.open(path) as f:
                 for n, raw in enumerate(f, 1):

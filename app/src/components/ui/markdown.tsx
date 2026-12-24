@@ -1,10 +1,11 @@
 import type { ComponentProps, ReactElement } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
 import { remarkCjkAutolink } from './markdown-autolink'
+import { FILE_ADDRESS } from '@/lib/unescaped'
 import { MarkdownImage } from './markdown-image'
 import { remarkFormulas } from './markdown-math'
 import { MathFormula } from './math-formula'
@@ -72,6 +73,9 @@ export function Markdown({ children, className }: { children: string; className?
 export const picturesIn = (text: string): readonly string[] => (text.includes('![') ? parsed(text).pictures : NONE)
 const NONE: readonly string[] = []
 
+/** A picture's file address stays, to be drawn as its file (`mediaAt`); any other address is as safe as before. */
+const urlTransform = (url: string, key: string) => (key === 'src' && FILE_ADDRESS.test(url) ? url : defaultUrlTransform(url))
+
 interface Parsed {
   elements: ReactElement
   pictures: string[]
@@ -106,6 +110,7 @@ function parsed(text: string): Parsed {
       children: text,
       remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS,
       rehypePlugins: text.includes('![') ? [notePictures(pictures)] : undefined,
+      urlTransform,
       components,
     })
     done = { elements, pictures }

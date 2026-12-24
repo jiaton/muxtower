@@ -6,3 +6,6 @@ export function unescaped(src: string): string {
     return src
   }
 }
+
+/** `file:///srv/a.png`: a file of the machine its text is from, no host named. */
+export const FILE_ADDRESS = /^file:\/\/\//i

@@ -4,8 +4,10 @@ import { Markdown } from './markdown'
 
 const parses = vi.hoisted(() => ({ count: 0 }))
 vi.mock('react-markdown', async (actual) => {
-  const real = (await actual<typeof import('react-markdown')>()).default
+  const all = await actual<typeof import('react-markdown')>()
+  const real = all.default
   return {
+    ...all,
     default: (options: Parameters<typeof real>[0]) => {
       parses.count += 1
       return real(options)
@@ -51,10 +53,16 @@ it('loads a picture from the web without saying where it is shown, bounded, and 
 it.each([
   ['![Plan](/srv/plan.png)', 'Plan'],
   ['![](out/plan%20b.png)', 'plan b.png'],
-  ['![](file:///srv/plan.png)', 'Picture'],
+  ['![](file:///srv/plan%20c.png)', 'plan c.png'],
+  ['![](javascript:alert(1))', 'Picture'],
   ['![Dot](data:image/png;base64,AAAA)', 'Dot'],
 ])('names a picture that is not on the web, and asks for nothing: %s', (text, name) => {
   const { container } = render(<Markdown>{text}</Markdown>)
   expect(screen.getByText(name)).toBeInTheDocument()
   expect(container.querySelector('img')).toBeNull()
+})
+
+it('keeps a file address for a picture only, never for a link', () => {
+  render(<Markdown>{'[notes](file:///srv/notes.md)'}</Markdown>)
+  expect(screen.getByText('notes')).toHaveAttribute('href', '')
 })

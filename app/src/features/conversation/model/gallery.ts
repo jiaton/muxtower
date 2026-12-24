@@ -1,6 +1,6 @@
 import type { ConversationItem, MediaRef, SharedFile } from '@/lib/api/types'
 import { mediaKind, type MediaKind } from '@/lib/media'
-import { unescaped } from '@/lib/unescaped'
+import { FILE_ADDRESS, unescaped } from '@/lib/unescaped'
 import type { Row } from './rows'
 
 /** One thing the conversation's gallery shows large, a picture or a video: a file an item names
@@ -75,7 +75,7 @@ const rowKey = (media: GalleryMedia) => (media.from === 'file' ? `file:${without
 /** The one of an item's own files that its Markdown puts in place as `src` (`picturesIn`): the same path, as
  *  written or as Markdown spells it, never one that only ends alike. */
 export function mediaAt(media: GalleryMedia[], src: string): GalleryMedia | undefined {
-  const paths = [src, unescaped(src)].map(withoutDot)
+  const paths = FILE_ADDRESS.test(src) ? [unescaped(src.slice('file://'.length))] : [src, unescaped(src)].map(withoutDot)
   return media.find((m) => (m.from === 'file' || m.from === 'path') && paths.includes(withoutDot(m.path)))
 }
 

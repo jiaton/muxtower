@@ -12,7 +12,7 @@ from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.protocol import METHODS
 from muxtower.nodes.source import NodeSource
-from muxtower.sessions.images import ImageFile, read_image, read_shown, shown_images
+from muxtower.sessions.images import ImageFile, read_image, read_shown, shown_images, shown_media
 from muxtower.sessions.models import ConversationItem, ConversationItemKind
 from muxtower.sessions.monitor import Monitor
 from tests.fakes import FakeTmux
@@ -32,6 +32,24 @@ def test_the_images_an_item_shows() -> None:
     assert shown_images("approval", None, "/srv/a.png") == []
     item = ConversationItem(seq=1, kind=ConversationItemKind.REPLY, text="see /srv/a.png")
     assert item.images == ["/srv/a.png"]  # filled in wherever an item is made, a node's too
+
+
+@pytest.mark.parametrize(("said", "paths"), [
+    ("![plan](file:///srv/a%20b.png) and file:///srv/c.webp, [clip](file:///srv/d.webm)",
+     ["/srv/a b.png", "/srv/c.webp", "/srv/d.webm"]),
+    ("file:///srv/图/a.png /srv/图/a.png FILE:///srv/%E5%9B%BE/a.png", ["/srv/图/a.png"]),  # one file, once
+    ("file:///图/a.png", ["/图/a.png"]),  # never the end of it as a path of its own
+    ("file://nas/srv/a.png file://localhost/srv/a.png file:/srv/a.png", []),  # only file:///, no host
+    ("file:///srv/a%00.png file:///srv/a%0A.png file:///srv/a%3Ab.png file:///srv/a.svg file:///srv/a.png.bak", []),
+])  # fmt: skip
+def test_a_file_address_is_its_path(said: str, paths: list[str]) -> None:
+    assert shown_media("reply", None, said) == paths
+    assert shown_media("prompt", None, said) == paths
+
+
+def test_a_file_address_in_a_tools_input_is_not_shown() -> None:
+    assert shown_media("tool", "Bash", "open file:///srv/a.png") == []
+    assert shown_media("tool", "Read", "file:///srv/a.png") == []
 
 
 def test_only_an_image_the_conversation_shows_and_only_here(tmp_path: Path) -> None:

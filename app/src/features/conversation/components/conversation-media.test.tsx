@@ -196,18 +196,20 @@ it('knows a picture by its path as written, however Markdown spells it, and neve
     says(3, 'Three ![c](./out/c.png) here, out/c.png', [file('out/c.png'), file('./out/c.png')]),
     says(4, 'Four ![d](/tmp/old.png) here', [], ['/tmp/old.png']),
     says(5, 'Five ![other](d.png) here', [file('/work/d.png')]),
+    says(6, 'Six ![e](file:///work/e%20f.png) here', [file('/work/e f.png')]),
   ])
   for (const [words, name] of [
     [/One/, '图.png'],
     [/Two/, 'b%20c.png'],
     [/Three/, 'c.png'],
     [/Four/, 'old.png'],
+    [/Six/, 'e f.png'],
   ] as const)
     expect(await beside(words).findByRole('img', { name })).toBeInTheDocument()
   expect(beside(/Five/).queryByRole('img')).toBeNull()
   expect(beside(/Five/).getByText('other')).toBeInTheDocument()
   expect(await screen.findByRole('img', { name: 'd.png' })).toBeInTheDocument() // below the reply
-  expect(screen.getAllByRole('img')).toHaveLength(5)
+  expect(screen.getAllByRole('img')).toHaveLength(6)
 })
 
 it('keeps a picture below the reply when its Markdown is only quoted as code', async () => {

@@ -10,6 +10,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import unquote
 
 from muxtower.errors import Conflict, Invalid, NotFound
 
@@ -29,6 +30,19 @@ _START = re.compile(r"(?<![A-Za-z0-9_/.~:@%-])(?:(~/|\.{1,2}/|/)|[A-Za-z0-9_.~/]
 _ENDING = re.compile(rf"\.{_EXT}(?![A-Za-z0-9_.-])", re.IGNORECASE)
 # Markdown's image: ![alt](path) or ![alt](<path>), where a bare name is a path too.
 _MARKDOWN = re.compile(rf"!\[[^\[\]\n]*\]\(\s*<?([^()\s<>]+\.{_EXT})>?(?:\s+\"[^\"]*\")?\s*\)", re.IGNORECASE)
+
+# A file address, file:///srv/a%20b.png (no host: it is this machine's), up to where a path above would end.
+_FILE = re.compile(
+    rf"(?<![A-Za-z0-9+.-])file://(/[^\s\"'`()<>\[\]{{}}|,;*?:]+\.{_EXT})(?![A-Za-z0-9_.-])", re.IGNORECASE
+)
+
+
+def _addressed(text: str) -> Iterator[tuple[int, str]]:
+    """The path of each file address in the text, as the file is named (%20 a space), and where it starts."""
+    for m in _FILE.finditer(text):
+        path = unquote(m[1])
+        if path.isprintable() and ":" not in path:
+            yield m.start(), path
 
 
 def _paths(text: str) -> Iterator[tuple[int, str]]:
@@ -54,7 +68,11 @@ def shown_media(kind: str, tool_name: str | None, text: str | None) -> list[str]
     owner and the agent wrote, and the files an image tool looked at or sent. Never another tool's input."""
     if not text or (kind == "tool" and tool_name not in IMAGE_TOOLS) or kind not in ("tool", "prompt", "reply"):
         return []
-    found = [(m.start(1), m.group(1)) for m in _MARKDOWN.finditer(text) if ":" not in m.group(1)]
+    found: list[tuple[int, str]] = []
+    if kind != "tool" and "file:///" in text.lower():
+        found += _addressed(text)
+        text = _FILE.sub(lambda m: " " * len(m[0]), text)  # no part of it is a path of its own
+    found += [(m.start(1), m.group(1)) for m in _MARKDOWN.finditer(text) if ":" not in m.group(1)]
     found += [(start, path) for start, path in _paths(text) if "/" in path]
     return list(dict.fromkeys(path for _, path in sorted(found)))
 

@@ -264,11 +264,12 @@ def test_a_path_named_further_back_than_the_items_kept_is_still_shown(tmp_path: 
     from muxtower.claude_conversation import MAX_ITEMS
 
     home, work = where
-    for name in ("early.png", "late.png", "written.png"):
+    for name in ("early.png", "early 2.png", "late.png", "written.png"):
         (work / "out" / name).write_bytes(PNG)
     transcript = (
         said("user", text("start"))
         + said("assistant", text("first look: out/early.png"))
+        + said("assistant", text(f"and ![it](file://{work}/out/early%202.png)"))
         + said("assistant", tool_use("t1", "Write", {"file_path": "out/written.png", "content": "x"}))
         + "".join(said("assistant", text(f"step {n}")) for n in range(MAX_ITEMS + 50))
         + said("assistant", text("last look: out/late.png"))
@@ -279,6 +280,8 @@ def test_a_path_named_further_back_than_the_items_kept_is_still_shown(tmp_path: 
     url = f"/v1/sessions/{sid}/media"
     assert client.get(url, params={"path": "out/late.png"}).status_code == 200  # the latest item
     assert client.get(url, params={"path": "out/early.png"}).status_code == 200  # read from the transcript
+    assert client.get(url, params={"path": f"{work}/out/early 2.png"}).status_code == 200  # as file:///…%20… there
+    assert client.get(url, params={"path": f"{work}/out/early%202.png"}).status_code == 404  # not a path it names
     assert client.get(url, params={"path": "out/written.png"}).status_code == 404  # a tool's input, there too
 
 
