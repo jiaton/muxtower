@@ -102,19 +102,22 @@ pattern = '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)
 detail = []
 
 [[rules]]
-# "esc interrupt" in its status line, under the box, while a turn runs (beside "ctrl+p commands").
+# The line under the box while a turn runs starts with blocks that move ("■■⬝⬝⬝⬝⬝⬝  esc interrupt"), or "[⋯]" with its
+# animations off. In a narrow pane its words are broken over lines, and the error of a request made again is drawn over
+# all but the first block.
 name = "working"
 state = "busy"
 status_bar = true
-pattern = 'esc\s+interrupt'
+pattern = '(?m)^[ \t]*(?:[■⬝]|\[⋯\])|\besc\s+(?:again\s+to\s+)?interrupt'
 
 [[rules]]
-# "ctrl+p commands" ends its status line: with nothing at work (the rule above did not match), it waits for the
-# owner. On the start screen that line sits under the box mid-screen, with a tip and the folder below it.
+# The keys on that line with nothing at work (the rule above did not match): it waits for the owner. "ctrl+p commands",
+# its second word on the next line in a narrow pane; in shell mode "esc exit shell mode", its end covered by the version
+# in a short one.
 name = "idle"
 state = "idle"
-pattern = 'ctrl\+p\s+commands'
-last_lines = 16
+status_bar = true
+pattern = 'ctrl\+p|\besc[ \t]+exit[ \t]+she'
 
 [context]
 # What its permission box asks about: the command ("$ ls"), else its heading ("# Shell command").

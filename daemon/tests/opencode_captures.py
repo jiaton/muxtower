@@ -3,7 +3,8 @@ A CLI alone in a scratch home, against a made-up model; words and folders made u
 colour. start: before the first message. draft: a message not sent. busy: a turn runs. quoted: idle, a reply that
 draws a permission. command, edit, fetch, long (a command of 14 lines): its permission; -full: made larger with ctrl+f.
 always: the step after "Allow always". reject: the step after "Reject", for a subagent's. question, several (answers),
-two (questions), own (an answer of one's own typed)."""
+two (questions), own (an answer of one's own typed).
+escaped: Escape pressed once in a turn. retry: a request that failed is made again."""
 
 import re
 from pathlib import Path

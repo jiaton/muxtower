@@ -36,7 +36,7 @@ MADE_UP = {
 }
 # OpenCode's own: what is no box is a dialog.
 KINDS = {
-    **dict.fromkeys(("start", "busy", "quoted"), EMPTY),
+    **dict.fromkeys(("start", "busy", "escaped", "retry", "quoted"), EMPTY),
     **dict.fromkeys(("draft", "lines", "wrap"), TAKEN),
     **dict.fromkeys(("shell-empty", "shell-command"), BoxState.SHELL),
 }
