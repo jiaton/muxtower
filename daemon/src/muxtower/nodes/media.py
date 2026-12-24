@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from muxtower.errors import Invalid, NotFound
 from muxtower.nodes.shared import READ_BYTES
+from muxtower.sessions.etag import peer_tag
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk, MediaReading
 
@@ -26,7 +27,7 @@ def media_step(directory: MediaReading, session_id: str, params: dict[str, Any])
     match step:
         case "stat":
             info = directory.media_info(session_id, ask)
-            return {"size": info.size, "media_type": info.media_type}
+            return {"size": info.size, "media_type": info.media_type, "tag": info.tag}
         case "read":
             offset, length = int(params.get("offset") or 0), min(int(params.get("length") or 0), READ_BYTES)
             return {"data": base64.b64encode(directory.read_media(session_id, ask, offset, length)).decode()}
@@ -41,7 +42,7 @@ def node_stat(nodes: "NodeSource", session_id: str, ask: MediaAsk) -> MediaInfo:
         )
     except Invalid as exc:  # a node older than this: "unknown method", so it serves none
         raise NotFound("the node cannot serve this image or video: update it") from exc
-    return MediaInfo(int(found["size"]), str(found["media_type"]))
+    return MediaInfo(int(found["size"]), str(found["media_type"]), peer_tag(found.get("tag")))
 
 
 def node_read(nodes: "NodeSource", session_id: str, ask: MediaAsk, offset: int, length: int) -> bytes:

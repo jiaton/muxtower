@@ -8,7 +8,7 @@ import { useSessionImage } from '../api/use-session-image'
 import { useRefreshFileMedia, useSessionMedia, useUnshownMedia, type MediaTarget } from '../api/use-session-media'
 import { isGone, useSharedFile } from '../api/use-shared-file'
 import { isExpired, withoutKeys, type GalleryMedia } from '../model/gallery'
-import { mediaProblem, PROBLEM_TEXT, type MediaProblem } from '../model/media-state'
+import { isPassing, mediaProblem, PROBLEM_TEXT, type MediaProblem } from '../model/media-state'
 import { Spinner } from '@/components/ui/indicators'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
@@ -37,12 +37,15 @@ function useMediaUrl(daemonId: string, sessionId: string, media: GalleryMedia, f
   const shared = useSharedFile(daemonId, sessionId, media.from === 'shared' && !expired ? media.file : undefined, fetch)
   const ref = useSessionMedia(daemonId, sessionId, targetOf(media), fetch)
   const query = media.from === 'path' ? image : media.from === 'shared' ? shared : ref
-  const url = useObjectUrl(query.data)
+  // A video asked for again as it opens is waited for: swapped while it plays, it would start over.
+  const url = useObjectUrl(media.kind === 'video' && query.isFetching ? undefined : query.data, media.key)
+  // Asked again and its machine is away: what was shown stays.
+  const failed = query.isError && !(query.data && isPassing(query.error))
   if (query.data) shownOnce.add(media.key)
-  const problem: MediaProblem | null = targetOf(media) && ref.isError ? mediaProblem(ref.error, shownOnce.has(media.key)) : null
+  const problem: MediaProblem | null = targetOf(media) && failed ? mediaProblem(ref.error, shownOnce.has(media.key)) : null
   return {
     url,
-    failed: query.isError,
+    failed,
     gone: expired || (media.from === 'shared' && isGone(shared.error)),
     problem,
     retry: () => void ref.refetch(),

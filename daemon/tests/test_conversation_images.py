@@ -75,6 +75,13 @@ def test_a_session_serves_the_images_its_conversation_shows(tmp_path: Path) -> N
 
     got = client.get(url, params={"path": str(shot)}, headers=auth)
     assert got.status_code == 200 and got.content == PNG and got.headers["content-type"] == "image/png"
+    known = {"If-None-Match": got.headers["etag"]}
+    assert got.headers["cache-control"] == "private, no-cache"
+    assert client.get(url, params={"path": str(shot)}, headers={**auth, **known}).status_code == 304
+    assert client.get(url, params={"path": str(shot)}, headers=known).status_code == 401
+    assert client.get(url, params={"path": str(other)}, headers={**auth, **known}).status_code == 404
+    shot.write_bytes(PNG + b"v2")
+    assert client.get(url, params={"path": str(shot)}, headers={**auth, **known}).content == PNG + b"v2"
     assert client.get(url, params={"path": str(other)}, headers=auth).status_code == 404  # not shown
     assert client.get(url, params={"path": "/etc/passwd"}, headers=auth).status_code == 404
     assert client.get(url, params={"path": str(shot)}).status_code == 401

@@ -14902,6 +14902,9 @@
             },
             "description": "the image file"
           },
+          "304": {
+            "description": "unchanged since the `ETag` that `If-None-Match` names: no body"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -15190,7 +15193,7 @@
     },
     "/v1/sessions/{session_id}/media": {
       "get": {
-        "description": "A file the session's conversation names (`MediaRef.path`, sent back as the conversation wrote it), from the\nmachine it runs on. Typed by its content: PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, nothing else (no SVG).\nAlways `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`. Takes a\nsingle `Range`.",
+        "description": "A file the session's conversation names (`MediaRef.path`, sent back as the conversation wrote it), from the\nmachine it runs on. Typed by its content: PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, nothing else (no SVG).\nIts `ETag` changes when the file is written again: a browser asks each time, and is sent only what changed.\nAlways `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`. Takes a\nsingle `Range`.",
         "operationId": "get_media_v1_sessions__session_id__media_get",
         "parameters": [
           {
@@ -15227,6 +15230,9 @@
           },
           "206": {
             "description": "the part a single `Range: bytes=\u2026` asked for (video seeking)"
+          },
+          "304": {
+            "description": "unchanged since the `ETag` that `If-None-Match` names: no body"
           },
           "404": {
             "description": "the conversation shows no such image or video"

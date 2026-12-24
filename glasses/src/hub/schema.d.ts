@@ -1674,6 +1674,7 @@ export interface paths {
          * Get Media
          * @description A file the session's conversation names (`MediaRef.path`, sent back as the conversation wrote it), from the
          *     machine it runs on. Typed by its content: PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, nothing else (no SVG).
+         *     Its `ETag` changes when the file is written again: a browser asks each time, and is sent only what changed.
          *     Always `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`. Takes a
          *     single `Range`.
          */
@@ -10666,6 +10667,13 @@ export interface operations {
                     "image/*": unknown;
                 };
             };
+            /** @description unchanged since the `ETag` that `If-None-Match` names: no body */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -10955,6 +10963,13 @@ export interface operations {
             };
             /** @description the part a single `Range: bytes=…` asked for (video seeking) */
             206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unchanged since the `ETag` that `If-None-Match` names: no body */
+            304: {
                 headers: {
                     [name: string]: unknown;
                 };

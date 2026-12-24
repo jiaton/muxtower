@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from muxtower.errors import Gone, NotFound, NotMedia, TooLarge
+from muxtower.sessions.etag import file_tag
 
 MAX_BYTES = 25 * 1024 * 1024
 HEAD_BYTES = 64
@@ -43,6 +44,7 @@ def sniff(head: bytes) -> str | None:
 class MediaInfo:
     size: int
     media_type: str
+    tag: str | None = None  # a file's (`etag.py`); none for an inline image, nor from an older node
 
 
 def where(written: str, home: Path, folder: str | None) -> Path:
@@ -86,7 +88,7 @@ def file_info(path: Path) -> MediaInfo:
         os.close(fd)
     if media_type is None:
         raise NotMedia("not an image or a video")
-    return MediaInfo(info.st_size, media_type)
+    return MediaInfo(info.st_size, media_type, file_tag(info))
 
 
 def read_file(path: Path, offset: int, length: int) -> bytes:

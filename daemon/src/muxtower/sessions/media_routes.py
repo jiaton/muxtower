@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from muxtower.auth.deps import CurrentDevice
 from muxtower.sessions.directory import SessionDirectory
+from muxtower.sessions.etag import FRESH, names
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.routes import Directory
 from muxtower.shared.routes import PIECE_BYTES, wanted_range
@@ -24,7 +25,6 @@ SAFE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "sandbox; default-src 'none'",
 }
-FILE_CACHE_CONTROL = "private, no-store"  # local files on disk may be overwritten in place across turns
 INLINE_CACHE_CONTROL = "private, max-age=86400"  # transcript inline snapshots are immutable
 _SHOWN = "the conversation shows no such image or video"
 _ANSWERS: dict[int | str, dict[str, Any]] = {
@@ -42,6 +42,7 @@ _ANSWERS: dict[int | str, dict[str, Any]] = {
     responses={
         200: {"content": MEDIA_TYPES, "description": "the file, typed by its content"},
         206: {"description": "the part a single `Range: bytes=…` asked for (video seeking)"},
+        304: {"description": "unchanged since the `ETag` that `If-None-Match` names: no body"},
         416: {"description": "a range outside the file"},
         **_ANSWERS,
     },
@@ -49,9 +50,10 @@ _ANSWERS: dict[int | str, dict[str, Any]] = {
 async def get_media(session_id: str, path: str, _: CurrentDevice, directory: Directory, request: Request) -> Response:
     """A file the session's conversation names (`MediaRef.path`, sent back as the conversation wrote it), from the
     machine it runs on. Typed by its content: PNG, JPEG, GIF, WebP, AVIF, MP4 or WebM, nothing else (no SVG).
+    Its `ETag` changes when the file is written again: a browser asks each time, and is sent only what changed.
     Always `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`. Takes a
     single `Range`."""
-    return await _served(directory, session_id, MediaAsk(path=path), request.headers.get("range"))
+    return await _served(directory, session_id, MediaAsk(path=path), request)
 
 
 @router.get(
@@ -69,7 +71,7 @@ async def get_inline_media(
 ) -> Response:
     """An image inside a tool's result (`MediaRef.index` of the item `seq`), as the conversation holds it, from the
     machine the session runs on. The same types and headers as a file."""
-    return await _served(directory, session_id, MediaAsk(seq=seq, index=index), request.headers.get("range"))
+    return await _served(directory, session_id, MediaAsk(seq=seq, index=index), request)
 
 
 @router.get(
@@ -86,20 +88,25 @@ async def get_identified_media(
     session_id: str, seq: int, index: int, inline_id: str, _: CurrentDevice, directory: Directory, request: Request
 ) -> Response:
     """Read a specific inline image. Never fall back to a sequence-only lookup on failure."""
-    return await _served(
-        directory, session_id, MediaAsk(seq=seq, index=index, inline_id=inline_id), request.headers.get("range")
-    )
+    return await _served(directory, session_id, MediaAsk(seq=seq, index=index, inline_id=inline_id), request)
 
 
-async def _served(directory: SessionDirectory, session_id: str, ask: MediaAsk, range_header: str | None) -> Response:
+async def _served(directory: SessionDirectory, session_id: str, ask: MediaAsk, request: Request) -> Response:
+    # Every check first (shown by the conversation, a picture, its machine reached): a 304 is given to no one else.
     info = await asyncio.to_thread(directory.media_info, session_id, ask)
-    cache_control = FILE_CACHE_CONTROL if ask.path is not None else INLINE_CACHE_CONTROL
     headers = {
         **SAFE_HEADERS,
-        "Cache-Control": cache_control,
+        "Cache-Control": FRESH if ask.path is not None else INLINE_CACHE_CONTROL,
         "Accept-Ranges": "bytes",
         "Content-Disposition": "inline",
     }
+    range_header = request.headers.get("range")
+    if info.tag is not None:
+        headers["ETag"] = f'"{info.tag}"'
+        if names(request.headers.get("if-none-match"), info.tag):
+            return Response(status_code=304, headers=headers)
+    if request.headers.get("if-range", headers.get("ETag")) != headers.get("ETag"):
+        range_header = None  # a part of the file as it was: the whole of it as it is now
     try:
         asked = wanted_range(range_header, info.size)
     except ValueError:

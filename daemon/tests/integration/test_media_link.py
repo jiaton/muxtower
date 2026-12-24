@@ -62,6 +62,15 @@ def test_a_nodes_image_and_video_arrive_through_the_hub_in_pieces(
         part = phone.get(f"/v1/sessions/{sid}/media", params={"path": "./clip.mp4"}, headers={"Range": "bytes=10-19"})
         assert part.status_code == 206 and part.content == MP4[10:20]
 
+        # Unchanged on the node: nothing of it is read over the link, nothing sent. Written again: sent.
+        url, params = f"/v1/sessions/{sid}/media", {"path": "./clip.mp4"}
+        known = {"If-None-Match": got.headers["etag"]}
+        asked.clear()
+        assert phone.get(url, params=params, headers=known).status_code == 304
+        assert [p["step"] for p in asked] == ["stat"]
+        (work / "clip.mp4").write_bytes(MP4 + b"v2")
+        assert phone.get(url, params=params, headers=known).content == MP4 + b"v2"
+
         inline = phone.get(f"/v1/sessions/{sid}/items/{tool['seq']}/media/0")
         assert inline.status_code == 200 and inline.content == PNG
         assert phone.get(f"/v1/sessions/{sid}/media", params={"path": "/etc/hostname"}).status_code == 404

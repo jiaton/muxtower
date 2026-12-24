@@ -3,6 +3,7 @@ what the conversation names (never a tool's input), typed by content, regular fi
 ranges for video; and images inside a tool's result, read again from the transcript."""
 
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -60,7 +61,7 @@ def test_an_image_or_video_path_in_what_was_written_renders(tmp_path: Path, wher
         assert (got.status_code, got.content, got.headers["content-type"]) == (200, body, kind)
         assert got.headers["content-security-policy"] == "sandbox; default-src 'none'"
         assert got.headers["x-content-type-options"] == "nosniff"
-        assert got.headers["cache-control"] == "private, no-store"
+        assert got.headers["cache-control"] == "private, no-cache"
 
     # Overwriting a file in place serves fresh bytes immediately without stale caching
     updated = PNG + b"v2"
@@ -68,7 +69,56 @@ def test_an_image_or_video_path_in_what_was_written_renders(tmp_path: Path, wher
     fresh = client.get(f"/v1/sessions/{sid}/media", params={"path": "out/b.png"})
     assert fresh.status_code == 200
     assert fresh.content == updated
-    assert fresh.headers["cache-control"] == "private, no-store"
+    assert fresh.headers["cache-control"] == "private, no-cache"
+
+
+def test_an_unchanged_file_is_not_sent_again_and_a_changed_one_is(tmp_path: Path, where: tuple[Path, Path]) -> None:
+    home, work = where
+    shot = work / "out" / "plan.png"
+    shot.write_bytes(PNG)
+    client, sid, _ = _served(tmp_path, home, work, said("assistant", text("Drawn: out/plan.png")))
+    url, params = f"/v1/sessions/{sid}/media", {"path": "out/plan.png"}
+    tag = client.get(url, params=params).headers["etag"]
+    assert re.fullmatch(r'"[0-9a-f]{32}"', tag)  # a hash: nothing of the machine it is on
+    for asked in (tag, f"W/{tag}", f'"other", {tag}'):
+        same = client.get(url, params=params, headers={"If-None-Match": asked})
+        assert (same.status_code, same.content, same.headers["etag"]) == (304, b"", tag)
+        assert same.headers["cache-control"] == "private, no-cache"
+        assert same.headers["x-content-type-options"] == "nosniff"
+
+    # Another picture of the same size, with the old one's time put back: still another file.
+    was = shot.stat()
+    new = PNG[:-1] + bytes([PNG[-1] ^ 1])
+    (work / "new.png").write_bytes(new)
+    os.utime(work / "new.png", ns=(was.st_atime_ns, was.st_mtime_ns))
+    (work / "new.png").replace(shot)
+    got = client.get(url, params=params, headers={"If-None-Match": tag})
+    assert (got.status_code, got.content) == (200, new) and got.headers["etag"] != tag
+
+    # A part is of the file as it is now: one asked for of the file as it was gets the whole.
+    now = got.headers["etag"]
+    part = client.get(url, params=params, headers={"Range": "bytes=0-3", "If-Range": now})
+    assert (part.status_code, part.content) == (206, new[:4])
+    whole = client.get(url, params=params, headers={"Range": "bytes=0-3", "If-Range": tag})
+    assert (whole.status_code, whole.content) == (200, new)
+
+
+def test_a_known_tag_opens_nothing_a_request_without_it_could_not(tmp_path: Path, where: tuple[Path, Path]) -> None:
+    home, work = where
+    shot = work / "out" / "plan.png"
+    shot.write_bytes(PNG)
+    (work / "secret.png").symlink_to(shot)  # the same file, by a path the conversation does not show
+    client, sid, _ = _served(tmp_path, home, work, said("assistant", text("Drawn: out/plan.png")))
+    url, params = f"/v1/sessions/{sid}/media", {"path": "out/plan.png"}
+    known = {"If-None-Match": client.get(url, params=params).headers["etag"]}
+    assert client.get(url, params=params, headers=known).status_code == 304
+    assert client.get(url, params=params, headers={**known, "Authorization": "Bearer wrong"}).status_code == 401
+    assert client.get(url, params={"path": "./secret.png"}, headers=known).status_code == 404
+    assert client.get("/v1/sessions/other/media", params=params, headers=known).status_code == 404
+    shot.write_text("no picture any more")
+    assert client.get(url, params=params, headers=known).status_code == 415
+    shot.unlink()
+    assert client.get(url, params=params, headers=known).status_code == 410
 
 
 def test_the_owners_own_paths_are_shown_too(tmp_path: Path, where: tuple[Path, Path]) -> None:

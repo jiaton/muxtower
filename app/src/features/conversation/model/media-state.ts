@@ -19,6 +19,9 @@ export function mediaProblem(error: unknown, shownBefore: boolean): MediaProblem
   return 'failed'
 }
 
+/** Whether a failure says nothing of the file itself (its machine away, the network): what was shown stays. */
+export const isPassing = (error: unknown) => ['unreachable', 'failed'].includes(mediaProblem(error, true))
+
 /** What a problem says, quietly; none for `hidden`. */
 export const PROBLEM_TEXT: Record<Exclude<MediaProblem, 'hidden' | 'failed'>, string> = {
   gone: 'File no longer there',

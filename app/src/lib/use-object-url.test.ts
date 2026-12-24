@@ -43,6 +43,24 @@ it('never gives a revoked URL when its effect runs twice (StrictMode, a remount)
   expect(live.size).toBe(0)
 })
 
+it('keeps giving the URL of the previous blob of the same thing until the new one is there, never of another', () => {
+  track()
+  const given: (string | undefined)[] = []
+  const { rerender } = renderHook(({ blob, of }) => void given.push(useObjectUrl(blob, of)), {
+    initialProps: { blob: new Blob(['v1']), of: 'plan.png' },
+  })
+  const first = given.at(-1)
+  given.length = 0
+  rerender({ blob: new Blob(['v2']), of: 'plan.png' })
+  expect(given[0]).toBe(first)
+  expect(given).not.toContain(undefined)
+  expect(given.at(-1)).not.toBe(first)
+  given.length = 0
+  rerender({ blob: new Blob(['other']), of: 'other.png' })
+  expect(given[0]).toBeUndefined()
+  expect(given.at(-1)).toBeDefined()
+})
+
 it('gives nothing without a blob', () => {
   const { result } = renderHook(() => useObjectUrl(undefined))
   expect(result.current).toBeUndefined()
