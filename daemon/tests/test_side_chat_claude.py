@@ -19,9 +19,11 @@ from muxtower.infra import procfs
 from muxtower.nodes.source import NodeSource
 from muxtower.sessions.claude_processes import ClaudeProcesses
 from muxtower.sessions.models import CreateSession, Session
+from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.models import AskSideChat
 from tests.fakes import FakeTmux
 
+ADDRESSES = ADAPTERS["claude-print"].address_env
 BODY = AskSideChat(question="What is left?")
 
 
@@ -58,7 +60,7 @@ def active(make_app: Callable[..., FastAPI], tmp_path: Path, monkeypatch: pytest
     home = tmp_path / "login"
     home.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", *ADDRESSES):
         monkeypatch.delenv(name, raising=False)
     (home / ".credentials.json").write_text('{"claudeAiOauth":{"accessToken":"made-up","refreshToken":"made-up"}}')
     return Active(make_app(), home, tmp_path)  # made once its login folder is set: its readers look there
@@ -131,6 +133,8 @@ SETTINGS = ("login/settings.json", ".claude/settings.json", ".claude/settings.lo
 NAMING = [{"env": {name: "made-up-value"}} for name in (
     "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_GATEWAY", "CLAUDE_CODE_USE_GATEWAY_AUTH", "ANTHROPIC_UNIX_SOCKET",
 )] + [{"apiKeyHelper": "made-up-value"}]  # fmt: skip
 
 
@@ -162,6 +166,54 @@ def test_settings_that_cannot_be_read_are_refused(active: Active, tmp_path: Path
     assert not active.runner.called
 
 
+def _worktree(main: Path, linked: Path) -> None:
+    """A linked worktree as `git worktree add` leaves it."""
+    git_dir = main / ".git" / "worktrees" / linked.name
+    git_dir.mkdir(parents=True)
+    linked.mkdir()
+    (linked / ".git").write_text(f"gitdir: {git_dir}\n")
+    (git_dir / "HEAD").write_text("ref: refs/heads/made-up\n")
+    (git_dir / "commondir").write_text("../..\n")
+    (git_dir / "gitdir").write_text(f"{linked / '.git'}\n")
+
+
+@pytest.mark.parametrize("place", ["sub", "linked", "linked/sub", "alone"])
+@pytest.mark.parametrize(("file", "counts"), [("settings.local.json", True), ("settings.json", False)])
+def test_the_repositorys_local_settings_count(
+    active: Active, tmp_path: Path, place: str, file: str, counts: bool
+) -> None:
+    """Claude Code takes the local file from the repository's root and its main worktree too, settings.json only
+    from its own folder; outside the repository neither is its."""
+    main = tmp_path / "main"
+    (main / ".git").mkdir(parents=True)
+    (main / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    _worktree(main, tmp_path / "linked")
+    cwd = main / "sub" if place == "sub" else tmp_path / place
+    cwd.mkdir(parents=True, exist_ok=True)
+    active.local.repo.upsert(replace(active.local.record(active.sid), cwd=str(cwd)))
+    write_settings(main, f".claude/{file}", {"env": {"ANTHROPIC_BASE_URL": "https://gateway.example.com"}})
+    if counts and place != "alone":
+        with pytest.raises(Conflict, match="Claude Code's settings name one"):
+            active.ask()
+        assert not active.runner.called
+    else:
+        assert active.ask() == "Answer"
+
+
+@pytest.mark.parametrize("name", ADDRESSES)
+def test_each_address_counts_wherever_it_is_set(
+    active: Active, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    tmux.launch_environment = {name: "made-up"}
+    with pytest.raises(Conflict, match="custom API address yet"):
+        active.ask()
+    tmux.launch_environment = None
+    monkeypatch.setenv(name, "made-up")
+    with pytest.raises(Conflict, match="custom API address yet"):
+        active.ask()
+    assert not active.runner.called
+
+
 def test_settings_that_are_no_plain_file_are_refused(active: Active) -> None:
     (active.home / "settings.json").mkdir()
     with pytest.raises(Conflict, match="can't read Claude Code's settings"):
@@ -170,7 +222,7 @@ def test_settings_that_are_no_plain_file_are_refused(active: Active) -> None:
 
 def test_other_settings_are_no_matter(active: Active, tmp_path: Path) -> None:
     assert active.ask() == "Answer"  # no file at all
-    unset = {"ANTHROPIC_BASE_URL": "", "ANTHROPIC_API_KEY": None, "MADE_UP": "x"}
+    unset = {"ANTHROPIC_BASE_URL": "", "ANTHROPIC_API_KEY": None, "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}
     for file in SETTINGS:
         write_settings(tmp_path, file, {"env": unset, "apiKeyHelper": "", "model": "made-up"})
     assert active.ask() == "Answer"

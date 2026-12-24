@@ -199,9 +199,25 @@ ADAPTERS = {
         answer=_printed,
         note="The main session may still be working on its last request. A tool call shown as interrupted in the "
         "conversation may still be running there.",
-        address_env=("ANTHROPIC_BASE_URL",),
+        # By name: not every CLAUDE_CODE_USE_* is a provider.
+        address_env=(
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_UNIX_SOCKET",
+            "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+            "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+            "CLAUDE_CODE_USE_MANTLE",
+            "CLAUDE_CODE_USE_GATEWAY",
+            "CLAUDE_CODE_USE_GATEWAY_AUTH",
+        ),
         settings=ProviderSettings(
-            files=("{home}/settings.json", "{cwd}/.claude/settings.json", "{cwd}/.claude/settings.local.json"),
+            # settings.local.json also counts from the repository's root and its main worktree (2.1.358);
+            # settings.json only from the session's own folder.
+            files=(
+                "{home}/settings.json",
+                "{cwd}/.claude/settings.json",
+                "{cwd}/.claude/settings.local.json",
+                "{repo}/.claude/settings.local.json",
+            ),
             env="env",
             keys=("apiKeyHelper",),
         ),
