@@ -28,7 +28,7 @@ def start_claude_login(sessions: SessionService, wait: float = URL_WAIT_SECONDS)
     session ends with it. No hooks: it is not an agent. The link is read off its screen with wrapped lines
     joined, since a phone cannot follow one that a terminal broke in pieces."""
     runtime = sessions.resolve_runtime("claude")
-    session = sessions.launch(runtime, str(Path.home()), LOGIN_ARGS, LOGIN_NAME, hooks=False)
+    session = sessions.launch(runtime, str(Path.home()), LOGIN_ARGS, LOGIN_NAME, hooks=False, login=True)
     pane = sessions.record(session.id).pane
     deadline = time.monotonic() + wait
     while True:

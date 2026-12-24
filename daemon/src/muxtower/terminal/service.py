@@ -8,7 +8,6 @@ from muxtower.attachments.store import AttachmentStore, as_pasted
 from muxtower.errors import NOT_SEEN, AgentEnded, BoxInShell, BoxNotKnown, BoxTaken, InputDisabled, NotFound
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import Runtime
-from muxtower.sessions.login import LOGIN_ARGS
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -160,8 +159,10 @@ class TerminalService:
           so (`SendInput.box_unseen_ok`); anyone else's wait. Not asked of a slash command, of words put there without
           an Enter, or of an answer to a dialog."""
         runtime = self.sessions.runtime_of(record)
-        if runtime is None or runtime.config.submit is None or record.launch_args == LOGIN_ARGS:
-            return  # the last: no agent runs there, only its CLI's sign-in, waiting for a code
+        if runtime is None or runtime.config.submit is None:
+            return
+        if record.login_terminal and sender is Sender.OWNER:
+            return  # no agent runs there, only its CLI's sign-in, waiting for the owner's code: it has no input box
         command = command_word(body.text or "", compat=False) is not None
         allowed = sender is Sender.OWNER and body.box_unseen_ok is True
         unseen_ok = command or into_dialog or not body.enter or allowed

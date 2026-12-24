@@ -418,12 +418,13 @@ class SessionService:
     def launch(
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
-        resume: str | None = None, concierge_id: str | None = None,
+        resume: str | None = None, concierge_id: str | None = None, login: bool = False,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
         (its name, marks and team stay with it). The first prompt comes last, with the
         runtime's `prompt_args` or after `--` so an option taking several values cannot consume it.
+        `login`: no agent, only its CLI's sign-in (`SessionRecord.login_terminal`).
         Conflict, with what the agent said, when it exits at once."""
         session_id = again.id if again else concierge_id or self.new_id()
         concierge = concierge_id is not None or self.is_concierge(session_id)
@@ -502,6 +503,7 @@ class SessionService:
                 activity_at=activity if again else None,
                 named=again.named if again else False,  # a name given at launch is no rename (`naming.py`)
                 named_at=again.named_at if again else (now if name else None),
+                login_terminal=login,
                 launch_args=stored_options(list(args), runtime.config, again),
                 agent_id=again.agent_id if again else resume,
                 account=binding,
