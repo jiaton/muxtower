@@ -237,3 +237,14 @@ it('zooms smoothly around the cursor with mouse wheel (pixel and line delta mode
   fireEvent.wheel(stage, { clientX: 200, clientY: 200, deltaY: 2000, deltaMode: 0 })
   expect(inner.style.transform).toBe('')
 })
+
+it('zooms in on a slow scroll too, whose every step is small, and out again to exactly 1x', () => {
+  const { stage, inner } = setup()
+  const scroll = (deltaY: number, times: number) => {
+    for (let i = 0; i < times; i++) fireEvent.wheel(stage, { clientX: 200, clientY: 200, deltaY })
+  }
+  scroll(-2, 100)
+  expect(Number(/scale\(([^)]+)\)/.exec(inner.style.transform)?.[1])).toBeCloseTo(Math.exp(0.5), 4)
+  scroll(2, 100)
+  expect(inner.style.transform).toBe('')
+})

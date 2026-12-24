@@ -92,3 +92,51 @@ test('a finger held on the picture saves it, and lifting that finger does nothin
   await expect(picture).toBeVisible()
   expect(await size()).toBe(zoomed)
 })
+
+test.describe('with a mouse', () => {
+  // One device pixel a CSS pixel: Playwright's wheel counts in the former.
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+
+  test('the wheel zooms at the cursor, up to a limit and back, and not behind the save menu', async ({ page }) => {
+    const picture = await openPicture(page)
+    await expect(page.getByText('2 / 3')).toBeVisible()
+    const whole = (await picture.boundingBox())!
+    const at = { x: Math.round(whole.x + whole.width * 0.3), y: Math.round(whole.y + whole.height * 0.4) }
+    const box = async () => (await picture.boundingBox())!
+    const width = async () => (await box()).width
+    await page.mouse.move(at.x, at.y)
+
+    // Smaller than the stage it stays in the middle. From 3 notches on it covers it, and the point under the cursor stays.
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100)
+    await expect.poll(width).toBeGreaterThan(whole.width * 2)
+    const near = await box()
+    const [x, y] = [(at.x - near.x) / near.width, (at.y - near.y) / near.height]
+    await page.mouse.wheel(0, -100)
+    await expect.poll(width).toBeGreaterThan(near.width * 1.2)
+    const far = await box()
+    expect(Math.abs(far.x + far.width * x - at.x)).toBeLessThan(1)
+    expect(Math.abs(far.y + far.height * y - at.y)).toBeLessThan(1)
+    await page.mouse.wheel(0, -5000)
+    await expect.poll(async () => (await width()) / whole.width).toBeCloseTo(5, 1)
+
+    // A drag pans it, and the arrow keys still turn the pictures.
+    await page.mouse.down()
+    await page.mouse.move(at.x - 60, at.y, { steps: 3 })
+    await page.mouse.up()
+    expect((await width()) / whole.width).toBeCloseTo(5, 1)
+    await page.mouse.wheel(0, 5000)
+    await expect.poll(box).toEqual(whole)
+
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+    await expect(page.getByRole('menu')).toBeVisible()
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.mouse.wheel(0, -300)
+    await settled(page)
+    expect(await box()).toEqual(whole)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByText('3 / 3')).toBeVisible()
+  })
+})

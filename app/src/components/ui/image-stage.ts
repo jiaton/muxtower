@@ -105,7 +105,8 @@ export function bindStage(stage: HTMLElement, go: (by: number) => void, onHold?:
         if (pointers.size) return
         tap = null
         const scale = current.scale * factor
-        paint(scale <= ZOOM_RESET_EPSILON ? IDENTITY_ZOOM : zoomAtPoint(current, scale, at, at, bounds()))
+        // Only on the way out: a slow scroll in comes in steps smaller than that.
+        paint(factor < 1 && scale <= ZOOM_RESET_EPSILON ? IDENTITY_ZOOM : zoomAtPoint(current, scale, at, at, bounds()))
       },
     )
   }
