@@ -25,8 +25,7 @@ busy_stale_seconds = 20
 # bottom border has yet to redraw. The queue footer exception lets us report workspace
 # trust. A retained queue still has a second ">" and requires answering in the terminal:
 # a single capture cannot tell retained history from a redraw of the queued composer.
-prompt = '^(?:─{8,} *\n>|>(?=[^\n]*\n─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
-prompt_last_lines = 1000
+prompt = '^(?:─{8,} *\n>|>(?![ \t]*\d+\.)(?=[^\n]*+\n(?:[ \t]++(?!\d+\.)[^\n]*+\n)*+─{8,}))(?! *\n─{8,}\n *Press up to edit queued messages\n)'
 
 [layout]
 # Its input box: ">" and the draft, down to a rule; then the status bar, over which a completion list or a strip of tasks

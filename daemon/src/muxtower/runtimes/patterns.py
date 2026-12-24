@@ -33,8 +33,13 @@ class ScreenPattern:
     def match(self, text: str) -> Found:
         return self._run(self.bounded.match, text)
 
+    @property
+    def resting(self) -> bool:
+        """It ran out of time a moment ago: what it says now, or said then, is not known."""
+        return time.monotonic() < self._rests_until
+
     def _run(self, how: Callable[[str], Found], text: str) -> Found:
-        if time.monotonic() < self._rests_until:
+        if self.resting:
             return TIMED_OUT
         found = how(text)
         if found is not TIMED_OUT:

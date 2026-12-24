@@ -158,16 +158,18 @@ def test_no_dialog_is_seen_while_it_is_not_known_whether_the_input_box_shows(mon
     """Without the box a whole screen can be a dialog: one quoted in a reply would be, and be approved. Decided on one
     answer: the rest that ends right after the box was asked for changes nothing."""
     runtime = load_runtimes(None)["claude-code"]
-    assert runtime.prompt is not None
-    real, asked = runtime.prompt.search, []
+    assert runtime.layout is not None and runtime.layout.closing is not None
+    finder = runtime.layout.closing.bounded
+    real, asked = finder.match, []
 
     def times_out_once(text: str) -> Any:
         asked.append(text)
         return TIMED_OUT if len(asked) == 1 else real(text)
 
-    monkeypatch.setattr(runtime.prompt, "search", times_out_once)
+    monkeypatch.setattr(finder, "match", times_out_once)
     assert runtime.classify(screens.IDLE_QUOTING_DIALOG).rule is None
     assert len(asked) == 1
+    monkeypatch.setattr(runtime.layout.closing, "_rests_until", 0.0)
     assert runtime.classify(screens.PERMISSION).state == "needs_permission"  # known again: seen again
 
 

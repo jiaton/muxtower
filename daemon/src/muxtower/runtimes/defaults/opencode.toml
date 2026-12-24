@@ -33,7 +33,6 @@ default_state = "unknown"
 # Its input box: its bottom edge ("╹▀▀▀…"), under the agent and model line. While it shows, no dialog is up. On
 # the start screen it sits mid-screen (with the logo above it), after a turn at the bottom.
 prompt = '╹▀{20,}'
-prompt_last_lines = 16
 
 [layout]
 # Its input box: lines with an edge at their left ("┃"), as a message of the owner's has, down to its own lower edge.

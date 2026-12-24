@@ -772,10 +772,10 @@ class RuntimeConfig(BaseModel):
     # rules for a dialog see only that framed panel, or nothing: the words a dialog uses, quoted in a reply
     # or a diff above the box, do not make one.
     prompt: str | None = None
+    # Read only by a runtime file of the owner's own that has no `[layout]`: in how many of the last lines `prompt` is.
     prompt_last_lines: int = Field(default=12, ge=1)
-    # Where the input box and the conversation's last item are, by what their lines look like (`runtimes/layout.py`).
-    # With it, whether the box shows (`Classification.box_shown`) is read so; the rules for dialogs still go by
-    # `prompt` and `prompt_last_lines`.
+    # Where the input box and the conversation's last item are, by what their lines look like (`runtimes/layout.py`):
+    # with it, that is how the box is found.
     layout: Annotated[LayoutConfig | None, MERGE_TABLE] = None
     # The edge of a side pane the agent draws beside its chat, one character ("│"): what is right of it is not read
     # (`runtimes/side_pane.py`). None: it draws none.
@@ -1057,6 +1057,8 @@ class Runtime:
         # A footer under the box is a dialog's, so that is no box; not for a runtime whose dialogs show under it.
         self.footer_guard = self.interaction.declared and not any(r.below_prompt for r in config.rules)
         self._footer_guard_logged = False
+        # Its input box stays drawn above a dialog of its own.
+        self.draws_below = any(rule.below_prompt for rule in config.rules)
         self._unknown_logged: set[str] = set()  # rules
         self._lines_logged: set[str] = set()  # the lines they were logged for, as logged: one a rule at most
         self._hints_logged: set[str] = set()
@@ -1102,7 +1104,13 @@ class Runtime:
     def _box_span(self, lines: list[str]) -> tuple[int, int] | None | Unfinished:
         """The first and the last line of the `prompt` match, while the box shows at the bottom."""
         lines = self._plain_box(lines)
-        shown = max(len(lines) - self.config.prompt_last_lines, 0)
+        if self.layout is not None and not self.draws_below:
+            span = self.layout.box(lines, any_text=self.footer_guard)
+            if isinstance(span, tuple) and self.footer_guard and self._footer_under_box(lines[span[1] + 1 :]):
+                return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
+            return span
+        # One that stays drawn over a dialog or a queue can be anywhere on the screen.
+        shown = 0 if self.draws_below else max(len(lines) - self.config.prompt_last_lines, 0)
         found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
         if found is None or found is TIMED_OUT:
             return found
@@ -1153,10 +1161,14 @@ class Runtime:
         draft = self._submit_match(lines)
         if draft is TIMED_OUT:
             return None
+        if self.layout is not None and self.layout.is_open(lines, self._is_choice):
+            return None
         if self.layout is not None and self.layout.ends_in_dialog(lines):
             return lines
         if draft is not None:
-            return None
+            message = len(lines) - 1 - draft.string.count("\n", draft.start(1))
+            top = self._under_said(lines, message)
+            return None if top is None else lines[top:]
         if self.prompt is None:
             return lines
         # A quoted cursor can break the submit grammar, or the opener can be above
@@ -1170,6 +1182,8 @@ class Runtime:
             end = prompt.string.count("\n", 0, prompt.end())
             if self._footer_under_box(lines[end + 1 :]):
                 return lines  # a cursor row between two rules of a dialog, the dialog's footer under it
+        if (top := self._under_said(lines, prompt.string.count("\n", 0, prompt.end()))) is not None:
+            return lines[top:]
         # Only consider a new block after separate flush-left output. A footer
         # below a draft must never make its quoted choices eligible again.
         menu = self.config.menu
@@ -1184,6 +1198,17 @@ class Runtime:
             tail = lines[i + 2 :]
             return tail if self.prompt.search("\n".join(tail)) is None else None
         return None
+
+    def _under_said(self, lines: list[str], message: int) -> int | None:
+        """The line a dialog opens with, below what the agent said after the message on line `message`: that is no draft
+        then, whose other lines are indented. However wide that line is: a pane being resized shows it so too."""
+        if self.layout is None:
+            return None
+        said = [at for at in range(message + 1, len(lines)) if self.layout.is_item(lines[at])]
+        said = [at for at in said if not self._is_choice(lines[at])]
+        if not said:
+            return None
+        return next((at for at in range(said[-1] + 1, len(lines)) if self.layout.is_dialog_line(lines[at])), None)
 
     def _panel_top(self, lines: list[str], box: int | None | Unfinished) -> int | None:
         """The rule line that frames the panel right above the input box, while the box shows."""
@@ -1652,10 +1677,10 @@ class Runtime:
         if self.suggestion_line is None:
             return None
         lines = self.chat_of(screen)[0].rstrip().splitlines()
-        box = self.box_at(lines)
-        if not isinstance(box, int):
+        span = self._box_span(lines)
+        if not isinstance(span, tuple):
             return None
-        for line in lines[box : box + self.config.prompt_last_lines]:
+        for line in lines[span[0] : span[1] + 1]:
             if found := self.suggestion_line.match(line):
                 return found.group(1).strip() or None
         return None
@@ -1666,10 +1691,10 @@ class Runtime:
             return None
         raw = self.chat_of(ansi)[0].rstrip().splitlines()
         plain_lines = [ANSI.sub("", line) for line in raw]
-        box = self.box_at(plain_lines)
-        if not isinstance(box, int):
+        span = self._box_span(plain_lines)
+        if not isinstance(span, tuple):
             return None
-        for i in range(box, min(len(raw), box + self.config.prompt_last_lines)):
+        for i in range(span[0], span[1] + 1):
             found = self.suggestion_line.match(plain_lines[i])
             if not found or not (style := self.suggestion_style.search(raw[i])):
                 continue

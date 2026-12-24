@@ -239,6 +239,8 @@ def in_runtime_file(source: str) -> Iterator[tuple[str, str]]:
     yield from walk(data, "")
     for table, used, count in DEFAULTS:
         settings = data.get(table, {}) if table else data
+        if count == "prompt_last_lines" and data.get("layout"):
+            continue  # not read then: the layout says where the box is
         if settings.get(used) and count not in settings:
             yield f"{table}.{count}" if table else count, "default"
 
@@ -408,6 +410,8 @@ def self_test() -> None:
     assert list(in_runtime_file(clean.replace("prompt_last_lines = 4\n", ""))) == [
         ("prompt_last_lines", "default")
     ]
+    placed = clean.replace("prompt_last_lines = 4\n", "") + "[layout]\nbottom = '>'\n"
+    assert list(in_runtime_file(placed)) == []
     clean = clean.replace("prompt = '^>'\nprompt_last_lines = 4\n", "")
     assert list(in_runtime_file(clean)) == []
     for fine in (

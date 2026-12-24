@@ -1,4 +1,4 @@
-"""The proof of a change to the screen rules (`screen_proof.py`) tells what changed; and the screens still misread."""
+"""The proof of a change to the screen rules (`screen_proof.py`) tells what changed; and screens once misread."""
 
 from typing import Any
 
@@ -13,7 +13,6 @@ from tests.screen_proof import flickers, inside, read, redrawn, report, says_oth
 RUNTIMES = load_runtimes(None)
 CLAUDE = RUNTIMES["claude-code"]
 
-# Screens the rules still misread (made up).
 # A rule right over an echoed message, then a real permission dialog.
 PERMISSION_UNDER_ECHO = """\
 ────────────────────────────────────────────────────────────
@@ -56,18 +55,10 @@ QUOTED_QUESTIONS_OVER_BOX = """\
   ? for shortcuts
 """
 
-# What each should read as: (runtime, screen, state, how many choices). One that reads right must leave this list
-# (strict).
-MISREAD = [
-    ("claude-code", PERMISSION_UNDER_ECHO, AgentState.NEEDS_PERMISSION, 3),
-]
 
-
-@pytest.mark.xfail(strict=True, reason="judged by a number of lines, not by where the dialog is")
-@pytest.mark.parametrize(("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo"])
-def test_a_screen_still_misread(runtime: str, screen: str, state: AgentState, options: int) -> None:
-    found = RUNTIMES[runtime].classify(screen, width=drawn_width(screen))
-    assert (found.state, len(found.options)) == (state, options)
+def test_a_permission_under_an_echoed_message_is_one() -> None:
+    found = CLAUDE.classify(PERMISSION_UNDER_ECHO, width=drawn_width(PERMISSION_UNDER_ECHO))
+    assert (found.state, len(found.options)) == (AgentState.NEEDS_PERMISSION, 3)
 
 
 @pytest.mark.parametrize("screen", [QUOTED_QUESTIONS, QUOTED_QUESTIONS_OVER_BOX])

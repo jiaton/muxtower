@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, field_validator
 
-from muxtower.matching import TIMED_OUT
+from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.cells import cells, cut
 from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
 
@@ -148,7 +148,9 @@ class Layout:
         composer = block if block is not None and self._is_composer("\n".join(lines[block:])) else None
         if block is None or self.closing is None:
             return Read(composer, self._last_item(lines[:block]))
-        edge = next(at for at in range(block, len(lines)) if _fits(self.closing, lines[at]))
+        edge = next((at for at in range(block, len(lines)) if _fits(self.closing, lines[at])), None)
+        if edge is None:  # out of time since `block` saw it
+            return Read(None, self._last_item(lines[:block]))
         return Read(composer, self._last_item(lines[: block - 1 if self.above else block]), lines[edge + 1 :])
 
     def dialog_top(self, lines: list[str], width: int | None, is_choice: Callable[[str], bool]) -> int | None:
@@ -212,6 +214,35 @@ class Layout:
             if not _fits(self.under, lines[at]):
                 return None
         return None
+
+    def box(self, lines: list[str], any_text: bool = False) -> tuple[int, int] | None | Unfinished:
+        """The first and the last line of the input box, with the rules it is drawn between, while it shows at the
+        bottom. `any_text`: whatever is in it, also what a dialog's cursor row looks like. TIMED_OUT while that is not
+        known: "no box" would let a dialog quoted above it be taken for one."""
+        at = self.block(lines)
+        shown = at is not None and (any_text or self._is_composer("\n".join(lines[at:])))
+        finders = (self.bottom, self.under, self.closing, self.above, self.draft, self.named_edge)
+        if any(p.resting for p in (*finders, self.composer, self.not_composer) if p is not None):
+            return TIMED_OUT
+        if at is None or not shown:
+            return None
+        if self.closing is None:
+            return at, at
+        edge = next((n for n in range(at, len(lines)) if _fits(self.closing, lines[n])), None)
+        if edge is None:  # out of time since `block` saw it
+            return TIMED_OUT
+        return at - 1 if self.above and at and _fits(self.above, lines[at - 1]) else at, edge
+
+    def is_open(self, lines: list[str], is_choice: Callable[[str], bool]) -> bool:
+        """Whether an input box opens with nothing below it but its draft, its lower edge not drawn yet: a draft's other
+        lines are indented, and so is all it quotes."""
+        if self.above is None or self.framed:
+            return False
+        for at in range(len(lines) - 1, 0, -1):
+            if not lines[at].strip() or lines[at][0].isspace():
+                continue
+            return _fits(self.bottom, lines[at]) and not is_choice(lines[at]) and _fits(self.above, lines[at - 1])
+        return False
 
     def inside(self, lines: list[str], at: int) -> str | None:
         """What `typed` is matched on: the box that starts on line `at`. `framed`: what is between its edges, line for

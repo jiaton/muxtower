@@ -70,7 +70,6 @@ effort_args = ["-c", "model_reasoning_effort={effort}"]
 effort_options = ["model_reasoning_effort"]
 # Its composer ("› " and what is typed, not a "› 1." choice). While it shows, no dialog is up.
 prompt = '^›(?!\s*\d+\.)'
-prompt_last_lines = 4
 
 [layout]
 # Its composer opens with "›" ("»" at one effort level; "!" is its shell mode, where a message would run as a command)
