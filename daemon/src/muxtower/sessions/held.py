@@ -16,6 +16,12 @@ class HeldInput:
     deliver_after: bool  # goes in by itself once the dialog is gone; False: waits for the owner
     first: bool = False  # its session's first message: goes in once its agent is ready (`first_message.py`)
 
+    def __post_init__(self) -> None:
+        """The owner's word to type it at an input box that cannot be seen was for that moment's screen: it is not
+        kept with the message, whose later Send asks again."""
+        if self.body.box_unseen_ok is not None:
+            self.body = self.body.model_copy(update={"box_unseen_ok": None})
+
 
 @dataclass
 class HeldState:

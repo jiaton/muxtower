@@ -467,6 +467,24 @@ def test_a_message_let_through_a_dialog_waits_in_its_place(app: FastAPI, tmux: F
     assert s.texts() == ["message 1", "message 2"] and s.held() == []
 
 
+def test_the_owners_word_is_not_kept_with_a_message_that_is_held(app: FastAPI, tmux: FakeTmux) -> None:
+    """Send anyway pressed while a dialog had come up: the later Send meets a screen that word was not given for."""
+    s = Started(app, tmux, images=[])
+    s.shows(screens.PLAN)
+    asked = {"text": "hi", "enter": True, "box_unseen_ok": True}
+    assert s.client.post(f"/v1/sessions/{s.id}/input", headers=s.auth, json=asked).status_code == 202
+    [held] = app.state.directory._held[s.id].values()
+    assert held.body.text == "hi" and held.body.box_unseen_ok is None
+    s.shows(screens.TRANSCRIPT_VIEW)
+    [shown] = s.held()
+    where = f"/v1/sessions/{s.id}/held-inputs/{shown['id']}/send"
+    refused = s.client.post(where, headers=s.auth)
+    assert refused.status_code == 409 and refused.json()["code"] == "input_box_not_known"
+    assert s.pane.sent == [] and [h["id"] for h in s.held()] == [shown["id"]]
+    assert s.client.post(where, params={"box_unseen_ok": True}, headers=s.auth).status_code == 204
+    assert s.pane.sent == [("text", "hi"), ("key", "Enter")]
+
+
 def test_the_owner_can_send_a_first_message_all_the_same(app: FastAPI, tmux: FakeTmux) -> None:
     s = Started(app, tmux)
     s.shows(screens.TRANSCRIPT_VIEW, ticks=2)
