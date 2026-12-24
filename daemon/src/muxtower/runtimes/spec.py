@@ -553,6 +553,7 @@ class RuntimeConfig(BaseModel):
     prompt_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
     account_home_env: Annotated[str | None, SHIPPED] = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     account_default_folder: Annotated[str | None, SHIPPED] = None
+    computer_use: Annotated[str | None, SHIPPED] = None
     auth_overrides: Annotated[list[str], SHIPPED, MERGE_SET] = Field(default_factory=list)
     # What a Claude Code session passes to the processes it starts (its provider, its gateway, its models), as
     # names or `*` patterns: not passed on to the tmux server or any agent when the daemon was started inside one

@@ -155,6 +155,8 @@ class SessionService:
         self.auto_retry_cancel: Callable[[str], bool] | None = None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
+        # Optional runtime-specific launch arguments (e.g. macOS desktop Computer Use), set by the app.
+        self.computer_use_args: Callable[[RuntimeConfig, Path | None], list[str]] = lambda _spec, _home: []
         self.launch_prefs: LaunchPrefsStore | None = None
         # Which kind of a plan's choices Approve picks (`approval/plans.py`, read each time), set by the app.
         self.plan_pick: Callable[[], PlanPick] = lambda: "auto"
@@ -301,6 +303,9 @@ class SessionService:
         mode = request.permission_mode or default_mode
         model = normalize_model(runtime.config, request.model)
         effort = normalize_effort(runtime.config, request.effort)
+        cua_args = self.computer_use_args(runtime.config, None)
+        if cua_args and not any("mcp_servers.cua_repl" in a for a in (*default_args, *request.args)):
+            default_args = [*default_args, *cua_args]
         args = launch_args(runtime.config, mode, default_args, request.args, model=model, effort=effort)
         if request.resume is not None:
             if not runtime.config.resume:

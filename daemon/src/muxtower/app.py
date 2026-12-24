@@ -18,6 +18,7 @@ from muxtower.agents.account_login.ports import LoginTerminal
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.agents.account_readers import AccountReaders
 from muxtower.agents.accounts import signed_in
+from muxtower.agents.codex.computer_use import launch_args as desktop_cua_args
 from muxtower.agents.home import agent_home, shipped_spec
 from muxtower.agents.plugins import process_plugins
 from muxtower.agents.processes import AgentProcesses
@@ -451,6 +452,16 @@ def create_app(
     sessions.stopping = StopEscalation(ProcfsReaper())
     sessions.left = LeftRunning(sessions.repo, ProcfsReaper())
     sessions.launch_defaults = lambda runtime: settings.launch.of(runtime)  # read each time: settings change
+    sessions.computer_use_args = lambda spec, home: (
+        desktop_cua_args(
+            spec,
+            enabled=settings.codex.computer_use,
+            app_path=settings.codex.app_path,
+            codex_home=home,
+        )
+        if spec.computer_use == "desktop-cua"
+        else []
+    )
     sessions.launch_prefs = LaunchPrefsStore(db)
     sessions.default_folder = lambda: settings.sessions.folder()
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
