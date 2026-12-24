@@ -1110,8 +1110,9 @@ class Runtime:
         """The first and the last line of the `prompt` match, while the box shows at the bottom."""
         lines = self._plain_box(lines)
         if self.layout is not None and not self.draws_below:
+            guard = self._guards_footer(lines)  # before the box: out of time here, it is not known there
             span = self.layout.box(lines, any_text=self.footer_guard)
-            if isinstance(span, tuple) and self.footer_guard and self._footer_under_box(lines[span[1] + 1 :]):
+            if isinstance(span, tuple) and guard and self._footer_under_box(lines[span[1] + 1 :]):
                 return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
             return span
         # One that stays drawn over a dialog or a queue can be anywhere on the screen.
@@ -1641,6 +1642,11 @@ class Runtime:
             return menu if self.interaction.ends_at_bottom(lines, end) else None
         return None
 
+    def _guards_footer(self, lines: list[str]) -> bool:
+        """Whether a footer of keys under what looks like the input box makes it a dialog's. Never under a box whose
+        draft scrolls: no dialog has its rules, and what is under it are hints ("ctrl+g to edit in Vim")."""
+        return self.footer_guard and not (self.layout is not None and self.layout.is_scrolled(lines))
+
     def _footer_under_box(self, after: list[str]) -> bool:
         """A footer among the lines after an input box's match: a dialog's cursor row, not the box. Logged once per
         runtime with the footer's keys alone (no screen text), so a status-bar hint not yet in `not_footer` or
@@ -1743,7 +1749,7 @@ class Runtime:
             return None
         lines = self._plain_box(lines)
         found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
-        if found is None or found is TIMED_OUT or not self.footer_guard:
+        if found is None or found is TIMED_OUT or not self._guards_footer(lines):
             return found
         return None if self._footer_under_box(self._under(found)) else found
 
@@ -1764,6 +1770,8 @@ class Runtime:
             if self.config.submit is None:
                 return None, 0
             return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
+        if self.layout.is_scrolled(lines):
+            return None, 0  # only a part of what is typed shows
         at, lines = self.layout.block(lines), self.layout.plain(lines)
         box = None if at is None else self.layout.inside(lines, at)
         found = None if box is None else self.layout.typed.match(box)
@@ -1844,6 +1852,8 @@ class Runtime:
         ansi, cursor = captured
         raw = self.chat_of(ansi)[0].rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
+        if self.layout is not None and self.layout.is_scrolled(lines):
+            return BoxState.SHELL if self.layout.shell_at(lines) is not None else BoxState.TAKEN
         box = self._typed_of(*self._box_match(lines))
         if box is None:
             return BoxState.NOT_KNOWN

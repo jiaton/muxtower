@@ -102,6 +102,10 @@ bottom = '[❯!]'
 under = '.|$'
 closing = '─{8,}'
 above = '─{8,}'
+# A draft too long for the box scrolls inside it: "─── ↑ 40 more ───" over it, with no "❯" then, and "─── ↓ 12 more ───"
+# under it. The session's name still ends the upper one, in a narrow pane right after the count (2.1.358).
+more_above = '─+ ↑ \d[\d.,]*k? more [^\n]*─[ \t]*$'
+more_below = '─+ ↓ \d[\d.,]*k? more ─+[ \t]*$'
 composer = '❯(?![ \t\u00a0]*\d+\.[ \t])'
 # A dialog drawn between rules: a cursor on a choice, or its footer of keys under the lower one.
 not_composer = '^[ \t]*❯[ \t]*\d+\.[ \t]|(?i:enter\s+to\s+(?:submit|confirm|continue|select)|esc\s+to\s+(?:cancel|exit|go\s+back))'
