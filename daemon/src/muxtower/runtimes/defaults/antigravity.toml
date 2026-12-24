@@ -56,36 +56,49 @@ name = "sign-in"
 state = "needs_answer"
 login = true
 deny = []
-last_lines = 8
 pattern = '(?m)^Select login method:\n[> ] 1\. Google OAuth\n[> ] 2\. Use a Google Cloud project\n\n  ↑/↓ Navigate · enter Select\Z'
 
 [[rules]]
 name = "workspace"
 state = "needs_trust"
 deny = []
-last_lines = 12
 pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trust this folder\n[> ] No, exit\n\n?  ↑/↓ Navigate · enter Confirm\Z'
 
 [[rules]]
 name = "file-edit"
 state = "needs_permission"
-last_lines = 6
 pattern = '(?m)^ *Accept this file edit\?\n(?P<choices>[> ] 1\. Yes, accept this change\n[> ] 2\. No, reject this change)\n\n  ↑/↓ Navigate · f full diff\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Accept this file edit\?)$']
 
 [[rules]]
 name = "tool-permission"
 state = "needs_permission"
-last_lines = 10
 pattern = '(?m)^ *Allow calling this tool\?\n(?P<choices>[> ] 1\. Yes, allow tool call\n(?:[> ] [23]\. Yes, and always allow tool [^\n]+\n){0,2}[> ] [234]\. No, deny tool call(?:\n[> ] [3-6]\. No, and always deny tool [^\n]+){0,2})\n\n  ↑/↓ Navigate · tab Amend\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Allow calling this tool\?)$']
 
 [[rules]]
 name = "command"
 state = "needs_permission"
-last_lines = 8
 pattern = '(?m)^ *Run this command\?\n(?P<choices>[> ] 1\. Yes, run command\n(?:[> ] [23]\. Yes, and always allow [^\n]+\n){0,2}[> ] [234]\. No, cancel)\n\n  ↑/↓ Navigate · tab Amend · ctrl\+g edit/expand command\n *esc to cancel(?:  +[^\n]+)?\Z'
 detail = ['(?m)^ *(Run this command\?)$']
+
+# Any other permission (its top off a low pane, its choices wrapped or half drawn), told by its own keys at the very
+# bottom, which may wrap or be cut at the edge: the owner is asked, and offered no choices, as they are not surely read.
+# Under a retained queue nothing is pressed at all: Esc could be the composer's.
+[[rules]]
+name = "permission-queued"
+state = "needs_permission"
+unnamed = true
+deny = []
+pattern = '(?m)\A(?>(?s:.*?)^ *Press up to edit queued messages\n)(?s:.*?)^ *↑/↓\s+Navigate\s+·\s+(?:f|tab)\s[^\n]*+(?:\n(?! *(?:esc to cancel|↑/↓|─{8,}))[ \t]*+\S[^\n]*+)*+\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Accept this file edit\?|Allow calling this tool\?|Run this command\?)$']
+
+[[rules]]
+name = "permission-form"
+state = "needs_permission"
+unnamed = true
+pattern = '(?m)^ *↑/↓\s+Navigate\s+·\s+(?:f|tab)\s[^\n]*+(?:\n(?! *(?:esc to cancel|↑/↓|─{8,}))[ \t]*+\S[^\n]*+)*+\n *esc to cancel(?:  +[^\n]+)?\Z'
+detail = ['(?m)^ *(Accept this file edit\?|Allow calling this tool\?|Run this command\?)$']
 
 [[rules]]
 name = "question"
@@ -94,24 +107,39 @@ pattern = '(?m)^Question \d+/\d+: [^\n]+\n(?P<choices>[> ] 1\. (?!\[)\S[^\n]*(?:
 detail = ['(?m)^Question \d+/\d+: ([^\n]+)\n[> ] 1\. ']
 
 # Any other question of a form (several answers, wrapped text, its top cut off by a low pane), told by its own keys at the
-# very bottom: the owner is asked, and answers in the terminal, as its choices are not surely read.
+# very bottom, which may wrap or be cut at the edge: the owner is asked, and answers in the terminal, as its choices are
+# not surely read.
 [[rules]]
 name = "question-form"
 state = "needs_answer"
 deny = []
-pattern = '(?m)^ *↑/↓\s+Navigate\s+·\s(?:[^\n]*\s)?enter\s+Submit(?:\s+All)?\s+·\s+esc\s+Skip\n *esc to cancel(?:  +[^\n]+)?\Z'
+pattern = '(?m)^ *↑/↓\s+Navigate\s+·\s+(?:space\s|enter\s+Sub)[^\n]*+(?:\n(?! *(?:esc to cancel|↑/↓|─{8,}))[ \t]*+\S[^\n]*+)*+\n *esc to cancel(?:  +[^\n]+)?\Z'
 # The last question: an answered one can still show above it.
 detail = ['(?m)^Question \d+/\d+: ([^\n]+(?:\n(?![> ] \d+\. )[^\n]*\S[^\n]*)*)(?!(?s:.*)^Question \d+/\d+: )']
 
 # The quota dialog draws under the input box, which stays above it. Each choice has its description on
 # the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.
+# Its labels are named: the rest of a wrapped description would pass for one, and an arrow would go to the wrong choice.
 [[rules]]
 name = "quota-limit"
 state = "needs_answer"
 kind = "dialog"
 below_prompt = true
 choice_lines = 2
-pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] \S[^\n]*\n  \S[^\n]*(?:\n[> ] \S[^\n]*\n  \S[^\n]*){1,3})\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] (?:Upgrade your plan|Switch model|Not now)\n  \S[^\n]*(?:\n[> ] (?:Upgrade your plan|Switch model|Not now)\n  \S[^\n]*)+)\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+detail = ['(?m)^(Quota limit reached[^\n]*)$']
+resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
+resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
+
+# The same, wrapped or half drawn: a wrapped description looks like one more choice, so none are offered.
+# Right under the box: a second ">" before it is a draft that quotes the whole screen.
+[[rules]]
+name = "quota-form"
+state = "needs_answer"
+unnamed = true
+kind = "dialog"
+below_prompt = true
+pattern = '(?m)\A(?:(?!>)[^\n]*\n)*?─{8,}\nAntigravity CLI\s+quota\s+limit\s+reached\nQuota limit reached(?s:.*?)^Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close(?:\n *\S[^\n]*)?\Z'
 detail = ['(?m)^(Quota limit reached[^\n]*)$']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]

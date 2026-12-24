@@ -58,7 +58,19 @@ BY_HINTS = [
     "\n".join(screens.ASK_TABS_TALL_STATUS.split("\n")[3:]),
     screens.TRUST + "  ⏵⏵ auto mode on (shift+tab to cycle)\n",
 ]
+AGY = {"edit": screens.AGY_EDIT, "tool": screens.AGY_TOOL, "command": screens.AGY_COMMAND}
+AGY_NOT_READ = [
+    screen
+    for name, whole in AGY.items()
+    for cut in [below(whole, {"edit": "Accept", "tool": "Allow", "command": "Run this"}[name])]
+    for screen in (
+        cut, cut.split("\n", 1)[1], whole.replace("\n  2.", "\n> 2.").replace("\n> 4.", "\n> 3."),
+        screens.AGY_QUEUED + "\n" + whole, screens.AGY_QUEUED + "\n" + cut,
+    )
+]  # fmt: skip
+QUOTA_HALF_DRAWN = screens.AGY_QUOTA_DIALOG.replace("> Upgrade", "  Upgrade")
 UNNAMED = [
+    *[("agy", screen) for screen in [*AGY_NOT_READ, QUOTA_HALF_DRAWN]],
     *[("codex", screen) for screen in CODEX_CUT.values()],
     ("codex", screens.CODEX_QUOTED_CHOICES),
     *[("claude", screen) for screen in CLAUDE_CUT.values()],
@@ -67,7 +79,7 @@ UNNAMED = [
     ("claude", screens.DIALOG_CHECKBOXES),
     *[("claude", screen) for screen in BY_HINTS],
 ]
-BEFORE = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS}
+BEFORE = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS, "agy": screens.AGY_EDIT}
 CALLS: tuple[tuple[str, dict[str, str]], ...] = (
     ("approve", {}),
     ("approve", {"option": "1"}),
@@ -195,6 +207,7 @@ def test_which_shipped_rules_name_no_dialog() -> None:
     """All in one place: a new catch-all is added here, with `unnamed = true` in its TOML."""
     found = {name: [r.name for r in rt.config.rules if r.unnamed] for name, rt in load_runtimes(None).items()}
     assert {name: rules for name, rules in found.items() if rules} == {
+        "antigravity": ["permission-queued", "permission-form", "quota-form"],
         "claude-code": ["dialog-footer", "dialog-menu", "dialog-checkboxes"],
         "codex": ["approval-unclear", "approval-unknown", "dialog-unknown"],
     }

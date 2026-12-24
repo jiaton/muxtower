@@ -68,12 +68,14 @@ def test_fresh_redraw(app: FastAPI, tmux: FakeTmux) -> None:
     app.state.monitor.tick()
     [record] = app.state.sessions.repo.list()
     approvals = app.state.approvals
-    for text in [screens.AGY_EDIT.replace("  2.", "> 2."), screens.AGY_EDIT + "\n" + screens.AGY_READY]:
-        pane.screen = text
-        with pytest.raises(Conflict):
-            approvals.approve(record.id, "1")
-        with pytest.raises(Conflict):
-            approvals.deny(record.id)
+    pane.screen = screens.AGY_EDIT + "\n" + screens.AGY_READY
+    with pytest.raises(Conflict):
+        approvals.approve(record.id, "1")
+    with pytest.raises(Conflict):
+        approvals.deny(record.id)
+    pane.screen = screens.AGY_EDIT.replace("  2.", "> 2.")  # half drawn: which choice Enter takes is not known
+    with pytest.raises(Conflict):
+        approvals.approve(record.id, "1")
     assert not pane.sent
     pane.screen = screens.AGY_EDIT
     approvals.deny(record.id)
@@ -108,10 +110,8 @@ def test_retained_queue_requires_terminal(app: FastAPI, tmux: FakeTmux, capture:
     assert runtime.parse_menu(pane.screen) is None
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
-    if capture == screens.AGY_QUESTION:  # told by its own keys: the owner is asked, and nothing is pressed for them
-        assert runtime.classify(pane.screen).state == AgentState.NEEDS_ANSWER
-        app.state.approvals.deny(record.id)
-    else:
-        with pytest.raises(Conflict):
-            app.state.approvals.deny(record.id)
+    # Told by its own keys: the owner is asked, and nothing is pressed for them.
+    asks = AgentState.NEEDS_ANSWER if capture == screens.AGY_QUESTION else AgentState.NEEDS_PERMISSION
+    assert runtime.classify(pane.screen).state == asks
+    app.state.approvals.deny(record.id)
     assert not pane.sent

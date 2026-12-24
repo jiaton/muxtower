@@ -69,16 +69,8 @@ def test_current_dialog(
         screens.AGY_EDIT + "\nmore output",
         screens.AGY_TOOL + "\n" + screens.AGY_READY,
         screens.AGY_COMMAND + "\n" + screens.AGY_BUSY,
-        screens.AGY_EDIT[screens.AGY_EDIT.index(">") :],
-        screens.AGY_TOOL.replace("  3.", "  4."),
-        screens.AGY_EDIT.replace("> 1.", "  1."),
-        screens.AGY_EDIT.replace("  2.", "> 2."),
-        screens.AGY_COMMAND.replace("  3.", "  2."),
         screens.AGY_EDIT.rsplit("\n", 1)[0],
         screens.AGY_TOOL + "\n" + screens.AGY_EDIT.rsplit("\n", 1)[0],
-        "> Review this\n" + screens.AGY_EDIT,
-        "> 1. Review this\n" + screens.AGY_EDIT,
-        screens.AGY_EDIT + "\n" + screens.AGY_TOOL,
         screens.AGY_QUESTION + "\nmore output",
         screens.AGY_QUESTION + "\n" + screens.AGY_READY,
         screens.AGY_QUESTION_FORM + "\n" + screens.AGY_BUSY,
@@ -93,6 +85,28 @@ def test_current_dialog(
 )
 def test_no_keys_from_history_drafts_or_partial_menus(runtime: Runtime, text: str) -> None:
     assert runtime.classify(text).state not in APPROVABLE_STATES
+    assert runtime.parse_menu(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Its question off the top of a low pane
+        screens.AGY_EDIT[screens.AGY_EDIT.index(">") :],
+        # Half drawn: a number missing or twice, no cursor or two
+        screens.AGY_TOOL.replace("  3.", "  4."),
+        screens.AGY_EDIT.replace("> 1.", "  1."),
+        screens.AGY_EDIT.replace("  2.", "> 2."),
+        screens.AGY_COMMAND.replace("  3.", "  2."),
+        # Under a message, or under another list
+        "> Review this\n" + screens.AGY_EDIT,
+        "> 1. Review this\n" + screens.AGY_EDIT,
+        screens.AGY_EDIT + "\n" + screens.AGY_TOOL,
+    ],
+)
+def test_a_permission_whose_choices_are_not_read_needs_the_owner(runtime: Runtime, text: str) -> None:
+    found = runtime.classify(text)
+    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_PERMISSION, "permission-form", [])
     assert runtime.parse_menu(text) is None
 
 
@@ -204,9 +218,6 @@ def test_quota_dialog_with_the_cursor_further_down(runtime: Runtime) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        screens.AGY_QUOTA_DIALOG.replace("> Upgrade", "  Upgrade"),  # no cursor
-        screens.AGY_QUOTA_DIALOG.replace("  Higher rate", "> Higher rate").replace("> Upgrade", "  Upgrade"),
-        screens.AGY_QUOTA_DIALOG.replace("  Continue with another available model (/model)\n", ""),  # half a choice
         screens.AGY_QUOTA_DIALOG.rsplit("\n", 2)[0],  # no footer yet
         screens.AGY_QUOTA_DIALOG + "\nmore output",
         # Quoted in the conversation above the box, it is no dialog.
@@ -216,6 +227,20 @@ def test_quota_dialog_with_the_cursor_further_down(runtime: Runtime) -> None:
 def test_no_quota_choices_from_a_partial_or_quoted_dialog(runtime: Runtime, text: str) -> None:
     found = runtime.classify(text, NOW)
     assert found.state not in APPROVABLE_STATES and not found.options
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        screens.AGY_QUOTA_DIALOG.replace("> Upgrade", "  Upgrade"),  # no cursor
+        screens.AGY_QUOTA_DIALOG.replace("  Higher rate", "> Higher rate").replace("> Upgrade", "  Upgrade"),
+        screens.AGY_QUOTA_DIALOG.replace("  Continue with another available model (/model)\n", ""),  # half a choice
+    ],
+)
+def test_a_half_drawn_quota_dialog_asks_the_owner_and_offers_nothing(runtime: Runtime, text: str) -> None:
+    found = runtime.classify(text, NOW)
+    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_ANSWER, "quota-form", [])
+    assert found.resets_at == RESETS
 
 
 def test_quota_banner_alone_is_an_error_with_its_reset(runtime: Runtime) -> None:

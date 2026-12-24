@@ -56,19 +56,15 @@ QUOTED_QUESTIONS_OVER_BOX = """\
   ? for shortcuts
 """
 
-# An Antigravity form in a pane too narrow for its line of keys, which is cut at the edge.
-FORM_KEYS_CUT = screens.AGY_QUESTION_FORM.replace("esc Skip", "esc S")
-
 # What each should read as: (runtime, screen, state, how many choices). One that reads right must leave this list
 # (strict).
 MISREAD = [
     ("claude-code", PERMISSION_UNDER_ECHO, AgentState.NEEDS_PERMISSION, 3),
-    ("antigravity", FORM_KEYS_CUT, AgentState.NEEDS_ANSWER, 0),
 ]
 
 
 @pytest.mark.xfail(strict=True, reason="judged by a number of lines, not by where the dialog is")
-@pytest.mark.parametrize(("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo", "keys cut"])
+@pytest.mark.parametrize(("runtime", "screen", "state", "options"), MISREAD, ids=["under an echo"])
 def test_a_screen_still_misread(runtime: str, screen: str, state: AgentState, options: int) -> None:
     found = RUNTIMES[runtime].classify(screen, width=drawn_width(screen))
     assert (found.state, len(found.options)) == (state, options)
