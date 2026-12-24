@@ -326,6 +326,29 @@ def test_an_agent_types_nothing_at_what_only_a_notice_reports(
     assert pane.sent == [], said
 
 
+@pytest.mark.parametrize("notice", ["elicitation_dialog", "agent_needs_input", "permission_prompt"])
+@pytest.mark.parametrize("read_again", [False, True])
+def test_a_screen_last_read_as_working_does_not_name_a_notices_prompt(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path, notice: str, read_again: bool
+) -> None:
+    """The prompt comes up while the agent works: not read yet, or read with the spinner still above it."""
+    from tests.test_fresh_start import _hook
+
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    pane.screen = screens.BUSY
+    app.state.monitor.tick()
+    assert app.state.directory.get(worker.id).matched_rule == "working"
+    headers = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": worker.id}
+    _hook(app, headers, hook_event_name="Notification", notification_type=notice, message="Made-up words")
+    pane.screen = f"{screens.BUSY}\n{UNRECOGNISED}"
+    if read_again:
+        app.state.monitor.tick()
+    now = app.state.directory.get(worker.id)
+    said = _tool(client, token, "send_message", session_id=worker.id, text="1")
+    assert pane.sent == [], said
+    assert now.on_prompt and now.matched_rule is None  # the prompt's rule, and none knows it
+
+
 def test_an_agents_command_never_answers_a_dialog_that_is_known(
     app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path
 ) -> None:

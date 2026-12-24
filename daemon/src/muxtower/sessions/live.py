@@ -433,7 +433,7 @@ def merge(
                 resets_at=shown.classification.resets_at if shown else None,
                 more_choices=more if shown else None,
             )
-            return Effective(hook.state, StateSource.HOOK, rule, pending)
+            return Effective(hook.state, StateSource.HOOK, rule if shown else None, pending)
 
     overruled = screen is not None and _hook_knows_better(hook, screen)
     if screen is not None and screen_state in APPROVABLE_STATES and not overruled:
