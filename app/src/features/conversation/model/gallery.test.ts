@@ -67,6 +67,11 @@ it("shows an item's media: files by their path as written, a tool's inline image
   ])
 })
 
+it("never calls a picture the owner sent a tool's", () => {
+  const sent = { seq: 4, kind: 'prompt', media: [0, 1].map((index) => ({ source: 'inline', kind: 'image', index })) } as ConversationItem
+  expect(itemMedia(sent).map((m) => m.name)).toEqual(['Image 1', 'Image 2'])
+})
+
 it("falls back to an old daemon's images when an item has no media, and lists each file once", () => {
   expect(itemMedia(withMedia(1, [], ['/tmp/a.png'])).map((m) => [m.key, m.from])).toEqual([['/tmp/a.png', 'path']])
   const twice = [

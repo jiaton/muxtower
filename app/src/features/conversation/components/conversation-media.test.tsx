@@ -140,10 +140,10 @@ it('keeps a tool thumbnail across an intervening prompt', async () => {
 it('opens an identified prompt image with the same authenticated request as its thumbnail', async () => {
   server.use(http.get(`${DAEMON_URL}/v1/sessions/s1/items/7/media/0/identified/:id`, ({ params }) => answer(String(params.id))))
   show([{ seq: 7, kind: 'prompt', media: [{ ...inline(0), inline_id: 'tail' }] }])
-  const thumb = await screen.findByRole('img', { name: "Image 1 of a tool's result" })
+  const thumb = await screen.findByRole('img', { name: 'Image 1' })
   fireEvent.click(thumb)
   expect(await screen.findByRole('dialog')).toBeInTheDocument()
-  await waitFor(() => expect(screen.getAllByAltText("Image 1 of a tool's result")).toHaveLength(2))
+  await waitFor(() => expect(screen.getAllByAltText('Image 1')).toHaveLength(2))
   expect(asked).toEqual(['tail'])
 })
 
