@@ -260,6 +260,7 @@ UNRECOGNISED = "Made-up screen\n\n  Do the made-up thing?\n\n  yes / no\n"
 COMMANDS = [
     *[("claude-code", command) for command in ("/compact", "/clear")],
     *[("codex", command) for command in ("/compact", "/clear", "/new")],
+    *[("opencode", command) for command in ("/compact", "/new")],
 ]
 
 
@@ -280,7 +281,7 @@ def test_nobody_elses_command_is_typed_at_a_box_that_is_not_seen(
     assert post(client, auth, sid, text=command).status_code == 204
     assert pane.sent == [("text", command), ("key", "Enter")]
     pane.sent.clear()
-    pane.screen = EMPTY_BOX["codex"] if runtime == "codex" else box("")
+    pane.screen = box("") if runtime == "claude-code" else EMPTY_BOX[runtime]
     app.state.terminal.send(sid, body, sender)
     assert pane.sent == [("text", command), ("key", "Enter")]
 

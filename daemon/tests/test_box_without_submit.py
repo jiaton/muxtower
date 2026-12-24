@@ -10,10 +10,12 @@ from fastapi.testclient import TestClient
 from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import ANSI, load_runtimes
+from muxtower.sessions.models import CreateSession
 from muxtower.terminal.models import Sender, SendInput
 from tests import opencode_captures, screens
 from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
 from tests.test_submit import RULE, launch
+from tests.test_teams import _tool
 
 RUNTIMES = load_runtimes(None)
 OPENCODE = RUNTIMES["opencode"]
@@ -243,6 +245,32 @@ def test_a_message_is_not_said_to_be_checked(
     assert [what for _, what in pane.sent] == ["Hi", "Enter"]
     session = client.get(f"/v1/sessions/{sid}", headers=auth).json()
     assert session["capabilities"]["submit_checked"] is False
+
+
+CUT = {  # Antigravity's sign-in and trust, their first rows out of sight: no rule knows them
+    f"{name}, {off} rows off": "\n".join(getattr(screens, name).splitlines()[off:])
+    for name, off in (("AGY_SIGN_IN", 3), ("AGY_SIGN_IN", 4), ("AGY_TRUST", 1), ("AGY_TRUST", 2))
+}
+
+
+@pytest.mark.parametrize("name", CUT)
+@pytest.mark.parametrize(
+    ("tool", "args"), [("send_message", {"text": "1"}), ("approve", {}), ("approve", {"option": "1"})]
+)
+def test_an_agent_types_nothing_at_a_cut_sign_in_or_trust(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path, name: str, tool: str, args: dict[str, str]
+) -> None:
+    make = app.state.sessions.create
+    lead = make(CreateSession(runtime="claude", cwd=str(tmp_path), name="lead"))
+    worker = make(CreateSession(runtime="antigravity", cwd=str(tmp_path), name="worker"))
+    panes = {pane.info.session_name: pane for pane in tmux.panes.values()}
+    token, pane = str(panes[lead.tmux_session].env["MUXTOWER_MCP_TOKEN"]), panes[worker.tmux_session]
+    pane.screen = CUT[name]
+    app.state.monitor.tick()
+    assert RUNTIMES["antigravity"].classify(CUT[name]).rule is None
+    app.state.terminal.sleep = lambda _: None
+    said = _tool(client, token, tool, session_id=worker.id, **args)
+    assert pane.sent == [], said
 
 
 @pytest.mark.parametrize("runtime", ["opencode", "antigravity"])
