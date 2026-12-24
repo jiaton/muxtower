@@ -15,6 +15,7 @@ from muxtower.errors import InputDisabled
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello, answer, failure
+from muxtower.sessions.directory import by_remote_control
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.watches import send_event
 from muxtower.terminal.models import Sender, SendInput
@@ -159,6 +160,31 @@ def test_a_watchs_event_is_a_teammates_on_a_node_that_cannot_look_for_a_dialog(l
     directory = linked.hub.state.directory
     assert linked.over(lambda: send_event(directory, None, directory.get(linked.id), "worker: idle"), protocol=2)
     assert linked.senders() == ["team"]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_task_to_a_session_with_no_box_of_its_own_is_a_teammates(
+    linked: Linked, monkeypatch: pytest.MonkeyPatch, shared: bool
+) -> None:
+    """Remote Control's, or a thread shared with its agent's server: sent whole, with no look for a dialog."""
+    there = next(listed for listed in linked.api.sessions() if listed["id"] == linked.sid)
+    if shared:
+        there |= {"remote_id": "t1", "capabilities": there["capabilities"] | {"linked_thread": True}}
+    else:
+        there |= {"id": "cse_1", "source": "remote_control", "on_host": True}
+    linked.hub.state.nodes.on_event(linked.name, "sessions", [there])
+    to = linked.id if shared else "cse_1"
+    monkeypatch.setattr(linked.api, "handle", lambda method, params: None)  # taken there
+
+    def task() -> None:
+        assert by_remote_control(linked.hub.state.directory.get(to))
+        _tool(TestClient(linked.hub), linked.token, "send_task", to=to, text="Add the tests.")
+        linked.hub.state.team_tasks.deliver()
+
+    linked.over(task)
+    [(method, params)] = [asked for asked in linked.asked if "body" in asked[1]]
+    assert method == "input" and params["body"]["text"].endswith("Add the tests.")
+    assert params["sender"] == "team"
 
 
 @pytest.mark.parametrize("claimed", ["team", "muxtower", "held", "no such"])
