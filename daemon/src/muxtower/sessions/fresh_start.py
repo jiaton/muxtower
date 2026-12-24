@@ -41,7 +41,7 @@ from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import FreshStartPhase
 from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.teams.heads import MESSAGE
-from muxtower.terminal.models import SendInput
+from muxtower.terminal.models import Sender, SendInput
 
 if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
@@ -193,7 +193,7 @@ class FreshStarts:
         self._rows: dict[str, Row] = {row.session_id: row for row in repo.list()}  # the table, as last written here
         # Wired by the app: typing into a pane whatever a fresh start lets through (`SessionDirectory.send_input`),
         # what its input box holds, and the sessions held while started again.
-        self.send: Callable[[str, SendInput], None] = lambda _sid, _body: None
+        self.send: Callable[..., None] = lambda _sid, _body, **_: None
         self.box: Callable[[str], BoxState] = lambda _sid: BoxState.EMPTY
         self.resuming: Callable[[], Iterable[str]] = lambda: ()
 
@@ -231,7 +231,9 @@ class FreshStarts:
                 raise Conflict(UNDER_WAY)
             self._rows[session_id] = row
             try:
-                self.send(session_id, SendInput(text=runtime.config.clear_command, enter=True))
+                # The box is looked at again as it is typed: gone ahead with by the owner, it is their command.
+                sender = Sender.OWNER if box_unseen_ok else Sender.MUXTOWER
+                self.send(session_id, SendInput(text=runtime.config.clear_command, enter=True), sender=sender)
             except Exception:
                 self._drop(session_id)
                 raise

@@ -160,16 +160,18 @@ class TerminalService:
         - it takes no messages (`SubmitConfig.disabled`): a teammate's would be lost. Not a command, which such a box
           can still take, nor the owner's own words: the agent answers those itself, before their eyes.
         - it is not seen (`BoxState.NOT_KNOWN`): whose words they are decides. The owner's go all the same once they say
-          so (`SendInput.box_unseen_ok`); anyone else's wait. Not asked of a slash command, of words put there without
-          an Enter, or of an answer to a dialog."""
+          so (`SendInput.box_unseen_ok`); anyone else's wait, a slash command too: its Enter could answer a dialog that
+          no rule knows. Not asked of a slash command the owner sends now, of words put there without an Enter, or of an
+          answer to a dialog (which nobody else's slash command is)."""
         runtime = self.sessions.runtime_of(record)
         if runtime is None or not runtime.reads_box:
             return
         if record.login_terminal and sender is Sender.OWNER:
             return  # no agent runs there, only its CLI's sign-in, waiting for the owner's code: it has no input box
         command = command_word(body.text or "", compat=False) is not None
-        allowed = sender is Sender.OWNER and body.box_unseen_ok is True
-        unseen_ok = command or into_dialog or not body.enter or allowed
+        owners = sender is Sender.OWNER
+        allowed = owners and body.box_unseen_ok is True
+        unseen_ok = allowed or not body.enter or (owners if command else into_dialog)
         message = sender is Sender.TEAM and not command
         # One already said not to be seen is not waited for again at each round of what is held for it.
         wait = sender is Sender.OWNER or (sender is Sender.TEAM and record.id not in self._unseen)

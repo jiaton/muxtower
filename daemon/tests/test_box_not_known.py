@@ -14,11 +14,12 @@ from muxtower.matching import TIMED_OUT
 from muxtower.nodes.protocol import error_of, status_of
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import ANSI, Runtime, load_runtimes
+from muxtower.sessions.titles import Titles
 from muxtower.sessions.unseen import NOTICE_SECONDS
 from muxtower.terminal import service
 from muxtower.terminal.models import Sender, SendInput
 from tests import codex_captures, dialog_captures, named_captures, screens, shell_captures
-from tests.fakes import FakePane, FakeTmux
+from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
 from tests.test_first_message import Started, _arrived_once
 from tests.test_mcp_fresh_start import _call
 from tests.test_mcp_fresh_start import team as fresh_team  # noqa: F401 - a fixture
@@ -240,7 +241,7 @@ def test_the_owners_word_is_no_way_past_a_draft(
     assert refused.status_code == 409 and refused.json()["code"] == "input_box_taken" and pane.sent == []
 
 
-def test_commands_keys_and_answers_to_a_dialog_go_as_before(
+def test_the_owners_commands_keys_and_answers_to_a_dialog_go_as_before(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     sid, pane = launch(client, auth, tmux, tmp_path)
@@ -253,6 +254,106 @@ def test_commands_keys_and_answers_to_a_dialog_go_as_before(
     pane.sent.clear()
     assert post(client, auth, sid, text="/srv/app fails to start").status_code == 409  # a path is no command
     assert pane.sent == []
+
+
+UNRECOGNISED = "Made-up screen\n\n  Do the made-up thing?\n\n  yes / no\n"
+COMMANDS = [
+    *[("claude-code", command) for command in ("/compact", "/clear")],
+    *[("codex", command) for command in ("/compact", "/clear", "/new")],
+]
+
+
+@pytest.mark.parametrize(("runtime", "command"), COMMANDS)
+@pytest.mark.parametrize("sender", [Sender.TEAM, Sender.MUXTOWER, Sender.HELD])
+def test_nobody_elses_command_is_typed_at_a_box_that_is_not_seen(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, runtime: str, command: str,
+    sender: Sender,
+) -> None:  # fmt: skip
+    """Its Enter could answer what is up there. The owner's own goes, and theirs goes once the box shows."""
+    sid, pane = launch(client, auth, tmux, tmp_path, runtime)
+    pane.screen = UNRECOGNISED
+    app.state.terminal.sleep = lambda _: None
+    body = SendInput(text=command, enter=True)
+    with pytest.raises(BoxNotKnown):
+        app.state.terminal.send(sid, body, sender)
+    assert pane.sent == []
+    assert post(client, auth, sid, text=command).status_code == 204
+    assert pane.sent == [("text", command), ("key", "Enter")]
+    pane.sent.clear()
+    pane.screen = EMPTY_BOX["codex"] if runtime == "codex" else box("")
+    app.state.terminal.send(sid, body, sender)
+    assert pane.sent == [("text", command), ("key", "Enter")]
+
+
+@pytest.mark.parametrize("command", ["/compact", "/clear"])
+def test_an_agents_command_is_refused_with_what_to_do(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path, command: str
+) -> None:
+    """Not sent to send_task: a task is headed, and would be no command."""
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    pane.screen = UNRECOGNISED
+    said = _tool(client, token, "send_message", session_id=worker.id, text=command)
+    assert "cannot be seen" in said and "Try again" in said and "send_task" not in said and pane.sent == []
+    pane.screen = box("")
+    _tool(client, token, "send_message", session_id=worker.id, text=command)
+    assert pane.sent[:2] == [("text", command), ("key", "Enter")]
+
+
+@pytest.mark.parametrize("notice", ["elicitation_dialog", "agent_needs_input", "permission_prompt"])
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        *[("send_message", {"text": text}) for text in ("/compact", "/clear", "1")],
+        ("approve", {}),
+        ("approve", {"option": "1"}),
+    ],
+)
+def test_an_agent_types_nothing_at_what_only_a_notice_reports(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path, tool: str, args: dict[str, str], notice: str
+) -> None:
+    """Claude Code says that it asks something, without questions, and no rule knows the screen."""
+    from tests.test_fresh_start import _hook
+
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    pane.screen = UNRECOGNISED
+    app.state.monitor.tick()
+    headers = {"Authorization": f"Bearer {pane.env['MUXTOWER_HOOK_TOKEN']}", "X-Muxtower-Session": worker.id}
+    _hook(app, headers, hook_event_name="Notification", notification_type=notice, message="Made-up words")
+    now = app.state.directory.get(worker.id)
+    assert now.on_prompt and not (now.pending and now.pending.questions)
+    assert app.state.sessions.runtime_of(app.state.sessions.record(worker.id)).classify(UNRECOGNISED).rule is None
+    said = _tool(client, token, tool, session_id=worker.id, **args)
+    assert pane.sent == [], said
+
+
+def test_an_agents_command_never_answers_a_dialog_that_is_known(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """Its Enter would pick what is marked there. A choice is an answer, and goes."""
+    token, worker, pane = team(app, client, tmux, tmp_path)
+    pane.screen = screens.PERMISSION
+    app.state.monitor.tick()
+    assert app.state.directory.get(worker.id).on_prompt
+    _tool(client, token, "send_message", session_id=worker.id, text="/compact")
+    assert pane.sent == []
+    _tool(client, token, "send_message", session_id=worker.id, text="1")
+    assert pane.sent == [("text", "1"), ("key", "Enter")]
+
+
+def test_a_rename_waits_for_the_box(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    sid, pane = launch(client, auth, tmux, tmp_path)
+    titles = Titles(app.state.directory)
+    pane.screen = UNRECOGNISED
+    app.state.monitor.tick()
+    titles.waiting[sid] = "Plan the launch"
+    titles.flush()
+    assert pane.sent == [] and titles.waiting == {sid: "Plan the launch"}
+    pane.screen = box("")
+    app.state.monitor.tick()
+    titles.flush()
+    assert pane.sent == [("text", "/rename Plan the launch"), ("key", "Enter")] and titles.waiting == {}
 
 
 # --- looked for a moment, on the last capture alone -------------------------------------------------------------------
@@ -545,8 +646,8 @@ def test_the_owner_can_start_fresh_all_the_same(fresh_team: Any) -> None:  # noq
     pane.screen = box("half a draft")
     assert client.post(where, params=ok, headers=auth).json()["code"] == "input_box_taken"
     pane.screen = screens.TRANSCRIPT_VIEW
-    assert client.post(where, params=ok, headers=auth).status_code == 202
-    assert ("text", "/clear") in pane.sent
+    assert client.post(where, params=ok, headers=auth).status_code == 202  # not refused again as it is typed
+    assert pane.sent == [("text", "/clear"), ("key", "Enter")]
 
 
 def test_its_handover_waits_for_the_box(fresh_team: Any) -> None:  # noqa: F811

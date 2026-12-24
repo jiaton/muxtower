@@ -189,8 +189,11 @@ def test_nothing_is_typed_at_a_dialog_no_rule_knew(
     for sender in (Sender.TEAM, Sender.MUXTOWER):  # not theirs to say
         with pytest.raises(BoxNotKnown):
             send(sid, SendInput(text="Hi", enter=True, box_unseen_ok=True), sender)
+    for sender in (Sender.TEAM, Sender.MUXTOWER, Sender.HELD):  # a command is no answer to it
+        with pytest.raises(BoxNotKnown):
+            send(sid, SendInput(text="/compact", enter=True), sender, into_dialog=True)
     assert pane.sent == []
-    send(sid, SendInput(text="/compact", enter=True), Sender.TEAM)
+    send(sid, SendInput(text="/compact", enter=True))
     send(sid, SendInput(text="1", enter=True), Sender.TEAM, into_dialog=True)
     send(sid, SendInput(text="no enter"), Sender.TEAM)
     send(sid, SendInput(text="Hi", enter=True, box_unseen_ok=True))  # Send anyway

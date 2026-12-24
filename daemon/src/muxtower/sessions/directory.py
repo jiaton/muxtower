@@ -139,6 +139,13 @@ PROMPT_STATES = frozenset(
 )
 
 
+def _is_told(session: Session) -> bool:
+    """What the prompt it waits on is, is known: by a rule of its screen, or from its agent (the questions, the tool).
+    Not of a bare notice that it asks something (Claude Code's `elicitation_dialog`)."""
+    asked = session.pending
+    return session.matched_rule is not None or (asked is not None and bool(asked.questions or asked.tool_name))
+
+
 NOT_TYPED = "it could not be typed into the dialog, and is still held: look at the session before you try again"
 NOT_HELD = "that held message is no longer waiting"
 HELD_IN_LOGIN = "a message held during a login waits until that is over"
@@ -719,7 +726,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         keys = session.capabilities.keys
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
-        into_dialog = into_dialog or session.state in PROMPT_STATES
+        into_dialog = into_dialog or (session.state in PROMPT_STATES and (sender is Sender.OWNER or _is_told(session)))
         source = self.source_of(session_id)
         if body.images and not session.capabilities.images:
             raise Conflict(NO_PICTURES)

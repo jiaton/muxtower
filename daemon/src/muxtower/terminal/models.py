@@ -34,7 +34,7 @@ class Sender(Enum):
     OWNER = "owner"  # sent now, from a device: refused with the reason, and sent all the same if they say so
     HELD = "held"  # the owner's, sent before and held since: goes on waiting
     TEAM = "team"  # a teammate's, a watch's events: waits, its sender told why
-    MUXTOWER = "muxtower"  # its own (a fresh start's handover): waits
+    MUXTOWER = "muxtower"  # its own (a fresh start's command and handover, a rename): waits
 
 
 class SendInput(BaseModel):

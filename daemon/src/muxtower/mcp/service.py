@@ -264,6 +264,8 @@ class McpTools:
         except Conflict as exc:
             if not box_not_known(exc):
                 raise
+            if not text.startswith(HEAD):  # a task's text is headed: as one it would be no command
+                raise BoxNotKnown("nothing was typed. Try again once the box shows, empty") from None
             raise BoxNotKnown("nothing was typed. Use send_task: it waits until the box shows, empty") from None
         if self.directory.sent_after(s.id, mark) is False:
             raise Conflict(
