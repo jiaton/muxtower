@@ -10,13 +10,13 @@ import pytest
 
 from muxtower.cli import client
 from muxtower.cli.client import LocalDaemon
-from muxtower.cli.setup import service
+from muxtower.cli.setup import service, setup
 from muxtower.cli.setup.managed import brew_plist, plist_path, start_installed, unit_path
 from muxtower.cli.setup.steps import run_step
 from muxtower.cli.setup.system import Ran, allowed
 from muxtower.cli.setup.units import plist, unit
 from muxtower.config import load_settings
-from tests.setup_fakes import UID, USER, FakeSystem, Machine, no_subprocess  # noqa: F401
+from tests.setup_fakes import NO_CHOICE, UID, USER, FakeSystem, Machine, no_subprocess  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_subprocess")
 
@@ -42,8 +42,17 @@ def test_the_plist_runs_this_install_and_lets_the_tmux_server_live() -> None:
     assert data["StandardErrorPath"] == data["StandardOutPath"] == "/Users/ada/.local/state/muxtower/daemon.log"
 
 
+@pytest.mark.parametrize("answers", NO_CHOICE.values(), ids=NO_CHOICE)
+def test_no_choice_installs_no_agent(tmp_path: Path, answers: list[str]) -> None:
+    machine = mac(tmp_path, answers=answers)
+    assert setup(machine.context(), tty=True, step="service") == 0
+    assert machine.system.changing() == [] and not plist_path(machine.home).exists()
+    # what launchd's daemon may lack is said before the choice
+    assert "1. Not now (Enter)" in machine.text() and "Files & Folders access" in machine.text()
+
+
 def test_install_loads_the_agent_when_no_daemon_runs(tmp_path: Path) -> None:
-    machine = mac(tmp_path, answers=[""])
+    machine = mac(tmp_path, answers=["2"])
     run_step(machine.context(), service.SERVICE)
     path = plist_path(machine.home)
     assert plistlib.loads(path.read_bytes())["ProgramArguments"][0] == machine.python
@@ -53,7 +62,7 @@ def test_install_loads_the_agent_when_no_daemon_runs(tmp_path: Path) -> None:
 
 
 def test_install_does_not_load_the_agent_while_another_daemon_holds_the_port(tmp_path: Path) -> None:
-    machine = mac(tmp_path, answers=[""])
+    machine = mac(tmp_path, answers=["2"])
     machine.daemon.up = True
     run_step(machine.context(), service.SERVICE)
     assert plist_path(machine.home).exists()

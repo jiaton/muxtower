@@ -1,8 +1,10 @@
 """Step 2: muxtower as a background service: a systemd user unit (+ linger) on Linux, a launchd agent on macOS.
 
-Setup never stops or restarts a daemon without asking (default no), and never starts the service while another
-daemon holds the port: it would fail to bind and be started again and again. It never runs sudo; linger it cannot
-turn on itself is said with the command to run."""
+Nothing is installed unless the owner picks it: with no service, "Not now" is the first option (Enter, end of input
+or wrong answers), and linger is asked only after the service was picked. Setup never stops or
+restarts a daemon without asking (default no), and never starts the service while another daemon holds the port: it
+would fail to bind and be started again and again. It never runs sudo; linger it cannot turn on itself is said with
+the command to run."""
 
 import os
 from dataclasses import dataclass
@@ -14,6 +16,9 @@ from muxtower.cli.setup.steps import Context, Option, Outcome, Step
 from muxtower.cli.setup.units import carried
 
 MANUAL = "To set it up by hand: docs/install.md, Run it as a service."
+MAC_FOLDERS = (
+    "; may need Files & Folders access (System Settings, Privacy & Security) for ~/Documents, ~/Desktop, ~/Downloads"
+)
 
 
 @dataclass(frozen=True)
@@ -107,7 +112,8 @@ def options(ctx: Context) -> list[Option]:
         return [later]
     if not now.exists:
         what = "systemd user unit" if now.kind == "systemd" else "launchd agent"
-        return [Option("install", "Install it", f"a {what}: starts at login, started again if it stops"), later]
+        detail = f"a {what}: starts at login, started again if it stops"
+        return [later, Option("install", "Install it", detail + (MAC_FOLDERS if now.kind == "launchd" else ""))]
     keep = Option("keep", "Keep as it is")
     remove = Option("remove", "Remove it", "your sessions keep running in tmux")
     if now.blocker:  # setup's own file, from an install that cannot write it again: keep it or remove it

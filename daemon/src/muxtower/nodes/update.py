@@ -5,26 +5,33 @@ On every link the hub says its version (event `hub`), before it refuses a node w
 not speak. Such a node must update: it installs the hub's version from PyPI (pipx, or pip outside
 pipx) and execs itself, the same pid, so a service manager sees no exit. A node that is only older is
 told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
-`"never"` only tells. A source checkout installs nothing, nor does a Homebrew install (brew owns its Cellar: it only
-tells, with brew's command, and never retries), and a failed install is tried again RETRY_SECONDS later, while the
-hub still runs that version. One that failed because the index does not list that version yet (PyPI, or its
-mirror, serves a release minutes after it is published; `not_on_index`) is tried again sooner: after
-NOT_YET_SECONDS (1, 2, then 4 minutes), then every RETRY_SECONDS."""
+`"never"` only tells. A source checkout installs nothing, nor does a muxtower outside an environment of its own
+(`updates/eligible.not_its_own`: Homebrew's keg, the system's Python or a `--user` install, a container, an
+environment it may not write): nothing is installed into the system unasked, so it only tells, with the command to
+run, and never retries. A failed install is tried again RETRY_SECONDS later, while the hub still runs that version.
+One that failed because the index does not list that version yet (PyPI, or its mirror, serves a release minutes
+after it is published; `not_on_index`) is tried again sooner: after NOT_YET_SECONDS (1, 2, then 4 minutes), then
+every RETRY_SECONDS."""
 
 import importlib.metadata
 import json
 import logging
 import os
 import re
+import shlex
 import shutil
+import site
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from typing import Any, Literal
 
+import muxtower
 from muxtower import __version__
-from muxtower.updates.install import BREW_COMMAND, brew_prefix
+from muxtower.updates.eligible import Where, not_its_own
+from muxtower.updates.install import Install, detect
+from muxtower.updates.models import InstallKind
 
 logger = logging.getLogger("muxtower.update")
 
@@ -82,6 +89,34 @@ def installer(requirement: str) -> list[str]:
     return [sys.executable, "-m", "pip", "install", "--no-cache-dir", requirement]
 
 
+def user_install() -> bool:
+    """Whether this muxtower was installed with `pip install --user`."""
+    folder = os.path.realpath(site.getusersitepackages())
+    return os.path.realpath(muxtower.__file__ or "").startswith(folder + os.sep)
+
+
+def by_hand(install: Install, where: Where, version: str) -> str:
+    """What to do where muxtower may not install `version` itself: the command that fits how it was installed."""
+    pinned = f"muxtower=={version}"
+    if where == Where.CONTAINER:
+        return (
+            f"muxtower runs in a container here: rebuild its image with muxtower {version} (`pip install {pinned}` in "
+            "the image), then restart the container from it"
+        )
+    python = shlex.quote(install.python)
+    commands = {
+        InstallKind.BREW: install.commands[0],
+        InstallKind.PIPX: f"pipx install --force {pinned}",
+        InstallKind.UV_TOOL: f"uv tool install --force {pinned}",
+        InstallKind.UV_PIP: f"uv pip install --python {python} {pinned}",
+        InstallKind.PIP: f"{python} -m pip install {'--user ' if user_install() else ''}{pinned}",
+    }
+    command = commands.get(install.kind)
+    if command is None:
+        return f"install muxtower {version} with the tool that installed it here, then restart muxtower"
+    return f"run `{command}` here, then restart muxtower"
+
+
 NOT_ON_INDEX = (
     "no matching distribution found for ",  # pip (pipx passes on pip's words)
     "could not find a version that satisfies the requirement ",  # pip
@@ -111,7 +146,10 @@ class Updater:
         self.version = version
         self.hub: str | None = None  # the hub's version, as it last said
         self.source = from_source()
-        self.brew = brew_prefix(sys.prefix) is not None  # updated with brew by hand, never pip into its keg
+        self.installed = detect(sys.prefix, sys.executable)
+        # why this node may not install into the environment it runs from: updated by hand, never by itself
+        self.not_its_own = not_its_own(self.installed, base_prefix=sys.base_prefix)
+        self._told: str | None = None  # the hub's version last logged as one to install by hand
         self.run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
         self.restart = restart
         self.clock = time.monotonic
@@ -127,6 +165,10 @@ class Updater:
         """The hub said its version (None: as before): the one to install now, if this node always follows it."""
         if isinstance(data, dict) and isinstance(data.get("version"), str):
             self.hub = data["version"]
+        if self.policy == "always" and self.available and not self.source and self._told != self.hub:
+            if self.not_its_own is not None:
+                self._told = self.hub
+                logger.warning("not updating muxtower by itself: %s", self.advice())
         return self._target(self.policy == "always")
 
     def refused(self) -> str | None:
@@ -135,7 +177,7 @@ class Updater:
 
     def _target(self, allowed: bool) -> str | None:
         target = self.available
-        if not (allowed and target) or self.source or self.brew:
+        if not (allowed and target) or self.source or self.not_its_own is not None:
             return None
         tried = self._tried.get(target)
         return target if tried is None or self.clock() - tried >= self.retry_after(target) else None
@@ -146,7 +188,12 @@ class Updater:
         return NOT_YET_SECONDS[missed - 1] if 0 < missed <= len(NOT_YET_SECONDS) else RETRY_SECONDS
 
     def install(self, version: str) -> None:
-        """Blocking: installs that version from PyPI and starts again on it; on failure, stays as it is."""
+        """Blocking: installs that version from PyPI and starts again on it; on failure, stays as it is.
+        Refused, with the command to run, outside an environment of its own."""
+        if self.not_its_own is not None:
+            told = by_hand(self.installed, self.not_its_own.where, version)
+            logger.warning("not installing muxtower %s by itself: %s", version, told)
+            return
         self._tried[version] = self.clock()
         missed = self._not_yet.get(version, 0)
         again = f" (retry {missed} of {len(NOT_YET_SECONDS)}: not on the index before)" if missed else ""
@@ -179,8 +226,8 @@ class Updater:
 
     def advice(self) -> str:
         """What to do when the hub refused this node's protocol."""
-        if self.available and self.brew:
-            return f"the hub runs muxtower {self.hub}: run `{BREW_COMMAND}` here, then restart muxtower"
+        if self.hub and self.available and self.not_its_own is not None:
+            return f"the hub runs muxtower {self.hub}: {by_hand(self.installed, self.not_its_own.where, self.hub)}"
         if self.available:
             return f"the hub runs muxtower {self.hub}: run `pipx install --force muxtower=={self.hub}` here"
         return f"the hub runs an older muxtower ({self.hub or 'unknown'}): update the hub"

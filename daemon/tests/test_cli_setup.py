@@ -11,6 +11,7 @@ import pytest
 
 from muxtower.cli import main as cli_main
 from muxtower.cli.setup import STEPS, connection, first_start, offer, pairing, setup
+from muxtower.cli.setup.managed import unit_path
 from muxtower.cli.setup.steps import Option, Outcome, Step, choose, clean, pick_steps, run_steps
 from muxtower.config import config_path
 from tests.setup_fakes import Machine, no_subprocess  # noqa: F401
@@ -124,6 +125,8 @@ def test_yes_walks_every_step_with_its_defaults_and_marks_it_finished(
     machine.system.binaries = {"tmux", "claude", "codex"}
     first(machine)
     text = machine.text()
+    assert "Background service: not installed" in text  # Not now, the default: nothing installed into the system
+    assert machine.system.changing() == [] and not unit_path(machine.env, machine.home).exists()
     assert "== Checks ==" in text and "agents found: claude, codex" in text
     assert "== Background service ==" in text and "== Phone connection ==" in text and "== Pair a phone ==" in text
     assert (machine.state / first_start.MARKER).read_text().startswith("finished")
@@ -154,9 +157,7 @@ def test_setup_only_reports_without_a_terminal_and_in_an_agents_shell(tmp_path: 
         machine.env["MUXTOWER_MCP_TOKEN"] = "made-up-token"
     assert setup(machine.context(), tty=who != "script") == 0
     assert machine.asked == [] and not machine.state.exists() and not machine.config.exists()
-    changing = [c for c in machine.system.calls if c[2] not in ("show-environment", "is-enabled", "is-active")
-                and c[1] != "show-user"]  # fmt: skip
-    assert changing == []
+    assert machine.system.changing() == []
     assert ("own terminal" if who != "script" else "in a terminal") in machine.text()
     assert "1. Checks:" in machine.text() and "4. Pair a phone:" in machine.text()
 

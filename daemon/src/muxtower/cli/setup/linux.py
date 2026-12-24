@@ -13,6 +13,10 @@ if TYPE_CHECKING:
     from muxtower.cli.setup.service import State
 
 USER = ["systemctl", "--user"]
+LINGER = (
+    "Turn on linger? It keeps muxtower running when you're logged out and starts it at boot; "
+    "changes a system setting via loginctl."
+)
 
 
 def reachable(ctx: Context) -> bool:
@@ -72,9 +76,10 @@ def install(ctx: Context, now: "State", env: Mapping[str, str]) -> Outcome:
 
 
 def _linger(ctx: Context, on: bool | None) -> list[str]:
+    """Asked only after the owner picked the service: Enter is yes, but no answer (Ctrl-D) changes no setting."""
     if on is not False:
         return []
-    if not yes(ctx, "Keep muxtower running while you are logged out and after a reboot (linger)?", True):
+    if not yes(ctx, LINGER, True, no_answer=False):
         return ["Linger off: muxtower runs while you are logged in."]
     if ctx.system.run(["loginctl", "--no-ask-password", "enable-linger"]).ok:
         return ["Linger on: muxtower keeps running while you are logged out and starts at boot."]

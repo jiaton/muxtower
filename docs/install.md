@@ -8,13 +8,15 @@ Needs Python 3.11+, tmux (`brew install tmux`, `sudo apt install tmux`, …) and
 
 ```sh
 pipx install muxtower        # or, with Homebrew: brew install jiaton/muxtower/muxtower (tmux comes with it)
-muxtower setup               # checks, a background service, how your phone connects, pairing: questions in the terminal
+muxtower setup               # checks, an optional background service, how your phone connects, pairing: questions in the terminal
 cd ~/code/my-project
 muxtower run claude          # starts the daemon if needed, opens Claude Code in a managed tmux session
 muxtower pair                # prints a one-time code
 ```
 
 The first time you run `muxtower` (or `muxtower run`, `muxtower pair`) on a machine where nothing is set up yet, it offers `muxtower setup`; "no" is remembered. Without a terminal (a script, a service) nothing is asked, and `MUXTOWER_NO_SETUP=1` turns the offer off. Run `muxtower setup` again any time: it shows each current value and changes only what you pick (`muxtower setup service`, `connection`, `pair` or `check` goes to one step). In an agent's shell (inside Claude Code, or a muxtower session) it only reports.
+
+Nothing is installed into the system unless you pick it: the background service is optional, Enter at its question means "Not now", and `muxtower run` starts the daemon for you without it.
 
 Open the daemon's address on your phone and enter the code. The daemon cannot know which address your phone uses (LAN, tailnet, tunnel), so it does not guess; once you set `public_url`, `muxtower pair` also shows a QR code you can scan.
 
@@ -140,10 +142,12 @@ Removing `public_url` closes nothing: it is only the address muxtower tells devi
 
 ## Run it as a service
 
-`muxtower setup` installs it (the Background service step), runs it at once when no other daemon holds the port, and removes it again (your sessions keep running in tmux either way):
+Optional: without a service, `muxtower run` and `muxtower pair` start the daemon when it is not running, and nothing else needs one; a service adds that the daemon starts by itself at login and again if it stops. Setup installs one only when you pick "Install it" (Enter, no answer or no terminal: not installed).
 
-- **Linux**: a systemd user unit, `~/.config/systemd/user/muxtower.service`, enabled, plus linger (`loginctl enable-linger`) so it keeps running while you are logged out and starts at boot. Setup never runs sudo: where linger needs an administrator it prints the command. Logs: `journalctl --user -u muxtower`.
-- **macOS**: a launchd agent, `~/Library/LaunchAgents/dev.muxtower.daemon.plist`, started at each login (login agents run while you are logged in). Log: `~/.local/state/muxtower/daemon.log`.
+Picked, `muxtower setup` installs it (the Background service step), runs it at once when no other daemon holds the port, and removes it again (your sessions keep running in tmux either way):
+
+- **Linux**: a systemd user unit, `~/.config/systemd/user/muxtower.service`, enabled, plus linger (`loginctl enable-linger`, a system setting) so it keeps running while you are logged out and starts at boot: asked only once you picked the service, Enter is yes. Setup never runs sudo: where linger needs an administrator it prints the command. Logs: `journalctl --user -u muxtower`.
+- **macOS**: a launchd agent, `~/Library/LaunchAgents/dev.muxtower.daemon.plist`, started at each login (login agents run while you are logged in). A daemon run by launchd may need Files & Folders access (System Settings › Privacy & Security) for projects in `~/Documents`, `~/Desktop` or `~/Downloads`. Log: `~/.local/state/muxtower/daemon.log`.
 
 The service runs `<python> -m muxtower serve` with the Python of this install (for Homebrew its `opt` path, which outlives upgrades), restarts after a failure (every 5 s, at most 5 times in 2 minutes; launchd after a crash), and carries the PATH of the terminal setup ran in (without an active virtualenv's bin), so it finds tmux and your agents, plus `MUXTOWER_CONFIG`, `MUXTOWER_STATE_DIR`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` when set; nothing else, never a key. Installed your agents somewhere new? Run `muxtower setup service` and pick Update. Setup changes only a file it wrote, never restarts a running daemon for you, and does not start the service while a daemon started another way holds the port (it says how to switch). Once installed, `muxtower run` and `muxtower pair` start the service instead of a daemon of their own. It cannot install one for muxtower run from a source checkout, or one installed for a single run (uvx, pipx run).
 

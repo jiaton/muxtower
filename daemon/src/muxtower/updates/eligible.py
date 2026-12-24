@@ -5,7 +5,10 @@ It can only in an environment of its own (a venv, pipx's, uv's) that it may writ
 install there is lost when the container is made again: rebuild the image), with the tool that made it found
 (pipx at least 1.4; proved on 1.4.3, 1.17.10 and 1.21.4, each with the backends it has: its `upgrade` keeps the
 record unpinned and the venv in place, `steps.py`).
-Never a system Python (sudo, PEP 668), never a `--user` install, never a Homebrew keg (brew owns the Cellar)."""
+Never a system Python (sudo, PEP 668), never a `--user` install, never a Homebrew keg (brew owns the Cellar).
+
+Whether the environment is muxtower's own to change (`not_its_own`) also decides for a node that follows its hub
+(`nodes/update.py`), which installs in its own way."""
 
 import os
 import re
@@ -13,6 +16,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 
 from muxtower.updates.install import Install
@@ -30,6 +34,44 @@ class Eligibility:
     tool: str | None  # pipx or uv, by path; None for pip, or when it cannot
     cannot: str | None  # None: it can
     uv: str | None = None  # a venv pipx made with uv: the uv pipx is to find on PATH (None: its own, bundled)
+
+
+class Where(StrEnum):
+    BREW = "brew"
+    CONTAINER = "container"
+    SYSTEM = "system"  # a system Python, or a --user install into one
+    READ_ONLY = "read_only"
+
+
+@dataclass(frozen=True)
+class NotItsOwn:
+    where: Where
+    why: str
+
+
+def not_its_own(
+    install: Install,
+    *,
+    base_prefix: str,
+    environ: Mapping[str, str] = os.environ,
+    exists: Callable[[str], bool] = os.path.exists,
+    writable: Callable[[str], bool] = lambda p: os.access(p, os.W_OK),
+) -> NotItsOwn | None:
+    """Why muxtower may not change the environment it runs from; None: it is its own (a venv, pipx's, uv's)."""
+    if install.kind == InstallKind.BREW:
+        return NotItsOwn(
+            Where.BREW, f"Homebrew manages muxtower here: run `{install.commands[0]}`, then restart muxtower (brew"
+            " removes the running version at once)"
+        )  # fmt: skip
+    if "container" in environ or any(exists(mark) for mark in CONTAINER_MARKS):
+        return NotItsOwn(Where.CONTAINER, "muxtower runs in a container here: rebuild the image")
+    if install.prefix == base_prefix:
+        return NotItsOwn(
+            Where.SYSTEM, "muxtower is installed in the system's Python, not an environment of its own"
+        )  # fmt: skip
+    if not writable(install.prefix):
+        return NotItsOwn(Where.READ_ONLY, "muxtower's environment cannot be written by this daemon")
+    return None
 
 
 def find_tool(name: str, path: str | None = None) -> str | None:
@@ -93,19 +135,11 @@ def eligibility(
 ) -> Eligibility:
     if system == "nt":  # an exec there is a new process: a service manager would take the old one for ended
         return Eligibility(None, "updating from the app is not supported on Windows: run the command")
-    if install.kind == InstallKind.BREW:
-        return Eligibility(
-            None, f"Homebrew manages muxtower here: run `{install.commands[0]}`, then restart muxtower (brew removes"
-            " the running version at once)"
-        )  # fmt: skip
     if install.kind == InstallKind.UNKNOWN:
         return Eligibility(None, "how muxtower was installed here is not known: run the command that matches it")
-    if "container" in environ or any(exists(mark) for mark in CONTAINER_MARKS):
-        return Eligibility(None, "muxtower runs in a container here: rebuild the image")
-    if install.prefix == base_prefix:  # a system Python, or a --user install into one
-        return Eligibility(None, "muxtower is installed in the system's Python, not an environment of its own")
-    if not writable(install.prefix):
-        return Eligibility(None, "muxtower's environment cannot be written by this daemon")
+    other = not_its_own(install, base_prefix=base_prefix, environ=environ, exists=exists, writable=writable)
+    if other is not None:
+        return Eligibility(None, other.why)
     command = install.commands[0]
     if install.kind == InstallKind.PIPX:
         pipx = find("pipx")

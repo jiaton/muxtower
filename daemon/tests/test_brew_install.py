@@ -19,7 +19,7 @@ from muxtower.concierge import stamp
 from muxtower.hooks import guard, relay
 from muxtower.nodes.update import Updater
 from muxtower.updates import install as install_module
-from muxtower.updates.eligible import eligibility
+from muxtower.updates.eligible import NotItsOwn, Where, eligibility
 from muxtower.updates.install import BREW_COMMAND, Install, brew_prefix, detect
 from muxtower.updates.models import InstallKind
 
@@ -73,7 +73,9 @@ def test_the_hub_never_updates_a_brew_install_and_says_brew_s_command_and_the_re
 
 def test_a_brew_node_never_installs_and_says_brew_s_command(monkeypatch: pytest.MonkeyPatch) -> None:
     updater = Updater("always", version="0.1.0")
-    updater.source, updater.brew = False, True
+    keg = "/opt/homebrew/Cellar/muxtower/1/libexec"
+    updater.source, updater.installed = False, Install(InstallKind.BREW, [BREW_COMMAND], prefix=keg, python="/p")
+    updater.not_its_own = NotItsOwn(Where.BREW, "Homebrew manages muxtower here")
     updater.hub = "0.1.338"
     now = [0.0]
     updater.clock = lambda: now[0]
@@ -84,7 +86,7 @@ def test_a_brew_node_never_installs_and_says_brew_s_command(monkeypatch: pytest.
         assert updater.refused() is None and updater.heard() is None
     assert ran == []  # nothing pip-installs into the keg, ever
     assert BREW_COMMAND in updater.advice() and "restart" in updater.advice()
-    updater.brew = False
+    updater.not_its_own = None
     assert updater.refused() == "0.1.338"  # the same node off brew would install it
 
 

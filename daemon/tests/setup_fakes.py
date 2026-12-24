@@ -62,6 +62,12 @@ class FakeSystem:
     def user(self) -> str:
         return USER
 
+    def changing(self) -> list[list[str]]:
+        """The calls that change something: everything but the reads setup makes to say what is there."""
+        reads = ("show-environment", "is-enabled", "is-active", "show")
+        return [c for c in self.calls if not (c[0] == "systemctl" and c[2] in reads)
+                and c[1] not in ("show-user", "print")]  # fmt: skip
+
     def ran(self, *words: str) -> bool:
         return any(" ".join(call).startswith(" ".join(words)) for call in self.calls)
 
@@ -149,5 +155,8 @@ class Machine:
     def text(self) -> str:
         return "\n".join(self.said)
 
+
+# Every way to give no choice at a question: Enter, Ctrl-D (the answers run out), three wrong answers.
+NO_CHOICE = {"enter": [""], "ctrl-d": [], "wrong": ["9", "x", "install"]}
 
 Answer = Callable[[str], str]

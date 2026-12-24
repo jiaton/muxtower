@@ -34,3 +34,4 @@ Claude Code Remote Control is an exception. It relies on an undocumented interfa
 - Features that duplicate what an agent or IDE already does
 - Heavy dependencies for rarely used features
 - Changes that slow down core workflows to support optional features
+- Installing into the system (a login service, app bundle, helper) by default: it is never the default, and Enter or no terminal installs nothing

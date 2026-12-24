@@ -1,8 +1,8 @@
 """`muxtower setup`'s steps as data, and the plain question-and-answer runner that walks them.
 
-A step is a title, a question, its current value, its options (the first is the default) and what applying one
-does. Everything a step touches outside the process (the daemon, the service managers, the terminal, the clock)
-comes through `Context`, so tests replace all of it."""
+A step is a title, a question, its current value, its options (the first is the default, so it never
+installs anything into the system) and what applying one does. Everything a step touches outside the process (the
+daemon, the service managers, the terminal, the clock) comes through `Context`, so tests replace all of it."""
 
 import tempfile
 import unicodedata
@@ -109,11 +109,12 @@ def choose(ctx: Context, options: list[Option], prompt: str) -> Option:
     return options[0]
 
 
-def yes(ctx: Context, question: str, default: bool) -> bool:
+def yes(ctx: Context, question: str, default: bool, no_answer: bool | None = None) -> bool:
+    """Enter: `default`; end of input: `no_answer`, or `default` when not given."""
     try:
         answer = ctx.ask(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
     except EOFError:
-        return default
+        return default if no_answer is None else no_answer
     return default if not answer else answer in ("y", "yes")
 
 

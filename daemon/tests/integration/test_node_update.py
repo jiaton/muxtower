@@ -15,6 +15,7 @@ from muxtower.app import create_app
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.nodes.protocol import OLDEST, PROTOCOL, Hello, agree
 from muxtower.nodes.update import NOT_YET_SECONDS, RETRY_SECONDS, Policy, Updater, newer, not_on_index
+from muxtower.updates.eligible import NotItsOwn, Where
 from tests.fakes import FakeTmux
 from tests.integration.test_node_link import Running, _free_port, _settings, _until, hub  # noqa: F401 - a fixture
 
@@ -27,6 +28,7 @@ def _node(
     client.hello = lambda: Hello(protocol=protocol, oldest=oldest, name="mac", version="0.0.9")
     updater = client.updater
     updater.policy, updater.version, updater.source = policy, "0.0.9", False
+    updater.not_its_own = None  # these tests may run in a container or a system Python themselves
     ran: list[list[str]] = []
     restarted = threading.Event()
 
@@ -53,6 +55,23 @@ def test_a_node_the_hub_refuses_installs_the_hub_s_version(hub: tuple[FastAPI, s
         assert _until(lambda: node.state.hub.status().error) == (
             f"the hub runs muxtower {__version__}: run `pipx install --force muxtower=={__version__}` here"
         )  # had it not restarted
+    finally:
+        link.stop()
+
+
+def test_a_refused_node_in_a_container_installs_nothing_and_its_status_says_what_to_do(
+    hub: tuple[FastAPI, str],  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    hub_app, hub_url = hub
+    node, ran, restarted = _node(tmp_path, "incompatible", PROTOCOL + 1)
+    node.state.hub.updater.not_its_own = NotItsOwn(Where.CONTAINER, "in a container")
+    link = Running(node.state.hub.run_loop())
+    try:
+        _join(hub_app, hub_url, node)
+        error = _until(lambda: node.state.hub.status().error)
+        assert "rebuild its image" in error and f"pip install muxtower=={__version__}" in error
+        assert ran == [] and not restarted.is_set()
     finally:
         link.stop()
 
@@ -113,6 +132,7 @@ def test_versions_compare_as_releases() -> None:
 def test_a_failed_install_is_tried_again_later() -> None:  # any failure but "not on the index yet"
     updater, now = Updater("always", version="0.1.0"), [0.0]
     updater.source, updater.clock = False, lambda: now[0]
+    updater.not_its_own = None
     updater.run = lambda command, **_: subprocess.CompletedProcess(command, 1, "", "ERROR: disk full")
     assert updater.heard({"version": "0.1.1"}) == "0.1.1"
     updater.install("0.1.1")
@@ -149,6 +169,7 @@ def test_a_release_not_on_the_index_yet_is_tried_again_at_1_2_and_4_minutes_then
     waited 10 minutes."""
     updater, now, tries = Updater("always", version="0.1.338"), [0.0], []
     updater.source, updater.clock = False, lambda: now[0]
+    updater.not_its_own = None
 
     def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         tries.append(now[0])
@@ -173,6 +194,7 @@ def test_a_release_not_on_the_index_yet_is_tried_again_at_1_2_and_4_minutes_then
 def test_another_failure_after_not_on_the_index_goes_back_to_every_10_minutes() -> None:
     updater, now, said = Updater("always", version="0.1.338"), [0.0], [PIP_NOT_YET]
     updater.source, updater.clock = False, lambda: now[0]
+    updater.not_its_own = None
     updater.run = lambda command, **_: subprocess.CompletedProcess(command, 1, "", said[0])
     updater.heard({"version": "0.1.339"})
     updater.install("0.1.339")

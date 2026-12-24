@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from muxtower.cli.setup import service
+from muxtower.cli.setup import service, setup
 from muxtower.cli.setup.managed import unit_path
 from muxtower.cli.setup.steps import Option, run_step
 from muxtower.cli.setup.system import Ran
 from muxtower.cli.setup.units import MARK, carried, unit
-from tests.setup_fakes import Machine, no_subprocess  # noqa: F401
+from tests.setup_fakes import NO_CHOICE, Machine, no_subprocess  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("no_subprocess")
 
@@ -82,15 +82,50 @@ def test_carried_keeps_path_folders_that_exist_and_location_variables_never_a_ke
     assert "made-up-key-123" not in unit(PYTHON, found.env)
 
 
+@pytest.mark.parametrize("answers", NO_CHOICE.values(), ids=NO_CHOICE)
+def test_no_choice_installs_no_service(tmp_path: Path, answers: list[str]) -> None:
+    machine = linux(tmp_path, answers=answers)
+    assert setup(machine.context(), tty=True, step="service") == 0
+    assert machine.system.changing() == []
+    assert not unit_path(machine.env, machine.home).exists()
+    assert "1. Not now (Enter)" in machine.text() and "Files & Folders" not in machine.text()
+
+
+def test_linger_is_asked_only_once_the_service_was_picked(tmp_path: Path) -> None:
+    for number, answers in enumerate([*NO_CHOICE.values(), ["1"]]):
+        machine = linux(tmp_path / str(number), answers=answers)
+        run_step(machine.context(), service.SERVICE)
+        assert not any("linger" in asked for asked in machine.asked) and machine.system.changing() == []
+    kept = linux(tmp_path / "kept", answers=["1"], enabled=True, active=True)  # installed, linger off: Keep as it is
+    path = unit_path(kept.env, kept.home)
+    path.parent.mkdir(parents=True)
+    path.write_text(unit(kept.python, carried(kept.env).env))
+    run_step(kept.context(), service.SERVICE)
+    assert not any("linger" in asked for asked in kept.asked) and kept.system.changing() == []
+
+
+@pytest.mark.parametrize(("answers", "on"), [([""], True), (["y"], True), (["n"], False), ([], False)],
+                         ids=["enter", "yes", "no", "ctrl-d"])  # fmt: skip
+def test_linger_says_what_it_does_and_is_on_unless_told_no_or_nothing(
+    tmp_path: Path, answers: list[str], on: bool
+) -> None:
+    machine = linux(tmp_path, answers=["2", *answers])  # Install, then linger
+    run_step(machine.context(), service.SERVICE)
+    assert machine.asked[-1] == (
+        "Turn on linger? It keeps muxtower running when you're logged out and starts it at boot; "
+        "changes a system setting via loginctl. [Y/n] "
+    )
+    assert machine.system.ran("loginctl", "--no-ask-password", "enable-linger") is on
+    assert ("Linger on" if on else "Linger off") in machine.text()
+
+
 def test_install_writes_enables_starts_and_turns_linger_on(tmp_path: Path) -> None:
-    machine = linux(tmp_path, answers=["", ""])  # Install, linger yes
+    machine = linux(tmp_path, answers=["2", ""])  # Install, linger yes
     run_step(machine.context(), service.SERVICE)
     path = unit_path(machine.env, machine.home)
     assert path.read_text().startswith(MARK) and f'"{machine.python}" "-m" "muxtower" "serve"' in path.read_text()
     assert stat.S_IMODE(path.stat().st_mode) == 0o644
-    reads = ("show-environment", "is-enabled", "is-active", "ada")
-    changing = [c for c in machine.system.calls if c[2] not in reads]
-    assert changing == [
+    assert machine.system.changing() == [
         ["systemctl", "--user", "daemon-reload"],
         ["systemctl", "--user", "enable", "muxtower.service"],
         ["systemctl", "--user", "start", "muxtower.service"],
@@ -101,7 +136,7 @@ def test_install_writes_enables_starts_and_turns_linger_on(tmp_path: Path) -> No
 
 
 def test_linger_refused_says_the_sudo_command_and_never_runs_sudo(tmp_path: Path) -> None:
-    machine = linux(tmp_path, answers=["", ""])
+    machine = linux(tmp_path, answers=["2", ""])
     machine.system.answers["loginctl --no-ask-password"] = Ran(1, "", "Access denied")
     outcome = run_step(machine.context(), service.SERVICE)
     assert outcome.ok and "sudo loginctl enable-linger ada" in machine.text()
@@ -109,7 +144,7 @@ def test_linger_refused_says_the_sudo_command_and_never_runs_sudo(tmp_path: Path
 
 
 def test_a_daemon_not_run_by_the_service_keeps_the_port_and_the_service_is_not_started(tmp_path: Path) -> None:
-    machine = linux(tmp_path, answers=["", "n"], linger="no")
+    machine = linux(tmp_path, answers=["2", "n"], linger="no")
     machine.daemon.up = True
     run_step(machine.context(), service.SERVICE)
     assert machine.system.ran("systemctl", "--user", "enable")
