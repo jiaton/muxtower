@@ -101,7 +101,7 @@ const ROWS: Row[] = [
       help: 'Per agent; never above its New sessions default unless agents may start sessions above it',
       runtime_choices: {
         'claude-code': ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
-        codex: ['untrusted', 'on-request', 'full-auto', 'full-access'],
+        codex: ['untrusted', 'on-request', 'full-auto', 'approve-for-me', 'full-access'],
       },
     },
   ),

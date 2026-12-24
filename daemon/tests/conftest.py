@@ -128,6 +128,7 @@ def make_app(tmp_path: Path, tmux: FakeTmux) -> Callable[..., FastAPI]:
         app = create_app(settings, tmux=tmux, run_loops=False)
         if app.state.concierge is not None:  # never the real agent's CLI: a test sets its own answer
             app.state.concierge.starts.ask_version = lambda _argv: ""
+        app.state.sessions.ask_version = lambda _argv: ""  # nor any other agent's
         return app
 
     return factory

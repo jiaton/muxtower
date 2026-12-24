@@ -37,12 +37,14 @@ def test_the_default_per_runtime(make_app: Callable[..., FastAPI], tmux: FakeTmu
     setting = _setting(rig.client, rig.auth)
     assert setting["default"] == {"claude-code": "auto", "codex": "on-request"}
     assert (setting["kind"], setting["section"], setting["source"]) == ("per_runtime", "Triggers", "default")
-    assert setting["runtime_choices"]["codex"] == ["untrusted", "on-request", "full-auto", "full-access"]
+    assert setting["runtime_choices"]["codex"] == [
+        "untrusted", "on-request", "full-auto", "approve-for-me", "full-access",
+    ]  # fmt: skip
     modes = _modes(rig)
     assert (modes["claude-code"]["mode"], modes["claude-code"]["label"], modes["claude-code"]["held"]) == (
         "auto", "Auto", None
     )  # fmt: skip
-    assert (modes["codex"]["mode"], modes["codex"]["label"]) == ("on-request", "Ask when it wants to")
+    assert (modes["codex"]["mode"], modes["codex"]["label"]) == ("on-request", "Ask for approval")
 
 
 def test_a_started_session_runs_in_the_configured_mode(

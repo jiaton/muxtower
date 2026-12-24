@@ -36,11 +36,12 @@ from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
 from muxtower.runtimes.spec import PlanPick, Runtime, RuntimeConfig, StopConfig
+from muxtower.runtimes.version import Run, run_version, version_of
 from muxtower.security.models import FailureKind, NotAGuess
 from muxtower.sessions import pane_threads
 from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.interrupted import stored_options
-from muxtower.sessions.launch import launch_args, normalize_effort, normalize_model
+from muxtower.sessions.launch import check_mode, launch_args, normalize_effort, normalize_model
 from muxtower.sessions.launch_files import LAUNCH_FILE_MAX_AGE, LaunchFiles
 from muxtower.sessions.launch_prefs import LaunchPrefsStore, remember_pick
 from muxtower.sessions.left_running import (
@@ -171,6 +172,7 @@ class SessionService:
         # beside another complete root (False), else None; and the evidence revision taken before that read.
         self.only_open: Callable[[SessionRecord, str], tuple[bool | None, int]] = lambda _record, _thread: (None, 0)
         self.names: SessionNames | None = None  # every name a session went by (`names.py`), set by the app
+        self.ask_version: Run = run_version  # an agent's CLI asked for its version (`check_mode`)
         self._launch_lock = threading.Lock()
         self._launching = 0
         self._launch_generation = 0
@@ -399,6 +401,11 @@ class SessionService:
             raise Conflict("account selection is unavailable")
         return binding, home
 
+    def _version(self, runtime: Runtime) -> str | None:
+        """Blocking. The version of its CLI that a new session would run."""
+        found = self.tmux.finds(self.config.socket, runtime.config.binary)
+        return version_of(found, runtime.config.version_args, self.ask_version) if found else None
+
     def preflight_resume(self, runtime_name: str, cwd: str, agent_id: str) -> str | None:
         """Blocking. Why `resume` of conversation `agent_id` in `cwd` would not start here (as `create` would
         launch it, on the Default login), else None; nothing is started (Continue in terminal checks this
@@ -430,6 +437,7 @@ class SessionService:
         concierge = concierge_id is not None or self.is_concierge(session_id)
         runtime = self.concierge_runtime(runtime, concierge)
         binding, home = self._launchable(runtime, hooks, again, account_id, resume)
+        check_mode(runtime.config, args, lambda: self._version(runtime))
         hook_token = secrets.token_urlsafe(24)
         argv = [runtime.config.binary]
         # What marks the pane as muxtower's goes on tmux's command line; its secrets only into the launch file.

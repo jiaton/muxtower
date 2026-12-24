@@ -89,8 +89,9 @@ const RUNTIMES: RuntimeInfo[] = [
     ],
     permission_modes: [
       { id: 'untrusted', label: 'Ask for all but safe reads', dangerous: false },
-      { id: 'on-request', label: 'Ask when it wants to', dangerous: false },
+      { id: 'on-request', label: 'Ask for approval', dangerous: false },
       { id: 'full-auto', label: 'Sandboxed, never ask', dangerous: false },
+      { id: 'approve-for-me', label: 'Approve for me', dangerous: false },
       { id: 'full-access', label: 'Full access, no sandbox', dangerous: true },
     ],
   }, // prettier-ignore

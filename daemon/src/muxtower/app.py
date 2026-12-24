@@ -225,7 +225,9 @@ def create_app(
 
     def concierge_can_run(runtime: Runtime) -> bool:
         """Installed where tmux starts agents, and signed in: a runtime automatic picks for the concierge."""
-        return sessions.tmux.finds(settings.tmux_socket, runtime.config.binary) and signed_in(runtime.config)
+        return sessions.tmux.finds(settings.tmux_socket, runtime.config.binary) is not None and signed_in(
+            runtime.config
+        )
 
     def concierge_default() -> bool:
         """On a hub where a runtime that can host the concierge can run it (a fresh install's default; an upgraded

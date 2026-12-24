@@ -124,7 +124,7 @@ Sessions that muxtower did not start (found in your own tmux) can be watched, an
 
 ## Permission modes
 
-muxtower adds no permission flag of its own: a session asks you, or not, as its agent's own settings say (Claude Code's `defaultMode` in `~/.claude/settings.json`, Codex's `config.toml`). To start one otherwise, pick its **Permission mode** in the New session dialog (each runtime lists its own: plan, ask, accept edits, auto, bypass for Claude Code; untrusted, on request, full auto, full access for Codex), or set a default per runtime, with extra arguments, in the app's Settings (*New sessions*) or the config file:
+muxtower adds no permission flag of its own: a session asks you, or not, as its agent's own settings say (Claude Code's `defaultMode` in `~/.claude/settings.json`, Codex's `config.toml`). To start one otherwise, pick its **Permission mode** in the New session dialog (each runtime lists its own: plan, ask, accept edits, auto, bypass for Claude Code; untrusted, on request, full auto, approve for me, full access for Codex), or set a default per runtime, with extra arguments, in the app's Settings (*New sessions*) or the config file:
 
 ```toml
 [launch]
@@ -134,7 +134,15 @@ args = { claude-code = ["--model", "opus"] }
 
 An entry for a runtime this machine lacks, or a mode that runtime does not have, is left out (the log says so); the rest applies. The keys from before (`claude_code_mode`, `claude_code_args`, `codex_mode`, `codex_args`) are still read, and kept in step when the app saves, so an older muxtower still finds them. One thing does not carry back: a setting put back to its default on an older muxtower returns after the upgrade, because the newer key keeps its stored value; reset it again there.
 
-The mode is kept when a session is started again after a restart. An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
+The mode is kept when a session is started again after a restart. Codex's modes follow its CLI:
+
+- **Untrusted** ("Ask for all but safe reads") is gone since Codex 0.149, with nothing in its place that asks as much. There muxtower refuses to start a session in it and says why, also where it is the default: pick another mode. It never starts one in a wider mode instead.
+- **Full auto** works in the folder and never asks. What needs more is refused; until Codex 0.128 it asked.
+- **Approve for me** (Codex 0.147 and later) lets a command leave the sandbox when Codex's own reviewer agrees, without asking you.
+
+These modes set Codex's `--sandbox` and `--ask-for-approval`: one of these in your extra arguments as well makes Codex refuse to start.
+
+An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
 
 A session a trigger starts uses its own mode per runtime (Settings › *Triggers*, or the config file), held to the same rule: one above the default starts in the default, and the firing's log says so.
 

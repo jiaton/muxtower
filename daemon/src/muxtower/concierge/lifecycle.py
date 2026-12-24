@@ -14,11 +14,12 @@ from muxtower.concierge.pending import PendingStart
 from muxtower.concierge.ports import ConciergeState, ConciergeStore
 from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.concierge.stamp import launch_stamp, legacy_stamp
-from muxtower.concierge.verified import Run, notice_text, run_version, unverified
+from muxtower.concierge.verified import notice_text, unverified
 from muxtower.config import ConciergeSettings
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.spec import Runtime
+from muxtower.runtimes.version import Run, run_version
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService, guarded_tools

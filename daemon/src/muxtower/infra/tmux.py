@@ -289,12 +289,12 @@ class TmuxCli:
     def installed(self) -> bool:
         return shutil.which(self.binary, path=_ENV.get("PATH")) is not None
 
-    def finds(self, socket: str, binary: str) -> bool:
-        """Whether a new session of that server can run `binary`: tmux runs it on the PATH of the server's
-        environment (the one this daemon starts it with, when no server runs yet)."""
+    def finds(self, socket: str, binary: str) -> str | None:
+        """The `binary` a new session of that server would run, None when it finds none: tmux runs it on the PATH of
+        the server's environment (the one this daemon starts it with, when no server runs yet)."""
         shown = self._run(socket, "show-environment", "-g", "PATH", check=False)
         path = shown.stdout.strip().partition("=")[2] if shown.returncode == 0 else _ENV.get("PATH")
-        return shutil.which(binary, path=path or None) is not None
+        return shutil.which(binary, path=path or None)
 
     def inherited(self, socket: str, name: str) -> str | None:
         if self.server_id(socket) is None:

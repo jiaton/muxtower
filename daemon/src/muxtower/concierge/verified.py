@@ -3,35 +3,16 @@ another one may attach tools the check never saw (0.1.321's concierge had Claude
 concierge (its hooks' guard keeps it to muxtower's tools whatever the version): it says so, once a version."""
 
 import logging
-import re
-import subprocess
-from collections.abc import Callable, Sequence
 
 from muxtower.runtimes.concierge_config import ConciergeConfig
+from muxtower.runtimes.version import Run, run_version, version_of
 
 logger = logging.getLogger("muxtower.concierge")
 
-VERSION = re.compile(r"\d+(?:\.\d+)+")
-TIMEOUT_SECONDS = 5
-Run = Callable[[Sequence[str]], str]
-
-
-def run_version(argv: Sequence[str]) -> str:
-    done = subprocess.run(list(argv), capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False)  # noqa: S603
-    return done.stdout
-
 
 def installed_version(binary: str, host: ConciergeConfig, run: Run = run_version) -> str | None:
-    """The version its agent says it is (the first dotted number of `binary version_args`); None when it says
-    none, or cannot be asked."""
-    if not host.version_args:
-        return None
-    try:
-        found = VERSION.search(run([binary, *host.version_args]))
-    except (OSError, subprocess.SubprocessError) as exc:
-        logger.warning("could not ask %s for its version: %s", binary, exc)
-        return None
-    return found.group(0) if found else None
+    """The version its agent says it is; None when it says none, or cannot be asked."""
+    return version_of(binary, host.version_args, run)
 
 
 def unverified(binary: str, host: ConciergeConfig, run: Run = run_version) -> str | None:

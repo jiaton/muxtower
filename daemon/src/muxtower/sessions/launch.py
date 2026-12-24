@@ -7,10 +7,11 @@ An agent starting a session (MCP `start_session`) may ask for a mode only up to 
 (or the agent's usual one), and never a dangerous one (no asking, or no sandbox) unless the owner allowed
 it (`launch.agents_may_escalate`): otherwise an agent kept to asking could start one that is not."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
-from muxtower.errors import Forbidden, Invalid
+from muxtower.errors import Conflict, Forbidden, Invalid
 from muxtower.runtimes.spec import PermissionMode, RuntimeConfig
+from muxtower.runtimes.version import at_least
 
 AGENTS_OWN = "agent"  # no flag: the agent's own settings decide
 _CONFIG_FLAGS = ("-c", "--config")
@@ -131,6 +132,25 @@ def mode_of(args: list[str] | None, config: RuntimeConfig) -> str | None:
         if n and any(tokens[i : i + n] == mode.args for i in range(len(tokens) - n + 1)):
             return mode.id
     return None
+
+
+def check_mode(config: RuntimeConfig, args: Sequence[str], version: Callable[[], str | None]) -> None:
+    """Conflict when `args` start it in a mode that its CLI installed here no longer has (`PermissionMode.gone_in`): it
+    would exit on them, and no other mode is the owner's pick. `version` is asked only for such a mode; not known,
+    its CLI decides."""
+    mode = find(config, mode_of(list(args), config))
+    if (
+        mode is None
+        or mode.gone_in is None
+        or (installed := version()) is None
+        or not at_least(installed, mode.gone_in)
+    ):
+        return
+    others = ", ".join(m.label for m in config.permission_modes if m.gone_in is None and not m.dangerous)
+    raise Conflict(
+        f"{config.display_label} {installed} removed the permission mode {mode.id!r} ({mode.label}); it is gone since "
+        f"{mode.gone_in}. Pick another mode ({others}), for this session or as the default in Settings › New sessions"
+    )
 
 
 def _rank(config: RuntimeConfig, mode: str | None) -> int:

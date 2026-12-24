@@ -172,7 +172,9 @@ def test_a_current_copy_that_reorders_its_permission_modes_keeps_its_order(tmp_p
     blocks = text[first : text.index("[submit]")].split("[[permission_modes]]")[1:]
     swapped = "".join("[[permission_modes]]" + b for b in [blocks[1], blocks[0], *blocks[2:]])
     runtime = load(tmp_path, "codex", text[:first] + swapped + text[text.index("[submit]") :])
-    assert [m.id for m in runtime.config.permission_modes] == ["on-request", "untrusted", "full-auto", "full-access"]
+    assert [m.id for m in runtime.config.permission_modes] == [
+        "on-request", "untrusted", "full-auto", "approve-for-me", "full-access",
+    ]  # fmt: skip
 
 
 # --- guard rules (M1) -----------------------------------------------------------------------------------------

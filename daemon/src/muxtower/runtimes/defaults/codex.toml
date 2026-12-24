@@ -19,6 +19,7 @@ hold_dialog_input = true
 side_fork = "codex-exec" # ephemeral side questions with a verified CLI version
 linked_thread = true # a pane also in its shared app-server: messages go to that thread
 binary = "codex"
+version_args = ["--version"]
 prompt_args = ["--", "{prompt}"]  # its first prompt: the last argument, after `--`
 hooks = "codex"
 account_home_env = "CODEX_HOME"
@@ -287,8 +288,9 @@ send = [{ key = "Escape" }]
 # config.toml decides. A headless Codex session follows `codex.sandbox` and `codex.approval_policy`.
 [[permission_modes]]
 id = "untrusted"
-label = "Read only"
-args = ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
+label = "Ask for all but safe reads"
+args = ["--ask-for-approval", "untrusted"]
+gone_in = "0.149.0"  # refused there too as a config value; nothing else in Codex asks as much
 
 [[permission_modes]]
 id = "on-request"
@@ -297,18 +299,20 @@ args = ["--ask-for-approval", "on-request"]
 usual = true
 
 [[permission_modes]]
+id = "full-auto"
+label = "Sandboxed, never ask"
+args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
+
+# Codex's own reviewer, not the owner, lets a command out of the sandbox (Codex 0.147 and later): above "full-auto",
+# which never leaves it, as an agent may start a session only up to the default's place in this order.
+[[permission_modes]]
 id = "approve-for-me"
 label = "Approve for me"
 args = ["--approve-for-me"]
 
 [[permission_modes]]
-id = "full-auto"
-label = "Sandboxed, never ask"
-args = ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
-
-[[permission_modes]]
 id = "full-access"
-label = "Full access"
+label = "Full access, no sandbox"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
 

@@ -109,8 +109,8 @@ class FakeTmux:
     def inherited(self, socket: str, name: str) -> str | None:
         return (self.daemon_env if self.server_id(socket) is None else self.inherited_env).get(name)
 
-    def finds(self, socket: str, binary: str) -> bool:
-        return binary not in self.missing
+    def finds(self, socket: str, binary: str) -> str | None:
+        return None if binary in self.missing else f"/usr/bin/{binary}"
 
     def list_panes(self, socket: str) -> list[PaneInfo]:
         return [

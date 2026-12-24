@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.errors import Forbidden
 from muxtower.mcp.session_tools import StartArgs
-from muxtower.runtimes.spec import load_runtimes
+from muxtower.runtimes.spec import PermissionMode, load_runtimes
 from muxtower.sessions.launch import agent_may_ask, launch_args, mode_of
 from tests.fakes import FakeTmux
 
@@ -21,14 +21,16 @@ CODEX = load_runtimes(None)["codex"].config
 def test_each_runtime_says_its_modes_and_what_they_add() -> None:
     assert launch_args(CLAUDE, "agent", [], ["hi"]) == ["hi"]  # its own settings: nothing added
     assert launch_args(CLAUDE, "plan", ["--model", "opus"], []) == ["--permission-mode", "plan", "--model", "opus"]
-    assert launch_args(CODEX, "untrusted", [], []) == ["--sandbox", "read-only", "--ask-for-approval", "on-request"]
+    assert launch_args(CODEX, "untrusted", [], []) == ["--ask-for-approval", "untrusted"]
     assert launch_args(CODEX, "approve-for-me", [], []) == ["--approve-for-me"]
     assert launch_args(CODEX, "full-auto", [], []) == ["--sandbox", "workspace-write", "--ask-for-approval", "never"]
     assert mode_of(["--model", "opus", "--permission-mode", "acceptEdits"], CLAUDE) == "acceptEdits"
     for mode in CODEX.permission_modes:
         assert mode_of(launch_args(CODEX, mode.id, [], []), CODEX) == mode.id
-    reordered = CODEX.model_copy(update={"permission_modes": list(reversed(CODEX.permission_modes))})
-    assert mode_of(launch_args(CODEX, "untrusted", [], []), reordered) == "untrusted"
+    # A machine's own mode whose arguments hold another's, listed after it: the longer one is what was started.
+    own = PermissionMode(id="own", label="Own", args=["--sandbox", "read-only", "--ask-for-approval", "on-request"])
+    config = CODEX.model_copy(update={"permission_modes": [*CODEX.permission_modes, own]})
+    assert mode_of(launch_args(config, "own", [], []), config) == "own"
     assert [m.id for m in CODEX.permission_modes if m.dangerous] == ["full-access"]
 
 

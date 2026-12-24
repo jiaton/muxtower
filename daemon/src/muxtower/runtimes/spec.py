@@ -512,6 +512,9 @@ class PermissionMode(BaseModel):
     args: Annotated[list[str], ATOMIC]
     dangerous: bool = False  # nothing asked, or nothing sandboxed: warned about, never an agent's to pick
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
+    # The version of its CLI that no longer has this mode (asked with `RuntimeConfig.version_args`): from it on a start
+    # in this mode is refused, saying so, never made in another one instead. An older CLI still starts in it.
+    gone_in: str | None = Field(default=None, pattern=r"^\d+(\.\d+)*$")
 
 
 class ModelOption(BaseModel):
@@ -557,6 +560,8 @@ class RuntimeConfig(BaseModel):
     # None: the app's generic mark. Shipped: its file is read beside the shipped TOML, not the copy (`_load_dir`).
     icon: Annotated[str | None, SHIPPED] = None
     binary: str
+    # What makes its CLI say its version, asked only where that decides something (`PermissionMode.gone_in`).
+    version_args: Annotated[list[str], SHIPPED, ATOMIC] = Field(default_factory=list)
     hooks: str | None = None  # name of a hook integration, e.g. "claude-code"
     # An agent can connect to the team without reporting hook events. Its inline configuration
     # refers to the session token by environment variable, so it never contains credentials.
