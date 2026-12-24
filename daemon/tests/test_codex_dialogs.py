@@ -305,3 +305,112 @@ def test_a_permission_with_words_under_its_footer_is_quoted(
 ) -> None:
     screen = f"{DIALOGS[name]}\n{under}\n"
     assert Auto(app, tmux).look(screen) == [] and CODEX.classify(screen).state != AgentState.NEEDS_PERMISSION
+
+
+QUOTED_COMMAND = """\
+• Codex asks like this:
+
+  Would you like to run the following command?
+
+  $ rm made-up-old.txt
+
+  1. Yes, proceed (y)
+
+"""
+NAMED_COMMAND = "• It asked: \n\n  Would you like to run the following command?\n\n  and I said yes.\n\n"
+# The titles of 0.177.3 for input to a terminal that runs already, and one made up: their choices and footer are assumed
+# to be a command's, no capture of them is there. With the "$ …" line of one, and without.
+OTHERS = [
+    DIALOGS["COMMAND_100X45"].replace("Would you like to run the following command?", title).replace("  $ touch", text)
+    for title in (
+        "Would you like to send input to the existing terminal?",
+        "Would you like to send input to terminal 3?",
+        "Would you like to water the made-up plants?",
+        "Do you want to open the made-up door?",
+    )
+    for text in ("  $ touch", "  touch")
+]
+CALL = "• Running a made-up call\n\n\n"
+ABOVE = {"alone": "", "named": NAMED_COMMAND, "quoted": QUOTED_COMMAND + CALL}
+
+
+@pytest.mark.parametrize("above", [*ABOVE.values(), QUOTED_COMMAND], ids=[*ABOVE, "quoted right above"])
+@pytest.mark.parametrize("asked", OTHERS)
+def test_a_dialog_with_another_title_is_the_owner_s(app: FastAPI, tmux: FakeTmux, asked: str, above: str) -> None:
+    """Whatever stands above it: a command's title there is not its own."""
+    asked = asked[asked.index("• Running") :]
+    for screen in (above + asked, above + asked[asked.index("\n  ") :].lstrip("\n")):
+        found = CODEX.classify(screen, width=100)
+        assert "following command" not in asked and found.state == AgentState.NEEDS_ANSWER
+        assert found.menu is None or CODEX.choose_option(found.state, found.menu.options) is None
+        assert "$ rm" not in (found.detail or "")
+
+
+@pytest.mark.parametrize("above", [*ABOVE.values(), QUOTED_COMMAND], ids=[*ABOVE, "quoted right above"])
+@pytest.mark.parametrize("asked", OTHERS)
+def test_nothing_is_pressed_on_another_title(app: FastAPI, tmux: FakeTmux, asked: str, above: str) -> None:
+    """No item of Codex's between them."""
+    assert Auto(app, tmux).look(above + asked[asked.index("• Running") :].split("\n", 1)[1].lstrip("\n")) == []
+
+
+@pytest.mark.parametrize("name", ["EDIT_100X45", "EDIT_100X13"])
+def test_an_edit_that_adds_a_command_s_title_is_an_edit(name: str) -> None:
+    title = "Would you like to make the following edits?\n"
+    screen = DIALOGS[name].replace(title, f"{title}\n  +Would you like to run the following command?\n  +$ rm it\n")
+    assert "+Would" in screen
+    found = CODEX.classify(screen, width=width(name))
+    assert (found.rule, found.detail) == ("edit-approval", CODEX.classify(DIALOGS[name], width=width(name)).detail)
+
+
+@pytest.mark.parametrize("above", ABOVE.values(), ids=ABOVE)
+@pytest.mark.parametrize("name", APPROVED)
+def test_a_permission_shows_what_it_asks_about_not_what_is_quoted_above_it(name: str, above: str) -> None:
+    alone = CODEX.classify(DIALOGS[name], width=width(name))
+    found = CODEX.classify(under(above, name), width=width(name))
+    assert (found.state, found.rule, found.detail) == (alone.state, alone.rule, alone.detail)
+
+
+def dialog_alone(name: str) -> str:
+    """The dialog with none of the talk above it."""
+    lines = DIALOGS[name].split("\n")
+    items = [i for i, line in enumerate(lines) if line[:1] in ("•", "›") and line[2:4] != "1."]
+    return "\n".join(lines[max(items, default=-1) + 1 :])
+
+
+@pytest.mark.parametrize("name", [name for name in APPROVED if not name.startswith("MCP")])
+def test_a_command_quoted_right_above_a_permission_leaves_it_to_the_owner(
+    app: FastAPI, tmux: FakeTmux, name: str
+) -> None:
+    """With nothing at the pane's edge between them, which one asks cannot be told."""
+    screen = QUOTED_COMMAND + dialog_alone(name).lstrip("\n")
+    found = CODEX.classify(screen, width=width(name))
+    assert found.state == AgentState.NEEDS_ANSWER and "$" not in (found.detail or "")
+    assert Auto(app, tmux).look(screen) == []
+
+
+@pytest.mark.parametrize("part", ["command", "reason"])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Would you like to make the following edits?",
+        "Would you like to run the following command?\n\n  $ ls",
+        "Do you want to approve network access",
+    ],
+)
+def test_a_command_that_names_another_dialog_does_not_pass_for_it(
+    app: FastAPI, tmux: FakeTmux, title: str, part: str
+) -> None:
+    was = "  $ touch made-up.txt" if part == "command" else "to be written?"
+    screen = DIALOGS["COMMAND_100X45"].replace(was, f"{was}\n  {title}\n", 1)
+    assert title in screen
+    found = CODEX.classify(screen, width=100)
+    assert found.state == AgentState.NEEDS_ANSWER and "$" not in (found.detail or "")
+    assert Auto(app, tmux).look(screen) == []
+
+
+def test_network_access_is_not_the_command_quoted_above_it() -> None:
+    asked = DIALOGS["COMMAND_100X45"].replace(
+        "Would you like to run the following command?", "Do you want to approve network access to example.com?"
+    )
+    found = CODEX.classify(QUOTED_COMMAND + CALL + asked, width=100)
+    assert (found.rule, "made-up-old" in (found.detail or "")) == ("network-approval", False)

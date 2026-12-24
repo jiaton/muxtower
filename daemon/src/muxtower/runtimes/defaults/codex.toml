@@ -152,18 +152,29 @@ state = "plan_review"
 pattern = '(?m)Implement\s+this\s+plan\?(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]+(?:Yes,\s+(?:proceed|just\s+this\s+once|grant\s+these)|(?:Run\s+the\s+tool|Allow\s+this\s+request)\s+and\s+continue)\b(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]))'
 
 [[rules]]
+# A command, its "$ …" and another permission's title (or one more command and "$ …"), all under the last item at the
+# pane's edge: a dialog quoted right above another, or a command whose own words are such a title. Which of them is asked
+# cannot be told: the owner reads it in the terminal, no command is shown for it, and it is never approved for them.
+name = "approval-unclear"
+state = "needs_answer"
+pattern = '(?m)\A(?>(?:(?s:.*)^(?:[^\s›]|›(?![ \t]*\d)))?)(?=(?>(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)(?:(?s:.*?)^[ \t]*\$[ \t]))(?:(?=(?s:.*?)^[ \t]*(?!Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)(?:Would\s+you\s+like\s+to\s|Do\s+you\s+want\s+to\s|Approve\s+app\s+tool\s+call\?))|(?>(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)(?:(?>(?s:.*?)^[ \t]*\$[ \t])(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?|(?>(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)(?>(?s:.*?)^[ \t]*\$[ \t])(?s:.*?)^[ \t]*\$[ \t]))'
+detail = []
+
+[[rules]]
 # A permission, here and below: its title, its own first choice (0.177.3's) in the last list, whose cursor is at the pane's
-# edge (whatever quotes a dialog is indented), and its footer as the last thing on the screen.
+# edge (whatever quotes a dialog is indented), and its footer as the last thing on the screen. "Yes, proceed" is the
+# choice of more than one, known here or not: the title of these three starts a line under the last item at the pane's
+# edge, with no other "Would you like to …" below it. Whatever stands above that item is quoted.
 name = "command-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?.*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
+pattern = '(?m)\A(?>(?:(?s:.*)^(?:[^\s›]|›(?![ \t]*\d)))?)(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?(?!.*^[ \t]*(?!Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)(?:Would\s+you\s+like\s+to\s|Do\s+you\s+want\s+to\s|Approve\s+app\s+tool\s+call\?)).*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 name = "edit-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?.*(?:^›[ \t]*1\.[ \t]+Yes,\s+proceed\b|^[ \t]{2}1\.[ \t]+Yes,\s+proceed\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
+pattern = '(?m)\A(?>(?:(?s:.*)^(?:[^\s›]|›(?![ \t]*\d)))?)(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?(?!.*^[ \t]*(?!Would\s+you\s+like\s+to\s+make\s+the\s+following\s+edits\?)(?:Would\s+you\s+like\s+to\s|Do\s+you\s+want\s+to\s|Approve\s+app\s+tool\s+call\?)).*(?:^›[ \t]*1\.[ \t]+Yes,\s+proceed\b|^[ \t]{2}1\.[ \t]+Yes,\s+proceed\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
 # Extra permissions for a turn or the session (a sandbox widening the agent asks for).
@@ -191,13 +202,14 @@ pattern = '(?m)(?:\A\s*|^[•◦][ \t]+Calling\b(?:(?!^[•◦›]).)*)^[ \t]+Fi
 name = "network-approval"
 state = "needs_permission"
 deliver_after = true
-pattern = '(?m)Do\s+you\s+want\s+to\s+approve\s+network\s+access.*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
+pattern = '(?m)\A(?>(?:(?s:.*)^(?:[^\s›]|›(?![ \t]*\d)))?)(?s:.*?)^[ \t]*Do\s+you\s+want\s+to\s+approve\s+network\s+access(?!.*^[ \t]*(?!Do\s+you\s+want\s+to\s+approve\s+network\s+access)(?:Would\s+you\s+like\s+to\s|Do\s+you\s+want\s+to\s|Approve\s+app\s+tool\s+call\?)).*(?:^›[ \t]*1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b|^[ \t]{2}1\.[ \t]+Yes,\s+(?:proceed|just\s+this\s+once)\b(?=.*^›[ \t]*\d+\.[ \t]))(?!.*^[ \t]*(?:›[ \t]*)?1\.[ \t]).*(?i:press\s+enter\s+to\s+confirm\s+or\s+esc\s+to\s+cancel)\s*\Z'
 
 [[rules]]
-# One of these titles over a first choice or a footer not known: never approved for the owner, never idle.
+# One of these titles over a first choice or a footer not known, or input for a terminal that runs already: never
+# approved for the owner, never idle.
 name = "approval-unknown"
 state = "needs_answer"
-pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access|Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s'
+pattern = 'Would\s+you\s+like\s+to\s+(?:run\s+the\s+following\s+command|make\s+the\s+following\s+edits|grant\s+these\s+permissions)\?|Would\s+you\s+like\s+to\s+send\s+input\s+to\s|Approve\s+app\s+tool\s+call\?|Do\s+you\s+want\s+to\s+approve\s+network\s+access|Allow\s+the\s[^?]*\sMCP\s+server\s+to\s+run\s+tool\s'
 
 [[rules]]
 # A dialog whose title is off the screen (a long question in a short pane can lose its footer too): the last thing there
@@ -231,10 +243,11 @@ last_item = true
 
 [context]
 # What a dialog asks about, for whoever approves it away from the screen (when no hook said); only the
-# dialog's own lines are searched. A command shows under its question ("$ echo hello"); other dialogs say
+# dialog's own lines are searched. A command shows under its question ("$ echo hello"), with no item at
+# the pane's edge below it: one above such an item is quoted. Other dialogs say
 # why ("Reason: …").
 detail = [
-  '(?m)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?[^\n]*\n(?:[^\n]*\n){0,12}?[ \t]*(\$[ \t][^\n]+)',
+  '(?m)\A(?>(?:(?s:.*)^(?:[^\s›]|›(?![ \t]*\d)))?)(?>(?s:.*?)^[ \t]*Would\s+you\s+like\s+to\s+run\s+the\s+following\s+command\?)[^\n]*(?:\n(?![ \t]*(?:›[ \t]*)?\d+\.[ \t])[^\n]*)*?\n[ \t]*(\$[ \t][^\n]+)',
   '(?m)^[ \t]*(Reason:[ \t][^\n]+)',
 ]
 
