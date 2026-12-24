@@ -29,7 +29,9 @@ it.each([
   ['typed first\n', 'Use a queue.\n', 'typed first\n\nFrom side chat:\nUse a queue.'],
   ['', '!rm made-up', 'From side chat:\n!rm made-up'],
   ['', '/clear', 'From side chat:\n/clear'],
-])('adds a side answer after %j on lines of its own, never first', (typed, answer, box) => {
+  ['!git status', 'Use a queue.', 'From side chat:\nUse a queue.\n\n!git status'],
+  [' /clear', 'Use a queue.', 'From side chat:\nUse a queue.\n\n /clear'],
+])('adds a side answer to %j on lines of its own, no command taking it along', (typed, answer, box) => {
   const sent = vi.fn(() => 'sent' as const)
   submitters.set('nas/s1', sent)
   const before = useDrafts.getState().landed['nas/s1'] ?? 0

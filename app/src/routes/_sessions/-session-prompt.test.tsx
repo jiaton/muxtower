@@ -39,10 +39,17 @@ const permission: PendingAction = {
 }
 
 /** The session's conversation open, idle; `ask` then brings it the prompt, as the hub's stream would. */
-function open(id: string, { bare = false } = {}) {
+function open(id: string, { bare = false, side = false } = {}) {
   const base = wholeSession({ id, name: 'Tidy the tests', cwd: '/work', state: 'idle' })
   // `bare`: an agent just started, with no conversation yet: only its terminal.
-  const idle: Session = bare ? { ...base, capabilities: { ...base.capabilities, screen: true, conversation: false } } : base
+  const idle: Session = {
+    ...base,
+    capabilities: {
+      ...base.capabilities,
+      ...(bare ? { screen: true, conversation: false } : {}),
+      ...(side ? { side_chat: 'thread' } : {}),
+    },
+  }
   const approve = vi.fn()
   const typed = vi.fn()
   let now: Session = idle
@@ -56,6 +63,12 @@ function open(id: string, { bare = false } = {}) {
     http.post(
       `${DAEMON_URL}/v1/sessions/${id}/input`,
       async ({ request }) => (typed(await request.json()), new HttpResponse(null, { status: 204 })),
+    ),
+    http.get(`${DAEMON_URL}/v1/sessions/${id}/side-chat`, () =>
+      HttpResponse.json({
+        session_id: id,
+        messages: [{ id: 'a', role: 'assistant', content: 'Use a queue.', created_at: '2026-11-02T09:00:01Z' }],
+      }),
     ),
     http.post(`${DAEMON_URL}/v1/sessions/${id}/approve`, () => (approve(), HttpResponse.json({}))),
   )
@@ -172,6 +185,22 @@ const trust: PendingAction = {
   ],
 }
 const code: PendingAction = { state: 'needs_answer', kind: 'dialog', takes_text: true, login: true, options: [] }
+
+it("a side chat's answer put in the box puts the prompt over it aside, unanswered", async () => {
+  const { ask, approve, typed } = open('side', { side: true })
+  await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
+  await ask()
+  expect(footerOf(box())).toHaveClass('hidden')
+  fireEvent.click(screen.getByRole('button', { name: /^Open side chat/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Send to session' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Close side chat' }))
+  await vi.waitFor(() => expect(box()).toHaveValue('From side chat:\nUse a queue.'))
+  expect(footerOf(box())).not.toHaveClass('hidden')
+  expect(docked()).toBeNull()
+  expect(screen.getByRole('button', { name: /Back to it/ })).toBeInTheDocument()
+  expect(approve).not.toHaveBeenCalled()
+  expect(typed).not.toHaveBeenCalled()
+})
 
 it.each([
   ['whose options come late', { ...trust, options: [] }, null],
