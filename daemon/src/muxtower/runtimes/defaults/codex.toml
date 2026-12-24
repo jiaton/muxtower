@@ -106,6 +106,7 @@ aside = 'â€¢\s+(?:Messages\s+to\s+be\s+submitted|Queued\s+follow-up\s+inputs)[^â
 # line is the footer; with the composer up no dialog is (a reply quoting these words).
 name = "first-start-sign-in"
 state = "needs_answer"
+login = true
 pattern = 'Choose\s+how\s+you\s+want\s+to\s+use\s+Codex\..*(?i:Press\s+enter\s+to\s+continue)[^\n]*\Z'
 
 [[rules]]

@@ -45,14 +45,24 @@ def test_an_agent_can_neither_approve_nor_type_into_a_trust_prompt(
     assert pane.sent == []
 
 
-@pytest.mark.parametrize("sign_in", [screens.LOGIN_SELECT, screens.FIRST_LOGIN, screens.LOGIN_CODE])
+SIGN_IN = [
+    ("claude", screens.LOGIN_SELECT),
+    ("claude", screens.FIRST_LOGIN),
+    ("claude", screens.LOGIN_CODE),
+    ("codex", screens.CODEX_FIRST_SIGN_IN),
+    ("agy", screens.AGY_SIGN_IN),
+]
+
+
+@pytest.mark.parametrize(("command", "sign_in"), SIGN_IN)
 @pytest.mark.parametrize("read_now", [False, True])
 def test_an_agent_can_neither_approve_nor_type_into_a_sign_in_screen(
-    app: FastAPI, client: TestClient, tmux: FakeTmux, sign_in: str, read_now: bool
+    app: FastAPI, client: TestClient, tmux: FakeTmux, command: str, sign_in: str, read_now: bool
 ) -> None:
     _, token = app.state.tokens.create("phone")
-    pane = tmux.add_pane("default", "work", "claude")
-    pane.screen = screens.PERMISSION if read_now else sign_in
+    pane = tmux.add_pane("default", "work", command)
+    before = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS, "agy": ""}
+    pane.screen = before[command] if read_now else sign_in
     app.state.monitor.tick()
     [session] = app.state.directory.list()
     pane.screen = sign_in
@@ -68,7 +78,7 @@ def test_an_agent_can_neither_approve_nor_type_into_a_sign_in_screen(
     # A task, a trigger's event and a watch's go in only where no dialog shows.
     assert app.state.directory.send_if_no_dialog(session.id, SendInput(text="1", enter=True)) is False
     assert pane.sent == []
-    if sign_in != screens.LOGIN_CODE:  # the owner still picks
+    if sign_in != screens.LOGIN_CODE and command != "agy":  # the owner still picks (agy's: in its terminal)
         url = f"/v1/sessions/{session.id}/approve"
         picked = client.post(url, headers={"Authorization": f"Bearer {token}"}, json={"option": "1"})
         assert picked.status_code == 200
