@@ -138,6 +138,33 @@ def test_the_editor_s_hint_among_a_dialog_s_keys_is_its_footer() -> None:
         assert CLAUDE.classify(dialog, width=drawn_width(dialog)).options, name
 
 
+KEYS = "enter to submit ·", "· esc to cancel"
+WRAPPED = {
+    "a row of its own": [KEYS[0], "{}", KEYS[1]],
+    "the dot stays above": [KEYS[0], "{} ·", "esc to cancel"],
+    "the dots go below": ["enter to submit", "· {}", KEYS[1]],
+    "it is the last": [KEYS[0], "esc to cancel ·", "{}"],
+    "it is the first": ["{}", KEYS[1]],
+}
+
+
+@pytest.mark.parametrize("hint", ["ctrl+g to edit in nano", "ctrl+g to edit in VS Code"])
+@pytest.mark.parametrize("rows", WRAPPED.values(), ids=WRAPPED)
+def test_the_editor_s_hint_on_a_row_of_a_wrapped_footer_is_a_part_of_it(rows: list[str], hint: str) -> None:
+    seen = 0
+    for name, dialog in DIALOGS.items():
+        lines = dialog.rstrip().splitlines()
+        last = max(i for i, line in enumerate(lines) if line.strip() and not CLAUDE.interaction.is_chrome(line))
+        before = CLAUDE.classify(dialog, width=drawn_width(dialog))
+        if not before.options or not CLAUDE.interaction.is_footer(lines[last]) or before.rule == "tool-permission":
+            continue
+        seen += 1
+        lines[last : last + 1] = [f"  {row.format(hint)}" for row in rows]
+        found = CLAUDE.classify("\n".join(lines), width=drawn_width(dialog))
+        assert [o.label for o in found.options] == [o.label for o in before.options], name
+    assert seen > 5
+
+
 def test_a_dialog_with_its_own_count_of_lines_above_is_still_one() -> None:
     counted = {k: v for k, v in DIALOGS.items() if "↑" in v and not k.startswith("THEME_")}
     assert counted

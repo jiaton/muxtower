@@ -124,7 +124,7 @@ class Interaction:
         parts = [part.strip() for part in text.split(HINT_SEPARATOR)]
         if any(not part for part in parts):
             return False
-        return all(_any(self.hints, part, whole=True) and not _any(self.not_footer, part) for part in parts)
+        return all(self._is_hint(part) for part in parts)
 
     def wraps(self, lines: list[str], at: int, widest: int, text: str = "") -> bool:
         """Whether the footer at line `at` goes on in the next: broken at a "·", or inside a hint ("esc to"); or in what
@@ -156,22 +156,36 @@ class Interaction:
         size, found = -1, None
         for at in range(last, -1, -1):
             size += 1 + len(lines[at].strip())
-            if self._ends(lines[at], is_rule) or size > MAX_FOOTER_CHARS:
+            if self._ends(lines, at, is_rule) or size > MAX_FOOTER_CHARS:
                 break
             text = self._joins(lines, at, last, widest)
             if text is not None and (self.is_footer(text) or self.new_hints(text)):
                 found = at
         return found
 
-    def _ends(self, line: str, is_rule: Callable[[str], bool]) -> bool:
-        return not line.strip() or self.is_chrome(line) or is_rule(line)
+    def _ends(self, lines: list[str], at: int, is_rule: Callable[[str], bool]) -> bool:
+        line = lines[at]
+        return not line.strip() or is_rule(line) or (self.is_chrome(line) and not self._is_part(lines, at))
+
+    def _is_part(self, lines: list[str], at: int) -> bool:
+        """Whether the chrome at line `at`, a key hint of its own, is a row of a wrapped footer: the row right above it
+        breaks at a "·" or is key hints, or the one right below starts with a "·"."""
+        dot = HINT_SEPARATOR.strip()
+        if not self._is_hint(lines[at].strip()):
+            return False
+        above = lines[at - 1].strip() if at else ""
+        below = lines[at + 1].strip() if at + 1 < len(lines) else ""
+        return above.endswith(dot) or below.startswith(dot) or self.is_footer(above)
+
+    def _is_hint(self, said: str) -> bool:
+        return _any(self.hints, said, whole=True) and not _any(self.not_footer, said)
 
     def joined(self, lines: list[str], is_rule: Callable[[str], bool], widest: int = 0) -> list[str]:
         """`lines`, where a dialog can be, with the footer at their bottom on one row, however many rows a narrow pane
         wrapped it over (`_footer_to`): done once, so every rule and reader after it knows footers of one row only.
         Under it only blank lines, chrome and lines across the pane (`is_rule`). Other lines stay as they are.
         `widest`: that of the dialog, when `lines` are a part of it."""
-        last = next((i for i in range(len(lines) - 1, -1, -1) if not self._ends(lines[i], is_rule)), None)
+        last = next((i for i in range(len(lines) - 1, -1, -1) if not self._ends(lines, i, is_rule)), None)
         if not self.hints or last is None:
             return lines
         first = self._footer_to(lines, last, max(widest, *map(cells, lines)), is_rule)
@@ -208,7 +222,7 @@ class Interaction:
         for last, line in enumerate(lines):
             if self.is_footer(line):
                 return line.strip()
-            if self._ends(line, is_rule) or not (last + 1 == len(lines) or self._ends(lines[last + 1], is_rule)):
+            if self._ends(lines, last, is_rule) or not (last + 1 == len(lines) or self._ends(lines, last + 1, is_rule)):
                 continue
             first = self._footer_to(lines, last, 0, is_rule)
             if first is not None and self.is_footer(said := _on_one_row(lines[first : last + 1])):
