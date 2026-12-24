@@ -37,19 +37,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** The dialog on a daemon with one agent that takes pictures and one that takes none; `answer` is what Start gets. */
-function show(answer: () => Response = () => HttpResponse.json({ id: 'new1', name: 'new1' })) {
+/** The dialog on a daemon with one agent that takes pictures and one that takes none; `answer` is what Start gets.
+ *  Back once the daemon has said which agents it has, which every control for pictures waits for: a file's first answer
+ *  can take over a second on a busy machine, longer than a `findBy` waits. */
+async function show(answer: () => Response = () => HttpResponse.json({ id: 'new1', name: 'new1' })) {
   const sent: Record<string, unknown>[] = []
+  let said = () => {}
+  const agents = new Promise<void>((resolve) => (said = resolve))
   const agent = { binary: 'x', available: true, has_hooks: true, headless: false }
   server.use(
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ token_name: 'phone', daemon_name: 'box', default_folder: '~/projects' })),
-    http.get(`${DAEMON_URL}/v1/runtimes`, () =>
-      HttpResponse.json([
+    http.get(`${DAEMON_URL}/v1/runtimes`, () => {
+      said()
+      return HttpResponse.json([
         { ...agent, name: 'claude-code', label: 'Claude Code', first_images: true },
         { ...agent, name: 'plain', label: 'Plain Agent' }, // as an older daemon says it: nothing of pictures
         { ...agent, name: 'both', label: 'Both Ways', headless: true, first_images: false, first_images_headless: true },
-      ]),
-    ),
+      ])
+    }),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
@@ -68,6 +73,7 @@ function show(answer: () => Response = () => HttpResponse.json({ id: 'new1', nam
       <RouterProvider router={router} />
     </Wrapper>,
   )
+  await agents
   return { sent, ...view }
 }
 
@@ -76,7 +82,7 @@ const paste = (...files: File[]) => act(async () => void fireEvent.paste(message
 const start = () => fireEvent.click(screen.getByRole('button', { name: 'Start' }))
 
 it('a pasted and a picked picture go with the first message, but for the one removed', async () => {
-  const { sent } = show()
+  const { sent } = await show()
   await screen.findByRole('button', { name: 'Add photos' })
   await paste(picture('one.png'))
   const picker = document.querySelector<HTMLInputElement>('input[data-picker="photos"]')!
@@ -92,7 +98,7 @@ it('a pasted and a picked picture go with the first message, but for the one rem
 
 it('a start that fails keeps the text and the pictures, and starting again sends them', async () => {
   let fail = true
-  const { sent } = show(() =>
+  const { sent } = await show(() =>
     fail ? HttpResponse.json({ detail: 'no room on this machine' }, { status: 409 }) : HttpResponse.json({ id: 'new1', name: 'new1' }),
   )
   await screen.findByRole('button', { name: 'Add photos' })
@@ -111,7 +117,7 @@ it('a start that fails keeps the text and the pictures, and starting again sends
 })
 
 it('without pictures the request says nothing of them: an older daemon refuses a field it does not know', async () => {
-  const { sent } = show()
+  const { sent } = await show()
   await screen.findByRole('button', { name: 'Add photos' })
   start()
   await waitFor(() => expect(sent).toHaveLength(1))
@@ -119,7 +125,7 @@ it('without pictures the request says nothing of them: an older daemon refuses a
 })
 
 it('an agent that takes none: not offered, and the text never goes without pictures already added', async () => {
-  const { sent } = show()
+  const { sent } = await show()
   await screen.findByRole('button', { name: 'Add photos' })
   fireEvent.change(message(), { target: { value: 'Match this' } })
   await paste(picture())
@@ -138,7 +144,7 @@ it('an agent that takes none: not offered, and the text never goes without pictu
 })
 
 it('waits for a picture still being made small; one that cannot be read, or another file, says so', async () => {
-  const { sent } = show()
+  const { sent } = await show()
   await screen.findByRole('button', { name: 'Add photos' })
   let done!: (value: { blob: Blob; type: 'image/png' }) => void
   vi.mocked(shrink).mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
@@ -158,7 +164,7 @@ it('waits for a picture still being made small; one that cannot be read, or anot
 })
 
 it('offered for the way it runs: an agent that takes them only headless', async () => {
-  const { sent } = show()
+  const { sent } = await show()
   fireEvent.click(await screen.findByRole('button', { name: 'Both Ways' }))
   expect(screen.queryByRole('button', { name: 'Add photos' })).toBeNull()
   fireEvent.click(screen.getByRole('switch', { name: 'Headless' }))
@@ -171,7 +177,7 @@ it('offered for the way it runs: an agent that takes them only headless', async 
 })
 
 it('the dialog gone, its pictures are let go', async () => {
-  const { unmount } = show()
+  const { unmount } = await show()
   await screen.findByRole('button', { name: 'Add photos' })
   await paste(picture())
   await screen.findByRole('img', { name: 'Picture 1' })
