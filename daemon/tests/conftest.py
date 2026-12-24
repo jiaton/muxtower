@@ -44,6 +44,12 @@ def no_wait_for_a_box(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_wait_before_auto_approve(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fake screen's dialog takes keys at once (`approval/auto.py`). `test_auto_approve_lost_key.py` waits."""
+    monkeypatch.setattr("muxtower.approval.auto.SETTLE_SECONDS", 0.0, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test starts this machine's muxtower service (`muxtower setup`'s, through systemctl or launchctl) or is
     offered setup: a test that wants either fakes it (`tests/test_cli_setup_*.py`)."""
