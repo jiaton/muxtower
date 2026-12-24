@@ -19,7 +19,7 @@ describe('useSeenWhileOpen', () => {
     vi.useFakeTimers()
     let focused = false
     vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
-    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
 
     const { rerender } = renderHook(({ s }) => useSeenWhileOpen('d1', s), {
       initialProps: { s: session({ unread: false }) },
@@ -37,5 +37,35 @@ describe('useSeenWhileOpen', () => {
       window.dispatchEvent(new Event('focus'))
     })
     expect(sendRead).toHaveBeenCalledWith({ daemonId: 'd1', sessionId: 's1', read: true })
+  })
+  it('says so every half minute, and stops once the window loses the focus or the page is hidden', () => {
+    vi.useFakeTimers()
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    renderHook(() => useSeenWhileOpen('d1', session()))
+    vi.advanceTimersByTime(60_000)
+    expect(sendRead).toHaveBeenCalledTimes(3) // as it opened, and twice since
+    focus.mockReturnValue(false)
+    vi.advanceTimersByTime(60_000)
+    focus.mockReturnValue(true)
+    visible.mockReturnValue('hidden')
+    vi.advanceTimersByTime(60_000)
+    window.dispatchEvent(new Event('focus'))
+    expect(sendRead).toHaveBeenCalledTimes(3)
+    visible.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(sendRead).toHaveBeenCalledTimes(4)
+  })
+
+  it('never reads an archived session, nor one left', () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    renderHook(() => useSeenWhileOpen('d1', session({ archived_at: '2026-10-18T11:00:00Z' })))
+    window.dispatchEvent(new Event('focus'))
+    expect(sendRead).not.toHaveBeenCalled()
+    renderHook(() => useSeenWhileOpen('d1', session())).unmount()
+    sendRead.mockReset()
+    window.dispatchEvent(new Event('focus'))
+    expect(sendRead).not.toHaveBeenCalled()
   })
 })
