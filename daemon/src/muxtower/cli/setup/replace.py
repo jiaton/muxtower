@@ -107,6 +107,15 @@ def _undo_own(ctx: Context) -> None:
     unit_path(ctx.env, ctx.home).unlink(missing_ok=True)
 
 
+def _left(ctx: Context) -> list[str]:
+    """Muxtower's own file where it could not be removed. Asked once the others are back: one of the same name has
+    taken its place."""
+    path = plist_path(ctx.home) if _mac(ctx) else unit_path(ctx.env, ctx.home)
+    if not ours(path):
+        return []
+    return [f"Could not remove {path}: delete it, or muxtower's own service also starts at the next login"]
+
+
 def _back(ctx: Context, moved: list[Aside]) -> Outcome:
     failed = []
     for one in reversed(moved):
@@ -139,7 +148,9 @@ def swap(ctx: Context, others: tuple[Other, ...], own: Callable[[], Outcome], fr
                 with suppress(OSError):  # the owner's comes back whatever became of muxtower's
                     _undo_own(ctx)
             put = _back(ctx, moved)
-        return Outcome(False, put.result, [why.result, *why.notes, *put.notes], why.details, changed=bool(put.notes))
+            left = _left(ctx) if fresh else []
+        return Outcome(False, put.result, [why.result, *why.notes, *put.notes, *left], why.details,
+                       changed=bool(put.notes or left))  # fmt: skip
 
     try:
         for other in others:

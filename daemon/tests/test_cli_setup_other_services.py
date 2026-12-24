@@ -294,6 +294,59 @@ def test_a_ctrl_c_while_putting_back_changes_nothing(tmp_path: Path, platform: s
     assert path.exists() and not own(machine).exists() and services.running == {name} and services.loaded == {name}
 
 
+def test_putting_back_waits_for_muxtowers_own_job_of_the_same_label_to_end(tmp_path: Path) -> None:
+    """launchd's `bootout` returns before the job has ended. Asked too early, the label is still loaded: taken for the
+    other one, nothing would start it."""
+    machine = Machine(tmp_path, "darwin", ["2"])
+    services = Services(machine)
+    path = agent(machine, label=LABEL)
+    services.up(LABEL)
+    before, run, up = path.read_bytes(), machine.system.run, services.up
+    ends: list[float] = []
+
+    def started(name: str) -> None:  # the other one answers, muxtower's own never does
+        (services.hung.discard if path.read_bytes() == before else services.hung.add)(name)
+        up(name)
+
+    def slow(argv: list[str]) -> Ran:
+        if ends and machine.ticks >= ends[0]:
+            ends.clear()
+            services.loaded.discard(LABEL)
+            services.down(LABEL)
+        if argv[1] == "bootout":
+            ends[:] = [machine.ticks + 5]
+            return Ran(0)
+        if argv[1] == "bootstrap" and LABEL in services.loaded:
+            return Ran(5, "", "Bootstrap failed: 5: Input/output error")
+        return run(argv)
+
+    services.up = started  # type: ignore[method-assign]
+    machine.system.run = slow  # type: ignore[method-assign]
+    outcome = run_step(machine.context(), service.SERVICE)
+    assert not outcome.ok and "put back" in machine.text() and "Could not" not in machine.text()
+    assert path.read_bytes() == before and services.running == {LABEL} and machine.daemon.up
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_the_other_one_is_put_back_though_muxtowers_own_file_stays(
+    tmp_path: Path, platform: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine, services, path, name = one(tmp_path, platform, ["2"])
+    services.hung = {LABEL, UNIT}
+    before, mine, unlink = path.read_bytes(), own(machine), Path.unlink
+
+    def refused(self: Path, missing_ok: bool = False) -> None:
+        if self == mine:
+            raise PermissionError(13, "Permission denied")
+        unlink(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refused)
+    outcome = run_step(machine.context(), service.SERVICE)
+    assert not outcome.ok and outcome.changed and path.read_bytes() == before
+    assert services.running == {name} and services.loaded == {name} and machine.daemon.up
+    assert [n for n in outcome.notes if "Could not" in n] == [n for n in outcome.notes if f"remove {mine}:" in n] != []
+
+
 def test_ctrl_c_once_muxtowers_own_answers_keeps_it_and_says_where_the_other_went(tmp_path: Path) -> None:
     machine, services, path, name = one(tmp_path, "linux", [])
     services.linger = "no"
