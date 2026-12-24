@@ -48,6 +48,7 @@ test('a picture written again is replaced in place, and one that was not is neit
     const url = `http://127.0.0.1:${(daemon.address() as AddressInfo).port}`
     await page.goto(`/e2e/picture-refresh.html?daemon=${encodeURIComponent(url)}`)
     const img = page.getByRole('img', { name: 'plan.png' })
+    await expect(img).toBeVisible({ timeout: 15_000 }) // the dev server's first load of the page
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(240)
     await page.evaluate(() => document.fonts.ready)
 
