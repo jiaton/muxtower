@@ -32,7 +32,8 @@ function safeSession(): Storage | null {
 }
 
 /** What shows when a page fails to draw (the router's error component): said plainly, with Reload; the
- *  error is reported to the daemon, and the first failure in a while reloads once on its own. */
+ *  error is reported to the daemon, and the first failure in a while reloads once on its own. The page itself never
+ *  scrolls (`tokens.css`), so a long message scrolls here. */
 export function AppErrorScreen({ error, retry = retryOnce }: { error: unknown; retry?: () => boolean }) {
   useEffect(() => {
     reportError('render', error)
@@ -40,13 +41,15 @@ export function AppErrorScreen({ error, retry = retryOnce }: { error: unknown; r
   }, [error, retry])
   const message = error instanceof Error ? error.message : String(error)
   return (
-    <div role="alert" className="flex min-h-dvh flex-1 items-center justify-center p-6">
-      <EmptyState icon={<CircleAlert />} title="Something went wrong">
-        <div className="flex flex-col items-center gap-3">
-          <p className={ink.codeMeta}>{message}</p>
-          <Button onClick={() => location.reload()}>Reload</Button>
-        </div>
-      </EmptyState>
+    <div role="alert" className="h-full min-w-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-full items-center justify-center p-6">
+        <EmptyState icon={<CircleAlert />} title="Something went wrong">
+          <div className="flex flex-col items-center gap-3">
+            <p className={ink.codeMeta}>{message}</p>
+            <Button onClick={() => location.reload()}>Reload</Button>
+          </div>
+        </EmptyState>
+      </div>
     </div>
   )
 }

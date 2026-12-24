@@ -95,6 +95,21 @@ describe('useAppViewport', () => {
     expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('')
   })
 
+  it('a phone turned while zoomed in has its new size once zoomed out', () => {
+    const vv = new FakeVisualViewport(844, 0, 1)
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })
+    window.scrollTo = vi.fn()
+    const { unmount } = render(<Harness />)
+    Object.assign(vv, { scale: 2, height: 195, offsetTop: 40 })
+    window.dispatchEvent(new Event('orientationchange'))
+    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px')
+    Object.assign(vv, { scale: 1, height: 390, offsetTop: 0 })
+    vv.dispatchEvent(new Event('resize'))
+    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('390px')
+    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px')
+    unmount()
+  })
+
   it('re-syncs after visibilitychange and pageshow (returning to an iOS standalone PWA)', () => {
     const vv = new FakeVisualViewport(844, 0, 1)
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })

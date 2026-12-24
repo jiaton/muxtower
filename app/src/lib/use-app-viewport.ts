@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useLayoutEffect } from 'react'
 
 export interface ViewportMetrics {
   height: number
@@ -27,7 +27,8 @@ export function readViewportMetrics(win: Window): ViewportMetrics | 'zoomed' | n
  * of the conversation unreachable).
  */
 export function useAppViewport(): void {
-  useEffect(() => {
+  // Before the first paint, or the shell would be drawn at 100dvh and jump.
+  useLayoutEffect(() => {
     const root = document.documentElement
     const timers: ReturnType<typeof setTimeout>[] = []
 
