@@ -125,7 +125,7 @@ function RootLayout() {
   }, [kind, setOpen])
 
   return (
-    <div className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] overflow-hidden pt-[env(safe-area-inset-top)]">
+    <div className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] max-h-dvh overflow-hidden pt-[env(safe-area-inset-top)]">
       <NewSessionHost />
       <PaletteHost />
       <QuickAdd />
