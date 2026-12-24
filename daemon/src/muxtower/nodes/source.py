@@ -24,6 +24,7 @@ from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, TooLarge
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import MAX_FRAME_BYTES, supports
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.launch_prefs import remember_pick
@@ -266,6 +267,19 @@ class NodeSource(PaneInputSource):
                 self.send_input(session_id, SendInput(key="Escape"))
             return session.state
         return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
+
+    def box_state(self, session_id: str) -> BoxState:
+        """What its agent's input box holds, read on its node (protocol 11). An older node cannot say: 409, never a
+        guess, as what asks would interrupt it."""
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "box_state"):
+            raise Conflict(f"{node.record.name} runs an older muxtower, which cannot say what its input box holds: "
+                           "update it, or wait until it is idle")  # fmt: skip
+        said = self._call(session_id, "box_state")
+        try:
+            return BoxState(said["state"])
+        except (KeyError, TypeError, ValueError):  # a newer node's word for it
+            return BoxState.NOT_KNOWN
 
     def fresh_start(self, session_id: str, message: str, check_only: bool, box_unseen_ok: bool = False) -> str:
         """Started fresh on its node, which keeps it under way and sends the handover (protocol 8); an older node

@@ -61,8 +61,9 @@ METHOD_SINCE = {
     "fresh_start": 8,
     "side_chat": 9,
     "send_held_input": 10,
+    "box_state": 11,
 }  # fmt: skip
-PROTOCOL = 10
+PROTOCOL = 11
 assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -78,6 +79,7 @@ METHODS = frozenset({
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
     "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat", "send_held_input",
+    "box_state",
 })  # fmt: skip
 
 

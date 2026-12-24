@@ -881,6 +881,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         shown = self._input_screen(session_id, required=True)
         return shown_is_dialog(shown) or at_prompt(self.get(session_id))
 
+    def box_state(self, session_id: str) -> BoxState:
+        """What its agent's input box holds now (`TerminalService.box_state`), on whichever machine it runs."""
+        return self.terminal.box_state(session_id)
+
     def _box_empty(self, session_id: str) -> bool:
         """Its pane's input box shows for certain, with nothing in it (`Runtime.composer_empty`); a session with no
         pane here takes its messages whole, and has none. Raises why it does not, where that is known."""

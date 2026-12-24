@@ -139,6 +139,8 @@ class NodeApi:
                 return _json(d.deny(sid, params.get("expected")))
             case "interrupt":  # protocol 6
                 return _json(InterruptResult(session_id=sid, state=d.interrupt(sid)))
+            case "box_state":  # protocol 11
+                return {"state": d.box_state(sid).value}
             case "fresh_start":  # protocol 8: the hub filled in its role
                 message = params.get("message")
                 if not isinstance(message, str):

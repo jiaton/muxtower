@@ -15,6 +15,7 @@ from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
+from muxtower.runtimes.box import BoxState
 from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt, shown_is_dialog
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
@@ -141,6 +142,9 @@ class HubDirectory(SessionDirectory):
             self.nodes.resolve_held_input(session_id, input_id, type_now=type_now, box_unseen_ok=box_unseen_ok)
         else:
             super().resolve_held(session_id, input_id, type_now=type_now, box_unseen_ok=box_unseen_ok)
+
+    def box_state(self, session_id: str) -> BoxState:
+        return self.nodes.box_state(session_id) if self._on_node(session_id) else super().box_state(session_id)
 
     def send_held(self, session_id: str, input_id: str, *, box_unseen_ok: bool = False) -> None:
         if self._on_node(session_id):

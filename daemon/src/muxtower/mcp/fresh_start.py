@@ -70,7 +70,7 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
         elif deadline is None:
             if not args.force or s.state != AgentState.BUSY:
                 raise Conflict(f"{s.state.value}: fresh_start needs an idle teammate")
-            if not s.node and (refusal := box_refusal(directory.terminal.box_state(sid))) is not None:
+            if (refusal := box_refusal(directory.box_state(sid))) is not None:
                 raise refusal  # what an interrupt would do to it is not known either
             directory.interrupt(sid)
             deadline = time.monotonic() + WAIT_SECONDS

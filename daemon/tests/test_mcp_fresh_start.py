@@ -6,13 +6,15 @@ from typing import Any
 
 import pytest
 
-from muxtower.errors import Conflict, Invalid, Unavailable
+from muxtower.errors import BoxNotKnown, Conflict, Invalid, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.fresh_start import FreshArgs
-from muxtower.nodes.protocol import PROTOCOL
+from muxtower.nodes.protocol import METHOD_SINCE, PROTOCOL
 from muxtower.runtimes.box import BoxState
+from tests import screens, shell_captures
 from tests.test_fresh_start import Clock, _failures, _hook, _launch, _node_session, _texts
 from tests.test_interrupt import _link
+from tests.test_submit import box
 
 
 def _call(app: Any, me: str, sid: str, **kw: Any) -> str:
@@ -131,6 +133,36 @@ def test_node(make_app: Any, tmux: Any, tmp_path: Path) -> None:
         record.version = "1"
         await asyncio.to_thread(_call, hub, me, sid)
         assert _texts(pane) == ["/clear"]
+
+    asyncio.run(run())
+
+
+def test_force_on_a_node_reads_its_box_before_it_interrupts(make_app: Any, tmux: Any, tmp_path: Path) -> None:
+    clock = Clock()
+    node, _, pane, hooks, api, hub, name = _node_session(make_app, tmux, tmp_path, clock)
+    me, _, _ = _launch(hub, tmux, tmp_path, clock)
+    _hook(node, hooks, hook_event_name="UserPromptSubmit")
+    asked: list[str] = []
+
+    async def run() -> None:
+        link = _link(hub, api, name, asked, PROTOCOL)
+        sid = next(s.id for s in hub.state.directory.list() if s.node)
+        for member in (me, sid):
+            await asyncio.to_thread(hub.state.teams.set_project, member, "acme", False)
+        for screen, kind, why in (
+            (box("half a draft"), Conflict, "input box holds text"),
+            (shell_captures.CLAUDE_EMPTY_45, Conflict, "shell mode"),
+            (screens.TRANSCRIPT_VIEW, BoxNotKnown, "unseen, so nothing was done"),
+        ):
+            pane.screen = screen
+            with pytest.raises(kind, match=why):
+                await asyncio.to_thread(_call, hub, me, sid, force=True)
+        assert asked == ["box_state"] * 3 and pane.sent == []
+        pane.screen = box("")
+        link.protocol_version = METHOD_SINCE["box_state"] - 1  # it would interrupt, not knowing what is there
+        with pytest.raises(Conflict, match="update it"):
+            await asyncio.to_thread(_call, hub, me, sid, force=True)
+        assert asked == ["box_state"] * 3 and pane.sent == []
 
     asyncio.run(run())
 
