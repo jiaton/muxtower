@@ -208,12 +208,15 @@ class LiveSession:
 
 
 def same_dialog(a: Classification, b: Classification) -> bool:
-    """Whether two screens show one dialog (or, in one state, none): the rule, what it asks about, its choices. Any
-    other change of the screen (a timer, output above it) is none of the dialog's."""
+    """Whether two screens show one dialog (or, in one state, none): the rule, what it asks about, its question, its
+    choices (edits of two files may differ in the question alone). Any other change of the screen (a timer, output above
+    it) is none of the dialog's."""
     if a.state != b.state or a.state not in APPROVABLE_STATES:
         return a.state == b.state
     if a.part or b.part:  # one shows less of it: resized, or taller than the pane
         return _shows_the_same(a, b)
+    if a.asks and b.asks and a.asks[1] != b.asks[1]:
+        return False
     return (a.rule, a.tool_name, a.detail, a.options) == (b.rule, b.tool_name, b.detail, b.options)
 
 

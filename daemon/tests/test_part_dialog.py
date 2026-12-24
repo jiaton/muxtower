@@ -10,6 +10,7 @@ from muxtower.sessions.live import HookState, ScreenState, fuller, same_dialog, 
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_approval import Clocked
+from tests.test_question_auto_approve import GENERIC
 
 CLAUDE = load_runtimes(None)["claude-code"]
 WIDE = 48
@@ -181,3 +182,37 @@ def test_a_hook_s_prompt_stands_over_a_dialog_cut_short(
     pending = app.state.sessions.live[session.sid].effective.pending
     assert pending is not None and pending.tool_name == "Bash" and "rm -rf build/" in (pending.detail or "")
     assert pending.options == []
+
+
+EDIT = GENERIC.replace(" Edit file\n", " Edit file\n notes.md\n 1 - one\n 1 + two\n")
+
+
+@pytest.mark.parametrize(
+    "second",
+    [EDIT.replace("notes.md", "other.md"), EDIT.replace("+ two", "+ three"), GENERIC.replace("notes.md", "other.md")],
+    ids=["another file", "another change of the same file", "only its question differs"],
+)
+def test_a_second_edit_right_after_a_first_rings_too(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    session.pane.screen = GENERIC if "+ " not in second else EDIT
+    assert session.look(0.5) == "needs_permission" and session.raised == 1
+    session.hook("PostToolUse")  # the first is answered, and the second drawn before the next look
+    session.pane.screen = second
+    session.look(0.5)
+    assert session.look(4.5) == "needs_permission" and session.raised == 2
+
+
+def test_one_edit_rings_once_with_its_cursor_moved_and_output_above_it(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    moved = EDIT.replace(" ❯ 1. Yes\n   2.", "   1. Yes\n ❯ 2.")
+    spinning = [f"✻ Working… ({n}s)\n" + EDIT for n in (3, 4)]  # another part of the screen, drawn again
+    for shown in (EDIT, moved, "● Read(made-up.txt)\n" + moved, *spinning, EDIT):
+        session.hook("PostToolUse")
+        session.pane.screen = shown
+        session.look(0.5)
+        assert session.look(4.5) == "needs_permission"
+    assert session.raised == 1

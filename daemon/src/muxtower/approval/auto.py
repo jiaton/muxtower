@@ -24,14 +24,9 @@ SETTLE_SECONDS = 0.3  # how long a dialog is up, at least, before it is pressed
 CHECK_SECONDS = 1.0  # when a pressed one is looked at again; it is never pressed twice
 
 
-def _same(a: Classification, b: Classification) -> bool:
-    """`same_dialog`, and the same question: edits of two files, one right after the other, differ in nothing else."""
-    return same_dialog(a, b) and (a.asks is None or b.asks is None or a.asks[1] == b.asks[1])
-
-
 def _may_be(pressed: Classification, shown: Classification) -> bool:
-    """`_same`, or nothing on the screen says it is another: the same question, all that was asked above it cut off."""
-    if _same(pressed, shown):
+    """`same_dialog`, or nothing on the screen says it is another: the same question, all above it cut off."""
+    if same_dialog(pressed, shown):
         return True
     a, b = pressed.asks, shown.asks
     return bool((pressed.part or shown.part) and a and b and a[1] == b[1] and not (a[0] and b[0]))
@@ -98,7 +93,7 @@ class AutoApprover:
                     return None  # the owner's
                 await asyncio.sleep(SETTLE_SECONDS)
                 now = await asyncio.to_thread(self._dialog, session_id)
-                if now is not None and _same(seen, now):
+                if now is not None and same_dialog(seen, now):
                     state = await asyncio.to_thread(self._press, session_id, now)
                     if state is not None:
                         return now, state

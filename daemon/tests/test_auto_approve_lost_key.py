@@ -16,6 +16,7 @@ from muxtower.hooks.events import HookEvent
 from muxtower.infra.bus import EventBus
 from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.spec import load_runtimes
+from muxtower.sessions.live import same_dialog
 from muxtower.sessions.models import UpdateSession
 from muxtower.terminal.ports import PaneRef
 from tests import screens
@@ -263,7 +264,7 @@ def test_a_dialog_with_its_top_cut_off_may_be_the_one_pressed() -> None:
     dialog = load_runtimes(None)["claude-code"].classify(FIRST, width=70)
     assert dialog.asks is not None
     cut = replace(dialog, part=True, asks=("", dialog.asks[1]))
-    assert not auto_module._same(dialog, cut) and auto_module._may_be(dialog, cut)
+    assert not same_dialog(dialog, cut) and auto_module._may_be(dialog, cut)
     assert not auto_module._may_be(dialog, replace(cut, asks=("", "Doyouwanttoproceed?")))
 
 
@@ -276,8 +277,8 @@ def test_a_dialog_whose_other_words_change_is_not_another() -> None:
     dialog = load_runtimes(None)["claude-code"].classify(FIRST, width=70)
     assert dialog.asks is not None
     body, question = dialog.asks
-    assert auto_module._same(dialog, replace(dialog, asks=(body + "3s", question)))
-    assert not auto_module._same(dialog, replace(dialog, asks=(body, question + "x")))
+    assert same_dialog(dialog, replace(dialog, asks=(body + "3s", question)))
+    assert not same_dialog(dialog, replace(dialog, asks=(body, question + "x")))
 
 
 async def test_the_next_dialog_right_after_is_approved_too(world: World) -> None:
