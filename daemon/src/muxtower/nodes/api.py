@@ -31,12 +31,23 @@ from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
 from muxtower.subscriptions.reader import PlanReader
 from muxtower.teams.checkout import checkout
-from muxtower.terminal.models import Resize, SendInput
+from muxtower.terminal.models import Resize, Sender, SendInput
 from muxtower.usage.models import MachineUsage
 
 
 def _json(value: Any) -> Any:
     return value.model_dump(mode="json") if isinstance(value, BaseModel) else value
+
+
+def _sender(params: dict[str, Any]) -> Sender:
+    """Whose words the hub passes on. An older hub does not say: the owner's, as they were always taken. A word not
+    known here (a newer hub's) is a teammate's, whose are let into the fewest input boxes."""
+    if "sender" not in params:
+        return Sender.OWNER
+    try:
+        return Sender(params["sender"])
+    except ValueError:
+        return Sender.TEAM
 
 
 # What changes something here: audited as done by the hub, like a device's actions.
@@ -117,7 +128,7 @@ class NodeApi:
             case "screen":
                 return _json(d.screen(sid, int(params.get("history", 200))))
             case "input":
-                d.send_input(sid, SendInput.model_validate(params.get("body")))
+                d.send_input(sid, SendInput.model_validate(params.get("body")), sender=_sender(params))
             case "owner_input" | "send_if_no_dialog":
                 try:
                     body = SendInput.model_validate(params.get("body"))

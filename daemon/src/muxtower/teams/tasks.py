@@ -63,7 +63,7 @@ from muxtower.teams.heads import (
 from muxtower.teams.ports import HeldReason, Task, TaskRepository
 from muxtower.teams.releases import Releases
 from muxtower.teams.service import Member, TeamService
-from muxtower.terminal.models import SendInput
+from muxtower.terminal.models import Sender, SendInput
 
 logger = logging.getLogger("muxtower.teams")
 
@@ -406,7 +406,7 @@ class TaskService:
 
         def send() -> bool:
             if by_remote_control(session):
-                self.directory.send_input(session.id, body)
+                self.directory.send_input(session.id, body, sender=Sender.TEAM)
                 return True
             return self.directory.send_if_no_dialog(session.id, body)
 

@@ -99,7 +99,7 @@ class HubDirectory(SessionDirectory):
             raise Conflict(f"{session.node} is offline" if session.offline else "this session is archived")
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
-        self.nodes.send_input(session_id, body)  # whole: typed into its terminal or sent as a message there
+        self.nodes.send_input(session_id, body, sender)  # whole: typed into its terminal or sent as a message there
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
@@ -134,7 +134,7 @@ class HubDirectory(SessionDirectory):
         session = self.get(session_id)
         if session.needs_attention or (self._dialog_runtime(session) and at_prompt(session)):
             return False
-        self.send_input(session_id, body)
+        self.send_input(session_id, body, sender=Sender.TEAM)
         return True
 
     def resolve_held(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool = False) -> None:

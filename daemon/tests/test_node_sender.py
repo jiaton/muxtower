@@ -1,0 +1,184 @@
+"""Whose words a message to a session on a node is crosses the link beside it (`nodes/api.py`, `_sender`): a teammate's
+`send_message` is checked there as a teammate's, as it is for a session here."""
+
+import asyncio
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.errors import InputDisabled
+from muxtower.nodes.api import NodeApi
+from muxtower.nodes.link import NodeLink
+from muxtower.nodes.protocol import PROTOCOL, Hello, answer, failure
+from muxtower.sessions.models import CreateSession
+from muxtower.sessions.watches import send_event
+from muxtower.terminal.models import Sender, SendInput
+from tests import codex_captures, screens
+from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
+from tests.test_task_box import typed
+from tests.test_teams import _tool
+
+DISABLED = "• Done.\n\n› \x1b[2mViewing sub-agent — direct input is disabled\x1b[0m\n\n  status"
+HELLO = SendInput(text="hello", enter=True)
+
+
+class Linked:
+    """A hub with an agent of its own ("lead"), and a node with a Codex session ("worker")."""
+
+    def __init__(self, make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> None:
+        self.hub, self.node = make_app(state_dir=tmp_path / "hub"), make_app(state_dir=tmp_path / "node")
+        lead = self.hub.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="lead"))
+        worker = self.node.state.sessions.create(CreateSession(runtime="codex", cwd=str(tmp_path), name="worker"))
+        panes = {pane.info.session_name: pane for pane in tmux.panes.values()}
+        self.token = str(panes[lead.tmux_session].env["MUXTOWER_MCP_TOKEN"])
+        self.pane: FakePane = panes[worker.tmux_session]
+        self.api = NodeApi(self.node.state.directory, None, None, None, self.node.state.audit, None)  # type: ignore[arg-type]
+        self.name, _ = self.hub.state.nodes.claim("build-box")
+        self.sid, self.id = worker.id, f"{self.name}~{worker.id}"
+        self.asked: list[tuple[str, dict[str, Any]]] = []
+        self.shows(EMPTY_BOX["codex"])
+
+    def shows(self, screen: str) -> None:
+        self.pane.screen = screen
+        self.node.state.monitor.tick()
+        self.hub.state.nodes.on_event(self.name, "sessions", self.api.sessions())
+
+    def over(self, act: Callable[[], Any], *, protocol: int = PROTOCOL, drops: str | None = None) -> Any:
+        """What `act` gives, run on the hub while the node answers. `drops`: a field this node does not know."""
+
+        async def run() -> Any:
+            async def send(frame: str) -> None:
+                request = json.loads(frame)
+                method, params = request["method"], request["params"]
+                self.asked.append((method, dict(params)))
+                params.pop(drops, None)
+                try:
+                    said = answer(request["id"], await asyncio.to_thread(self.api.handle, method, params))
+                except Exception as exc:  # noqa: BLE001 - as the node's client answers
+                    said = failure(request["id"], exc)
+                link.answered(json.loads(said))
+
+            async def hangup(_: int) -> None:
+                pass
+
+            link = NodeLink(self.name, send, hangup)
+            self.hub.state.nodes.take(self.name, link, Hello(protocol=protocol, oldest=1, name=self.name, version="1"))
+            return await asyncio.to_thread(act)
+
+        return asyncio.run(run())
+
+    def message(self, text: str, **over: Any) -> str:
+        """The lead's `send_message` to the worker."""
+        return str(
+            self.over(
+                lambda: _tool(TestClient(self.hub), self.token, "send_message", session_id=self.id, text=text), **over
+            )
+        )
+
+    def senders(self) -> list[Any]:
+        return [params.get("sender", "not said") for method, params in self.asked if method == "input"]
+
+
+@pytest.fixture
+def linked(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> Linked:
+    return Linked(make_app, tmp_path, tmux)
+
+
+def test_a_teammates_message_is_refused_where_the_box_takes_none(linked: Linked) -> None:
+    linked.shows(DISABLED)
+    said = linked.message("hello")
+    assert said.startswith("ERROR") and "takes no messages now" in said
+    assert linked.pane.sent == [] and linked.senders() == ["team"]
+    linked.shows(EMPTY_BOX["codex"])
+    assert linked.message("hello").startswith("Typed into worker")
+    [text] = typed(linked.pane)
+    assert text.startswith("[muxtower message from ") and text.endswith("hello")
+
+
+def test_one_at_a_box_that_is_not_seen_is_pointed_to_send_task(linked: Linked) -> None:
+    linked.shows(codex_captures.DRAFT_100X45)
+    said = linked.message("hello")
+    assert "cannot be seen" in said and "send_task" in said and linked.pane.sent == []
+
+
+def test_the_owners_and_a_teammates_command_go_into_a_box_that_takes_no_messages(linked: Linked) -> None:
+    linked.shows(DISABLED)
+    send = linked.hub.state.directory.send_input
+    linked.over(lambda: send(linked.id, HELLO))
+    linked.over(lambda: send(linked.id, SendInput(text="/agents", enter=True), sender=Sender.TEAM))
+    assert typed(linked.pane) == ["hello", "/agents"] and linked.senders() == ["owner", "team"]
+
+
+def test_a_teammates_answer_to_a_question_there_still_goes(linked: Linked) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    assert linked.hub.state.directory.get(linked.id).on_prompt
+    said = linked.message("1")
+    assert said.startswith("Typed into worker") and typed(linked.pane) == ["1"]
+
+
+def test_an_older_node_types_it_as_it_did(linked: Linked) -> None:
+    linked.shows(DISABLED)
+    assert linked.message("hello", protocol=10, drops="sender").startswith("Typed into worker")
+    assert len(typed(linked.pane)) == 1
+
+
+@pytest.mark.parametrize(
+    ("said", "goes"),
+    [
+        ({}, True),  # an older hub's
+        ({"sender": "owner"}, True),
+        *[({"sender": value}, False) for value in ("team", "a newer hub's", "", None, 1, ["owner"], {"owner": True})],
+    ],
+)
+def test_a_sender_not_said_is_the_owner_and_one_not_known_a_teammate(
+    linked: Linked, said: dict[str, Any], goes: bool
+) -> None:
+    linked.shows(DISABLED)
+    params = {"session_id": linked.sid, "body": HELLO.model_dump(mode="json"), **said}
+    if goes:
+        linked.api.handle("input", params)
+        assert typed(linked.pane) == ["hello"]
+    else:
+        with pytest.raises(InputDisabled):
+            linked.api.handle("input", params)
+        assert linked.pane.sent == []
+
+
+@pytest.mark.parametrize("sender", list(Sender))
+def test_every_sender_is_passed_on_as_it_was_given(linked: Linked, sender: Sender) -> None:
+    linked.over(lambda: linked.hub.state.directory.send_input(linked.id, HELLO, sender=sender))
+    assert linked.senders() == [sender.value]
+
+
+def test_a_watchs_event_is_a_teammates_on_a_node_that_cannot_look_for_a_dialog(linked: Linked) -> None:
+    directory = linked.hub.state.directory
+    assert linked.over(lambda: send_event(directory, None, directory.get(linked.id), "worker: idle"), protocol=2)
+    assert linked.senders() == ["team"]
+
+
+@pytest.mark.parametrize("claimed", ["team", "muxtower", "held", "no such"])
+@pytest.mark.parametrize("on_node", [False, True])
+def test_a_client_cannot_say_whose_words_it_sends(linked: Linked, claimed: str, on_node: bool) -> None:
+    """The owner's go into this box, anyone else's (`team`) do not: said by a client, it changes nothing."""
+    linked.shows(DISABLED)
+    app, sid = (linked.hub, linked.id) if on_node else (linked.node, linked.sid)
+    _, token = app.state.tokens.create("phone")
+    body = {"text": "hello", "enter": True, "sender": claimed}
+
+    def post() -> int:
+        auth = {"Authorization": f"Bearer {token}"}
+        return (
+            TestClient(app)
+            .post(f"/v1/sessions/{sid}/input", params={"sender": claimed}, json=body, headers=auth)
+            .status_code
+        )
+
+    assert (linked.over(post) if on_node else post()) in (202, 204)
+    assert typed(linked.pane) == ["hello"]
+    assert all("sender" not in params and "sender" not in params["body"] for _, params in linked.asked)
+    assert "sender" not in SendInput.model_fields
