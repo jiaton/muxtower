@@ -18,6 +18,9 @@ export interface Suggestion {
 
 const MAX_SHOWN = 6
 
+/** As compared: any case, and one form for an accent (macOS may keep it as a letter and a mark). */
+const folded = (text: string) => text.normalize('NFC').toLowerCase()
+
 /**
  * A text field that offers values while it has focus (a combobox): the ones containing what is typed,
  * picked by tap, or by arrow keys and Enter (`onPick` says which, after `onValueChange`). Keys it does not
@@ -61,13 +64,13 @@ export function SuggestInput({
   const [active, setActive] = useState(-1)
   const [typed, setTyped] = useState(false) // since focus: until then a floating list offers every value
   const trimmed = value.trim()
-  const query = trimmed.toLowerCase()
+  const query = folded(trimmed)
   const isFresh = Boolean(fresh && trimmed && !suggestions.some((s) => s.value === trimmed))
   const shown =
     floating && !typed
       ? suggestions
       : suggestions
-          .filter((s) => s.value !== value && `${s.value} ${s.keywords ?? ''}`.toLowerCase().includes(query))
+          .filter((s) => s.value !== value && folded(`${s.value} ${s.keywords ?? ''}`).includes(query))
           .slice(0, floating ? undefined : (maxShown ?? MAX_SHOWN))
   const freshLine = floating && isFresh
   const expanded = open && (shown.length > 0 || freshLine)
@@ -184,6 +187,7 @@ export function SuggestInput({
         {expanded ? (
           <div
             ref={box}
+            onMouseDown={keepFocus} // its scrollbar too: a press there would take the focus and close it
             className={cn('rounded-md border border-border bg-surface', maxShown ? 'max-h-56 overflow-y-auto' : 'overflow-hidden')}
           >
             {options}
@@ -199,6 +203,7 @@ export function SuggestInput({
           side="bottom"
           align="start"
           sideOffset={4}
+          onMouseDown={keepFocus}
           collisionPadding={8}
           onOpenAutoFocus={(e) => e.preventDefault()} // the field keeps focus
           onCloseAutoFocus={(e) => e.preventDefault()}

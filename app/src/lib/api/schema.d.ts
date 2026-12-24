@@ -388,15 +388,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * List Folders
          * @description The folders matching a path being typed, one level: any the daemon's user can read, hidden ones once a dot is
          *     typed. Never an error for want of an answer: empty after a second, for a folder that cannot be read, and for a node
          *     that is offline or too old to list its own.
          */
-        get: operations["list_folders_v1_folders_get"];
-        put?: never;
-        post?: never;
+        post: operations["list_folders_v1_folders_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3764,6 +3764,19 @@ export interface components {
              * @description in full, by name, at most 30
              */
             folders: string[];
+        };
+        /** FoldersAsked */
+        FoldersAsked: {
+            /**
+             * Node
+             * @description that node's folders instead of this machine's
+             */
+            node?: string | null;
+            /**
+             * Typed
+             * @description a path so far: `/…` or `~/…`
+             */
+            typed: string;
         };
         /**
          * FreshStartMessage
@@ -8386,19 +8399,18 @@ export interface operations {
             };
         };
     };
-    list_folders_v1_folders_get: {
+    list_folders_v1_folders_post: {
         parameters: {
-            query: {
-                /** @description a path so far: `/…` or `~/…` */
-                typed: string;
-                /** @description that node's folders instead of this machine's */
-                node?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FoldersAsked"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

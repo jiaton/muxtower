@@ -63,6 +63,14 @@ def test_links_and_names_that_cannot_be_typed(home: Path) -> None:
     assert child.matching("~/odd/") == [f"{odd}/linked", f"{odd}/two words é"]
 
 
+def test_an_accent_matches_however_either_side_writes_it(home: Path) -> None:
+    composed, decomposed = "caf\u00e9", "cafe\u0301"  # as typed, and as macOS may keep it
+    (home / "menus" / decomposed).mkdir(parents=True)
+    kept = os.listdir(home / "menus")[0]
+    for typed in (composed, decomposed, composed.upper()):
+        assert child.matching(f"~/menus/{typed}") == [f"{home}/menus/{kept}"]
+
+
 def test_nothing_for_what_is_not_there_or_not_given_in_full(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(home)
     for typed in ("", "code", "./code/", "~/no/such/", "~/code/shopping-list/", "~/a\0b", "~nobody-by-this-name/"):
@@ -171,13 +179,13 @@ def test_a_device_gets_them_and_the_command_does_not(
 ) -> None:
     app.state.folders._seconds = 20
     asked = {"typed": "~/code/sh"}
-    answer = client.get("/v1/folders", params=asked, headers=auth)
+    answer = client.post("/v1/folders", json=asked, headers=auth)
     assert answer.json() == {"folders": [f"{home}/code/Shell", f"{home}/code/shop"]}
     cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    assert client.get("/v1/folders", params=asked, headers=cli).status_code == 409
-    assert client.get("/v1/folders", params=asked).status_code == 401
-    assert client.get("/v1/folders", params={"typed": "/" * 5000}, headers=auth).status_code == 422
-    assert client.get("/v1/folders", params={**asked, "node": "no-such"}, headers=auth).json() == {"folders": []}
+    assert client.post("/v1/folders", json=asked, headers=cli).status_code == 409
+    assert client.post("/v1/folders", json=asked).status_code == 401
+    assert client.post("/v1/folders", json={"typed": "/" * 5000}, headers=auth).status_code == 422
+    assert client.post("/v1/folders", json={**asked, "node": "no-such"}, headers=auth).json() == {"folders": []}
 
 
 @pytest.mark.parametrize("protocol", [PROTOCOL, METHOD_SINCE["list_folders"] - 1])
@@ -201,10 +209,17 @@ async def test_a_node_is_asked_for_its_own_and_an_older_one_is_not(
     knows = protocol == PROTOCOL
     params = {"typed": "~/co", "node": name}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://127.0.0.1") as client:
-        first, second = [(await client.get("/v1/folders", params=params, headers=auth)).json() for _ in range(2)]
+        first, second = [(await client.post("/v1/folders", json=params, headers=auth)).json() for _ in range(2)]
     assert first == {"folders": ["/Users/dev/code"] if knows else []}
     assert second == {"folders": []}  # it failed: nothing said
     assert [(a["method"], a["params"]) for a in asked] == ([("list_folders", {"typed": "~/co"})] * 2 if knows else [])
+
+
+def test_what_is_typed_is_never_in_an_address(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
+    # An address is in the daemon's own access log, which an agent can read, and in a proxy's.
+    assert client.get("/v1/folders", params={"typed": "~/"}, headers=auth).status_code == 405
+    operation = app.openapi()["paths"]["/v1/folders"]
+    assert list(operation) == ["post"] and not operation["post"].get("parameters")
 
 
 async def test_a_node_answers_its_hub_without_a_worker_thread(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2288,6 +2288,34 @@
         "title": "Folders",
         "type": "object"
       },
+      "FoldersAsked": {
+        "additionalProperties": false,
+        "properties": {
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "that node's folders instead of this machine's",
+            "title": "Node"
+          },
+          "typed": {
+            "description": "a path so far: `/\u2026` or `~/\u2026`",
+            "maxLength": 4096,
+            "title": "Typed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "typed"
+        ],
+        "title": "FoldersAsked",
+        "type": "object"
+      },
       "FreshStartMessage": {
         "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
         "properties": {
@@ -11782,41 +11810,19 @@
       }
     },
     "/v1/folders": {
-      "get": {
+      "post": {
         "description": "The folders matching a path being typed, one level: any the daemon's user can read, hidden ones once a dot is\ntyped. Never an error for want of an answer: empty after a second, for a folder that cannot be read, and for a node\nthat is offline or too old to list its own.",
-        "operationId": "list_folders_v1_folders_get",
-        "parameters": [
-          {
-            "description": "a path so far: `/\u2026` or `~/\u2026`",
-            "in": "query",
-            "name": "typed",
-            "required": true,
-            "schema": {
-              "description": "a path so far: `/\u2026` or `~/\u2026`",
-              "maxLength": 4096,
-              "title": "Typed",
-              "type": "string"
+        "operationId": "list_folders_v1_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FoldersAsked"
+              }
             }
           },
-          {
-            "description": "that node's folders instead of this machine's",
-            "in": "query",
-            "name": "node",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "that node's folders instead of this machine's",
-              "title": "Node"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

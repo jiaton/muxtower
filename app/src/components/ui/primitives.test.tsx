@@ -172,6 +172,24 @@ describe('Markdown', () => {
 })
 
 describe('SuggestInput', () => {
+  it('matches an accent however either side writes it', () => {
+    render(
+      <SuggestInput aria-label="Directory" value={'~/caf\u00e9'} onValueChange={() => {}} suggestions={[{ value: '~/cafe\u0301s' }]} />,
+    )
+    fireEvent.focus(screen.getByRole('combobox'))
+    expect(screen.getByRole('option')).toHaveTextContent('~/cafe\u0301s')
+  })
+
+  it.each([false, true])('keeps the focus in the field when its list is pressed beside an option (floating: %s)', (floating) => {
+    render(
+      <SuggestInput aria-label="Directory" value="" onValueChange={() => {}} suggestions={[{ value: '~/code' }]} floating={floating} />,
+    )
+    fireEvent.focus(screen.getByRole('combobox'))
+    const box = screen.getByRole('listbox').parentElement!
+    expect(fireEvent.mouseDown(box)).toBe(false) // its scrollbar: the press moves no focus
+    expect(fireEvent.mouseDown(box, { button: 3 })).toBe(true) // a mouse's back button is left alone
+  })
+
   it('matches its keywords too, and inserts the value', () => {
     const onValueChange = vi.fn()
     render(

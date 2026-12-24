@@ -20,7 +20,7 @@ export function useFolders(daemonId: string, node: string | null, typed: string,
     // Until the answer to a longer path comes, the last one's folders on the same computer, never another's.
     placeholderData: (last, asked) => (asked?.queryKey[1] === daemonId && asked.queryKey[3] === (node ?? '') ? last : undefined),
     queryFn: async ({ signal }) =>
-      unwrap(await client!.GET('/v1/folders', { params: { query: { typed: settled, ...(node ? { node } : {}) } }, signal })).folders,
+      unwrap(await client!.POST('/v1/folders', { body: { typed: settled, ...(node ? { node } : {}) }, signal })).folders,
   })
   return typing ? (query.data ?? []) : []
 }

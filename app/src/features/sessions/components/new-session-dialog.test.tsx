@@ -23,7 +23,7 @@ function show(
     http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
-    http.get(`${DAEMON_URL}/v1/folders`, () => HttpResponse.json({ folders: [] })),
+    http.post(`${DAEMON_URL}/v1/folders`, () => HttpResponse.json({ folders: [] })),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
       sent.push((await request.json()) as Record<string, unknown>)
       return HttpResponse.json({ id: 'new1', name: 'new1' })
@@ -598,9 +598,9 @@ it('starts nothing, by its button or by Enter, while the account asked for is no
 function listing(folders: (typed: string, node: string | null) => string[] | Promise<string[]> | null) {
   const asked: string[] = []
   server.use(
-    http.get(`${DAEMON_URL}/v1/folders`, async ({ request }) => {
-      const url = new URL(request.url)
-      const [typed, node] = [url.searchParams.get('typed') ?? '', url.searchParams.get('node')]
+    http.post(`${DAEMON_URL}/v1/folders`, async ({ request }) => {
+      expect(new URL(request.url).search).toBe('') // in the body only: an address is logged
+      const { typed, node = null } = (await request.json()) as { typed: string; node?: string }
       asked.push(node ? `${node}:${typed}` : typed)
       const found = await folders(typed, node)
       return found ? HttpResponse.json({ folders: found }) : HttpResponse.json({ detail: 'Not Found' }, { status: 404 })

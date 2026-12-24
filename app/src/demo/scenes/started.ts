@@ -48,7 +48,7 @@ export function missingFolder(start: Pick<Start, 'cwd' | 'node'>, others: Sessio
   return there ? null : cwd
 }
 
-/** The folders on that machine matching a path being typed (`GET /v1/folders`): those its sessions are in, a
+/** The folders on that machine matching a path being typed (`POST /v1/folders`): those its sessions are in, a
  *  few more, and all above them. */
 export function foldersThere(typed: string, node: string | null, others: Session[]): string[] {
   const { machine, home } = placeOf({ node })

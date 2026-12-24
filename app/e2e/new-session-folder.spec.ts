@@ -1,5 +1,5 @@
 // New session in a folder that is missing, in a real browser: it asks first, and Create makes it and starts there.
-import { expect, test } from '@playwright/test'
+import { chromium, expect, test } from '@playwright/test'
 import { openDemo } from './demo'
 
 for (const [name, context] of [
@@ -38,4 +38,31 @@ test('phone: the folders there are offered as a path is typed, one level at a ti
   await folder.pressSequentially('/')
   await expect(dialog.getByRole('listbox').getByRole('option')).toHaveText(['~/notes/meetings', '~/notes/reading'])
   await page.screenshot({ path: info.outputPath('folders-phone.png') })
+})
+
+test('desktop: the list of folders scrolls by its scrollbar and stays open', async () => {
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] }) // Playwright hides them
+  try {
+    const page = await openDemo(browser, '', { viewport: { width: 1280, height: 800 } })
+    await page.getByRole('button', { name: 'New session' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New session' })
+    const folder = dialog.getByRole('combobox', { name: 'Directory' })
+    await folder.fill('~/code/')
+    await expect(dialog.getByRole('option', { name: '~/code/playground' })).toBeAttached() // the folders there are in
+    const box = dialog.getByRole('listbox').locator('..')
+    const at = await box.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { x: r.right - (el.offsetWidth - el.clientWidth) / 2, top: r.top, bottom: r.bottom, bar: el.offsetWidth - el.clientWidth }
+    })
+    expect(at.bar).toBeGreaterThan(4) // a scrollbar is there to press
+    await page.mouse.move(at.x, at.top + 30)
+    await page.mouse.down()
+    await page.mouse.move(at.x, at.bottom - 10, { steps: 5 })
+    await page.mouse.up()
+    expect(await box.evaluate((el) => el.scrollTop)).toBeGreaterThan(20)
+    await expect(folder).toBeFocused()
+    await expect(dialog.getByRole('listbox')).toBeVisible()
+  } finally {
+    await browser.close()
+  }
 })
