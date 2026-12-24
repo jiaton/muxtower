@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -121,6 +122,13 @@ def literal(arg: str) -> str:
     return arg[:-1] + "\\;" if arg.endswith(";") else arg
 
 
+def plain(text: str) -> str:
+    """A folder or a name for an option tmux expands as a format (`new-session -c`, `-n`, `-s`), taken as it is: in one,
+    "#{…}" is a value and "#(…)" a command tmux runs. "##" is a plain "#" there, but not before "[", where tmux leaves
+    every "#" alone."""
+    return literal(re.sub(r"#+(?![#\[])", lambda run: run[0] * 2, text))
+
+
 def own_scope(cgroup: Path = Path("/proc/self/cgroup")) -> list[str]:
     """What starts a command in a systemd scope of its own, when this daemon runs as a user service; else nothing.
     A tmux server it starts would live in the service's cgroup, and end with every session in it when the service
@@ -211,7 +219,7 @@ class TmuxCli:
             command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), "--", *command]
         command = [literal(arg) for arg in command]
         new = [
-            "new-session", "-d", "-s", name, "-c", cwd, "-x", str(cols), "-y", str(rows),
+            "new-session", "-d", "-s", plain(name), "-c", plain(cwd), "-x", str(cols), "-y", str(rows),
             *[literal(arg) for arg in env_args], "-P", "-F", "#{pane_id}\t#{pid}:#{start_time}\t#{pane_pid}",
             "--", *command,
             ";", "set-option", "-w", "-t", f"={name}:", "remain-on-exit", "on",

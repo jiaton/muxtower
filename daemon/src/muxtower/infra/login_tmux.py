@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from muxtower.errors import Conflict, Unavailable
-from muxtower.infra.tmux import TmuxCli, TmuxError, literal
+from muxtower.infra.tmux import TmuxCli, TmuxError, literal, plain
 from muxtower.terminal.ports import PaneRef
 
 logger = logging.getLogger("muxtower.account_login")
@@ -32,7 +32,7 @@ class LoginTmux(TmuxCli):
                 socket, "-f", "/dev/null", "start-server",
                 ";", "set-option", "-g", "history-limit", "1",
                 ";", "set-option", "-gw", "remain-on-exit", "on",
-                ";", "new-session", "-d", "-c", literal(str(home)), "-x", "120", "-y", "24",
+                ";", "new-session", "-d", "-c", plain(str(home)), "-x", "120", "-y", "24",
                 *env_args, "-P", "-F", "#{pane_id}", "--", *(literal(arg) for arg in command_args),
             )  # fmt: skip
         except (TmuxError, OSError):
