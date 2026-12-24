@@ -2,8 +2,12 @@
 with its file, kept unless the owner picks to replace it, never joined by a second one, and put back when
 muxtower's own does not start. Made-up labels; every service call faked."""
 
+import os
 import plistlib
+import signal
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -19,16 +23,20 @@ pytestmark = pytest.mark.usefixtures("no_subprocess")
 
 OTHER = "com.example.muxtower"
 SERVE = ["/opt/tools/bin/muxtower", "serve"]
+INSTALL = "[Install]\nWantedBy=default.target\n"
 
 
 class Services:
-    """launchd or systemd as a machine has it: which services are loaded or enabled, which one runs the daemon."""
+    """launchd or systemd as a machine has it: which services are loaded or enabled, which one runs the daemon.
+    `disable` deletes links as systemd 255 does: any of the unit's name, the unit file itself where it is one."""
 
     def __init__(self, machine: Machine, kill_mode: str = "process") -> None:
         self.machine, self.kill_mode = machine, kill_mode
         self.loaded: set[str] = set()
         self.running: set[str] = set()
-        self.broken: set[str] = set()  # started, never answers
+        self.broken: set[str] = set()  # started, gone again at once
+        self.hung: set[str] = set()  # started, has a process, never answers
+        self.linger = "yes"
         self.recorded = machine.system.run
         machine.system.run = self.run  # type: ignore[method-assign]
 
@@ -36,11 +44,14 @@ class Services:
         self.loaded.add(name)
         if name not in self.broken and not self.running:
             self.running.add(name)
-        self.machine.daemon.up = bool(self.running)
+        self._answers()
 
     def down(self, name: str) -> None:
         self.running.discard(name)
-        self.machine.daemon.up = bool(self.running)
+        self._answers()
+
+    def _answers(self) -> None:
+        self.machine.daemon.up = bool(self.running - self.hung)
 
     def run(self, argv: list[str]) -> Ran:
         done = self.recorded(argv)
@@ -59,7 +70,7 @@ class Services:
                     return Ran(113, "", "not found")
                 return Ran(0, "\tpid = 4242\n" if label in self.running else "\tstate = not running\n")
         elif argv[0] == "loginctl" and argv[1] == "show-user":
-            return Ran(0, "yes\n")
+            return Ran(0, f"{self.linger}\n")
         elif argv[0] == "systemctl" and len(argv) > 3:
             sub, name = argv[2], argv[3]
             if sub == "show":
@@ -72,6 +83,10 @@ class Services:
                 self.loaded.add(name)
             elif sub == "disable":
                 self.loaded.discard(name)
+                folder = unit_path(self.machine.env, self.machine.home).parent
+                for link in [folder / name, *folder.glob(f"*.wants/{name}")]:
+                    if link.is_symlink():
+                        link.unlink()
             elif sub == "start":
                 was = name in self.loaded
                 self.up(name)
@@ -92,7 +107,7 @@ def agent(machine: Machine, argv: list[str] = SERVE, label: str = OTHER) -> Path
 def written(machine: Machine, name: str = "agents-daemon.service", more: str = "") -> Path:
     path = unit_path(machine.env, machine.home).parent / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"[Service]\nExecStart={' '.join(SERVE)}\nKillMode=process\n{more}")
+    path.write_text(f"[Service]\nExecStart={' '.join(SERVE)}\nKillMode=process\n{more}{INSTALL}")
     return path
 
 
@@ -237,17 +252,181 @@ def test_one_written_under_muxtowers_own_name_is_replaced_and_put_back_too(
     assert off.exists() is starts
 
 
-def test_ctrl_c_while_replacing_puts_the_other_one_back(tmp_path: Path) -> None:
-    machine, services, path, name = one(tmp_path, "darwin", ["2"])
-    services.broken = {LABEL}
+def ctrl_c(*_: object) -> None:
+    signal.raise_signal(signal.SIGINT)
 
-    def interrupted(_: float) -> None:
-        raise KeyboardInterrupt
+
+@pytest.mark.parametrize("kind", ["broken", "hung"])
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_ctrl_c_while_replacing_puts_the_other_one_back(tmp_path: Path, platform: str, kind: str) -> None:
+    """Also while muxtower's own has a process that does not answer: that one would leave no daemon."""
+    machine, services, path, name = one(tmp_path, platform, ["2"])
+    setattr(services, kind, {LABEL, UNIT})
+    before = path.read_bytes()
+    with pytest.raises(KeyboardInterrupt):
+        run_step(machine.context(sleep=ctrl_c), service.SERVICE)
+    assert path.read_bytes() == before and not own(machine).exists() and services.running == {name}
+    assert services.loaded == {name} and "put back" in machine.text()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("interrupted", [True, False], ids=["after-ctrl-c", "after-a-failure"])
+def test_a_ctrl_c_while_putting_back_changes_nothing(tmp_path: Path, platform: str, interrupted: bool) -> None:
+    machine, services, path, name = one(tmp_path, platform, ["2"])
+    services.hung = {LABEL, UNIT}
+    mine, run, before = LABEL if platform == "darwin" else UNIT, machine.system.run, signal.getsignal(signal.SIGINT)
+    undoing: list[list[str]] = []
+
+    def again(argv: list[str]) -> Ran:
+        if undoing or (argv[1] == "bootout" and argv[2].endswith(mine)) or argv[2:] == ["stop", mine]:
+            undoing.append(argv)
+            ctrl_c()
+        return run(argv)
+
+    machine.system.run = again  # type: ignore[method-assign]
+    context = machine.context(sleep=ctrl_c) if interrupted else machine.context()
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            run_step(context, service.SERVICE)
+    else:
+        assert not run_step(context, service.SERVICE).ok
+    assert len(undoing) > 2 and signal.getsignal(signal.SIGINT) is before
+    assert path.exists() and not own(machine).exists() and services.running == {name} and services.loaded == {name}
+
+
+def test_ctrl_c_once_muxtowers_own_answers_keeps_it_and_says_where_the_other_went(tmp_path: Path) -> None:
+    machine, services, path, name = one(tmp_path, "linux", [])
+    services.linger = "no"
+    answers = iter(["2"])
+
+    def ask(_: str) -> str:
+        for answer in answers:
+            return answer
+        raise KeyboardInterrupt  # at the linger question, muxtower's own up already
 
     with pytest.raises(KeyboardInterrupt):
-        run_step(machine.context(sleep=interrupted), service.SERVICE)
-    assert path.exists() and not own(machine).exists() and services.running == {name}
-    assert "put back" in machine.text()
+        run_step(machine.context(ask=ask), service.SERVICE)
+    assert own(machine).exists() and services.running == {UNIT} and not path.exists()
+    assert "in place and runs" in machine.text() and f"{path.name}.off" in machine.text()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_ctrl_c_right_after_the_move_puts_the_file_back(
+    tmp_path: Path, platform: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine, services, path, name = one(tmp_path, platform, ["2"])
+    before, rename, moves = path.read_bytes(), os.rename, []
+
+    def moved(a: Any, b: Any) -> None:
+        rename(a, b)
+        moves.append(b)
+        if len(moves) == 1:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("muxtower.cli.setup.replace.os.rename", moved)
+    with pytest.raises(KeyboardInterrupt):
+        run_step(machine.context(), service.SERVICE)
+    assert path.read_bytes() == before and services.running == {name} and "Could not" not in machine.text()
+
+
+def _linked(machine: Machine) -> Path:
+    real = machine.home / "dotfiles" / "agents-daemon.service"
+    path = written(machine)
+    real.parent.mkdir()
+    path.rename(real)
+    path.symlink_to(real)
+    return path
+
+
+def _wanted_by_hand(machine: Machine) -> Path:
+    path = written(machine)
+    path.write_text(path.read_text().replace(INSTALL, ""))
+    wants = path.parent / "default.target.wants"
+    wants.mkdir()
+    (wants / path.name).symlink_to(path)
+    return path
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["alone", "beside-muxtowers-own"])
+@pytest.mark.parametrize("make", [_linked, _wanted_by_hand])
+def test_a_unit_disable_would_lose_is_never_replaced(
+    tmp_path: Path, make: Callable[[Machine], Path], both: bool
+) -> None:
+    machine = Machine(tmp_path, "linux", ["2"])
+    services = Services(machine)
+    path = make(machine)
+    services.up(path.name)
+    links = sorted(p for p in path.parent.rglob("*") if p.is_symlink())
+    if both:
+        own(machine).write_text(unit(machine.python, carried(machine.env).env))
+    assert not {"replace", "drop_other"} & {o.key for o in service.options(machine.context())}
+    for key in ("replace", "drop_other"):
+        assert not service.apply(machine.context(), Option(key, key)).ok
+    kept = service.apply(machine.context(), Option("keep", "Keep it"))
+    assert any("To replace it:" in note for note in kept.notes)
+    assert machine.system.changing() == [] and services.running == {path.name}
+    assert sorted(p for p in path.parent.rglob("*") if p.is_symlink()) == links and path.exists()
+
+
+def test_what_to_do_by_hand_never_stops_a_unit_that_would_end_the_agents(tmp_path: Path) -> None:
+    machine = Machine(tmp_path, "linux")
+    services = Services(machine, kill_mode="control-group")
+    services.up(_linked(machine).name)
+    (note,) = (n for n in service.apply(machine.context(), Option("keep", "")).notes if "To replace it" in n)
+    assert "KillMode=process" in note and "disable" not in note
+
+
+# --- another daemon -------------------------------------------------------------------------------------------
+
+
+def serving_with(machine: Machine, env: dict[str, str]) -> Path:
+    if machine.platform == "darwin":
+        path = agent(machine)
+        path.write_bytes(plistlib.dumps(plistlib.loads(path.read_bytes()) | {"EnvironmentVariables": env}))
+        return path
+    path = written(machine)
+    path.write_text(path.read_text() + "".join(f'[Service]\nEnvironment="{k}={v}" A=b\n' for k, v in env.items()))
+    return path
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_one_on_a_port_of_its_own_is_no_matter(tmp_path: Path, platform: str) -> None:
+    machine = Machine(tmp_path, platform)
+    Services(machine)
+    config = tmp_path / "second.toml"
+    config.write_text("port = 9000\n")
+    for env in ({"MUXTOWER_PORT": "9000"}, {"MUXTOWER_CONFIG": str(config)}):
+        serving_with(machine, env)
+        assert [o.key for o in service.options(machine.context())] == ["later", "install"]
+    serving_with(machine, {"MUXTOWER_PORT": "8731"})
+    assert [o.key for o in service.options(machine.context())] == ["keep", "replace"]
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+@pytest.mark.parametrize("name", ["MUXTOWER_CONFIG", "MUXTOWER_STATE_DIR"])
+def test_another_muxtower_on_the_same_port_is_named_and_kept(tmp_path: Path, platform: str, name: str) -> None:
+    machine = Machine(tmp_path, platform)
+    Services(machine)
+    serving_with(machine, {name: str(tmp_path / "second")})
+    assert [o.key for o in service.options(machine.context())] == ["keep"]
+    assert name in " ".join(service.apply(machine.context(), Option("keep", "")).notes)
+    serving_with(machine, {"MUXTOWER_CONFIG": str(machine.config), "MUXTOWER_STATE_DIR": str(machine.state)})
+    assert [o.key for o in service.options(machine.context())] == ["keep", "replace"]
+
+
+def test_variables_on_the_command_line_count_too(tmp_path: Path) -> None:
+    machine = Machine(tmp_path, "darwin")
+    Services(machine)
+    agent(machine, ["/bin/zsh", "-lc", "MUXTOWER_PORT=9000 exec muxtower serve"])
+    assert [o.key for o in service.options(machine.context())] == ["later", "install"]
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_replace_says_what_is_not_carried_over(tmp_path: Path, platform: str) -> None:
+    machine, *_ = one(tmp_path, platform, [])
+    detail = service.options(machine.context())[1].detail
+    assert "own options and variables aren't carried over" in detail
+    assert ("Files & Folders" in detail) is (platform == "darwin")
 
 
 @pytest.mark.parametrize("key", ["install", "remove", "drop_other", "nonsense"])

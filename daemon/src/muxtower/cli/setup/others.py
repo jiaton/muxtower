@@ -7,13 +7,14 @@ Read from the files: loaded or not, they start at the next login. Homebrew's age
 import plistlib
 import re
 import shlex
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from muxtower.cli.setup.managed import ours, plist_path, unit_path
 from muxtower.cli.setup.steps import Context
+from muxtower.config import load_settings
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*")  # one that can go into a command as it is
 OFF = ".off"  # launchd reads *.plist and systemd *.service only: a file named so is out of their sight
@@ -29,8 +30,19 @@ class Other:
     by_hand: str = ""  # what to do instead
 
 
-def runs_muxtower(argv: list[str], port: int) -> bool:
-    """Whether a command line is `muxtower serve` (or `-m muxtower serve`, or a shell running it) on `port`."""
+def runs_muxtower(argv: list[str], port: int, default: int | None = None) -> bool:
+    """Whether a command line is `muxtower serve` (or `-m muxtower serve`, or a shell running it) on `port`;
+    `default`: the port it takes when the line names none (none: `port`)."""
+    words = _words(argv)
+    for at, word in enumerate(words[:-1]):
+        if Path(word).name == "muxtower" and words[at + 1] == "serve":
+            rest = words[at + 2 :]
+            return "--dev" not in rest and _port(rest, port if default is None else default) == str(port)
+    return False
+
+
+def _words(argv: list[str]) -> list[str]:
+    """Its arguments, and the words of those that hold a command line themselves (`sh -c`)."""
     words: list[str] = []
     for arg in argv:
         words.append(arg)
@@ -39,10 +51,7 @@ def runs_muxtower(argv: list[str], port: int) -> bool:
                 words += shlex.split(arg)
             except ValueError:
                 continue
-    for at, word in enumerate(words[:-1]):
-        if Path(word).name == "muxtower" and words[at + 1] == "serve":
-            return "--dev" not in words[at + 2 :] and _port(words[at + 2 :], port) == str(port)
-    return False
+    return words
 
 
 def _port(args: list[str], default: int) -> str:
@@ -54,7 +63,34 @@ def _port(args: list[str], default: int) -> str:
     return str(default)
 
 
-def _agents(ctx: Context) -> Iterator[tuple[str, Path]]:
+OWN_FOLDERS = ("MUXTOWER_CONFIG", "MUXTOWER_STATE_DIR")
+
+
+def _serves(ctx: Context, argv: list[str], given: Mapping[str, str]) -> tuple[bool, str]:
+    """(whether it serves on this port, why it is another muxtower all the same: a config or state folder of its
+    own). `given`: the variables its service sets; those set on the command line count too."""
+    line = {name: value for name, value in _assigned(_words(argv)) if name.startswith("MUXTOWER_")}
+    env = {name: value.replace("%h", str(ctx.home)) for name, value in {**given, **line}.items()}
+    settings = ctx.settings
+    here = dict(zip(OWN_FOLDERS, (settings.config_file, settings.state_dir), strict=True))
+    own = [n for n in OWN_FOLDERS if env.get(n) and not _same(Path(env[n]), here[n])]
+    port: int | None = settings.port
+    try:
+        if OWN_FOLDERS[0] in own:
+            port = load_settings(Path(env[OWN_FOLDERS[0]]), env={}).port
+        if env.get("MUXTOWER_PORT"):
+            port = int(env["MUXTOWER_PORT"])
+    except (OSError, ValueError):
+        port = settings.port  # not told: taken for this one, so named and kept
+    why = f"it is another muxtower, with its own {' and '.join(own)}, though on the same port" if own else ""
+    return runs_muxtower(argv, settings.port, port), why
+
+
+def _same(one: Path, other: Path | None) -> bool:
+    return other is not None and one.expanduser().resolve() == other.expanduser().resolve()
+
+
+def _agents(ctx: Context) -> Iterator[tuple[str, Path, str]]:
     for path in sorted(plist_path(ctx.home).parent.glob("*.plist")):
         if path.name.startswith("homebrew.") or ours(path):
             continue
@@ -65,8 +101,13 @@ def _agents(ctx: Context) -> Iterator[tuple[str, Path]]:
         if not isinstance(data, dict) or not isinstance(data.get("Label"), str):
             continue
         argv = data.get("ProgramArguments")
-        if isinstance(argv, list) and runs_muxtower([str(a) for a in argv], ctx.settings.port):
-            yield data["Label"], path
+        given = data.get("EnvironmentVariables")
+        if not isinstance(argv, list):
+            continue
+        env = {str(k): str(v) for k, v in given.items()} if isinstance(given, dict) else {}
+        serves, separate = _serves(ctx, [str(a) for a in argv], env)
+        if serves:
+            yield data["Label"], path, separate
 
 
 def _commands(text: str, key: str) -> list[str]:
@@ -75,7 +116,26 @@ def _commands(text: str, key: str) -> list[str]:
     return [value.strip() for name, _, value in split if name.strip() == key and value.strip()]
 
 
-def _units(ctx: Context) -> Iterator[tuple[str, Path, str]]:
+def _assigned(words: list[str]) -> Iterator[tuple[str, str]]:
+    for word in words:
+        name, sep, value = word.partition("=")
+        if sep:
+            yield name, value
+
+
+def _variables(text: str) -> dict[str, str]:
+    """What a unit's `Environment=` lines set."""
+    found: dict[str, str] = {}
+    for line in _commands(text, "Environment"):
+        try:
+            words = shlex.split(line)
+        except ValueError:
+            continue
+        found |= dict(_assigned(words))
+    return found
+
+
+def _units(ctx: Context) -> Iterator[tuple[str, Path, str, str]]:
     for path in sorted(unit_path(ctx.env, ctx.home).parent.glob("*.service")):
         if ours(path):
             continue
@@ -88,20 +148,21 @@ def _units(ctx: Context) -> Iterator[tuple[str, Path, str]]:
                 argv = shlex.split(line.lstrip("-@:+!|"))
             except ValueError:
                 continue
-            if runs_muxtower(argv, ctx.settings.port):
-                yield path.name, path, text
+            serves, separate = _serves(ctx, argv, _variables(text))
+            if serves:
+                yield path.name, path, text, separate
                 break
 
 
 def agents(ctx: Context) -> tuple[Other, ...]:
     found = []
-    for label, path in _agents(ctx):
+    for label, path, separate in _agents(ctx):
         if not NAME.fullmatch(label):
             found.append(Other(label, path, keeps="its label is not one setup can pass to launchctl"))
             continue
         ctx.system.found |= {label, str(path)}
         loaded, running = launchd_status(ctx, label)
-        found.append(Other(label, path, loaded, running))
+        found.append(Other(label, path, loaded, running, separate))
     return tuple(found)
 
 
@@ -115,7 +176,7 @@ def launchd_status(ctx: Context, label: str) -> tuple[bool, bool]:
 
 def units(ctx: Context, reachable: bool) -> tuple[Other, ...]:
     found = []
-    for name, path, text in _units(ctx):
+    for name, path, text, separate in _units(ctx):
         if not reachable or not NAME.fullmatch(name):
             found.append(Other(name, path, keeps="setup cannot ask systemd about it here"))
             continue
@@ -123,7 +184,9 @@ def units(ctx: Context, reachable: bool) -> tuple[Other, ...]:
         user = ["systemctl", "--user"]
         enabled = ctx.system.run([*user, "is-enabled", name]).stdout.strip() == "enabled"
         running = ctx.system.run([*user, "is-active", name]).stdout.strip() == "active"
-        keeps, by_hand = _ends_sessions(ctx, name, path, text)
+        keeps, by_hand = (separate, "") if separate else _ends_sessions(ctx, name, path, text)
+        if not keeps:  # last: what it says to do by hand stops the unit
+            keeps, by_hand = _lost_by_disable(name, path, text, enabled)
         found.append(Other(name, path, enabled, running, keeps, by_hand))
     return tuple(found)
 
@@ -143,6 +206,37 @@ def _ends_sessions(ctx: Context, name: str, path: Path, text: str) -> tuple[str,
         f"To replace it: add `KillMode=process` under [Service] in {path}, run `systemctl --user daemon-reload` "
         "(nothing stops), then `muxtower setup service` again."
     )
+
+
+def _lost_by_disable(name: str, path: Path, text: str, enabled: bool) -> tuple[str, str]:
+    """Why the unit could not be put back; ("", "") when it can. `systemctl disable` deletes every link to it in the
+    folder: the unit file itself where that is a link, and a `.wants` link `enable` would not make again."""
+    if path.is_symlink():
+        return "its file is a link, which `systemctl --user disable` deletes, so it could not be put back", (
+            f"To replace it: run `systemctl --user disable --now {name}` (the file it links to stays; your sessions "
+            "keep running), then `muxtower setup service` again."
+        )
+    linked = enabled or any(link.is_symlink() for kind in ("wants", "requires") for link in
+                            path.parent.glob(f"*.{kind}/{name}"))  # fmt: skip
+    if linked and not _installs(text):
+        return "it was enabled by a link made by hand, which `systemctl --user enable` would not make again", (
+            f"To replace it: add a line `[Install]` and a line `WantedBy=default.target` at the end of {path}, run "
+            "`systemctl --user daemon-reload` (nothing stops), then `muxtower setup service` again."
+        )
+    return "", ""
+
+
+def _installs(text: str) -> bool:
+    """Whether `systemctl enable` makes a link that starts it: WantedBy or RequiredBy under [Install]."""
+    section = ""
+    for line in text.replace("\\\n", " ").splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        name, _, value = line.partition("=")
+        if section == "[Install]" and name.strip() in ("WantedBy", "RequiredBy") and value.strip():
+            return True
+    return False
 
 
 def off_path(path: Path) -> Path:

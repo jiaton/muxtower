@@ -140,7 +140,8 @@ def options(ctx: Context) -> list[Option]:
         files = ", ".join(o.path.name for o in now.others)
         swap_it = Option("replace", f"Replace {what} with muxtower's own",
                          f"stops {what}, renames {files} to end in .off, starts muxtower's own; your sessions keep "
-                         "running")  # fmt: skip
+                         f"running. {'Its' if len(now.others) == 1 else 'Their'} own options and variables aren't "
+                         "carried over" + (MAC_FOLDERS if now.kind == "launchd" else ""))  # fmt: skip
         return [keep, swap_it] if can_go else [keep]
     if now.exists and not now.ours:
         return [Option("keep", "Keep as it is")]
