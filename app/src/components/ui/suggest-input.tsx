@@ -40,6 +40,7 @@ export function SuggestInput({
   fresh,
   onFocus,
   onBlur,
+  onClick,
   onKeyDown,
   ...props
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
@@ -114,6 +115,10 @@ export function SuggestInput({
           setTyped(false)
           onFocus?.(e)
         }}
+        onClick={(e) => {
+          setOpen(true) // closed by a pick or Escape, with the focus still here
+          onClick?.(e)
+        }}
         onBlur={(e) => {
           setOpen(false)
           setActive(-1)
@@ -144,7 +149,9 @@ export function SuggestInput({
             'flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-surface-muted',
             i === active && 'bg-surface-muted',
           )}
-          onPointerDown={keepFocus} // keep focus in the field
+          // Keep focus in the field: a finger moves it at the mousedown that follows its tap, before the click.
+          onPointerDown={keepFocus}
+          onMouseDown={keepFocus}
           onClick={() => pick(s)}
         >
           {s.icon}

@@ -205,6 +205,28 @@ describe('SuggestInput', () => {
     fireEvent.click(screen.getByRole('option', { name: /notes/ }))
     expect(onValueChange).toHaveBeenLastCalledWith('~/notes')
   })
+
+  it('keeps the focus in the field while a value is pressed, whichever event would move it (a finger: mousedown)', () => {
+    render(<SuggestInput aria-label="Directory" value="" onValueChange={() => {}} suggestions={[{ value: '~/notes' }]} />)
+    fireEvent.focus(screen.getByRole('combobox', { name: 'Directory' }))
+    expect(fireEvent.pointerDown(screen.getByRole('option'), { button: 0 })).toBe(false)
+    expect(fireEvent.mouseDown(screen.getByRole('option'), { button: 0 })).toBe(false)
+  })
+
+  it('offers the values again when the field that still has the focus is tapped', () => {
+    const suggestions = [{ value: '~/notes' }, { value: '~/projects' }]
+    render(<SuggestInput aria-label="Directory" value="" onValueChange={() => {}} suggestions={suggestions} />)
+    const field = screen.getByRole('combobox', { name: 'Directory' })
+    fireEvent.focus(field)
+    fireEvent.click(screen.getByRole('option', { name: '~/notes' }))
+    expect(screen.queryByRole('option')).toBeNull()
+    fireEvent.click(field)
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    fireEvent.keyDown(field, { key: 'Escape' })
+    expect(screen.queryByRole('option')).toBeNull()
+    fireEvent.click(field)
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+  })
 })
 
 describe('SuggestInput floating', () => {
