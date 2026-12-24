@@ -381,6 +381,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Folders
+         * @description The folders matching a path being typed, one level: any the daemon's user can read, hidden ones once a dot is
+         *     typed. Never an error for want of an answer: empty after a second, for a folder that cannot be read, and for a node
+         *     that is offline or too old to list its own.
+         */
+        get: operations["list_folders_v1_folders_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/health": {
         parameters: {
             query?: never;
@@ -3734,6 +3756,14 @@ export interface components {
              * @enum {string}
              */
             via: "webhook" | "cli" | "test";
+        };
+        /** Folders */
+        Folders: {
+            /**
+             * Folders
+             * @description in full, by name, at most 30
+             */
+            folders: string[];
         };
         /**
          * FreshStartMessage
@@ -8353,6 +8383,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_folders_v1_folders_get: {
+        parameters: {
+            query: {
+                /** @description a path so far: `/…` or `~/…` */
+                typed: string;
+                /** @description that node's folders instead of this machine's */
+                node?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folders"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -572,6 +572,7 @@ def create_app(
             await asyncio.to_thread(sweep_children)
 
     app = FastAPI(title="muxtower", version="1", lifespan=lifespan)  # the API's (/v1): a release leaves the contract be
+    app.state.folders = node_api.folders  # one: a listing at a time here, whoever asks
     joined = hub_store.load()
     allowed_origins = app_origins(settings.cors.allowed_origins, joined.url if joined else None)
     teams.changed = lambda: bus.publish("sessions", None)

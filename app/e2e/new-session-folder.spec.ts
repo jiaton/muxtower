@@ -25,3 +25,17 @@ for (const [name, context] of [
     await create.click()
     await expect(page).toHaveURL(/\/s\/new-1/)
   })
+
+test('phone: the folders there are offered as a path is typed, one level at a time', async ({ browser }, info) => {
+  const page = await openDemo(browser, '', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await page.getByRole('button', { name: 'New session' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'New session' })
+  const folder = dialog.getByRole('combobox', { name: 'Directory' })
+  await folder.fill('~/no')
+  await dialog.getByRole('option', { name: '~/notes' }).tap()
+  await expect(folder).toHaveValue('~/notes')
+  await expect(dialog.getByRole('listbox')).toBeHidden()
+  await folder.pressSequentially('/')
+  await expect(dialog.getByRole('listbox').getByRole('option')).toHaveText(['~/notes/meetings', '~/notes/reading'])
+  await page.screenshot({ path: info.outputPath('folders-phone.png') })
+})

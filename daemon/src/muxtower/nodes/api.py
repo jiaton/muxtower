@@ -12,6 +12,7 @@ from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.errors import Invalid
+from muxtower.folders.lister import FolderLister
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
 from muxtower.nodes.direct import TOKEN_PREFIX
@@ -86,6 +87,7 @@ class NodeApi:
         self.archiver = archiver
         self.placements = placements
         self.audit = audit
+        self.folders = FolderLister()  # asked on the event loop (`session.py`), never through `handle`
 
     def sessions(self) -> list[dict[str, Any]]:
         """Everything it lists itself (not what its own nodes report: a node is no hub of the hub's)."""

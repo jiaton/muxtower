@@ -23,6 +23,7 @@ function show(
     http.get(`${DAEMON_URL}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json(nodes)),
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
+    http.get(`${DAEMON_URL}/v1/folders`, () => HttpResponse.json({ folders: [] })),
     http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
       sent.push((await request.json()) as Record<string, unknown>)
       return HttpResponse.json({ id: 'new1', name: 'new1' })
@@ -591,4 +592,66 @@ it('starts nothing, by its button or by Enter, while the account asked for is no
   await pressStart()
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0]).toMatchObject({ account_id: 'work' }) // never as Default
+})
+
+/** What the hub was asked about folders: `folders(typed, node)` answers. */
+function listing(folders: (typed: string, node: string | null) => string[] | Promise<string[]> | null) {
+  const asked: string[] = []
+  server.use(
+    http.get(`${DAEMON_URL}/v1/folders`, async ({ request }) => {
+      const url = new URL(request.url)
+      const [typed, node] = [url.searchParams.get('typed') ?? '', url.searchParams.get('node')]
+      asked.push(node ? `${node}:${typed}` : typed)
+      const found = await folders(typed, node)
+      return found ? HttpResponse.json({ folders: found }) : HttpResponse.json({ detail: 'Not Found' }, { status: 404 })
+    }),
+  )
+  return asked
+}
+
+it('offers the folders there once typing pauses, and only then asks for them', async () => {
+  show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code' }), undefined, [], { home_folder: '/home/me' })
+  const asked = listing(() => ['/home/me/code/shop', '/home/me/code/shell'])
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  await waitFor(() => expect(folder).toHaveValue('~/code'))
+  fireEvent.focus(folder)
+  await new Promise((r) => setTimeout(r, 400))
+  expect(asked).toEqual([]) // looked at, not typed in
+  for (const value of ['~/code/', '~/code/s', '~/code/sh']) fireEvent.change(folder, { target: { value } })
+  fireEvent.click(await screen.findByRole('option', { name: '~/code/shop' }))
+  expect(asked).toEqual(['~/code/sh'])
+  expect(folder).toHaveValue('~/code/shop')
+  await new Promise((r) => setTimeout(r, 400))
+  expect(asked).toHaveLength(1) // picked: nothing more to ask
+  fireEvent.change(folder, { target: { value: 'shop' } }) // no path: only the sessions' folders can match
+  await new Promise((r) => setTimeout(r, 400))
+  expect(asked).toHaveLength(1)
+})
+
+it("never offers one computer's folders for another, also when its answer comes late", async () => {
+  let late = (_: string[]) => {}
+  show(undefined, undefined, [BUILD_BOX], { home_folder: '/home/me' })
+  const asked = listing((_, node) => (node ? ['/Users/dev/code/site'] : new Promise((resolve) => (late = resolve))))
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  fireEvent.focus(folder)
+  fireEvent.change(folder, { target: { value: '~/code/s' } })
+  await waitFor(() => expect(asked).toEqual(['~/code/s']))
+  fireEvent.click(await screen.findByRole('button', { name: 'build-box' }))
+  late(['/home/me/code/shop'])
+  expect(await screen.findByRole('option', { name: '~/code/site' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: '~/code/shop' })).toBeNull()
+  expect(asked).toEqual(['~/code/s', 'build-box:~/code/s'])
+})
+
+it('says nothing when the folders cannot be listed: an older hub, or an error', async () => {
+  const sent = show()
+  const asked = listing(() => null)
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  fireEvent.focus(folder)
+  fireEvent.change(folder, { target: { value: '/srv/new' } })
+  await waitFor(() => expect(asked).toEqual(['/srv/new']))
+  await new Promise((r) => setTimeout(r, 100))
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(sent[0]).toMatchObject({ cwd: '/srv/new' }))
 })

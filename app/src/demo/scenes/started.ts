@@ -24,6 +24,9 @@ export interface Start {
   prompt?: string | null
 }
 
+/** Folders each machine has under its home that no session works in. */
+const QUIET = ['code/playground', 'notes/meetings', 'notes/reading']
+
 function placeOf(start: Pick<Start, 'cwd' | 'node'>) {
   const machine = start.node || DEMO_DAEMON.name
   const home = HOMES[machine] ?? HOME
@@ -31,13 +34,32 @@ function placeOf(start: Pick<Start, 'cwd' | 'node'>) {
   return { machine, home, cwd: asked === '~' ? home : asked.replace(/^~\//, `${home}/`) }
 }
 
+const foldersOn = (machine: string, sessions: Session[]) => [
+  ...sessions.filter((s) => (s.node ?? DEMO_DAEMON.name) === machine).map((s) => folderPath(s) ?? ''),
+  ...QUIET.map((folder) => `${HOMES[machine] ?? HOME}/${folder}`),
+]
+
 /** The folder asked for, when that machine has none: under its home, and neither one a session works in nor above
  *  one. Else null. */
 export function missingFolder(start: Pick<Start, 'cwd' | 'node'>, others: Session[]): string | null {
   const { machine, home, cwd } = placeOf(start)
   if (!cwd.startsWith(`${home}/`) || cwd === DEFAULT_FOLDER[machine]) return null
-  const there = others.some((s) => (s.node ?? DEMO_DAEMON.name) === machine && `${folderPath(s)}/`.startsWith(`${cwd}/`))
+  const there = foldersOn(machine, others).some((folder) => `${folder}/`.startsWith(`${cwd}/`))
   return there ? null : cwd
+}
+
+/** The folders on that machine matching a path being typed (`GET /v1/folders`): those its sessions are in, a
+ *  few more, and all above them. */
+export function foldersThere(typed: string, node: string | null, others: Session[]): string[] {
+  const { machine, home } = placeOf({ node })
+  const path = typed.replace(/^~(?=\/|$)/, home) + (typed === '~' ? '/' : '')
+  const parent = path.slice(0, path.lastIndexOf('/') + 1)
+  const start = path.slice(parent.length).toLowerCase()
+  if (!parent.startsWith('/')) return []
+  const below = foldersOn(machine, others).filter((folder) => folder.startsWith(parent))
+  const names = below.map((folder) => folder.slice(parent.length).split('/')[0]!)
+  const shown = names.filter((n) => n && n.toLowerCase().startsWith(start) && (start.startsWith('.') || !n.startsWith('.')))
+  return [...new Set(shown)].sort().map((n) => parent + n)
 }
 
 /** A session the reader started: a fresh agent in its folder, on the machine asked for. It joins the

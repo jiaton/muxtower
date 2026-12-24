@@ -2,6 +2,7 @@ import { shortenHome, expandHome } from '@/lib/folder-paths'
 import { useState } from 'react'
 import { Label } from '@/components/ui/label'
 import { SuggestInput } from '@/components/ui/suggest-input'
+import { useFolders } from '../api/use-folders'
 import { useSessionEntries } from '../hooks/use-session-entries'
 import { folderSuggestions } from '../model/counts'
 import type { NewSessionPlace } from '../model/new-here'
@@ -29,12 +30,18 @@ export function NewSessionDirectory({
   places?: NewSessionPlace[]
 }) {
   const { entries } = useSessionEntries()
+  const [typing, setTyping] = useState(false)
+  const there = useFolders(daemonId, node, directory.cwd.trim(), typing)
   const shownFallback = shortenHome(fallback ?? '', home)
   const absoluteCwd = expandHome(directory.cwd.trim(), home)
-  const suggestions = folderSuggestions(entries, daemonId, node, home).flatMap(({ label, count }) => {
+  const known = folderSuggestions(entries, daemonId, node, home).flatMap(({ label, count }) => {
     const absolute = expandHome(label, home)
     return absolute === absoluteCwd ? [] : [{ value: label, keywords: absolute, hint: `${count} session${count === 1 ? '' : 's'}` }]
   })
+  // The sessions' folders first, then the others there.
+  const listed = new Set(known.map((s) => s.keywords))
+  const others = there.filter((path) => path !== absoluteCwd && !listed.has(path))
+  const suggestions = [...known, ...others.map((path) => ({ value: shortenHome(path, home), keywords: path }))]
   return (
     <>
       {places && places.length > 1 ? (
@@ -46,8 +53,14 @@ export function NewSessionDirectory({
           required={!shownFallback}
           placeholder={shownFallback ? `Default: ${shownFallback}` : '~/code/project'}
           value={directory.cwd}
-          onValueChange={directory.setCwd}
+          onValueChange={(value) => {
+            setTyping(true)
+            directory.setCwd(value)
+          }}
+          onPick={() => setTyping(false)}
+          onBlur={() => setTyping(false)}
           suggestions={suggestions}
+          maxShown={30}
           code
         />
       </Label>

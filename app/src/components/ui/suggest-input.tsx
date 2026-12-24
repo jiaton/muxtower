@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check } from 'lucide-react'
-import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Input } from './input'
 import { keepFocus } from './gesture'
@@ -23,7 +23,8 @@ const MAX_SHOWN = 6
  * picked by tap, or by arrow keys and Enter (`onPick` says which, after `onValueChange`). Keys it does not
  * use for the list (Enter with nothing highlighted) reach the caller's `onKeyDown`.
  *
- * By default the list sits under the field, in the flow, so a dialog never clips it. `floating`: the list
+ * By default the list sits under the field, in the flow, so a dialog never clips it: the first few, or up to
+ * `maxShown`, in a box that scrolls. `floating`: the list
  * floats over what is under the field (a popover anchored to it, at least as wide as it), every value offered
  * until something is typed, the current one ticked: for a field among others in a row. `fresh`: what a value
  * none of the suggestions has is called (e.g. "new project"), said in the field and, floating, under the list
@@ -38,6 +39,7 @@ export function SuggestInput({
   code = false,
   floating = false,
   fresh,
+  maxShown,
   onFocus,
   onBlur,
   onClick,
@@ -51,6 +53,7 @@ export function SuggestInput({
   code?: boolean
   floating?: boolean
   fresh?: string
+  maxShown?: number
 }) {
   const listId = useId()
   const freshId = useId()
@@ -65,9 +68,14 @@ export function SuggestInput({
       ? suggestions
       : suggestions
           .filter((s) => s.value !== value && `${s.value} ${s.keywords ?? ''}`.toLowerCase().includes(query))
-          .slice(0, floating ? undefined : MAX_SHOWN)
+          .slice(0, floating ? undefined : (maxShown ?? MAX_SHOWN))
   const freshLine = floating && isFresh
   const expanded = open && (shown.length > 0 || freshLine)
+
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (active >= 0) void box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [active])
 
   const pick = (s: Suggestion) => {
     onValueChange(s.value)
@@ -173,7 +181,14 @@ export function SuggestInput({
     return (
       <div className="flex flex-col gap-1">
         {field}
-        {expanded ? <div className="overflow-hidden rounded-md border border-border bg-surface">{options}</div> : null}
+        {expanded ? (
+          <div
+            ref={box}
+            className={cn('rounded-md border border-border bg-surface', maxShown ? 'max-h-56 overflow-y-auto' : 'overflow-hidden')}
+          >
+            {options}
+          </div>
+        ) : null}
       </div>
     )
   return (

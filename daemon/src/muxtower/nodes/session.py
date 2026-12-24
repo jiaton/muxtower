@@ -183,6 +183,8 @@ class LinkSession:
             result: Any = None
             if method in ("watch_screen", "unwatch_screen"):
                 self.watch(str(params.get("session_id")), int(params.get("history", 200)), method == "watch_screen")
+            elif method == "list_folders":  # never in a worker thread: its folder may be on a drive that hangs
+                result = await self.api.folders.list(str(params.get("typed", "")))
             else:
                 result = await asyncio.to_thread(self.api.handle, method, params)
                 if method in CHANGES_LIST:

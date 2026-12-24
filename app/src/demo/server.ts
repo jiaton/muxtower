@@ -4,7 +4,7 @@ import { APP_VERSION } from '@/lib/app-update'
 import type { SideChatMessage, MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
-import { missingFolder, startedScene } from './scenes/started'
+import { foldersThere, missingFolder, startedScene } from './scenes/started'
 import { plain } from './scenes/terminal'
 import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
@@ -460,6 +460,8 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   },
   'GET /v1/sessions': (world) => json(world.sessions()),
   'POST /v1/sessions': start,
+  'GET /v1/folders': (world, _, url) =>
+    json({ folders: foldersThere(url.searchParams.get('typed') ?? '', url.searchParams.get('node'), world.sessions()) }),
   'GET /v1/runtimes': () => json(RUNTIMES),
   // `?look=update`: the laptop runs an older version than the hub, so Settings wants a look (its dot, e2e).
   // Each node's counts from its sessions in the demo, as a hub counts them (archived apart).

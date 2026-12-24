@@ -2271,6 +2271,23 @@
         "title": "Firing",
         "type": "object"
       },
+      "Folders": {
+        "properties": {
+          "folders": {
+            "description": "in full, by name, at most 30",
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "Folders",
+        "type": "object"
+      },
       "FreshStartMessage": {
         "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
         "properties": {
@@ -11761,6 +11778,70 @@
         "summary": "Append Diagnostics",
         "tags": [
           "diagnostics"
+        ]
+      }
+    },
+    "/v1/folders": {
+      "get": {
+        "description": "The folders matching a path being typed, one level: any the daemon's user can read, hidden ones once a dot is\ntyped. Never an error for want of an answer: empty after a second, for a folder that cannot be read, and for a node\nthat is offline or too old to list its own.",
+        "operationId": "list_folders_v1_folders_get",
+        "parameters": [
+          {
+            "description": "a path so far: `/\u2026` or `~/\u2026`",
+            "in": "query",
+            "name": "typed",
+            "required": true,
+            "schema": {
+              "description": "a path so far: `/\u2026` or `~/\u2026`",
+              "maxLength": 4096,
+              "title": "Typed",
+              "type": "string"
+            }
+          },
+          {
+            "description": "that node's folders instead of this machine's",
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "that node's folders instead of this machine's",
+              "title": "Node"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folders"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Folders",
+        "tags": [
+          "sessions"
         ]
       }
     },

@@ -1,24 +1,15 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
 import type { components } from '@/lib/api/schema'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
+import { useDebounced } from '@/lib/use-debounced'
 import { searchTerms } from '@/features/sessions/model/match'
 
 export type SearchHit = components['schemas']['SearchHit']
 
 export const DEBOUNCE_MS = 200
 export const LIMIT = 12
-
-function useDebounced(value: string, ms: number): string {
-  const [settled, setSettled] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setSettled(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return settled
-}
 
 /** What was said in the conversations, for what is typed in the palette: asked of the hub once typing
  *  pauses, an earlier question cancelled; a node too slow to answer with the others is asked on its own,
