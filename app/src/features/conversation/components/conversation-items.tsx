@@ -49,13 +49,15 @@ function Images({
   source,
   items,
   followingReply,
+  sent,
 }: {
   source?: ConversationSource
   items: ConversationItem[]
   followingReply?: ConversationItem
+  sent?: boolean
 }) {
   const media = useMemo(() => rowMedia(items, followingReply), [items, followingReply])
-  return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} /> : null
+  return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} sent={sent} /> : null
 }
 
 /** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
@@ -167,7 +169,8 @@ export const ItemView = memo(function ItemView({
   if (item.kind === 'prompt') {
     const text = visiblePrompt(item.text) ?? (source && itemMedia(item).length ? null : '(no text)')
     return (
-      <div className="flex flex-col items-end gap-2">
+      <div className="flex flex-col items-end gap-1.5">
+        <Images source={source} items={[item]} sent />
         {text && (
           <div className={bubble({ state: 'prompt', focused })}>
             <Clamp key={String(focused)} open={focused || opened} onToggle={onToggle}>
@@ -175,7 +178,6 @@ export const ItemView = memo(function ItemView({
             </Clamp>
           </div>
         )}
-        <Images source={source} items={[item]} />
       </div>
     )
   }

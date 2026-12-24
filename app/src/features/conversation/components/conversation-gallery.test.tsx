@@ -32,6 +32,20 @@ it('opens any image of the conversation in one gallery of all of them, in order'
   expect(screen.getByRole('dialog')).toHaveTextContent('c.png')
 })
 
+it("shows what the owner sent as small squares above their words, and an agent's pictures as large as before", () => {
+  const said = { ...item(2, ['/tmp/chart.png']), kind: 'reply', text: 'the chart' } as ConversationItem
+  render(<ConversationView items={[item(1, ['/tmp/a.png', '/tmp/b.webm']), said]} source={{ daemonId: 'd1', sessionId: 's1' }} />, {
+    wrapper: wrapper(),
+  })
+  const sent = screen.getByRole('img', { name: 'a.png' })
+  expect(sent).toHaveClass('size-16')
+  expect(sent.compareDocumentPosition(screen.getByText('message 1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Play b.webm' }).querySelector('[data-video-tile]')).toHaveClass('h-16')
+  expect(screen.getByRole('img', { name: 'chart.png' })).not.toHaveClass('size-16')
+  fireEvent.click(sent)
+  expect(screen.getByText('1 / 3')).toBeInTheDocument()
+})
+
 it('shows a video as a tile that loads nothing, and plays it, loaded then, in the same gallery', () => {
   const items = [item(1, ['/tmp/a.png']), item(2, ['/tmp/demo.webm'])]
   render(<ConversationView items={items} source={{ daemonId: 'd1', sessionId: 's1' }} />, { wrapper: wrapper() })

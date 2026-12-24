@@ -12,6 +12,7 @@ import { isPassing, mediaProblem, PROBLEM_TEXT, type MediaProblem } from '../mod
 import { Spinner } from '@/components/ui/indicators'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
+import { cn } from '@/lib/cn'
 
 const targetOf = (media: GalleryMedia): MediaTarget | undefined =>
   media.from === 'file'
@@ -148,12 +149,15 @@ export function MediaThumb({
   media,
   gone: whenGone = null,
   hidden = null,
+  small = false,
 }: {
   daemonId: string
   sessionId: string
   media: GalleryMedia
   gone?: ReactNode
   hidden?: ReactNode
+  /** A 64 px square, as a picture on its way is (`OutgoingThumb`). */
+  small?: boolean
 }) {
   const open = useContext(Gallery)
   const video = media.kind === 'video'
@@ -169,32 +173,51 @@ export function MediaThumb({
         className={`${look.panel} overflow-hidden`}
         onClick={() => open?.(media.key)}
       >
-        <VideoTile name={media.name} className="aspect-video h-36" />
+        <VideoTile name={media.name} className={small ? 'aspect-video h-16' : 'aspect-video h-36'} />
       </Button>
     )
   if (!url)
     return (
-      <span className={`${look.panel} ${ink.meta} flex h-24 w-32 flex-col items-center justify-center gap-1 px-2 text-center`}>
+      <span
+        className={cn(
+          look.panel,
+          ink.meta,
+          'flex flex-col items-center justify-center gap-1 px-2 text-center',
+          small ? 'size-16' : 'h-24 w-32',
+        )}
+        title={small ? media.name : undefined}
+      >
         {failed ? <ImageOff className="size-4" aria-hidden /> : <Spinner />}
         <span className="w-full truncate">{failed ? `${media.name} not available` : media.name}</span>
       </span>
     )
   return (
     <Button variant="plain" title={media.description} className={`${look.panel} overflow-hidden`} onClick={() => open?.(media.key)}>
-      <img src={url} alt={media.name} className="block max-h-48 max-w-full object-contain" />
+      <img src={url} alt={media.name} className={small ? 'block size-16 object-cover' : 'block max-h-48 max-w-full object-contain'} />
     </Button>
   )
 }
 
 /** The pictures and videos items show (`itemMedia`: their `media`, or an old daemon's `images`), small; one
  *  opens large when tapped, in its conversation's gallery (`ConversationGallery`), or on its own outside one. */
-export function ConversationImages({ daemonId, sessionId, media }: { daemonId: string; sessionId: string; media: GalleryMedia[] }) {
+export function ConversationImages({
+  daemonId,
+  sessionId,
+  media,
+  sent = false,
+}: {
+  daemonId: string
+  sessionId: string
+  media: GalleryMedia[]
+  /** Pictures the owner sent: small, on their side. */
+  sent?: boolean
+}) {
   const gallery = useContext(Gallery)
   if (!media.length) return null
   const thumbs = (
-    <div className="flex flex-wrap gap-2">
+    <div className={sent ? 'flex max-w-full flex-wrap justify-end gap-1.5' : 'flex flex-wrap gap-2'}>
       {media.map((m) => (
-        <MediaThumb key={m.key} daemonId={daemonId} sessionId={sessionId} media={m} />
+        <MediaThumb key={m.key} daemonId={daemonId} sessionId={sessionId} media={m} small={sent} />
       ))}
     </div>
   )
