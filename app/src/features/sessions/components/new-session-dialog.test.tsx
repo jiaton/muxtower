@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { expect, it } from 'vitest'
 import type { AccountInfo, NodeInfo } from '@/lib/api/types'
@@ -184,6 +184,62 @@ it('an agent that exits as it starts is an error, with what it said, line by lin
   expect(error).toHaveTextContent("Claude Code didn't start because this folder isn't trusted.")
   expect(error.querySelector('p')?.textContent).toBe(said) // its lines kept apart (pre-line), not run together
   expect(screen.getByRole('dialog')).toBeInTheDocument() // still open: nothing started
+})
+
+/** The dialog as the list's header has it: closed, and mounted all along. */
+function showClosed() {
+  show()
+  cleanup()
+  const root = createRootRoute({ component: () => <NewSessionDialog trigger={<button type="button">New</button>} /> })
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router} />
+    </Wrapper>,
+  )
+  return router
+}
+const pressStart = async () => {
+  const start = await screen.findByRole('button', { name: 'Start' })
+  await waitFor(() => expect(start).toBeEnabled())
+  fireEvent.click(start)
+}
+const close = async () => {
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+}
+
+it('opened again after a start that failed, it no longer says so', async () => {
+  showClosed()
+  server.use(http.post(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json({ detail: 'not a directory' }, { status: 422 })))
+  fireEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await pressStart()
+  expect(await screen.findByRole('alert')).toHaveTextContent('not a directory')
+  await close()
+  fireEvent.click(screen.getByRole('button', { name: 'New' }))
+  expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('closed while a session starts, it still opens that session', async () => {
+  const router = showClosed()
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  let asked = false
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, async () => {
+      asked = true
+      await held
+      return HttpResponse.json({ id: 'new1', name: 'new1' })
+    }),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await pressStart()
+  await waitFor(() => expect(asked).toBe(true))
+  await close()
+  answer()
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/\/s\/new1$/))
 })
 
 it('opens the configured account login on the node that refused the launch', async () => {

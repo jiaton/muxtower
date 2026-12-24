@@ -45,6 +45,8 @@ export function NewSessionDialog({
       setMode(null)
       setModel(null)
       setEffort(null)
+      setUnread(null)
+      if (create.isError) create.reset() // not one still starting: it is yet to join its project and open
     }
     if (onOpenChange) onOpenChange(value)
     else setOpened(value)
