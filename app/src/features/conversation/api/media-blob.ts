@@ -6,5 +6,7 @@ export async function keptIfSame(had: Blob | undefined, got: Blob): Promise<Blob
     Uint8Array,
     Uint8Array,
   ]
-  return a.every((byte, i) => byte === b[i]) ? had : got
+  // A plain loop: `every` calls a function per byte, and this runs on the main thread, for megabytes.
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return got
+  return had
 }
