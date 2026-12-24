@@ -150,6 +150,9 @@ class SessionService:
         # its agent said a typed prompt went in (a runtime's `submit.hook_events`): `terminal/submit.py`
         # (the prompt as the hook gives it; None when it does not).
         self.prompt_submitted: Callable[[str, str | None], None] = lambda _id, _prompt: None
+        # Set by the app (`sessions/auto_retry.py`): keeps a session BUSY while waiting for a transient retry.
+        self.auto_retry_keep_busy: Callable[[SessionRecord, AgentState], bool] | None = None
+        self.auto_retry_cancel: Callable[[str], bool] | None = None
         # A runtime's default permission mode and arguments (`[launch]`), set by the app.
         self.launch_defaults: Callable[[str], tuple[str, list[str]]] = lambda _: ("agent", [])
         self.launch_prefs: LaunchPrefsStore | None = None
@@ -211,7 +214,21 @@ class SessionService:
             live.effective = self._merge(record, live)
         return live.effective
 
+    def raw_effective(self, record: SessionRecord) -> Effective:
+        """Underlying CLI effective state without the auto-retry BUSY overlay."""
+        return self._raw_merge(record, self.live_of(record.id))
+
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
+        eff = self._raw_merge(record, live)
+        if (
+            eff.state in (AgentState.IDLE, AgentState.ERROR)
+            and self.auto_retry_keep_busy is not None
+            and self.auto_retry_keep_busy(record, eff.state)
+        ):
+            return Effective(AgentState.BUSY, StateSource.HOOK, "auto-retry", None)
+        return eff
+
+    def _raw_merge(self, record: SessionRecord, live: LiveSession) -> Effective:
         if live.conflict:
             return merge(None, None, time.monotonic())
         if live.multiple_threads:

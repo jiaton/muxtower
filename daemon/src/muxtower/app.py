@@ -124,6 +124,7 @@ from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
+from muxtower.sessions.auto_retry import AutoRetry
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
@@ -410,8 +411,18 @@ def create_app(
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
     restarter = Restarter()
     hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)
+    auto_retry = AutoRetry(
+        sessions,
+        lambda sid, body: directory.send_input(sid, body, push=True),
+        audit,
+        input_lock=directory.input_lock,
+        on_changed=monitor.sessions_changed,
+    )
+    sessions.auto_retry_keep_busy = auto_retry.keep_busy
+    sessions.auto_retry_cancel = auto_retry.cancel
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
+        auto_retry.tick,  # transient provider errors (429 / dropped stream / ::browser-complete) auto-retry with backoff
         terminal.submits.check,  # a message typed and not sent gets its Enter again, else says so
     ]
     terminal.submits.input_lock = directory.input_lock
