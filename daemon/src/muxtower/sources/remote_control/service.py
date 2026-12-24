@@ -23,6 +23,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import Errors
 from muxtower.sessions.endable import CLOUD
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, Session
+from muxtower.sessions.thoughts import Thinking
 from muxtower.sessions.turn_end import TurnEnd
 from muxtower.sources.remote_control import lineage
 from muxtower.sources.remote_control.actions import EVENTS_PER_PAGE, RcActions
@@ -112,7 +113,12 @@ class RemoteControlSource(RcActions):
             builder = self._session(session_id).builder
             items = builder.after(after, limit)
             latest = max(builder.items, default=0)
-        return Conversation(session_id=session_id, items=items, latest_seq=latest)
+            thoughts = builder.thoughts.beside(items, builder.items, after, limit)
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thoughts=thoughts)
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking | None:
+        with self._lock:
+            return self._session(session_id).builder.thoughts.whole(thought)
 
     def inline(self, session_id: str, seq: int, index: int) -> str:
         """Network: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),
@@ -172,7 +178,7 @@ class RemoteControlSource(RcActions):
 
     def _apply(self, rc: RcSession, events: list[RawEvent], detail: dict[str, Any]) -> list[ConversationItem]:
         """Under the lock: new events and details into the cache; returns the new or changed items."""
-        items = rc.builder.feed(events)
+        items = [*rc.builder.feed(events), *rc.builder.thoughts.take_news()]
         rc.folder.feed(events)
         if self.on_limit is not None:
             for event in events:

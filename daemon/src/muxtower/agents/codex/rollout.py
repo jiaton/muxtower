@@ -86,6 +86,15 @@ def _output_text(output: Any) -> str:
     return str(output or "")
 
 
+def reasoning_text(item: dict[str, Any]) -> str:
+    """What a reasoning item says in words: its summary, else its content (often neither: only encrypted)."""
+    for said in (item.get("summary"), item.get("content")):
+        parts = [p.get("text") if isinstance(p, dict) else p for p in said] if isinstance(said, list) else []
+        if text := "\n\n".join(p for p in parts if isinstance(p, str) and p.strip()):
+            return text
+    return ""
+
+
 def tool_of(payload: dict[str, Any]) -> tuple[str, str | None]:
     """The tool a call runs and the one line that says what it does."""
     kind = payload.get("type")
@@ -234,6 +243,9 @@ class RolloutBuilder(LocatedImages):
             if call_id := payload.get("call_id"):
                 self._calls[str(call_id)] = self._seq
             return [self._item(ConversationItemKind.TOOL, at, tool_name=name, text=what, status=status)]
+        if sub == "reasoning":  # also told by an `agent_reasoning` event, not read: once is enough
+            self.thoughts.note(self._seq, at, reasoning_text(payload))
+            return []
         if sub in TOOL_OUTPUTS:
             output = _output_text(payload.get("output"))
             seq = self._calls.get(str(payload.get("call_id")))

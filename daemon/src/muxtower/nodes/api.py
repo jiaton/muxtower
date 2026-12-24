@@ -123,7 +123,10 @@ class NodeApi:
             case "conversation":
                 around = params.get("around")
                 after, limit = int(params.get("after", 0)), int(params.get("limit", 100))
-                return _json(d.conversation(sid, after, limit, int(around) if around is not None else None))
+                said = d.conversation(sid, after, limit, int(around) if around is not None else None)
+                return _json(said.with_thoughts() if params.get("thinking") else said)
+            case "thinking":
+                return _json(d.thinking(sid, int(params.get("seq", 0)), str(params.get("thought", ""))))
             case "image":
                 image = d.image(sid, str(params.get("path", "")))
                 return {"media_type": image.media_type, "data": base64.b64encode(image.data).decode()}

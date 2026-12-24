@@ -20,6 +20,36 @@ describe('conversationRows', () => {
   })
 })
 
+describe('thoughts', () => {
+  const thought = (text: string): ConversationItem => ({ seq: ++seq, kind: 'thinking', text, thought: `t${seq}` })
+  const drawn = (items: ConversationItem[]) =>
+    conversationRows(items).map((r) => (r.kind === 'tools' || r.kind === 'team' ? r.kind : r.item.text))
+
+  it('are rows of their own that do not break a run of tool calls', () => {
+    const items = [thought('first'), tool('Bash', 'ls'), thought('second'), tool('Read', '/x'), reply('done')]
+    expect(drawn(items)).toEqual(['first', 'tools', 'second', 'done'])
+    const run = conversationRows(items).find((r) => r.kind === 'tools')
+    expect(run?.kind === 'tools' && run.items.length).toBe(2)
+  })
+
+  it('leave prose between two runs parting them', () => {
+    expect(drawn([tool('Bash', 'a'), reply('so'), thought('hm'), tool('Bash', 'b')])).toEqual(['tools', 'so', 'hm', 'tools'])
+  })
+
+  it('fold with the team turn they are of, but are no group by themselves', () => {
+    const task: ConversationItem = {
+      seq: ++seq,
+      kind: 'prompt',
+      text: 'x',
+      team: { name: 'docs', kind: 'teammate', via: 'task', body_at: 0 },
+    }
+    const turn = [task, thought('hm'), tool('Bash', 'ls'), reply('done')]
+    expect(drawn(turn)).toEqual(['team', 'done'])
+    const asked: ConversationItem = { seq: ++seq, kind: 'approval', text: 'rm', status: 'allowed' }
+    expect(drawn([...turn, asked, thought('so'), reply('ok')])).toEqual(['team', 'done', 'rm', 'so', 'ok'])
+  })
+})
+
 describe('the next step the agent offers', () => {
   const step = (status: ConversationItem['status']): ConversationItem => ({
     seq: ++seq, kind: 'next_step', text: 'Read it.', ask: 'Start?', status, actions: [{ label: 'Start', message: 'Go.' }],

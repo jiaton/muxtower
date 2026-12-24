@@ -19,6 +19,7 @@ from muxtower.sessions.failures import TurnMark
 
 if TYPE_CHECKING:
     from muxtower.sessions.models import ConversationItem
+    from muxtower.sessions.thoughts import Thoughts
     from muxtower.sessions.transcripts import TranscriptFormat
 
 logger = logging.getLogger("muxtower.transcripts")
@@ -31,6 +32,9 @@ PastName = tuple[str, str, datetime | None]
 
 class StoredConversation(Protocol):
     """A conversation read whole from its agent's own store (not a file of lines)."""
+
+    thoughts: "Thoughts"
+    items: dict[int, "ConversationItem"]
 
     @property
     def latest_seq(self) -> int: ...

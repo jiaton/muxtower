@@ -10,15 +10,21 @@ export type Row =
   | { kind: 'next'; item: ConversationItem }
   | { kind: 'team'; group: TeamGroup }
 
+/** Whether a row is a thought of the agent's: one quiet line, that parts nothing. */
+export const isThought = (row: Row | undefined) => row?.kind === 'item' && row.item.kind === 'thinking'
+
+/** An item as a row of its own, or a tool call in the run before it: thoughts between calls do not break a run (they
+ *  come after it). */
+function addItem(out: Row[], item: ConversationItem) {
+  const last = item.kind === 'tool' ? out.findLast((row) => !isThought(row)) : undefined
+  if (last?.kind === 'tools') last.items.push(item)
+  else out.push(item.kind === 'tool' ? { kind: 'tools', items: [item] } : { kind: 'item', item })
+}
+
 /** Prompts, replies and tool runs as rows, tool calls in a row folded together. */
 function itemRows(items: ConversationItem[]): Row[] {
   const out: Row[] = []
-  for (const item of items) {
-    const last = out[out.length - 1]
-    if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-    else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-    else out.push({ kind: 'item', item })
-  }
+  for (const item of items) addItem(out, item)
   return out
 }
 
@@ -30,7 +36,8 @@ export function conversationRows(items: ConversationItem[]): Row[] {
   const flush = (atEnd: boolean) => {
     if (!run.length) return
     const { group, last } = teamGroup(run, senders, atEnd, itemRows)
-    if (group) out.push({ kind: 'team', group })
+    if (group?.items.every((i) => i.kind === 'thinking')) out.push(...group.rows)
+    else if (group) out.push({ kind: 'team', group })
     if (last) out.push({ kind: 'item', item: last })
     run = []
   }
@@ -40,10 +47,7 @@ export function conversationRows(items: ConversationItem[]): Row[] {
     else if (senders.has(item.seq)) run.push(item)
     else {
       flush(false)
-      const last = out[out.length - 1]
-      if (item.kind === 'tool' && last?.kind === 'tools') last.items.push(item)
-      else if (item.kind === 'tool') out.push({ kind: 'tools', items: [item] })
-      else out.push({ kind: 'item', item })
+      addItem(out, item)
     }
   }
   flush(true)

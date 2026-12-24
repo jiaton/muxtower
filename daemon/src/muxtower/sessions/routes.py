@@ -33,6 +33,7 @@ from muxtower.sessions.models import (
 from muxtower.sessions.names import source_label
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.thoughts import Thinking
 from muxtower.slash import routes as slash_routes
 from muxtower.terminal.models import Resize, Screen, SendInput
 
@@ -140,11 +141,21 @@ def get_conversation(
     after: int = 0,
     limit: int = 100,
     around: int | None = None,
+    thinking: bool = False,
 ) -> Conversation:
     """Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,
     read where it is however far back (a search's hit, `/v1/search`). Only for sessions whose
-    capabilities include `conversation`; others have a screen instead."""
-    return directory.conversation(session_id, after, max(1, min(limit, 400)), around)
+    capabilities include `conversation`; others have a screen instead. `thinking`: what the agent thought too, where
+    it writes that in words, as items of kind `thinking` (one short line each, besides the `limit`)."""
+    said = directory.conversation(session_id, after, max(1, min(limit, 400)), around)
+    return said.with_thoughts() if thinking else said
+
+
+@router.get("/sessions/{session_id}/items/{seq}/thinking")
+def get_thinking(session_id: str, seq: int, thought: str, _: CurrentDevice, directory: Directory) -> Thinking:
+    """The whole of one thought (`ConversationItem.thought` of the item `seq`), at most 64 K characters of it. 404: the
+    conversation has no such thought, or no longer keeps it."""
+    return directory.thinking(session_id, seq, thought)
 
 
 @router.patch("/sessions/{session_id}")

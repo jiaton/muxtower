@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { ConversationItem, SharedFile } from '@/lib/api/types'
 import { conversationRows } from './rows'
-import { conversationMedia as gallery, isExpired, itemMedia, mediaAt, sharedWhen, withoutKeys } from './gallery'
+import { conversationMedia as gallery, isExpired, itemMedia, mediaAt, nextReply, sharedWhen, withoutKeys } from './gallery'
 
 const conversationMedia = (items: ConversationItem[], now: number) => gallery(conversationRows(items), now)
 const NOW = Date.parse('2026-11-26T08:00:00Z')
@@ -129,4 +129,12 @@ it('takes the path as written before the one it spells, whichever is listed firs
   expect(at('/srv/a%20b.png')).toBe(1)
   expect(at('/srv/c%20d.png')).toBe(2)
   expect(at('file:///srv/a%20b.png')).toBe(0) // an address: %20 is a space
+})
+
+it("counts a tool run's picture once when the reply after it shows it too, whatever was thought between", () => {
+  const tool = { seq: 1, kind: 'tool', tool_name: 'Bash', images: ['/tmp/a.png'] } as unknown as ConversationItem
+  const thought = { seq: 2, kind: 'thinking', text: 'hm' } as unknown as ConversationItem
+  const rows = conversationRows([tool, thought, reply(3, ['/tmp/a.png'])])
+  expect(nextReply(rows, 1)?.seq).toBe(3)
+  expect(nextReply(rows, 3)).toBeUndefined()
 })

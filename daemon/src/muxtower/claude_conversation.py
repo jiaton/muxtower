@@ -281,6 +281,10 @@ class ConversationBuilder(Finding):
                 self._next_steps.clear()
 
         elif kind == "assistant":
+            thinking = [str(b.get("thinking") or "") for b in _blocks(payload) if b.get("type") == "thinking"]
+            if not payload.get("parent_tool_use_id") and base - 1 not in self.items:
+                # Before what the same message says; the place is the line's before it, its last, seldom taken.
+                self.thoughts.note(base - 1, at, "\n\n".join(t for t in thinking if t.strip()))
             prose = [str(b.get("text") or "") for b in _blocks(payload) if b.get("type") == "text"]
             prose_text = "\n".join(p for p in prose if p.strip()).strip()
             index = 0

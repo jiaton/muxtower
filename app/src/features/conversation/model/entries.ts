@@ -64,6 +64,7 @@ export function estimateEntry(entry: Entry): number {
   if (row.kind === 'tools') return mark + 24
   if (row.kind === 'team') return mark + 52
   if (row.kind === 'next') return mark + 120
+  if (row.item.kind === 'thinking') return mark + 24
   const media = (row.item.media?.length ?? 0) + (row.item.images?.length ?? 0) ? 120 : 0
   if (row.item.kind === 'prompt') return mark + (media && 72) + 20 + Math.min(textHeight(row.item.text), 8 * LINE)
   if (row.item.kind === 'reply') return mark + media + textHeight(row.item.text)

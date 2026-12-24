@@ -64,6 +64,7 @@ METHOD_SINCE = {
     "send_held_input": 10,
     "box_state": 11,
     "list_folders": 12,
+    "thinking": 12,
 }  # fmt: skip
 PROTOCOL = 12
 assert PROTOCOL == max(METHOD_SINCE.values())
@@ -81,7 +82,7 @@ METHODS = frozenset({
     "carries", "attachment", "place", "claude_conversation", "shared", "media", "owner_input", "resolve_held_input",
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
     "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat", "send_held_input",
-    "box_state", "list_folders",
+    "box_state", "list_folders", "thinking",
 })  # fmt: skip
 
 
@@ -97,6 +98,7 @@ def supports(version: int, method: str) -> bool:
 # session_usage: a session's token usage in detail, read there (`tokens/`); read only. An older node's sessions
 # have none (and no `Session.context`).
 # list_folders: the folders there matching a path being typed (`folders/`); read only. An older node lists none.
+# thinking: a thought of one of its sessions' conversations, whole (`sessions/thoughts.py`); read only.
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 

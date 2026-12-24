@@ -2,12 +2,17 @@
 
 import json
 import os
+from typing import TYPE_CHECKING
 
 from muxtower.claude_conversation import SLOTS
 from muxtower.errors import NotFound
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages, compatible, position
 from muxtower.sessions.models import Conversation, MediaSource
-from muxtower.sessions.transcript_formats import TranscriptKind, kind_of
+from muxtower.sessions.thoughts import Thinking
+from muxtower.sessions.transcript_formats import StoredConversation, TranscriptKind, kind_of
+
+if TYPE_CHECKING:
+    from muxtower.sessions.transcripts import TranscriptFormat
 
 # A first read takes the end of the transcript, growing until it holds enough of the conversation
 # (tool output and images make some transcripts tens of megabytes).
@@ -68,6 +73,12 @@ def _located(kind: TranscriptKind, path: str, seq: int, index: int, identity: st
     raise missing
 
 
+def _window(session_id: str, read: "TranscriptFormat | StoredConversation", seq: int, limit: int) -> Conversation:
+    items = read.after(seq - 1, limit)
+    thoughts = read.thoughts.beside(items, read.items, 0, limit)
+    return Conversation(session_id=session_id, items=items, latest_seq=0, thoughts=thoughts)
+
+
 class TranscriptReads:
     def version(self, path: str, key: str | None) -> object:
         kind = kind_of(key, path)
@@ -84,7 +95,7 @@ class TranscriptReads:
         it and `limit` after are read; another is read on from its start."""
         kind = kind_of(key, path)
         if kind.store is not None:
-            return Conversation(session_id=session_id, items=kind.store(path).after(seq - 1, limit), latest_seq=0)
+            return _window(session_id, kind.store(path), seq, limit)
         if kind.public and not kind.public(path):
             return Conversation(session_id=session_id, items=[], latest_seq=0)
         if not kind.by_line:
@@ -95,7 +106,7 @@ class TranscriptReads:
                     builder.feed_lines(f.read().split(b"\n")[:-1])
                 else:
                     builder.feed_lines(f.read().splitlines())
-            return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
+            return _window(session_id, builder, seq, limit)
         line = max(1, seq // SLOTS)
         start = max(1, line - WINDOW_BEFORE)
         lines: list[bytes] = []
@@ -108,7 +119,7 @@ class TranscriptReads:
         builder = kind.builder()
         builder._seq = start - 1
         builder.feed_lines(lines)
-        return Conversation(session_id=session_id, items=builder.after(seq - 1, limit), latest_seq=0)
+        return _window(session_id, builder, seq, limit)
 
     def shows(self, path: str, written: str, key: str | None) -> bool:
         """Blocking: whether an item of the whole transcript shows the file `written` (`ConversationItem.media`), by
@@ -130,6 +141,27 @@ class TranscriptReads:
         except OSError:
             return False
         return False
+
+    def read_thought(self, path: str, seq: int, thought: str, key: str | None) -> Thinking | None:
+        """Blocking: the thought `seq` from the line it is on, None when that is not `thought` (a long transcript read
+        from its end is numbered otherwise)."""
+        kind = kind_of(key, path)
+        if kind.store is not None:
+            return kind.store(path).thoughts.whole(thought)
+        if (kind.public and not kind.public(path)) or (kind.parent and kind.parent(path) is not None):
+            return None
+        line = (seq + 1) // SLOTS if kind.by_line else seq  # just before its line's own items (`claude_conversation`)
+        builder = kind.builder()
+        builder._seq = line - 1
+        try:
+            with kind.open(path) as f:
+                for n, raw in enumerate(f, 1):
+                    if n == line:
+                        builder.feed_lines([raw.removesuffix(b"\n")])
+                        break
+        except OSError:
+            return None
+        return builder.thoughts.whole(thought)
 
     def inline(self, path: str, seq: int, index: int, key: str | None, inline_id: str | None = None) -> str:
         """Blocking: the base64 of the `index`th image in the result of the tool call `seq` (`sessions/inline.py`),

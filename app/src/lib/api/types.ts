@@ -26,9 +26,9 @@ export type RuntimeInfo = Schemas['RuntimeInfo']
 export type NodeInfo = Schemas['NodeInfo']
 export type Device = Schemas['Device']
 export type ClaimResult = Schemas['ClaimResult']
-/** What the app sends: `encoding` and `changes` may be left out (the daemon then sends whole screens and lists). */
-export type StreamSubscribe = Omit<Schemas['StreamSubscribe'], 'encoding' | 'changes'> &
-  Partial<Pick<Schemas['StreamSubscribe'], 'encoding' | 'changes'>>
+/** What the app sends: `encoding`, `changes` and `thinking` may be left out (the daemon then sends whole screens and lists, and no thoughts). */
+export type StreamSubscribe = Omit<Schemas['StreamSubscribe'], 'encoding' | 'changes' | 'thinking'> &
+  Partial<Pick<Schemas['StreamSubscribe'], 'encoding' | 'changes' | 'thinking'>>
 export type StreamPing = Schemas['StreamPing']
 export type ConversationItem = Schemas['ConversationItem']
 export type TeamSender = Schemas['TeamSender']

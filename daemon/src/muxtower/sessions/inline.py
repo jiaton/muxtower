@@ -2,9 +2,11 @@
 The conversation lists only where each is (`MediaRef`: its item and place); the bytes stay in the transcript, and
 are read from there again when asked (`found_in`), never kept with the conversation."""
 
+from functools import cached_property
 from typing import Any
 
 from muxtower.sessions.models import ConversationItem, MediaKind, MediaRef, MediaSource
+from muxtower.sessions.thoughts import Thoughts
 
 Inline = tuple[str, str]  # (media type as the block says, base64)
 
@@ -44,6 +46,10 @@ class Finding:
 
     inline_for: int | None = None
     inline_found: list[Inline] | None = None
+
+    @cached_property
+    def thoughts(self) -> Thoughts:
+        return Thoughts()
 
     def _inline(self, item: ConversationItem | None, seq: int, images: list[Inline]) -> ConversationItem | None:
         if item is None or not images:

@@ -75,11 +75,13 @@ from muxtower.sessions.ports import (
     SessionRecord,
     SessionSource,
     SessionSourcePort,
+    ThinkingSource,
     TurnEndSource,
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.shell_prefix import refuse, refuse_slash, session_prefixes
+from muxtower.sessions.thoughts import Thinking, gone
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
@@ -619,6 +621,27 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if source := self.source_of(remote_id):
             return source.conversation(remote_id, after, limit).model_copy(update={"session_id": session_id})
         raise Conflict("this session has no conversation to read")
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking:
+        """Blocking. A thought whole (`thoughts.py`), read where the conversation is."""
+        session = self.require(session_id, "conversation")
+        here = self.source_of(session_id) is None
+        path = self._transcript_of(session)
+        if here and not session.archived_at and (session.interrupted_at or (session.terminal_closed and not path)):
+            # Its agent not running: where its conversation is kept, as `conversation` reads it.
+            path = self.interrupted_transcript(session_id) or self.stored_locator(session_id, session.runtime)
+        if path and self.transcripts:
+            key = self.local.transcript_key(session.runtime)
+            found = self.transcripts.thinking(session_id, path, seq, thought, key)
+        elif here and self.local.linker is not None:
+            found = self.local.linker.thinking(session_id, seq, thought)
+        else:
+            remote_id = session.remote_id or session_id
+            source = self.source_of(remote_id)
+            found = source.thinking(remote_id, seq, thought) if isinstance(source, ThinkingSource) else None
+        if found is None:
+            raise gone()
+        return found
 
     def image(self, session_id: str, path: str) -> ImageFile:
         """An image its conversation shows, read here if the session runs here (`sessions/images.py`)."""

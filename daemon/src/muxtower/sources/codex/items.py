@@ -1,8 +1,9 @@
 """A Codex thread's items (app-server protocol v2) as conversation items.
 
 The app-server sends each item as it starts and again when it completes (`item/started`,
-`item/completed`, and `thread/read` with its turns); an item keeps its seq across both. Reasoning is not
-shown; a turn's end is a result. Approval and question prompts are the server's requests, not items:
+`item/completed`, and `thread/read` with its turns); an item keeps its seq across both. Reasoning is
+kept beside the items (`thoughts`); a turn's end is a result. Approval and question prompts are the server's
+requests, not items:
 the source adds them (`prompt`, `resolve`).
 """
 
@@ -11,7 +12,9 @@ from uuid import uuid4
 
 from muxtower.agent_text import truncate
 from muxtower.agents.codex.prompts import Prompts
+from muxtower.agents.codex.rollout import reasoning_text
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
+from muxtower.sessions.thoughts import Thoughts
 
 MAX_ITEMS = 2000
 TOOL_STATUS = {
@@ -48,6 +51,7 @@ class ThreadItems:
         self._seqs: dict[str, int] = {}  # item or request id → seq
         self._next = 0
         self._prompts = Prompts()
+        self.thoughts = Thoughts()
 
     def _seq(self, key: str) -> int:
         if key not in self._seqs:
@@ -80,7 +84,8 @@ class ThreadItems:
         return newer[-limit:] if seq == 0 else newer[:limit]
 
     def item(self, item: dict[str, Any], completed: bool) -> ConversationItem | None:
-        """An item started or completed; None when it is not shown (reasoning, an empty start)."""
+        """An item started or completed; None when it shows nothing (an empty start). A thought's is not one of
+        `items`."""
         kind, key = item.get("type"), str(item.get("id") or "")
         if kind == "userMessage":
             content = item.get("content")
@@ -89,6 +94,12 @@ class ThreadItems:
             return self._put(self._prompts.item(self._seq(key), content))
         if kind == "agentMessage" and (text := str(item.get("text") or "").strip()):
             return self._put(ConversationItem(seq=self._seq(key), kind=ConversationItemKind.REPLY, text=text))
+        if kind == "reasoning":
+            text = reasoning_text(item)
+            if not text:
+                return None
+            named = f"{self.numbering}:{key}"
+            return self.thoughts.note(self._seq(key), None, text, key=named, streaming=not completed)
         tool = tool_of(item)
         if tool is None:
             return None

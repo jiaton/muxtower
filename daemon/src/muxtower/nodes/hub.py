@@ -451,7 +451,8 @@ class Nodes:
             self.screen_feed.publish(self.bus, listed, str(data.get("ansi", "")))  # patches worked out here
             return
         try:
-            items = [ConversationItem.model_validate(i) for i in data.get("items") or []]
+            told = [*(data.get("items") or []), *(data.get("thoughts") or [])]
+            items = [ConversationItem.model_validate(i) for i in told]
         except ValidationError:
             return
         thread = data.get("thread")  # an older node tells none

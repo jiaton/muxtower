@@ -27,6 +27,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
+from muxtower.sessions.thoughts import Thinking, Thoughts
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
 from muxtower.sessions.transcript_reads import TAILS as TAILS
 from muxtower.sessions.transcript_reads import TranscriptReads
@@ -47,6 +48,8 @@ class TranscriptFormat(Protocol):
     inline_for: int | None  # the item whose result's images are kept (`sessions/inline.py`)
     inline_found: list[Inline] | None
 
+    @property
+    def thoughts(self) -> Thoughts: ...
     def feed_lines(self, lines: list[bytes]) -> list[ConversationItem]: ...
     def after(self, seq: int, limit: int) -> list[ConversationItem]: ...
 
@@ -186,7 +189,7 @@ class Transcripts(TranscriptReads):
         *lines, followed.partial = chunk.split(b"\n")
         if isinstance(followed.builder, LocatedImages):
             followed.builder.byte_offset = followed.offset - len(chunk)
-        return followed.builder.feed_lines(lines)
+        return [*followed.builder.feed_lines(lines), *followed.builder.thoughts.take_news()]
 
     def conversation(self, session_id: str, path: str, after: int, limit: int, key: str | None) -> Conversation:
         """`key`: the transcript's format, as its session's runtime names it (`transcript_formats.py`)."""
@@ -195,7 +198,8 @@ class Transcripts(TranscriptReads):
             stored = kind.store(path)
             items = stored.after(after, limit)
             return Conversation(session_id=session_id, items=items, latest_seq=stored.latest_seq,
-                                thread=kind.agent_id(path), numbering="stored")  # fmt: skip
+                                thread=kind.agent_id(path), numbering="stored",
+                                thoughts=stored.thoughts.beside(items, stored.items, after, limit))  # fmt: skip
         with self._lock:
             followed = self._followed.get(session_id)
             if followed is None or followed.path != path or followed.key != key:
@@ -203,10 +207,20 @@ class Transcripts(TranscriptReads):
             self._read(followed)
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
+            thoughts = followed.builder.thoughts.beside(items, followed.builder.items, after, limit)
             numbering = f"from-{followed.start}" if followed.start else None
         return Conversation(
-            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering
-        )
+            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering,
+            thoughts=thoughts,
+        )  # fmt: skip
+
+    def thinking(self, session_id: str, path: str, seq: int, thought: str, key: str | None) -> Thinking | None:
+        """Blocking. A thought whole: as kept while the transcript is followed, else read again from it."""
+        with self._lock:
+            followed = self._followed.get(session_id)
+            if followed and followed.path == path and (kept := followed.builder.thoughts.whole(thought)):
+                return kept
+        return self.read_thought(path, seq, thought, key)
 
     def poll(self, paths: dict[str, str]) -> dict[str, list[ConversationItem]]:
         """Blocking. New items of the transcripts being followed (`paths`: session id → its transcript now); stops

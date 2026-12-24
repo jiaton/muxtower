@@ -68,7 +68,7 @@ it('subscribes again, waiting longer each time, to a conversation the daemon cou
     await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[0]! - 1)
     expect(stream.resubscribed).toEqual([])
     await vi.advanceTimersByTimeAsync(1)
-    expect(stream.resubscribed).toEqual([{ type: 'subscribe', topic: 'conversation', session_id: 's1', history: 0 }])
+    expect(stream.resubscribed).toEqual([{ type: 'subscribe', topic: 'conversation', session_id: 's1', history: 0, thinking: true }])
     act(() => stream.onFrame(refusedFrame)) // refused again: a longer wait
     await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS[0]!)
     expect(stream.resubscribed).toHaveLength(1)
@@ -92,7 +92,7 @@ it('forgets a refused conversation once it is no longer subscribed: not sent aga
     useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' })
     const { unmount } = renderHook(() => useDaemonStreams())
     const stream = made.at(-1)!
-    const message = { type: 'subscribe', topic: 'conversation', session_id: 's2', history: 0 } as const
+    const message = { type: 'subscribe', topic: 'conversation', session_id: 's2', history: 0, thinking: true } as const
     act(() => stream.onFrame({ type: 'error', message: 'no such session', topic: 'conversation', session_id: 's2' }))
     act(() => stream.onUnsubscribe(message)) // the session was left
     await vi.advanceTimersByTimeAsync(RESUBSCRIBE_MS.at(-1)!)

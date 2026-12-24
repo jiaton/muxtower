@@ -22,6 +22,7 @@ from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
 from muxtower.sessions.names import NameSeen
+from muxtower.sessions.thoughts import Thinking
 from muxtower.sessions.titles import Titles
 from muxtower.shared.models import SharedFile
 from muxtower.terminal.models import Resize, Screen, Sender, SendInput
@@ -68,6 +69,12 @@ class HubDirectory(SessionDirectory):
             self.require(session_id, "conversation")
             return self.nodes.conversation(session_id, after, limit, around)
         return super().conversation(session_id, after, limit, around)
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking:
+        if self._on_node(session_id):
+            self.require(session_id, "conversation")
+            return self.nodes.thinking(session_id, seq, thought)
+        return super().thinking(session_id, seq, thought)
 
     def image(self, session_id: str, path: str) -> ImageFile:
         if self._on_node(session_id):  # read where it runs

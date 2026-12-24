@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     from muxtower.hooks.linked import LinkedEvent
     from muxtower.sessions.models import ConversationItem
+    from muxtower.sessions.thoughts import Thinking
     from muxtower.terminal.models import ImageInput
 
 REQUEST_SECONDS = 5.0  # each request, a resync's included
@@ -105,6 +106,12 @@ class Tracker(Protocol):
     def image(self, seq: int, index: int) -> str | None:
         """The base64 of an image an item shows inline."""
         ...
+
+    def thoughts(self, page: "list[ConversationItem]", after: int, limit: int) -> "list[ConversationItem]":
+        """The thoughts beside a page of the conversation (`sessions/thoughts.py`)."""
+        ...
+
+    def thinking(self, seq: int, thought: str) -> "Thinking | None": ...
 
 
 class LinkedActions(Protocol):

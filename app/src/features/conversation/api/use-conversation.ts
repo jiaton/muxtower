@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
 import { caughtUp, otherThread, threads } from '@/lib/api/conversation'
-import { resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
+import { conversationTopic, resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { ranCommands } from '@/lib/outbox'
@@ -31,7 +31,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
   const queryClient = useQueryClient()
   const status = useStreamStatus((s) => s.status[daemonId])
   const key = daemonKey(daemonId, 'conversation', sessionId)
-  useStreamSubscription(daemonId, enabled ? { type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 } : null)
+  useStreamSubscription(daemonId, enabled ? conversationTopic(sessionId) : null)
   const query = useQuery<ConversationItem[]>({
     queryKey: key,
     enabled: enabled && client !== null,
@@ -43,7 +43,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       const asked = Date.now()
       const { items, thread } = unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
-          params: { path: { session_id: sessionId }, query: { limit: LATEST } },
+          params: { path: { session_id: sessionId }, query: { limit: LATEST, thinking: true } },
         }),
       )
       const before = threads.get(`${daemonId}/${sessionId}`)
@@ -75,7 +75,7 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
         const another = otherThread(threads.get(`${daemonId}/${sessionId}`), thread)
         if (stopped || (!another && !items.some((item) => item.seq > last))) return
         if (another) ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
-        resubscribe(daemonId, { type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 })
+        resubscribe(daemonId, conversationTopic(sessionId))
         void queryClient.refetchQueries({ queryKey, exact: true })
       } catch {
         // Unreachable for now: the next check, or the stream, says more.
@@ -107,7 +107,7 @@ export function useConversationFrom(daemonId: string, sessionId: string, seq: nu
     queryFn: async () =>
       unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
-          params: { path: { session_id: sessionId }, query: { around: seq ?? 0, limit: 60 } },
+          params: { path: { session_id: sessionId }, query: { around: seq ?? 0, limit: 60, thinking: true } },
         }),
       ).items,
   })

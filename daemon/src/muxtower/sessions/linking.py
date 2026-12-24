@@ -23,6 +23,7 @@ from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.infra.listeners import owns, wait_for_listener
 from muxtower.sessions.models import Conversation, ConversationNews
 from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.thoughts import Thinking
 from muxtower.sources.linked import LINKED_PROTOCOLS
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.sources.opencode.link import NOT_LINKED, LinkState, ServerLink
@@ -375,9 +376,19 @@ class Linker:
         with linked.lock:
             thread, items, latest = linked.tracker.conversation(after, limit)
             numbering = linked.tracker.numbering
+            thoughts = linked.tracker.thoughts(items, after, limit)
         if thread is None:
             return None
-        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread, numbering=numbering)
+        return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread, numbering=numbering,
+                            thoughts=thoughts)  # fmt: skip
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking | None:
+        with self._lock:
+            linked = self._links.get(session_id)
+        if linked is None:
+            return None
+        with linked.lock:
+            return linked.tracker.thinking(seq, thought)
 
     def image(self, session_id: str, seq: int, index: int) -> str | None:
         with self._lock:

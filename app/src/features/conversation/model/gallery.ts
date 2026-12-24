@@ -1,7 +1,7 @@
 import type { ConversationItem, MediaRef, SharedFile } from '@/lib/api/types'
 import { mediaKind, type MediaKind } from '@/lib/media'
 import { FILE_ADDRESS, unescaped } from '@/lib/unescaped'
-import type { Row } from './rows'
+import { isThought, type Row } from './rows'
 
 /** One thing the conversation's gallery shows large, a picture or a video: a file an item names
  *  (`ConversationItem.media`, `from: 'file'`, by its path as written), an image inside a tool's result
@@ -99,7 +99,9 @@ export function rowMedia(items: ConversationItem[], followingReply?: Conversatio
   return out
 }
 
-export function nextReply(next?: Row): ConversationItem | undefined {
+export function nextReply(rows: (Row | undefined)[], from: number): ConversationItem | undefined {
+  while (isThought(rows[from])) from++
+  const next = rows[from]
   return next?.kind === 'item' && next.item.kind === 'reply' ? next.item : undefined
 }
 
@@ -116,7 +118,7 @@ export function conversationMedia(rows: Row[], now = Date.now()): GalleryMedia[]
         if (media) out.set(media.key, media)
         return
       }
-      const list = row.kind === 'tools' ? rowMedia(row.items, nextReply(group[i + 1])) : rowMedia([row.item])
+      const list = row.kind === 'tools' ? rowMedia(row.items, nextReply(group, i + 1)) : rowMedia([row.item])
       for (const media of list) if (!out.has(media.key)) out.set(media.key, media)
     })
   }

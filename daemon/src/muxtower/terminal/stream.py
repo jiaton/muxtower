@@ -56,6 +56,10 @@ class StreamSubscribe(BaseModel):
         description="sessions: the whole list once (with its `seq`), then `sessions_changes` frames; an older daemon "
         "ignores it and sends whole lists",
     )
+    thinking: bool = Field(
+        default=False,
+        description="conversation: what the agent thought too, as items of kind `thinking` (GET …/conversation)",
+    )
 
 
 class StreamPing(BaseModel):
@@ -220,6 +224,7 @@ class _Connection:
         self.screens: dict[str, int] = {}  # session id -> history
         self.patched: dict[str, int | None] = {}  # session id -> the screen it last got, when it takes patches
         self.patches_since_full: dict[str, int] = {}
+        self.thinking: set[str] = set()  # sessions whose conversation it takes with what the agent thought
         self.listening: set[str] = set()  # sessions whose spoken summaries it takes (Live's Read aloud)
         # Conversations subscribed to, not readable yet: the task trying again, and its queue of list changes.
         self.pending: dict[str, tuple[asyncio.Task[None], asyncio.Queue[tuple[str, Any]]]] = {}
@@ -283,7 +288,7 @@ class _Connection:
             await self.handle_spoken(message.type, session_id)
             return
         if message.topic == "conversation":
-            await self.handle_conversation(message.type, session_id)
+            await self.handle_conversation(message.type, session_id, message.thinking)
             return
         if message.type == "unsubscribe":
             if session_id in self.screens:
@@ -326,16 +331,19 @@ class _Connection:
             listen.unlisten(session_id)
             bus.unsubscribe(f"spoken:{session_id}", self.queue)
 
-    async def handle_conversation(self, kind: str, session_id: str) -> None:
+    async def handle_conversation(self, kind: str, session_id: str, thinking: bool = False) -> None:
         """Subscribed even when it cannot be read now: just after a restart (the app connects again at once,
         sending what it was subscribed to) the session may not be known yet, or its node not linked again.
         Then it is tried again (`retry`) until it can be read: its latest items are sent, as on any subscribe,
         and that read starts following its transcript, so its items come from then on."""
         bus = self.app.state.bus
         self.cancel_pending(session_id)
+        self.thinking.discard(session_id)
         if kind == "unsubscribe":
             bus.unsubscribe(f"conversation:{session_id}", self.queue)
             return
+        if thinking:
+            self.thinking.add(session_id)
         bus.subscribe(f"conversation:{session_id}", self.queue)
         try:
             await self.send_latest(session_id)
@@ -350,6 +358,8 @@ class _Connection:
 
     async def send_latest(self, session_id: str) -> None:
         latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, LATEST)
+        if session_id in self.thinking:
+            latest = latest.with_thoughts()
         await self.send(ConversationFrame(session_id=session_id, items=latest.items, thread=latest.thread))
 
     async def retry(self, session_id: str, changed: asyncio.Queue[tuple[str, Any]]) -> None:
@@ -419,8 +429,13 @@ class _Connection:
                 await self.send(self.screen_frame(topic.split(":", 1)[1], payload))
             elif topic.startswith("conversation:"):
                 news: ConversationNews = payload
-                frame = ConversationFrame(session_id=topic.split(":", 1)[1], items=news.items, thread=news.thread)
-                await self.send(frame)
+                session_id, items = topic.split(":", 1)[1], news.items
+                if news.thoughts:
+                    if session_id in self.thinking:
+                        items = sorted([*items, *news.thoughts], key=lambda i: i.seq)
+                    elif not items:
+                        continue  # only thoughts, which this client did not ask for
+                await self.send(ConversationFrame(session_id=session_id, items=items, thread=news.thread))
             elif topic.startswith("spoken:"):
                 await self.send(payload)
 

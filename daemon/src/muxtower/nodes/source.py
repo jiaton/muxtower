@@ -31,6 +31,7 @@ from muxtower.sessions.launch_prefs import remember_pick
 from muxtower.sessions.models import (
     Capabilities,
     Conversation,
+    ConversationNews,
     CreateSession,
     FreshStartMessage,
     InterruptResult,
@@ -39,6 +40,7 @@ from muxtower.sessions.models import (
 )
 from muxtower.sessions.names import NameSeen
 from muxtower.sessions.ports import PaneInputSource, SessionSource
+from muxtower.sessions.thoughts import Thinking
 from muxtower.terminal.models import ImageInput, Resize, Screen, Sender, SendInput
 from muxtower.tokens.models import SessionUsage
 
@@ -222,11 +224,18 @@ class NodeSource(PaneInputSource):
         return [NameSeen(r["name"], r["source"], datetime.fromisoformat(r["last_seen"])) for r in result or []]
 
     def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
-        params: dict[str, Any] = {"after": after, "limit": limit}
+        params: dict[str, Any] = {"after": after, "limit": limit, "thinking": True}  # an older node reads it not
         if around is not None:  # an older node reads it as `after`: from about there on
             params.update(around=around, after=around - 1)
-        result = self._call(session_id, "conversation", params)
-        return Conversation.model_validate(result).model_copy(update={"session_id": session_id})
+        said = Conversation.model_validate(self._call(session_id, "conversation", params))
+        news = ConversationNews(said.items)  # told among the items, set apart again
+        return said.model_copy(update={"session_id": session_id, "items": news.items, "thoughts": news.thoughts})
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking:
+        node, _ = self._require(session_id)
+        if not supports(self.nodes.link_of(node.record.name).protocol_version, "thinking"):
+            raise Conflict(f"{node.record.name} cannot do this yet: update muxtower there")
+        return Thinking.model_validate(self._call(session_id, "thinking", {"seq": seq, "thought": thought}))
 
     def image(self, session_id: str, path: str) -> ImageFile:
         result = self._call(session_id, "image", {"path": path})

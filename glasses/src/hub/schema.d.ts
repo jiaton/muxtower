@@ -1453,7 +1453,8 @@ export interface paths {
          * Get Conversation
          * @description Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,
          *     read where it is however far back (a search's hit, `/v1/search`). Only for sessions whose
-         *     capabilities include `conversation`; others have a screen instead.
+         *     capabilities include `conversation`; others have a screen instead. `thinking`: what the agent thought too, where
+         *     it writes that in words, as items of kind `thinking` (one short line each, besides the `limit`).
          */
         get: operations["get_conversation_v1_sessions__session_id__conversation_get"];
         put?: never;
@@ -1678,6 +1679,27 @@ export interface paths {
          * @description Read a specific inline image. Never fall back to a sequence-only lookup on failure.
          */
         get: operations["get_identified_media_v1_sessions__session_id__items__seq__media__index__identified__inline_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/items/{seq}/thinking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Thinking
+         * @description The whole of one thought (`ConversationItem.thought` of the item `seq`), at most 64 K characters of it. 404: the
+         *     conversation has no such thought, or no longer keeps it.
+         */
+        get: operations["get_thinking_v1_sessions__session_id__items__seq__thinking_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3434,6 +3456,11 @@ export interface components {
             team?: components["schemas"]["TeamSender"] | null;
             /** Text */
             text?: string | null;
+            /**
+             * Thought
+             * @description thinking: its id, for GET /v1/sessions/{id}/items/{seq}/thinking, which has all of it. `text` is its first line, cut short; while `status` is running, its latest
+             */
+            thought?: string | null;
             /** Tool Name */
             tool_name?: string | null;
         };
@@ -3441,7 +3468,7 @@ export interface components {
          * ConversationItemKind
          * @enum {string}
          */
-        ConversationItemKind: "prompt" | "reply" | "tool" | "approval" | "question" | "result" | "next_step" | "shared";
+        ConversationItemKind: "prompt" | "reply" | "tool" | "approval" | "question" | "result" | "next_step" | "thinking" | "shared";
         /** Correction */
         Correction: {
             /**
@@ -6866,6 +6893,12 @@ export interface components {
             /** Session Id */
             session_id?: string | null;
             /**
+             * Thinking
+             * @description conversation: what the agent thought too, as items of kind `thinking` (GET …/conversation)
+             * @default false
+             */
+            thinking: boolean;
+            /**
              * Topic
              * @enum {string}
              */
@@ -7103,6 +7136,17 @@ export interface components {
             key?: string | null;
             /** Payload */
             payload?: unknown;
+        };
+        /** Thinking */
+        Thinking: {
+            /**
+             * Cut
+             * @description longer than is kept: its beginning
+             * @default false
+             */
+            cut: boolean;
+            /** Text */
+            text: string;
         };
         /**
          * ThresholdSource
@@ -10471,6 +10515,7 @@ export interface operations {
                 after?: number;
                 limit?: number;
                 around?: number | null;
+                thinking?: boolean;
             };
             header?: never;
             path: {
@@ -11040,6 +11085,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_thinking_v1_sessions__session_id__items__seq__thinking_get: {
+        parameters: {
+            query: {
+                thought: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Thinking"];
+                };
             };
             /** @description Validation Error */
             422: {

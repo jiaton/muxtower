@@ -24,6 +24,9 @@ export const RESUBSCRIBE_MS = [2_000, 5_000, 15_000, 60_000]
 export const WHOLE_LATE_MS = [15_000, 30_000, 60_000]
 /** The session list: whole once, then what changed (a daemon older than that sends whole lists). */
 const SESSIONS = { type: 'subscribe', topic: 'sessions', history: 0, changes: true } as const
+/** A session's conversation, with what the agent thought (a daemon older than that sends none). */
+export const conversationTopic = (sessionId: string) =>
+  ({ type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0, thinking: true }) as const
 const refused = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>() // daemon/session
 
 export { useStreamStatus } from './stream-status'
@@ -110,7 +113,7 @@ export function useDaemonStreams() {
             const tries = refused.get(key)?.tries ?? 0
             settled(key)
             const timer = setTimeout(
-              () => stream.resubscribe({ type: 'subscribe', topic: 'conversation', session_id: sessionId, history: 0 }),
+              () => stream.resubscribe(conversationTopic(sessionId)),
               RESUBSCRIBE_MS[Math.min(tries, RESUBSCRIBE_MS.length - 1)],
             )
             refused.set(key, { tries: tries + 1, timer })

@@ -30,6 +30,7 @@ from muxtower.errors import NotFound
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.runtimes.models import PendingQuestion, QuestionOption
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, ItemStatus
+from muxtower.sessions.thoughts import Thinking
 from muxtower.sources.opencode.actions import PERMISSION_OPTIONS
 from muxtower.sources.opencode.items import OpenCodeItems
 from muxtower.sources.opencode.ports import Event, Resync, ServerPort
@@ -137,6 +138,12 @@ class OpenCodeTracker:
 
     def image(self, seq: int, index: int) -> str | None:
         return self.items.image(seq, index) if self.items else None
+
+    def thoughts(self, page: list[ConversationItem], after: int, limit: int) -> list[ConversationItem]:
+        return self.items.thoughts.beside(page, self.items.items, after, limit) if self.items else []
+
+    def thinking(self, seq: int, thought: str) -> Thinking | None:
+        return self.items.thoughts.whole(thought) if self.items else None
 
     # --- what the current session is now -----------------------------------------------------------------------
 

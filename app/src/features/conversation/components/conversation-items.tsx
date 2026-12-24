@@ -14,6 +14,7 @@ import { itemMedia, mediaAt, rowMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
+import { Thought } from './thought'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { bubble, found, ink, look } from '@/components/ui/intents'
 
@@ -181,6 +182,7 @@ export const ItemView = memo(function ItemView({
       </div>
     )
   }
+  if (item.kind === 'thinking') return <Thought item={item} source={source} opened={opened} onToggle={onToggle} />
   if (item.kind === 'reply') return <Reply item={item} source={source} focused={focused} />
   if (item.kind === 'shared' && item.shared)
     return (

@@ -20,6 +20,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import Errors
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Conversation, ConversationNews, Session
+from muxtower.sessions.thoughts import Thinking
 from muxtower.sources.codex.ports import AppServerPort, Message, PictureStore
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
 from muxtower.sources.codex.store import FileThreadStore
@@ -77,12 +78,18 @@ class CodexSource:
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
         with self._lock:
             items = self._thread(session_id).items
+            page = items.after(after, limit)
             return Conversation(
                 session_id=session_id,
-                items=items.after(after, limit),
+                items=page,
+                thoughts=items.thoughts.beside(page, items.items, after, limit),
                 latest_seq=max(items.items, default=0),
                 numbering=items.numbering,
             )
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking | None:
+        with self._lock:
+            return self._thread(session_id).items.thoughts.whole(thought)
 
     # --- the app-server's messages ------------------------------------------------------------
 

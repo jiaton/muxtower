@@ -12,7 +12,8 @@ a resync (`GET /session/{id}/message`), then kept by its events (`message.update
 | other `file` | its message's kind, "file: <name>" |
 | `patch` | TOOL "edited N files" |
 | `compaction` | TOOL "compaction" |
-| `reasoning`, `step-*`, `snapshot`, `retry` | not shown |
+| `reasoning` | beside the items (`thoughts`) |
+| `step-*`, `snapshot`, `retry` | not shown |
 | an assistant message's end (not a tool call's) | RESULT: done, or error with its name |
 
 Permission requests and questions are the server's, not parts: the tracker adds them (`prompt`, `resolve`)."""
@@ -31,11 +32,12 @@ from muxtower.sessions.models import (
     MediaRef,
     MediaSource,
 )
+from muxtower.sessions.thoughts import Thoughts
 
 MAX_ITEMS = 2000
 TOOL_STATUS = {"pending": ItemStatus.RUNNING, "running": ItemStatus.RUNNING, "completed": ItemStatus.DONE,
                "error": ItemStatus.ERROR}  # fmt: skip
-HIDDEN = frozenset({"reasoning", "step-start", "step-finish", "snapshot", "retry"})
+HIDDEN = frozenset({"step-start", "step-finish", "snapshot", "retry"})
 TOOL_CALLS = "tool-calls"  # an assistant message that ends by calling tools: the turn goes on
 
 
@@ -75,6 +77,7 @@ class OpenCodeItems:
         self.inline: dict[int, list[str]] = {}  # seq → its images' base64
         self._seqs: dict[str, int] = {}
         self._next = 0
+        self.thoughts = Thoughts()
 
     # --- reading -------------------------------------------------------------------------------------------------
 
@@ -140,7 +143,8 @@ class OpenCodeItems:
         return [self._put(item)]
 
     def part(self, part: dict[str, Any]) -> ConversationItem | None:
-        """`message.part.updated` (or a part read whole): its item, None when it shows nothing."""
+        """`message.part.updated` (or a part read whole): its item, None when it shows nothing. A
+        thought's is not one of `items`."""
         if not isinstance(pid := part.get("id"), str):
             return None
         self.parts[pid] = part
@@ -161,6 +165,12 @@ class OpenCodeItems:
         said = ConversationItemKind.PROMPT if role == "user" else ConversationItemKind.REPLY
         if kind in HIDDEN or not isinstance(kind, str):
             return None
+        if kind == "reasoning":
+            text = str(part.get("text") or "")
+            if role == "user" or not text.strip():
+                return None
+            writing = not _obj(part.get("time")).get("end")
+            return self.thoughts.note(self._seq(pid), None, text, key=pid, streaming=writing)
         if kind == "text":
             text = str(part.get("text") or "").strip()
             if not text or (role == "user" and (part.get("synthetic") or part.get("ignored"))):

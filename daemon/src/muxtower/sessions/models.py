@@ -1,11 +1,12 @@
 """API schemas for sessions (what clients see)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Option, PendingQuestion, Queue
@@ -681,6 +682,8 @@ class ConversationItemKind(StrEnum):
     QUESTION = "question"  # a question to the owner and how it ended
     RESULT = "result"  # the end of a turn
     NEXT_STEP = "next_step"  # the agent's closing recap, its question and replies to pick (Claude desktop)
+    # what the agent thought (`thoughts.py`): `text` one short line of it; only for a client that asks for them
+    THINKING = "thinking"
     SHARED = "shared"  # a file the agent shared with the owner (`share_file`): `shared`, its caption as `text`
 
 
@@ -778,6 +781,11 @@ class ConversationItem(BaseModel):
     actions: list[NextStepAction] = Field(
         default_factory=list, description="next_step: replies to pick, each sent as the owner's message"
     )
+    thought: str | None = Field(
+        default=None,
+        description="thinking: its id, for GET /v1/sessions/{id}/items/{seq}/thinking, which has all of it. `text` is "
+        "its first line, cut short; while `status` is running, its latest",
+    )
     images: list[str] = Field(
         default_factory=list,
         description="absolute paths of the images it shows, for GET /v1/sessions/{id}/image (older apps; `media` "
@@ -838,15 +846,29 @@ class Conversation(BaseModel):
         "in memory and rebuilt after a restart, or a long transcript read from its end): a seq means another item "
         "under another numbering; null: not known to change",
     )
+    # Beside the items, for `with_thoughts` alone: neither sent nor in the contract.
+    thoughts: SkipJsonSchema[list[ConversationItem]] = Field(default_factory=list, exclude=True)
+
+    def with_thoughts(self) -> "Conversation":
+        """As a client that asks for them gets it: the thoughts among the items, in order."""
+        items = sorted([*self.items, *self.thoughts], key=lambda i: i.seq)
+        return self.model_copy(update={"items": items, "thoughts": []})
 
 
 @dataclass(frozen=True)
 class ConversationNews:
     """What the bus carries on `conversation:<session id>`, from every source: new or changed items, and the thread
-    they are of (`Conversation.thread`; None where the source names none)."""
+    they are of (`Conversation.thread`; None where the source names none). Thoughts among them are set apart
+    (`thoughts`), whoever publishes them: only who looks for them there sees any."""
 
     items: list[ConversationItem]
     thread: str | None = None
+    thoughts: list[ConversationItem] = field(init=False)
+
+    def __post_init__(self) -> None:
+        thinking = ConversationItemKind.THINKING
+        object.__setattr__(self, "thoughts", [i for i in self.items if i.kind == thinking])
+        object.__setattr__(self, "items", [i for i in self.items if i.kind != thinking])
 
 
 class InterruptResult(BaseModel):

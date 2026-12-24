@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from muxtower.sessions.claude_processes import ClaudeProcess
     from muxtower.sessions.models import Conversation, Session
     from muxtower.sessions.naming import AgentName
+    from muxtower.sessions.thoughts import Thinking
     from muxtower.sessions.turn_end import TurnEnd
 
 
@@ -346,6 +347,13 @@ class InlineMediaSource(Protocol):
     """A source that reads an image inside a tool's result again from its own log."""
 
     def inline(self, session_id: str, seq: int, index: int) -> str: ...
+
+
+@runtime_checkable
+class ThinkingSource(Protocol):
+    """A source that keeps what its agents thought (`sessions/thoughts.py`)."""
+
+    def thinking(self, session_id: str, seq: int, thought: str) -> Thinking | None: ...
 
 
 @runtime_checkable

@@ -1564,6 +1564,18 @@
             ],
             "title": "Text"
           },
+          "thought": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "thinking: its id, for GET /v1/sessions/{id}/items/{seq}/thinking, which has all of it. `text` is its first line, cut short; while `status` is running, its latest",
+            "title": "Thought"
+          },
           "tool_name": {
             "anyOf": [
               {
@@ -1592,6 +1604,7 @@
           "question",
           "result",
           "next_step",
+          "thinking",
           "shared"
         ],
         "title": "ConversationItemKind",
@@ -8895,6 +8908,12 @@
             ],
             "title": "Session Id"
           },
+          "thinking": {
+            "default": false,
+            "description": "conversation: what the agent thought too, as items of kind `thinking` (GET \u2026/conversation)",
+            "title": "Thinking",
+            "type": "boolean"
+          },
           "topic": {
             "enum": [
               "sessions",
@@ -9374,6 +9393,25 @@
           }
         },
         "title": "TestFire",
+        "type": "object"
+      },
+      "Thinking": {
+        "properties": {
+          "cut": {
+            "default": false,
+            "description": "longer than is kept: its beginning",
+            "title": "Cut",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Thinking",
         "type": "object"
       },
       "ThresholdSource": {
@@ -14562,7 +14600,7 @@
     },
     "/v1/sessions/{session_id}/conversation": {
       "get": {
-        "description": "Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,\nread where it is however far back (a search's hit, `/v1/search`). Only for sessions whose\ncapabilities include `conversation`; others have a screen instead.",
+        "description": "Structured conversation items after `after` (0 = the latest `limit`); `around`: from that item on,\nread where it is however far back (a search's hit, `/v1/search`). Only for sessions whose\ncapabilities include `conversation`; others have a screen instead. `thinking`: what the agent thought too, where\nit writes that in words, as items of kind `thinking` (one short line each, besides the `limit`).",
         "operationId": "get_conversation_v1_sessions__session_id__conversation_get",
         "parameters": [
           {
@@ -14608,6 +14646,16 @@
                 }
               ],
               "title": "Around"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thinking",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Thinking",
+              "type": "boolean"
             }
           }
         ],
@@ -15350,6 +15398,67 @@
           }
         },
         "summary": "Get Identified Media",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/items/{seq}/thinking": {
+      "get": {
+        "description": "The whole of one thought (`ConversationItem.thought` of the item `seq`), at most 64 K characters of it. 404: the\nconversation has no such thought, or no longer keeps it.",
+        "operationId": "get_thinking_v1_sessions__session_id__items__seq__thinking_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thought",
+            "required": true,
+            "schema": {
+              "title": "Thought",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thinking"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Thinking",
         "tags": [
           "sessions"
         ]
