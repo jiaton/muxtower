@@ -181,7 +181,7 @@ def test_a_dialog_only_the_screen_shows_yet_keeps_the_concierges_updates_back(
     concierge.deliver()
     assert pane.sent == []
     assert [e.number for e in concierge.events.undelivered()] == [1]
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     concierge.deliver()
     concierge.deliver()
     assert [sent for sent in pane.sent if "[muxtower event" in sent[1]] == [("paste", "[muxtower event #1 · …] one")]
@@ -200,7 +200,7 @@ def test_updates_wait_while_the_concierges_own_pane_is_gone_and_go_once_it_runs_
         live = sessions.live_of(session_id)
         live.hook, live.effective = HookState(AgentState.IDLE, at=time.monotonic()), None
         pane = next(p for p in tmux.panes.values() if is_concierge(p))
-        pane.screen = screens.IDLE
+        pane.screen = screens.IDLE_BOX
         return pane
 
     pane = at_its_prompt()

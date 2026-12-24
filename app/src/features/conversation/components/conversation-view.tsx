@@ -68,7 +68,7 @@ export function ConversationView({
   items: ConversationItem[]
   pending?: ShownOutgoing[]
   onDismiss?: (id: string) => void
-  onResend?: (message: ShownOutgoing) => void
+  onResend?: (message: ShownOutgoing, boxUnseenOk?: boolean) => void
   onReply?: (text: string) => void
   source?: ConversationSource
   /** The item a search led to: scrolled to and outlined for a moment, shown whole. */

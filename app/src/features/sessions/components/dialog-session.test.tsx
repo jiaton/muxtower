@@ -135,15 +135,15 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   )
   const { rerender } = render(
     view([
-      { id: 'first', delivery: 'auto', kind: 'dialog', late: false },
-      { id: 'second', delivery: 'owner', kind: 'dialog', late: false },
+      { id: 'first', delivery: 'auto', kind: 'dialog', late: false, box_unseen: false },
+      { id: 'second', delivery: 'owner', kind: 'dialog', late: false, box_unseen: false },
     ]),
   )
   expect(screen.getByText('Message 1 held for a dialog')).toBeInTheDocument()
   expect(screen.getByText('Message 2 held for a dialog · waiting for you')).toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Type it into the dialog now' })[0]!)
   await waitFor(() => expect(resolved).toEqual(['typed first']))
-  rerender(view([{ id: 'second', delivery: 'owner', kind: 'dialog', late: false }]))
+  rerender(view([{ id: 'second', delivery: 'owner', kind: 'dialog', late: false, box_unseen: false }]))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(resolved).toEqual(['typed first', 'cancelled second']))
@@ -174,7 +174,7 @@ it('a first message held for its agent says so, is sent as any message, and its 
     <Wrapper>
       <HeldInputControls
         daemonId={id}
-        session={{ ...session, pending: null, held_inputs: [{ id: 'm1', kind: 'first', delivery, late }] }}
+        session={{ ...session, pending: null, held_inputs: [{ id: 'm1', kind: 'first', delivery, late, box_unseen: false }] }}
       />
     </Wrapper>
   )
@@ -203,7 +203,7 @@ it('offers Send now for a held message once its dialog is gone, only where it wa
     <Wrapper>
       <HeldInputControls
         daemonId={id}
-        session={{ ...session, ...over, held_inputs: [{ id: 'm1', kind: 'dialog', delivery, late: false, text }] }}
+        session={{ ...session, ...over, held_inputs: [{ id: 'm1', kind: 'dialog', delivery, late: false, box_unseen: false, text }] }}
       />
     </Wrapper>
   )

@@ -23,7 +23,7 @@ from muxtower.sessions.models import Conversation, Session, UpdateSession
 from muxtower.sessions.names import NameSeen
 from muxtower.sessions.titles import Titles
 from muxtower.shared.models import SharedFile
-from muxtower.terminal.models import Resize, Screen, SendInput
+from muxtower.terminal.models import Resize, Screen, Sender, SendInput
 
 T = TypeVar("T")
 
@@ -86,9 +86,12 @@ class HubDirectory(SessionDirectory):
         else:
             super().watch_screen(session_id, history, watching)
 
-    def send_input(self, session_id: str, body: SendInput, *, fresh_start: bool = False, push: bool = False) -> None:
+    def send_input(
+        self, session_id: str, body: SendInput, *, fresh_start: bool = False, sender: Sender = Sender.OWNER,
+        into_dialog: bool = False,
+    ) -> None:  # fmt: skip
         if not self._on_node(session_id):
-            return super().send_input(session_id, body, fresh_start=fresh_start, push=push)
+            return super().send_input(session_id, body, fresh_start=fresh_start, sender=sender, into_dialog=into_dialog)
         session = self.get(session_id)
         keys = session.capabilities.keys
         if session.offline or session.archived_at:
@@ -133,17 +136,17 @@ class HubDirectory(SessionDirectory):
         self.send_input(session_id, body)
         return True
 
-    def resolve_held(self, session_id: str, input_id: str, *, type_now: bool) -> None:
+    def resolve_held(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool = False) -> None:
         if self._on_node(session_id):
-            self.nodes.resolve_held_input(session_id, input_id, type_now=type_now)
+            self.nodes.resolve_held_input(session_id, input_id, type_now=type_now, box_unseen_ok=box_unseen_ok)
         else:
-            super().resolve_held(session_id, input_id, type_now=type_now)
+            super().resolve_held(session_id, input_id, type_now=type_now, box_unseen_ok=box_unseen_ok)
 
-    def send_held(self, session_id: str, input_id: str) -> None:
+    def send_held(self, session_id: str, input_id: str, *, box_unseen_ok: bool = False) -> None:
         if self._on_node(session_id):
-            self.nodes.send_held_input(session_id, input_id)
+            self.nodes.send_held_input(session_id, input_id, box_unseen_ok)
         else:
-            super().send_held(session_id, input_id)
+            super().send_held(session_id, input_id, box_unseen_ok=box_unseen_ok)
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         if not self._on_node(session_id):

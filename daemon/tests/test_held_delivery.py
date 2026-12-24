@@ -77,7 +77,7 @@ def test_nothing_is_typed_to_an_agent_that_has_ended(app: FastAPI, tmux: FakeTmu
 def test_what_is_held_stays_held_when_its_agent_has_ended(app: FastAPI, tmux: FakeTmux) -> None:
     sid = _held_on_a_dialog(app, tmux, "first", "second")
     [pane] = tmux.panes.values()
-    pane.screen, app.state.monitor.after_tick = screens.IDLE, []
+    pane.screen, app.state.monitor.after_tick = screens.IDLE_BOX, []
     app.state.monitor.tick()  # it sees the dialog gone; the agent ends before what is held goes in
     tmux.die_untold(app.state.sessions.record(sid).pane)
     app.state.directory.deliver_held()

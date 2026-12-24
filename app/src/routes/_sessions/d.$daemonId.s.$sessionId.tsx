@@ -245,16 +245,16 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const send = useSendInput(daemonId, session.id)
   // A reply the agent offered (its next step), sent like one typed: shown on its way; if it fails, said so
   // there with Retry.
-  const reply = (text: string) => {
+  const reply = (text: string, boxUnseenOk = false) => {
     const tracked = outgoing.track?.(text)
-    send.mutate({ text, enter: true }, { onSuccess: tracked?.sent, onError: tracked?.failed })
+    send.mutate({ text, enter: true, ...(boxUnseenOk ? { boxUnseenOk } : {}) }, { onSuccess: tracked?.sent, onError: tracked?.failed })
   }
   // One that did not go in (or failed), sent again as a new message.
   const { track, dismiss } = outgoing
-  const resend = async (message: ShownOutgoing) => {
+  const resend = async (message: ShownOutgoing, boxUnseenOk = false) => {
     if (!track) return // the conversation is not read yet: nothing could show it, so it stays (and has no Retry)
     dismiss(message.id)
-    if (!hasAttachments(message)) return reply(message.text)
+    if (!hasAttachments(message)) return reply(message.text, boxUnseenOk)
     const { text, images = [], files, attachments } = message
     const tracked = track(text, { images, files, attachments })
     try {
@@ -265,7 +265,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         .sent[`${daemonId}/${session.id}`]?.some((m) => m.sending && (images.length ? m.images === images : m.attachments === attachments))
       if (!kept) return tracked.failed(new Error('What went with it was let go before it went.'))
       // Awaited: a mutation's own callbacks are lost once the page is left.
-      tracked.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...(attachments?.length ? { attachments } : {}) }))
+      const also = { ...(attachments?.length ? { attachments } : {}), ...(boxUnseenOk ? { boxUnseenOk } : {}) }
+      tracked.sent(await send.mutateAsync({ text, enter: true, images: encoded, ...also }))
     } catch (error) {
       tracked.failed(error instanceof Error ? error : new Error('Could not read that picture.'))
     }

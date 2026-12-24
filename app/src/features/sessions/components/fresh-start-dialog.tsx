@@ -1,15 +1,20 @@
 import { Eraser } from 'lucide-react'
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ink, look } from '@/components/ui/intents'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
+import { isBoxUnseen } from '@/lib/api/client'
 import type { Session } from '@/lib/api/types'
 import { useFreshStart, useFreshStartPreview } from '../api/use-session-mutations'
 
 /** Fresh start, asked first: the session's conversation cleared by its runtime's own command, then the words
  *  shown here typed as its new conversation's first message (the daemon's, as it will send them), or why it
- *  cannot start fresh now, the action off. Never done by itself. */
+ *  cannot start fresh now, the action off. Where that is only that its input box cannot be seen, the owner can go
+ *  ahead: a second, deliberate step. Never done by itself. */
 export function FreshStartDialog({ daemonId, session, onClose }: { daemonId: string; session: Session; onClose: () => void }) {
-  const preview = useFreshStartPreview(daemonId, session.id)
+  const [anyway, setAnyway] = useState(false)
+  const preview = useFreshStartPreview(daemonId, session.id, anyway)
   const start = useFreshStart(daemonId, session.id)
   return (
     <ConfirmDialog
@@ -23,7 +28,7 @@ export function FreshStartDialog({ daemonId, session, onClose }: { daemonId: str
       }
       disabled={!preview.isSuccess}
       progress={start}
-      onConfirm={() => start.mutate(undefined, { onSuccess: onClose })}
+      onConfirm={() => start.mutate(anyway, { onSuccess: onClose })}
       onCancel={onClose}
     >
       {preview.isPending ? (
@@ -31,9 +36,16 @@ export function FreshStartDialog({ daemonId, session, onClose }: { daemonId: str
           <Skeleton shape="block" />
         </Loading>
       ) : preview.isError ? (
-        <p role="status" className={ink.hint}>
-          Not now: {preview.error.message}
-        </p>
+        <div className="flex flex-col items-start gap-2">
+          <p role="status" className={ink.hint}>
+            Not now: {preview.error.message}
+          </p>
+          {isBoxUnseen(preview.error) && !anyway ? (
+            <Button size="sm" variant="outline" onClick={() => setAnyway(true)}>
+              Go ahead anyway
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <p className={`${look.output} p-2 whitespace-pre-wrap`}>{preview.data.message}</p>
       )}

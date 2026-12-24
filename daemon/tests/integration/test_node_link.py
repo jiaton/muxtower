@@ -120,7 +120,7 @@ def test_a_node_s_session_is_driven_through_its_hub(hub: tuple[FastAPI, str], tm
         assert phone.post(f"/v1/sessions/{sid}/input", json={"text": "hi", "enter": True}).status_code == 202
         assert phone.post(f"/v1/sessions/{sid}/approve", json={"option": "1"}).json()["option"] == "1"
         assert ("text", "hi") not in pane.sent
-        pane.screen = screens.IDLE
+        pane.screen = screens.IDLE_BOX
         node.state.monitor.tick()  # the node checks the pane and delivers what it held
         link.call(node.state.bus.publish, "sessions", None)
         _until(lambda: (s := listed()) and s["state"] != "needs_permission", seconds=5)
@@ -133,7 +133,7 @@ def test_a_node_s_session_is_driven_through_its_hub(hub: tuple[FastAPI, str], tm
         _until(lambda: (s := listed()) and s["name"] == "renamed", seconds=5)
 
         # A change there reaches the list here.
-        pane.screen = screens.IDLE
+        pane.screen = screens.IDLE_BOX
         node.state.monitor.tick()
         link.call(node.state.bus.publish, "sessions", None)
         _until(lambda: (s := listed()) and s["state"] == "idle")

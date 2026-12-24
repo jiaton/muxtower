@@ -4,7 +4,7 @@ import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { DIALOG_STATES } from '@/lib/agent-state'
-import { check } from '@/lib/api/client'
+import { check, isBoxUnseen } from '@/lib/api/client'
 import type { HeldInput, Session } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { useDismissedAlerts } from '@/lib/dismissed-alerts'
@@ -15,26 +15,36 @@ type Act = 'type-now' | 'send' | 'cancel'
 /** A dialog or the agent's own panel is up: what is typed lands in it. A failed turn has its `pending` too, and none. */
 const dialogUp = ({ state, pending }: Session) => DIALOG_STATES.has(state) || (!!pending && pending.state !== 'error')
 
-const dialogWords = ({ delivery }: HeldInput, number: number | null, gone: boolean) =>
-  `${number ? `Message ${number}` : 'Message'} held for a dialog${gone ? ' that is gone' : ''}${delivery === 'owner' ? ' · waiting for you' : ''}`
+/** What it waits for by itself, when that is an input box that cannot be seen: another view of the agent's, or a
+ *  draft taller than its screen. */
+const UNSEEN = 'waits until the agent’s input box shows: look at its terminal'
+
+const dialogWords = ({ delivery, box_unseen }: HeldInput, number: number | null, gone: boolean) => {
+  const which = number ? `Message ${number}` : 'Message'
+  if (box_unseen) return `${which} ${UNSEEN}`
+  return `${which} held for a dialog${gone ? ' that is gone' : ''}${delivery === 'owner' ? ' · waiting for you' : ''}`
+}
 
 /** A session's first message with pictures, held until its agent has an input box to take it. */
-const firstWords = ({ delivery, late }: HeldInput) =>
+const firstWords = ({ delivery, late, box_unseen }: HeldInput) =>
   delivery === 'owner'
     ? 'First message not sent · waiting for you'
-    : late
-      ? 'First message still waits: the agent is not ready yet'
-      : 'First message waits until the agent is ready'
+    : late && box_unseen
+      ? `First message ${UNSEEN}`
+      : late
+        ? 'First message still waits: the agent is not ready yet'
+        : 'First message waits until the agent is ready'
 
 export function HeldInputControls({ daemonId, session }: { daemonId: string; session: Session }) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   const resolve = useMutation({
-    mutationFn: async ({ id, act }: { id: string; act: Act }) => {
-      const params = { path: { session_id: session.id, input_id: id } }
+    mutationFn: async ({ id, act, boxUnseenOk }: { id: string; act: Act; boxUnseenOk?: boolean }) => {
+      const path = { session_id: session.id, input_id: id }
+      const params = { path, query: boxUnseenOk ? { box_unseen_ok: true } : {} }
       if (act === 'type-now') check(await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/type-now', { params }))
       else if (act === 'send') check(await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/send', { params }))
-      else check(await client!.DELETE('/v1/sessions/{session_id}/held-inputs/{input_id}', { params }))
+      else check(await client!.DELETE('/v1/sessions/{session_id}/held-inputs/{input_id}', { params: { path } }))
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
@@ -102,7 +112,20 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
           </div>
         )
       })}
-      {resolve.error ? <Banner tone="error">{resolve.error.message}</Banner> : null}
+      {resolve.error ? (
+        <Banner
+          tone="error"
+          action={
+            isBoxUnseen(resolve.error) && resolve.variables && held.some((item) => item.id === resolve.variables.id) ? (
+              <Button size="xs" variant="outline" onClick={() => resolve.mutate({ ...resolve.variables, boxUnseenOk: true })}>
+                Send anyway
+              </Button>
+            ) : undefined
+          }
+        >
+          {resolve.error.message}
+        </Banner>
+      ) : null}
     </div>
   )
 }

@@ -16,6 +16,7 @@ class ConflictCode(StrEnum):
     RECOVERY_INCOMPLETE = "recovery_incomplete"
     INPUT_BOX_TAKEN = "input_box_taken"
     INPUT_DISABLED = "input_disabled"
+    INPUT_BOX_NOT_KNOWN = "input_box_not_known"
 
 
 class LoginConflict(BaseModel):
@@ -143,6 +144,20 @@ class InputDisabled(Conflict):
         super().__init__("the agent's input box takes no messages now", code=ConflictCode.INPUT_DISABLED)
 
 
+NOT_SEEN = (
+    "its input box cannot be seen now (its terminal may show another view, or a draft taller than the "
+    "screen)"  # why, as far as is known: none of these can be told from the others
+)
+
+
+class BoxNotKnown(Conflict):
+    """The agent's input box is not seen, so what it holds is not known (`BoxState.NOT_KNOWN`): nothing is typed at
+    it unseen. Told across a node's link by its code, as `BoxTaken`."""
+
+    def __init__(self, then: str = "nothing was typed") -> None:
+        super().__init__(f"{NOT_SEEN}: {then}", code=ConflictCode.INPUT_BOX_NOT_KNOWN)
+
+
 class AgentEnded(Conflict):
     """The pane's process has ended, or its terminal closed: nothing was typed into it, so what was to be is kept."""
 
@@ -152,3 +167,7 @@ class AgentEnded(Conflict):
 
 def input_disabled(exc: Exception) -> bool:
     return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_DISABLED
+
+
+def box_not_known(exc: Exception) -> bool:
+    return isinstance(exc, Conflict) and exc.response.code is ConflictCode.INPUT_BOX_NOT_KNOWN

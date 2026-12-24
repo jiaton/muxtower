@@ -62,7 +62,7 @@ def test_its_prompt_goes_as_a_task_once_it_is_idle_at_its_prompt(
     assert app.state.directory.get(sid).state == AgentState.BUSY
     tasks.deliver()
     assert _typed(_pane(app, tmux, sid)) == []  # held: typed now, it could land in an agent not yet drawn
-    _shows(app, tmux, sid, screens.IDLE)
+    _shows(app, tmux, sid, screens.IDLE_BOX)
     tasks.deliver()
     [sent] = _typed(_pane(app, tmux, sid))
     assert sent.startswith("[muxtower task from lead (tech lead")
@@ -78,7 +78,7 @@ def test_a_resumed_session_that_never_says_idle_gets_its_prompt_after_a_while(
     tasks.clock = lambda: now[0]
     sid = _archived(app, tmp_path)
     app.state.mcp.session_tools.start_session(StartArgs(resume=sid, prompt="Go on."))
-    _shows(app, tmux, sid, screens.BUSY)
+    _shows(app, tmux, sid, screens.BUSY_BOX)
     tasks.deliver()
     assert _typed(_pane(app, tmux, sid)) == []
     now[0] += 121  # READY_SECONDS: then as any other task

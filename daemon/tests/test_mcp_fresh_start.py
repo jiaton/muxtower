@@ -10,6 +10,7 @@ from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.fresh_start import FreshArgs
 from muxtower.nodes.protocol import PROTOCOL
+from muxtower.runtimes.box import BoxState
 from tests.test_fresh_start import Clock, _failures, _hook, _launch, _node_session, _texts
 from tests.test_interrupt import _link
 
@@ -149,7 +150,7 @@ def test_older_hub(team: Any) -> None:
 def test_force_refuses_a_draft_but_stop_still_works(team: Any, monkeypatch: Any) -> None:
     app, _, me, sid, pane, hooks = team
     _hook(app, hooks, hook_event_name="UserPromptSubmit")
-    monkeypatch.setattr(app.state.terminal, "box_taken", lambda sid: True)
+    monkeypatch.setattr(app.state.terminal, "box_state", lambda sid, **_: BoxState.TAKEN)
     with pytest.raises(Conflict, match="input box"):
         _call(app, me, sid, force=True)
     assert not pane.sent

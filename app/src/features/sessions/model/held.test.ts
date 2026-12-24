@@ -15,6 +15,9 @@ describe('heldLine', () => {
     expect(heldLine({ status: 'held', held_reason: 'input_disabled' }, 'worker')).toBe(
       'worker’s input box takes no messages now (its terminal shows a sub-agent, or something to answer or wait for): the task goes once it does.',
     )
+    expect(heldLine({ status: 'held', held_reason: 'input_box_not_known' }, 'worker')).toBe(
+      'worker’s input box cannot be seen (its terminal may show another view, or a long draft): the task goes once it shows, empty.',
+    )
     expect(heldLine({ status: 'held', held_reason: 'error' }, 'worker')).toBe(
       'worker’s last turn failed: the task goes once its error has passed.',
     )

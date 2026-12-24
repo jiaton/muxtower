@@ -35,6 +35,7 @@ from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
+from muxtower.teams.tasks import waiting_text
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.usage.models import MachineUsage
 
@@ -314,6 +315,8 @@ class Nodes:
             self._forward(name, data, kind)
         elif kind == "fresh_start_failed" and isinstance(data, dict):
             self._fresh_start_failed(name, data)
+        elif kind == "box_unseen" and isinstance(data, dict):
+            self._box_unseen(name, data)
         elif kind == "running" and isinstance(data, list):
             self._running(name, data)
         elif kind == "usage" and isinstance(data, dict):
@@ -414,12 +417,19 @@ class Nodes:
 
     def _fresh_start_failed(self, name: str, data: dict[str, Any]) -> None:
         """A fresh start of one of its sessions failed there: told to the owner here, under the id listed here."""
+        if (listed := self._listed_here(name, data)) is not None:
+            self.bus.publish(f"fresh_start_failed:{listed}", str(data.get("why") or "")[:300])
+
+    def _box_unseen(self, name: str, data: dict[str, Any]) -> None:
+        """What is held there for one of its sessions waits for an input box that is not seen: told as the other is."""
+        if (listed := self._listed_here(name, data)) is not None:
+            self.bus.publish(f"undelivered:{listed}", waiting_text(listed))
+
+    def _listed_here(self, name: str, data: dict[str, Any]) -> str | None:
         with self._lock:
             node = self.nodes.get(name)
             session = node.sessions.get(str(data.get("session_id"))) if node else None
-        listed = self.listed_as(name, session) if session else None
-        if listed is not None:
-            self.bus.publish(f"fresh_start_failed:{listed}", str(data.get("why") or "")[:300])
+        return self.listed_as(name, session) if session else None
 
     def _forward(self, name: str, data: dict[str, Any], kind: str) -> None:
         with self._lock:

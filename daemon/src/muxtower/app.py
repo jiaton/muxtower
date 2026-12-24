@@ -6,6 +6,7 @@ import socket
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -159,11 +160,12 @@ from muxtower.teams.remote_places import RemotePlaces
 from muxtower.teams.renaming import ProjectRenames
 from muxtower.teams.repository import SqliteTaskRepository, SqliteTeamRepository
 from muxtower.teams.service import TeamService
-from muxtower.teams.tasks import TaskService, corrected_text, stuck_text, undelivered_text
+from muxtower.teams.tasks import TaskService, corrected_text, stuck_text, undelivered_text, waiting_text
 from muxtower.teamtrust.conversed import ConversedWatch
 from muxtower.teamtrust.marks import TeamFolders, TeamMarks
 from muxtower.teamtrust.service import TeamTrust
 from muxtower.terminal.images import ImageDrop
+from muxtower.terminal.models import Sender
 from muxtower.terminal.ports import TmuxPort
 from muxtower.terminal.service import TerminalService
 from muxtower.terminal.session_frames import SessionFrames
@@ -457,8 +459,8 @@ def create_app(
             team_tasks.bounce(sender, f"Fresh start of {sid} failed: {why}")
 
     push.fresh_failed = fresh_failed
-    fresh_starts.send = lambda sid, body: directory.send_input(sid, body, fresh_start=True)
-    fresh_starts.box_taken = directory.terminal.box_taken
+    fresh_starts.send = partial(directory.send_input, fresh_start=True, sender=Sender.MUXTOWER)
+    fresh_starts.box = directory.terminal.box_state
     fresh_starts.resuming = lambda: archive.repo.holds().keys()
     directory.fresh_start_message = lambda: settings.fresh_start.message  # read each time: settings change
 
@@ -571,6 +573,14 @@ def create_app(
     team_tasks.changed = lambda: bus.publish("sessions", None)  # the team diagram follows (activity)
     team_tasks.undelivered = lambda task, why: bus.publish(f"undelivered:{task.to_id}", undelivered_text(task, why))
     team_tasks.corrected = lambda task: bus.publish(f"undelivered:{task.to_id}", corrected_text(task))
+    team_tasks.waiting = lambda task: bus.publish(f"undelivered:{task.to_id}", waiting_text(task.to_id))
+    watches.box_unseen = lambda sid: bus.publish(f"undelivered:{sid}", waiting_text(sid))
+
+    def box_unseen(sid: str) -> None:
+        bus.publish(f"undelivered:{sid}", waiting_text(sid))
+        bus.publish(f"box_unseen:{sid}", None)  # a node's: its hub tells the owner
+
+    directory.box_unseen = box_unseen
     terminal.submits.proved = team_tasks.proved
     terminal.submits.stuck = lambda sid: bus.publish(f"undelivered:{sid}", stuck_text(sid))
     if concierge is not None:  # events it was never told, dropped past KEEP_UNTOLD: the owner told, once an episode

@@ -52,7 +52,7 @@ def test_held_messages_survive_a_restart_in_order_and_go_once_sent(
     shown = client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]
     assert [item["delivery"] for item in shown] == ["auto", "auto"]
     [pane] = tmux.panes.values()
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     again.state.monitor.tick()
     assert pane.sent == [("text", "first"), ("key", "Enter"), ("text", "second"), ("key", "Enter")]
     assert _kept(again) == {}

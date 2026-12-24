@@ -127,9 +127,11 @@ class NodeApi:
                     return d.send_if_no_dialog(sid, body)
                 return d.send_or_hold(sid, body)
             case "resolve_held_input":
-                d.resolve_held(sid, str(params.get("input_id", "")), type_now=params.get("type_now") is True)
+                type_now, unseen_ok = params.get("type_now") is True, params.get("box_unseen_ok") is True
+                d.resolve_held(sid, str(params.get("input_id", "")), type_now=type_now, box_unseen_ok=unseen_ok)
             case "send_held_input":  # protocol 10
-                d.send_held(sid, str(params.get("input_id", "")))
+                unseen_ok = params.get("box_unseen_ok") is True
+                d.send_held(sid, str(params.get("input_id", "")), box_unseen_ok=unseen_ok)
             case "approve":
                 option, answers, expected = params.get("option"), params.get("answers"), params.get("expected")
                 return _json(d.approve(sid, option, answers, expected, params.get("typed")))
@@ -141,7 +143,8 @@ class NodeApi:
                 message = params.get("message")
                 if not isinstance(message, str):
                     raise Invalid("a fresh start needs its message")
-                return _json(d.fresh_start(sid, params.get("check_only") is True, message))
+                unseen_ok = params.get("box_unseen_ok") is True
+                return _json(d.fresh_start(sid, params.get("check_only") is True, message, box_unseen_ok=unseen_ok))
             case "attachment":
                 result = self.uploads.handle(sid, params)
                 if params.get("step") == "finish":  # its name and size; never what is in it

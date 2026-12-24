@@ -36,6 +36,14 @@ def no_real_plans(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_wait_for_a_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An input box that is not seen is looked for once: a fake screen draws nothing more by itself
+    (`terminal/service.py`). A test of the wait puts the seconds back."""
+    monkeypatch.setattr("muxtower.terminal.service.UNSEEN_SECONDS", 0.0)
+    monkeypatch.setattr("muxtower.terminal.service.STARTING_SECONDS", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def no_real_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test starts this machine's muxtower service (`muxtower setup`'s, through systemctl or launchctl) or is
     offered setup: a test that wants either fakes it (`tests/test_cli_setup_*.py`)."""

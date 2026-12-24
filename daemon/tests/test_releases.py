@@ -27,7 +27,7 @@ from muxtower.sessions.watches import Told, Watcher
 from muxtower.sources.codex.ports import Message
 from muxtower.teams.releases import AFTER_RESET, WAITS, Releases
 from muxtower.teams.repository import SqliteTaskRepository
-from muxtower.terminal.models import SendInput
+from muxtower.terminal.models import Sender, SendInput
 from tests.fakes import FakePane, FakeTmux
 from tests.test_codex_source import THREAD, FakeAppServer, _client
 from tests.test_task_box import typed
@@ -237,10 +237,10 @@ def test_a_command_and_the_owners_own_words_go_into_any_box(team: Team) -> None:
     """A sub-agent's view takes some commands, and answers the owner itself."""
     team.pane.screen = "• Done.\n\n› \x1b[2mViewing sub-agent — direct input is disabled\x1b[0m\n\n  status"
     send = team.app.state.directory.send_input
-    send(team.worker.id, SendInput(text="/agents", enter=True), push=True)
+    send(team.worker.id, SendInput(text="/agents", enter=True), sender=Sender.TEAM)
     send(team.worker.id, SendInput(text="hello", enter=True))
     with pytest.raises(InputDisabled):
-        send(team.worker.id, SendInput(text="hello again", enter=True), push=True)
+        send(team.worker.id, SendInput(text="hello again", enter=True), sender=Sender.TEAM)
     assert typed(team.pane) == ["/agents", "hello"]
 
 
@@ -248,9 +248,9 @@ def test_nothing_is_typed_onto_a_draft_dimmed_with_its_box(team: Team, auth: dic
     """Another panel has the focus: the whole box is drawn faint, the owner's draft too."""
     team.pane.screen = "• Done.\n\n\x1b[2m› half a draft\x1b[0m\n\n  status"
     send = team.app.state.directory.send_input
-    for text, push in (("my message", False), ("/status", False), ("/status", True)):
+    for text, sender in (("my message", Sender.OWNER), ("/status", Sender.OWNER), ("/status", Sender.TEAM)):
         with pytest.raises(BoxTaken):
-            send(team.worker.id, SendInput(text=text, enter=True), push=push)
+            send(team.worker.id, SendInput(text=text, enter=True), sender=sender)
     team.sends("one")
     assert team.typed() == []
     [held] = team.client.get(f"/v1/sessions/{team.worker.id}/tasks", headers=auth).json()

@@ -307,7 +307,7 @@ class PaneInputSource(Protocol):
 class FreshStarting(Protocol):
     """A source whose sessions start fresh where they run (a node's daemon: `sessions/fresh_start.py`)."""
 
-    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+    def fresh_start(self, session_id: str, message: str, check_only: bool, box_unseen_ok: bool = False) -> str:
         """The handover as it is (or would be) sent, `{role}` already filled in; Conflict when it cannot now."""
         ...
 

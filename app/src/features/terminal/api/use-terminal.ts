@@ -53,6 +53,8 @@ export function useSendInput(daemonId: string, sessionId: string) {
       images?: ImageInput[]
       attachments?: string[]
       dialogRule?: string
+      /** The owner's word to type it though the agent's input box cannot be seen (`isBoxUnseen`). */
+      boxUnseenOk?: boolean
     }) => {
       const files = body.attachments?.length ? { attachments: body.attachments } : {}
       const dialog = body.dialogRule ? { dialog_rule: body.dialogRule } : {}
@@ -65,6 +67,7 @@ export function useSendInput(daemonId: string, sessionId: string) {
           images: body.images ?? [],
           ...files,
           ...dialog,
+          ...(body.boxUnseenOk ? { box_unseen_ok: true } : {}),
         },
       })
       check(res)

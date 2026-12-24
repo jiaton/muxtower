@@ -101,7 +101,7 @@ it('says its terminal is closed while the agent still runs', () => {
 })
 
 it('directs the owner to the app for a held message that needs a decision', () => {
-  const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner', kind: 'dialog', late: false }] })
+  const held = session('a', { held_inputs: [{ id: 'h1', delivery: 'owner', kind: 'dialog', late: false, box_unseen: false }] })
   expect(layout(held).lines.join(' ')).toContain('A held message is waiting for you in the app.')
 })
 

@@ -47,6 +47,10 @@ export class ApiError extends Error {
   }
 }
 
+/** Refused because the agent's input box cannot be seen, so what it holds is not known: nothing was typed, and the
+ *  owner may send it all the same (`box_unseen_ok`). */
+export const isBoxUnseen = (error: unknown) => error instanceof ApiError && error.conflict?.code === 'input_box_not_known'
+
 export function responseKind(res: Response): 'ok' | 'rejected' | 'blocked' | 'error' {
   if (res.ok) return 'ok'
   if (res.status === 401 && res.headers.has(DAEMON_AUTH_HEADER)) return 'rejected'

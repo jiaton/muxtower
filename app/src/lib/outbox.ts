@@ -44,6 +44,8 @@ export interface Outgoing extends OutgoingAttachments {
   held?: boolean
   /** Its request failed (why, as the daemon or the browser said): not sent; shown with Retry. */
   failed?: string
+  /** It failed because the agent's input box cannot be seen: it can be sent all the same (Send anyway). */
+  boxUnseen?: boolean
   /** A command to the agent's CLI (`unechoed`), which its conversation may never record: it is not waited for
    *  there, and leaves once delivered. */
   unechoed?: boolean
@@ -65,7 +67,7 @@ interface Outbox {
   add: (key: string, text: string, afterSeq: number, queued?: boolean, unechoed?: boolean, attached?: OutgoingAttachments) => string
   settle: (key: string, id: string, held?: boolean) => void
   /** Its request failed: it stays, said so, until sent again or put away. */
-  fail: (key: string, id: string, reason: string) => void
+  fail: (key: string, id: string, reason: string, boxUnseen?: boolean) => void
   /** Marks messages confirmed (by the prompt that did); once every one is, the session's are dropped. */
   confirm: (key: string, seqs: Map<string, number>) => void
   remove: (key: string, ids: string[]) => void
@@ -157,12 +159,14 @@ export const useOutbox = create<Outbox>()((set) => ({
         sent: bounded({ ...s.sent, [key]: list.map((m) => (m.id === id ? { ...m, sending: false, ...(held ? { held } : {}) } : m)) }),
       }
     }),
-  fail: (key, id, reason) =>
+  fail: (key, id, reason, boxUnseen) =>
     set((s) => ({
       sent: bounded({
         ...s.sent,
         // With its pictures let go meanwhile, that is what matters now: what Retry can still send.
-        [key]: (s.sent[key] ?? []).map((m) => (m.id === id ? { ...m, sending: false, failed: lostOf(m, 'Retry') ?? reason } : m)),
+        [key]: (s.sent[key] ?? []).map((m) =>
+          m.id === id ? { ...m, sending: false, failed: lostOf(m, 'Retry') ?? reason, ...(boxUnseen ? { boxUnseen } : {}) } : m,
+        ),
       }),
     })),
   confirm: (key, seqs) =>

@@ -85,15 +85,20 @@ export function useArchiveSession(daemonId: string, sessionId: string) {
   })
 }
 
+const freshStart = (sessionId: string, boxUnseenOk: boolean) => ({
+  path: { session_id: sessionId },
+  ...(boxUnseenOk ? { query: { box_unseen_ok: true } } : {}),
+})
+
 /** What a fresh start would tell the session after its clear (`GET …/fresh-start`), or why it cannot start one now
- *  (an `ApiError`, 409, its message the reason). Asked again each time the dialog opens. */
-export function useFreshStartPreview(daemonId: string, sessionId: string) {
+ *  (an `ApiError`, 409, its message the reason). `boxUnseenOk`: the owner goes ahead though its input box cannot be
+ *  seen (`isBoxUnseen`). Asked again each time the dialog opens. */
+export function useFreshStartPreview(daemonId: string, sessionId: string, boxUnseenOk = false) {
   const client = useDaemonClient(daemonId)
   return useQuery({
-    queryKey: daemonKey(daemonId, 'fresh-start', sessionId),
+    queryKey: daemonKey(daemonId, 'fresh-start', sessionId, boxUnseenOk ? 'unseen' : ''),
     enabled: client !== null,
-    queryFn: async () =>
-      unwrap(await client!.GET('/v1/sessions/{session_id}/fresh-start', { params: { path: { session_id: sessionId } } })),
+    queryFn: async () => unwrap(await client!.GET('/v1/sessions/{session_id}/fresh-start', { params: freshStart(sessionId, boxUnseenOk) })),
     retry: false,
     gcTime: 0,
     staleTime: 0,
@@ -106,8 +111,8 @@ export function useFreshStart(daemonId: string, sessionId: string) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async () =>
-      unwrap(await client!.POST('/v1/sessions/{session_id}/fresh-start', { params: { path: { session_id: sessionId } } })),
+    mutationFn: async (boxUnseenOk: boolean) =>
+      unwrap(await client!.POST('/v1/sessions/{session_id}/fresh-start', { params: freshStart(sessionId, boxUnseenOk) })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }

@@ -9,6 +9,7 @@ import { PHONE_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import type { Track } from '@/lib/use-outbox'
 import { MAC, SEND_KEYS } from '@/lib/send-keys'
 import { setSuggestionTaker } from '@/lib/suggestion-key'
+import { isBoxUnseen } from '@/lib/api/client'
 import { useAcceptSuggestion, useSendInput } from '../api/use-terminal'
 import { takeAttachments, useAttachments } from '../hooks/use-attachments'
 import { useFiles } from '../hooks/use-files'
@@ -44,6 +45,7 @@ async function submitAttached(
   { text, quotes, message }: { text: string; quotes: Quote[]; message: string },
   send: ReturnType<typeof useSendInput>['mutateAsync'],
   track?: Track,
+  boxUnseenOk?: boolean,
 ) {
   const taken = takeAttachments(key)
   if (!taken) return
@@ -54,7 +56,7 @@ async function submitAttached(
   try {
     const encoded = await taken.encode()
     if (!encoded || !taken.valid()) return tracked?.failed(new Error(LET_GO))
-    const result = await send({ text: message, enter: true, ...encoded })
+    const result = await send({ text: message, enter: true, ...encoded, ...(boxUnseenOk ? { boxUnseenOk } : {}) })
     tracked?.sent(result)
     taken.finish(true)
   } catch (error) {
@@ -266,7 +268,8 @@ function Composer({
 
   // Send pressed while files are still uploading: it goes once they are done (or failed, or removed).
   const [waiting, setWaiting] = useState<AbortSignal>()
-  const submit = () => {
+  /** `boxUnseenOk`: sent all the same, after it was refused because the agent's input box cannot be seen. */
+  const submit = (boxUnseenOk = false) => {
     if (textDialog) {
       if (dialogDraft.trim() && !send.isPending)
         send.mutate(
@@ -278,7 +281,7 @@ function Composer({
     if (pictures.pending) return // a picture is still being made small: Send waits for it
     if (files.uploading) return setWaiting(files.signal)
     setWaiting(undefined)
-    if (attached) return void submitAttached(draftKey, now(), (track ? sendTracked : send).mutateAsync, track)
+    if (attached) return void submitAttached(draftKey, now(), (track ? sendTracked : send).mutateAsync, track, boxUnseenOk)
     const { text, quotes, message } = now()
     if (!message) return
     const [sentText, sentQuotes] = [text, quotes]
@@ -291,7 +294,7 @@ function Composer({
       return
     }
     send.mutate(
-      { text: message, enter: true },
+      { text: message, enter: true, ...(boxUnseenOk ? { boxUnseenOk } : {}) },
       {
         onSuccess: () => {
           // Typed on (or quoted more) while it was sending: keep what is newer.
@@ -453,7 +456,20 @@ function Composer({
   return (
     <div ref={composer} className="flex flex-col gap-2">
       {send.isError ? (
-        <Banner tone="error" aligned action={<Dismiss onClick={() => send.reset()} />}>
+        <Banner
+          tone="error"
+          aligned
+          action={
+            <>
+              {isBoxUnseen(send.error) && (message || attached) ? (
+                <Button size="xs" variant="outline" onClick={() => submit(true)}>
+                  Send anyway
+                </Button>
+              ) : null}
+              <Dismiss onClick={() => send.reset()} />
+            </>
+          }
+        >
           {send.error.message}
         </Banner>
       ) : null}

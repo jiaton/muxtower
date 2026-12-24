@@ -1,4 +1,5 @@
 import re
+from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -27,6 +28,15 @@ class ImageInput(BaseModel):
     data: str = Field(max_length=MAX_IMAGE_BASE64, description="the image, base64")
 
 
+class Sender(Enum):
+    """Whose words are typed, which decides what becomes of them while the agent's input box is not seen."""
+
+    OWNER = "owner"  # sent now, from a device: refused with the reason, and sent all the same if they say so
+    HELD = "held"  # the owner's, sent before and held since: goes on waiting
+    TEAM = "team"  # a teammate's, a watch's events: waits, its sender told why
+    MUXTOWER = "muxtower"  # its own (a fresh start's handover): waits
+
+
 class SendInput(BaseModel):
     """Either literal `text` (optionally followed by Enter) or one tmux `key` name. A message (`text`) may
     carry `images` where the session takes them (`capabilities.images`)."""
@@ -39,6 +49,11 @@ class SendInput(BaseModel):
         default=None,
         description="a held message let through to a session whose last turn failed: typed only while its input box "
         "shows for certain, empty, with no dialog up. Without it such a session is sent none",
+    )
+    box_unseen_ok: bool | None = Field(
+        default=None,
+        description="the owner's word to type it though the agent's input box cannot be seen (409, code "
+        "`input_box_not_known`): it could join a draft, or run as a command. Not a way past a box that holds text",
     )
     images: list[ImageInput] = Field(default_factory=list, max_length=MAX_IMAGES)
     attachments: list[str] = Field(

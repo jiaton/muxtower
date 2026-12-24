@@ -8,10 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.nodes.protocol import METHODS, PROTOCOL, supports
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import APPROVABLE_STATES
 from muxtower.runtimes.spec import load_runtimes
 from tests import screens
-from tests.fakes import FakePane, FakeTmux
+from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
 from tests.test_nodes import nodes
 
 PNG = {
@@ -61,7 +62,7 @@ def launch(
     created = client.post("/v1/sessions", json={"runtime": runtime, "cwd": str(tmp_path)}, headers=auth)
     assert created.status_code == 201, created.text
     pane = next(iter(tmux.panes.values()))
-    pane.screen = box("")
+    pane.screen = EMPTY_BOX["codex"] if runtime == "codex" else box("")
     return created.json()["id"], pane
 
 
@@ -387,7 +388,7 @@ def test_codex_image_draft_retries(
         return
     # Its Enters became newlines. The status now fits on one line.
     pane.screen = pane.screen.replace("图表\n", "图表\n\n").replace("\n  labels on mobile", "")
-    assert app.state.terminal.box_taken(sid)
+    assert app.state.terminal.box_state(sid) is BoxState.TAKEN
     after(app, clock, 3)
     assert pane.sent == [*original, *[("key", "Enter")] * 2]
     after(app, clock, 5.1)
@@ -433,7 +434,7 @@ def test_codex_image_never_retries_without_matching_words_and_images(
     if case == "hook":
         app.state.terminal.submits.submitted(sid)
     if case == "history":
-        assert not app.state.terminal.box_taken(sid)
+        assert app.state.terminal.box_state(sid) is BoxState.EMPTY
     after(app, clock, 3)
     after(app, clock, 3)
     assert pane.sent == original and unsent(client, auth, sid) is None

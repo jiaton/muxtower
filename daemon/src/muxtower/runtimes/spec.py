@@ -24,6 +24,7 @@ from muxtower.agent_text import truncate
 from muxtower.agents.logins.registry import LOGIN_ADAPTERS
 from muxtower.agents.plugins import PROCESS_PLUGINS
 from muxtower.matching import TIMED_OUT, BoundedPattern, Found, Unfinished
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.cells import cells as _cells
 from muxtower.runtimes.cells import wide as _wide
 from muxtower.runtimes.concierge_config import (
@@ -1767,18 +1768,45 @@ class Runtime:
         raw = ansi.rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
         box = self._typed_of(*self._box_match(lines)) if self.submit_disabled else None
-        return box is not None and self._takes_none(raw[box[1]], lines[box[1]])
+        return box is not None and self._takes_none(raw[box[1]], lines[box[1]]) is True
 
-    def _takes_none(self, raw: str, line: str) -> bool:
-        """`input_disabled` of the box's first line, as captured and plain."""
+    def _takes_none(self, raw: str, line: str) -> bool | Unfinished:
+        """`input_disabled` of the box's first line, as captured and plain. TIMED_OUT: a pattern did not finish, and
+        no other one says so."""
+        said: bool | Unfinished = False
         for pattern in self.submit_disabled:
             found = pattern.match(line)
+            if found is TIMED_OUT:
+                said = TIMED_OUT
             if found is None or found is TIMED_OUT:
                 continue
             spans = [found.span(n) for n in range(1, len(found.groups()) + 1) if found.group(n)]
             if spans and all(faint_at(raw, *span) for span in spans):
                 return True
-        return False
+        return said
+
+    def box_state(self, captured: tuple[str, tuple[int, int] | None] | None, *, message: bool = True) -> BoxState:
+        """What its input box holds, by one capture with colours and tmux's cursor (None: the capture failed), for a
+        runtime with `[submit]`. `message`: what is to be typed is a message, which a box can refuse to take
+        (`input_disabled`); a slash command it still takes."""
+        if captured is None:
+            return BoxState.NOT_KNOWN
+        ansi, cursor = captured
+        raw = ansi.rstrip().splitlines()
+        lines = [ANSI.sub("", line) for line in raw]
+        box = self._typed_of(*self._box_match(lines))
+        if box is None:
+            return BoxState.NOT_KNOWN
+        if message and self.submit_disabled:
+            takes_none = self._takes_none(raw[box[1]], lines[box[1]])
+            if takes_none is not False:
+                return BoxState.DISABLED if takes_none is True else BoxState.NOT_KNOWN
+        typed = self.typed_text(ansi, cursor)
+        if typed is None:
+            return BoxState.NOT_KNOWN
+        if self.layout is not None and self.layout.shell_at(lines) is not None:
+            return BoxState.SHELL
+        return BoxState.TAKEN if typed else BoxState.EMPTY
 
     def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:
         """`_typed_match` from the box's match, made from line `offset` on."""

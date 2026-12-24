@@ -240,7 +240,7 @@ def test_words_sent_while_a_claude_dialog_shows_are_held_and_go_in_once_it_has_g
     pane.sent.clear()
     app.state.monitor.tick()
     assert pane.sent == []  # still showing: still held
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     app.state.monitor.tick()  # gone: in they go, in order
     assert pane.sent == [("text", "also do X"), ("key", "Enter"), ("text", "and Y"), ("key", "Enter")]
     assert app.state.directory.held(sid) == 0
@@ -294,7 +294,7 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     assert shown["held_inputs"] == [] and shown["login_input_notice_id"]
     notice_id = shown["login_input_notice_id"]
     assert notice_id
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     app.state.monitor.tick()
     assert pane.sent == []
     assert (
@@ -362,7 +362,7 @@ deliver_after = true
     assert session["matched_rule"] == "dialog-footer"
     url = f"/v1/sessions/{session['id']}"
     assert client.post(f"{url}/input", headers=headers, json={"text": "example-code", "enter": True}).status_code == 202
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     app.state.monitor.tick()
     shown = client.get(url, headers=headers).json()
     [held] = shown["held_inputs"]
@@ -375,7 +375,7 @@ deliver_after = true
     pane.screen = "A known tip"
     app.state.monitor.tick()
     assert client.post(f"{url}/input", headers=headers, json={"text": "hello", "enter": True}).status_code == 202
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     app.state.monitor.tick()
     assert pane.sent == [("text", "hello"), ("key", "Enter")]
     assert client.get(url, headers=headers).json()["held_inputs"] == [held]
@@ -416,7 +416,7 @@ def test_a_held_message_whose_automatic_send_fails_goes_back_to_the_owner(
         raise Conflict("the pane did not take it")
 
     monkeypatch.setattr(app.state.directory, "send_input", broken)
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     app.state.monitor.tick()
     [held] = client.get(url, headers=auth).json()["held_inputs"]
     assert held["delivery"] == "owner"  # kept, for the owner to send or drop: never retried blindly, nor lost

@@ -257,7 +257,7 @@ def test_owner_input_uses_the_nodes_live_dialog(
 ) -> None:
     node = make_app(state_dir=tmp_path / "node")
     pane = tmux.add_pane("default", "work", "claude")
-    pane.screen = screens.IDLE
+    pane.screen = screens.IDLE_BOX
     node.state.monitor.tick()
     api = NodeApi(node.state.directory, None, None, None, node.state.audit, None)  # type: ignore[arg-type]
     [reported] = api.sessions()
@@ -292,7 +292,7 @@ def test_owner_input_uses_the_nodes_live_dialog(
         assert pending and pending.login and pending.takes_text
         task = SendInput(text="review the change", enter=True)
         assert not await asyncio.to_thread(directory.send_if_no_dialog, remote_id, task)
-        pane.screen = screens.IDLE
+        pane.screen = screens.IDLE_BOX
         node.state.monitor.tick()
         assert await asyncio.to_thread(directory.send_if_no_dialog, remote_id, task)
         assert pane.sent[-2:] == [("text", "review the change"), ("key", "Enter")]

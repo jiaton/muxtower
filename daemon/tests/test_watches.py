@@ -248,7 +248,7 @@ def test_a_dialog_only_the_screen_shows_yet_keeps_events_back(
     watching.deliver()
     assert told() == []
     assert watching.waits_for(research)
-    _pane(tmux, research).screen = screens.IDLE
+    _pane(tmux, research).screen = screens.IDLE_BOX
     watching.deliver()
     assert len(told()) == 1
     assert not watching.waits_for(research)

@@ -250,7 +250,8 @@ export function OutgoingView({
   sessionName?: string
   queued?: QueuedOffer
   onDismiss?: (id: string) => void
-  onResend?: (message: ShownOutgoing) => void
+  /** `boxUnseenOk`: sent all the same, though the agent's input box cannot be seen. */
+  onResend?: (message: ShownOutgoing, boxUnseenOk?: boolean) => void
 }) {
   const stuck = message.state === 'unconfirmed' || message.state === 'undelivered' || message.state === 'failed'
   const failed = message.state === 'failed'
@@ -303,6 +304,11 @@ export function OutgoingView({
         {(message.state === 'undelivered' || failed) && onResend && canSendAgain(message) ? (
           <Button size="xs" variant="ghost" onClick={() => onResend(message)}>
             <RotateCw aria-hidden /> {failed ? 'Retry' : 'Resend'}
+          </Button>
+        ) : null}
+        {failed && message.boxUnseen && onResend && canSendAgain(message) ? (
+          <Button size="xs" variant="ghost" onClick={() => onResend(message, true)}>
+            Send anyway
           </Button>
         ) : null}
         {stuck && onDismiss ? (

@@ -110,11 +110,11 @@ def test_it_is_held_before_create_answers_and_goes_in_once_the_box_is_ready_twic
     assert WORDS not in " ".join(started.pane.argv)  # not on the command line, where its picture could not go
     [held] = started.created["held_inputs"]
     assert (held["kind"], held["delivery"], held["late"]) == ("first", "auto", False)
-    started.shows("", ticks=3)  # nothing drawn yet: Claude Code and Codex count as idle all the same
+    started.shows("\n", ticks=3)  # nothing drawn yet: Claude Code and Codex count as idle all the same
     assert started.pane.sent == []
     started.ready(ticks=1)
     assert started.pane.sent == []  # one look is not enough
-    started.shows("", ticks=1)
+    started.shows("\n", ticks=1)
     started.ready(ticks=1)
     assert started.pane.sent == []  # nor two with something else between
     started.ready(ticks=1)
@@ -208,10 +208,10 @@ def test_not_ready_for_long_is_only_said(started: Started) -> None:
     started.shows(screens.TRUST)
     now[0] = 10 * LATE_SECONDS  # the owner's time, in a dialog, does not count
     started.shows(screens.TRUST)
-    started.shows("")
+    started.shows("\n")
     assert started.held()[0]["late"] is False
     now[0] += LATE_SECONDS
-    started.shows("")
+    started.shows("\n")
     assert [(h["late"], h["delivery"]) for h in started.held()] == [(True, "auto")]
     started.ready()
     _arrived_once(started)

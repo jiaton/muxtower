@@ -17,7 +17,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.models import Session
 from muxtower.sessions.ports import RetitlingSource
 from muxtower.sessions.shell_prefix import refuse, runtime_prefixes
-from muxtower.terminal.models import SendInput
+from muxtower.terminal.models import Sender, SendInput
 
 logger = logging.getLogger("muxtower.titles")
 
@@ -85,7 +85,7 @@ class Titles:
                 self._done(session_id, name)
                 continue
             try:
-                self.directory.send_input(session_id, SendInput(text=text, enter=True))
+                self.directory.send_input(session_id, SendInput(text=text, enter=True), sender=Sender.MUXTOWER)
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
                 logger.warning("could not rename %s on the agent's side: %s", session_id, exc)
                 continue

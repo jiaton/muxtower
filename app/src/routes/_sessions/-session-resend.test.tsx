@@ -95,6 +95,17 @@ it('Retry sends a failed message again with its pictures and files', async () =>
   expect(useOutbox.getState().sent[key]![0]!.failed).toBeUndefined()
 })
 
+it('offers Send anyway for one the input box was not seen for, and sends it with its pictures and files', async () => {
+  const { key, typed } = open()
+  await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 })
+  expect(screen.queryByRole('button', { name: 'Send anyway' })).toBeNull()
+  const [message] = useOutbox.getState().sent[key]!
+  act(() => useOutbox.getState().fail(key, message!.id, 'its input box cannot be seen', true))
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Send anyway' })))
+  await waitFor(() => expect(typed).toHaveBeenCalledOnce())
+  expect(typed.mock.calls[0]![0]).toMatchObject({ text: 'look', attachments: ['0a1b2c3d'], box_unseen_ok: true })
+})
+
 it('Retry sends the words alone once the pictures and files are gone', async () => {
   const { key, typed } = open()
   act(() => useOutbox.getState().forget((k) => k === key))

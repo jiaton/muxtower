@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isBoxUnseen } from './api/client'
 import type { ConversationItem } from './api/types'
 import {
   CONFIRM_MS,
@@ -103,7 +104,10 @@ export function useOutgoing(
       // With a picture or a file ahead of it, a command is words to the agent: a prompt, in its conversation.
       const unechoed = submitChecked && !(attached && hasAttachments(attached)) && isUnechoed(text, shellPrefixes)
       const id = add(key, text, newestSeq(items), busy.current, unechoed, attached)
-      return { sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)), failed: (error) => fail(key, id, whyNotSent(error)) }
+      return {
+        sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)),
+        failed: (error) => fail(key, id, whyNotSent(error), isBoxUnseen(error)),
+      }
     },
     [add, key, items, fail, remove, settle, shellPrefixes, submitChecked],
   )

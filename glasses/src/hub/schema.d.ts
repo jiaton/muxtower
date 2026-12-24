@@ -3216,7 +3216,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3935,6 +3935,12 @@ export interface components {
         HeldInputKind: "dialog" | "first";
         /** HeldInputView */
         HeldInputView: {
+            /**
+             * Box Unseen
+             * @description it waits because its agent's input box cannot be seen (another view, a draft taller than the screen): it goes in by itself once the box shows, empty
+             * @default false
+             */
+            box_unseen: boolean;
             delivery: components["schemas"]["HeldInputDelivery"];
             /** Id */
             id: string;
@@ -3960,7 +3966,7 @@ export interface components {
          * @description Why a held task waits.
          * @enum {string}
          */
-        HeldReason: "prompt" | "input_box" | "input_disabled" | "error" | "fresh_start";
+        HeldReason: "prompt" | "input_box" | "input_disabled" | "input_box_not_known" | "error" | "fresh_start";
         /** HideSession */
         HideSession: {
             /**
@@ -5802,6 +5808,11 @@ export interface components {
              * @description files uploaded for this message (POST …/attachments), by id: each pasted as its path, ahead of the words, after any images
              */
             attachments?: string[];
+            /**
+             * Box Unseen Ok
+             * @description the owner's word to type it though the agent's input box cannot be seen (409, code `input_box_not_known`): it could join a draft, or run as a command. Not a way past a box that holds text
+             */
+            box_unseen_ok?: boolean | null;
             /**
              * Dialog Rule
              * @description type text only if this dialog rule still matches
@@ -10400,7 +10411,10 @@ export interface operations {
     };
     fresh_start_preview_v1_sessions__session_id__fresh_start_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it */
+                box_unseen_ok?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -10440,7 +10454,10 @@ export interface operations {
     };
     fresh_start_v1_sessions__session_id__fresh_start_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it */
+                box_unseen_ok?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -10510,7 +10527,10 @@ export interface operations {
     };
     send_held_input_v1_sessions__session_id__held_inputs__input_id__send_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it */
+                box_unseen_ok?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;
@@ -10554,7 +10574,10 @@ export interface operations {
     };
     type_held_input_v1_sessions__session_id__held_inputs__input_id__type_now_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it */
+                box_unseen_ok?: boolean;
+            };
             header?: never;
             path: {
                 session_id: string;

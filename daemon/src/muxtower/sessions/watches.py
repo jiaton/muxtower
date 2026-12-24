@@ -11,18 +11,20 @@ import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from muxtower.concierge.events import Event, render, tell
-from muxtower.errors import Conflict, Invalid
+from muxtower.errors import Conflict, Invalid, box_not_known
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory, by_remote_control
 from muxtower.sessions.finished import Mark, Turns
 from muxtower.sessions.models import Session
-from muxtower.terminal.models import SendInput
+from muxtower.sessions.unseen import Unseen
+from muxtower.terminal.models import Sender, SendInput
 
 if TYPE_CHECKING:
     from muxtower.teams.releases import Releases
@@ -62,7 +64,7 @@ def send_event(directory: SessionDirectory, releases: "Releases | None", to: Ses
     body = SendInput(text=text, enter=True)
     if to.state != AgentState.ERROR:
         if by_remote_control(to):
-            directory.send_input(to.id, body, push=True)
+            directory.send_input(to.id, body, sender=Sender.TEAM)
             return True
         return directory.send_if_no_dialog(to.id, body)
     return releases is not None and releases.through(
@@ -75,6 +77,8 @@ class SessionWatches:
         self.directory = directory
         self.turns = Turns(directory)
         self.releases: Releases | None = None  # when one whose last turn failed is told (set by the app)
+        self.unseen = Unseen()  # watchers whose events wait for an input box that is not seen
+        self.box_unseen: Callable[[str], None] = lambda _: None  # the owner told of one: set by the app (a push)
         self._lock = threading.Lock()
         self._watchers: dict[str, Watcher] = {}
         self._number = 0
@@ -186,8 +190,14 @@ class SessionWatches:
                 if not send_event(self.directory, self.releases, watcher, text):
                     continue
             except Exception as exc:  # noqa: BLE001 - tried again on the next change
+                self.unseen.look(watcher_id, seen=not box_not_known(exc))
+                if self.unseen.due(watcher_id):
+                    self.box_unseen(watcher_id)
+                if box_not_known(exc):
+                    continue  # logged where it was looked at, once
                 logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)
                 continue
+            self.unseen.look(watcher_id, seen=True)
             for t in waiting:
                 t.delivered = True
             w.held_since = None

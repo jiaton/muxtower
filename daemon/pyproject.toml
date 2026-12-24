@@ -61,6 +61,7 @@ pythonpath = ["src"]
 
 [tool.mypy]
 strict = true
+enable_error_code = ["truthy-bool"]  # a `BoxState` in a plain `if` (`runtimes/box.py`)
 ignore_missing_imports = true
 exclude = ["src/muxtower/vendor/"]
 

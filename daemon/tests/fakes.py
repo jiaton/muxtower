@@ -14,6 +14,13 @@ def drawn_width(screen: str) -> int:
     return max((len(line) for line in screen.split("\n") if line and not line.strip("─▔")), default=80)
 
 
+RULE = "─" * 80
+EMPTY_BOX = {
+    "claude": f"{RULE}\n❯ \n{RULE}\n  ? for shortcuts",
+    "codex": f"{RULE}\n› \x1b[2mAsk Codex to do anything\x1b[0m\n{RULE}\n  a-model default · ~/demo",
+}
+
+
 @dataclass
 class FakePane:
     info: PaneInfo
@@ -145,9 +152,12 @@ class FakeTmux:
         return text, self.pane(pane).width or drawn_width(text)
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
+        """A pane whose test drew nothing: its agent waits at its empty input box, so what is sent goes in."""
         found = self.panes.get((pane.socket, pane.pane_id))
         if found is None:
             return None
+        if not found.screen and found.ansi is None:
+            return EMPTY_BOX.get(Path(found.argv[0]).name if found.argv else "", ""), None
         return (found.ansi if found.ansi is not None else found.screen), found.cursor
 
     def send_text(self, pane: PaneRef, text: str) -> None:

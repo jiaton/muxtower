@@ -51,6 +51,7 @@ class LinkSession:
         bus.subscribe("sessions", self.queue)
         bus.subscribe("conversation:*", self.queue)
         bus.subscribe("fresh_start_failed:*", self.queue)
+        bus.subscribe("box_unseen:*", self.queue)
         self.dirty.set()
         loops = (
             self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans(), self.security(),
@@ -158,6 +159,8 @@ class LinkSession:
             elif topic.startswith("fresh_start_failed:"):  # the hub tells the owner (an older hub: nobody)
                 told = {"session_id": topic.split(":", 1)[1], "why": str(payload or "")}
                 await self.ws.send(protocol.event("fresh_start_failed", told))
+            elif topic.startswith("box_unseen:"):  # the hub tells the owner (an older hub: nobody)
+                await self.ws.send(protocol.event("box_unseen", {"session_id": topic.split(":", 1)[1]}))
             elif topic.startswith("screen:"):
                 ansi = payload.ansi  # a ScreenUpdate: the hub works out its own patches (`terminal/patches.py`)
                 await self.ws.send(protocol.event("screen", {"session_id": topic.split(":", 1)[1], "ansi": ansi}))

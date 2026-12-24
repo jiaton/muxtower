@@ -133,7 +133,7 @@ class SessionArchive:
             used = {
                 record.session_id
                 for session in listed
-                if (record := by_id.get(session.id)) and session.updated_at and session.updated_at > record.archived_at
+                if (record := by_id.get(session.id)) and session.updated_at > record.archived_at
             }
         for session_id in used:
             logger.info("session %s was used again since it was archived: listed again", session_id)

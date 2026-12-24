@@ -86,7 +86,7 @@ def test_renamed_in_tmux_it_is_told_rename_only_while_idle_at_its_input_box() ->
         local=LOCAL,
         source_of=lambda sid: None,
         find=lambda sid: now.get(sid),
-        send_input=lambda sid, body: typed.append((sid, body.text)),
+        send_input=lambda sid, body, **_: typed.append((sid, body.text)),
     )
     titles = Titles(directory)
     titles.renamed(now["s1"], "Muxtower Worker")  # type: ignore[arg-type]

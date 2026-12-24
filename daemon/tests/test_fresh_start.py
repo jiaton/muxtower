@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.protocol import PROTOCOL, supports
 from muxtower.playbook.service import PutPlaybook
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, FreshStarts, finish, with_role, without_playbook
 from muxtower.sessions.models import FreshStartPhase
@@ -188,7 +189,7 @@ def test_it_is_refused_when_it_cannot_start_fresh_now(
     elif setup == "prompt":
         _hook(app, hooks, hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "make"})
     elif setup == "box":
-        starts.box_taken = lambda _sid: True
+        starts.box = lambda _sid: BoxState.TAKEN
     elif setup == "interrupted":
         record = app.state.sessions.repo.get(sid)
         record.interrupted_at = clock.now

@@ -33,8 +33,9 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from muxtower.config import DEFAULT_FRESH_START_MESSAGE
-from muxtower.errors import BoxTaken, Conflict, NotFound
+from muxtower.errors import BoxNotKnown, BoxTaken, Conflict, NotFound
 from muxtower.infra.db import Database
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import FreshStartPhase
@@ -56,6 +57,9 @@ TEAM_TOOLS = ("my_team", "read_playbook")  # a line naming one is left out where
 PLAYBOOK_TOOL = "read_playbook"  # a line naming it is left out where the session's project has no playbook
 
 DEFAULT_MESSAGE = DEFAULT_FRESH_START_MESSAGE  # the setting's (`config.py`)
+
+
+UNSEEN_THEN = "a fresh start would type its clear command unseen, so nothing was done"
 
 
 def with_role(template: str, role: str | None) -> str:
@@ -165,6 +169,17 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def box_refusal(box: BoxState) -> Conflict | None:
+    """Why a session with this in its input box is not started fresh, nor interrupted for it; None: it can be."""
+    if box is BoxState.TAKEN:
+        return BoxTaken("its input box holds text: send or clear it first")
+    if box is BoxState.SHELL:
+        return BoxTaken("its input box is in shell mode, where the clear command would run as one: leave that first")
+    if box is BoxState.NOT_KNOWN:
+        return BoxNotKnown(UNSEEN_THEN)
+    return None
+
+
 class FreshStarts:
     def __init__(
         self, repo: FreshStartRepository, sessions: "SessionService", publish: Callable[[str, Any], None],
@@ -177,9 +192,9 @@ class FreshStarts:
         self._lock = threading.Lock()  # one tick or start at a time; the rows say what is under way
         self._rows: dict[str, Row] = {row.session_id: row for row in repo.list()}  # the table, as last written here
         # Wired by the app: typing into a pane whatever a fresh start lets through (`SessionDirectory.send_input`),
-        # whether its input box holds text, and the sessions held while started again.
+        # what its input box holds, and the sessions held while started again.
         self.send: Callable[[str, SendInput], None] = lambda _sid, _body: None
-        self.box_taken: Callable[[str], bool] = lambda _sid: False
+        self.box: Callable[[str], BoxState] = lambda _sid: BoxState.EMPTY
         self.resuming: Callable[[], Iterable[str]] = lambda: ()
 
     # --- what is under way ----------------------------------------------------------------------------------------
@@ -197,15 +212,15 @@ class FreshStarts:
 
     # --- starting fresh ---------------------------------------------------------------------------------------
 
-    def preview(self, session_id: str, message: str) -> str:
+    def preview(self, session_id: str, message: str, box_unseen_ok: bool = False) -> str:
         """The handover as it would be sent now; Conflict (why) when it cannot start fresh now."""
-        record = self._refusal(session_id)
+        record = self._refusal(session_id, box_unseen_ok)
         return finish(message, self.sessions.transcript_of(session_id), self.team_tools(record))
 
-    def start(self, session_id: str, message: str) -> str:
+    def start(self, session_id: str, message: str, box_unseen_ok: bool = False) -> str:
         """Blocking. Types its clear command, the row written first; the handover follows (`tick`)."""
         with self._lock:
-            record = self._refusal(session_id)
+            record = self._refusal(session_id, box_unseen_ok)
             runtime = self.sessions.runtime_of(record)
             assert runtime is not None and runtime.config.clear_command
             previous = self.sessions.transcript_of(session_id)
@@ -236,8 +251,9 @@ class FreshStarts:
             return False
         return bool(runtime.config.hooks or runtime.config.mcp_env)
 
-    def _refusal(self, session_id: str) -> Any:
-        """Its record, if it can start fresh now; else Conflict saying why (NotFound: no such session here)."""
+    def _refusal(self, session_id: str, box_unseen_ok: bool) -> Any:
+        """Its record, if it can start fresh now; else Conflict saying why (NotFound: no such session here).
+        `box_unseen_ok`: the owner goes ahead though its input box is not seen (not past text in it)."""
         record = self.sessions.repo.get(session_id)
         if record is None:
             raise NotFound("unknown session")
@@ -258,8 +274,9 @@ class FreshStarts:
             raise Conflict("it waits on a prompt: answer it first")
         if session.state not in (AgentState.IDLE, AgentState.ERROR):  # its last turn failed: between turns too
             raise Conflict("it is at work: start fresh once it is idle")
-        if self.box_taken(session_id):
-            raise BoxTaken("its input box holds text: send or clear it first")
+        box = self.box(session_id)
+        if (refusal := box_refusal(box)) is not None and not (box_unseen_ok and box is BoxState.NOT_KNOWN):
+            raise refusal
         return record
 
     # --- its taking effect ----------------------------------------------------------------------------------------
@@ -335,8 +352,8 @@ class FreshStarts:
         try:
             # The prompt alone can fill SendInput's public limit. The daemon adds the head and handover.
             self.send(row.session_id, SendInput.model_construct(text=row.message, enter=True))
-        except BoxTaken:
-            return  # its box holds text: later, within the bound
+        except (BoxTaken, BoxNotKnown):
+            return  # its box holds text, or is not seen: later, within the bound
         self._drop(row.session_id)
         logger.info("session %s: started fresh, handover sent", row.session_id)
 

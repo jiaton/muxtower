@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from muxtower.approval.models import ApprovalResult, Approve, Deny
@@ -36,6 +36,15 @@ from muxtower.slash import routes as slash_routes
 from muxtower.terminal.models import Resize, Screen, SendInput
 
 router = APIRouter(prefix="/v1", tags=["sessions"])
+
+
+UnseenOk = Annotated[
+    bool,
+    Query(
+        description="the owner's word to go ahead though the agent's input box cannot be seen (409, code "
+        "`input_box_not_known`); not past text in it"
+    ),
+]
 
 
 def _sessions(request: Request) -> SessionService:
@@ -279,8 +288,11 @@ def send_input(
 
 
 @router.post("/sessions/{session_id}/held-inputs/{input_id}/type-now", status_code=204)
-def type_held_input(session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
-    directory.resolve_held(session_id, input_id, type_now=True)
+def type_held_input(
+    session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit,
+    box_unseen_ok: UnseenOk = False,
+) -> None:  # fmt: skip
+    directory.resolve_held(session_id, input_id, type_now=True, box_unseen_ok=box_unseen_ok)
     audit.record(device.name, "typed held input", session_id)
 
 
@@ -292,9 +304,16 @@ def type_held_input(session_id: str, input_id: str, device: CurrentDevice, direc
         409: {"description": "a dialog shows, or it cannot go in now: it stays held"},
     },
 )
-def send_held_input(session_id: str, input_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
+def send_held_input(
+    session_id: str,
+    input_id: str,
+    device: CurrentDevice,
+    directory: Directory,
+    audit: Audit,
+    box_unseen_ok: UnseenOk = False,
+) -> None:
     """Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`."""
-    directory.send_held(session_id, input_id)
+    directory.send_held(session_id, input_id, box_unseen_ok=box_unseen_ok)
     audit.record(device.name, "sent held input", session_id)
 
 
@@ -384,18 +403,22 @@ def interrupt(session_id: str, device: CurrentDevice, directory: Directory, audi
 
 
 @router.get("/sessions/{session_id}/fresh-start", responses={409: {"model": ConflictResponse}})
-def fresh_start_preview(session_id: str, _: CurrentDevice, directory: Directory) -> FreshStartMessage:
+def fresh_start_preview(
+    session_id: str, _: CurrentDevice, directory: Directory, box_unseen_ok: UnseenOk = False
+) -> FreshStartMessage:
     """What a fresh start would tell it once its conversation is empty, exactly as it would be sent; 409 (why) when
     it cannot start fresh now (at work, a prompt up, text in its input box, one under way)."""
-    return directory.fresh_start(session_id, check_only=True)
+    return directory.fresh_start(session_id, check_only=True, box_unseen_ok=box_unseen_ok)
 
 
 @router.post("/sessions/{session_id}/fresh-start", status_code=202, responses={409: {"model": ConflictResponse}})
-def fresh_start(session_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> FreshStartMessage:
+def fresh_start(
+    session_id: str, device: CurrentDevice, directory: Directory, audit: Audit, box_unseen_ok: UnseenOk = False
+) -> FreshStartMessage:
     """Starts its agent on an empty conversation in place: its runtime's clear command typed now, then (once that
     took effect and it is idle) the handover returned here. `Session.fresh_start` says how far it got; a push says
     if it failed. The owner's action only: no MCP tool does it."""
-    said = directory.fresh_start(session_id, check_only=False)
+    said = directory.fresh_start(session_id, check_only=False, box_unseen_ok=box_unseen_ok)
     audit.record(device.name, "fresh_start", session_id)  # never what it is told
     return said
 

@@ -30,7 +30,7 @@ DIALOGS = {
     "codex, a plan": ("codex", screens.CODEX_PLAN),
 }
 # Codex's box as it is read with nothing in it: its placeholder is told from typed text by the cursor and colours.
-BOX = {"claude": (screens.IDLE, None), "codex": (EMPTY_BOX["codex"], (2, 0))}
+BOX = {"claude": (screens.IDLE_BOX, None), "codex": (EMPTY_BOX["codex"], (2, 0))}
 SENT = [("text", "also do X"), ("key", "Enter")]
 
 
@@ -94,7 +94,7 @@ def test_never_into_a_dialog_that_came_up_since_the_last_look(app: FastAPI, tmux
 
 def test_not_while_the_last_look_still_has_the_dialog(app: FastAPI, tmux: FakeTmux) -> None:
     s = Held(app, tmux)
-    s.pane.screen = screens.IDLE
+    s.pane.screen = screens.IDLE_BOX
     assert s.send()[0] == 409 and s.pane.sent == [] and len(s.held()) == 1
 
 
@@ -108,14 +108,28 @@ def test_text_in_the_input_box_keeps_it_held_in_its_place(app: FastAPI, tmux: Fa
     code, why = s.send(1)
     assert code == 409 and "already holds text" in why
     assert s.held() == held and s.pane.sent == []
-    s.shows(screens.IDLE)
+    s.shows(screens.IDLE_BOX)
     assert s.send(1)[0] == 204
     assert s.pane.sent[0] == ("text", "and Y") and [h["text"] for h in s.held()] == ["also do X", "and Z"]
 
 
+def test_an_input_box_that_is_not_seen_keeps_it_until_the_owner_sends_it_anyway(app: FastAPI, tmux: FakeTmux) -> None:
+    """It is the owner's own message: refused with the reason, and sent all the same on their word."""
+    s = Held(app, tmux)
+    s.hold("and Y")
+    s.shows(screens.TRANSCRIPT_VIEW)
+    before = s.held()
+    where = f"{s.url}/held-inputs/{before[1]['id']}/send"
+    refused = s.client.post(where, headers=s.auth)
+    assert refused.status_code == 409 and refused.json()["code"] == "input_box_not_known"
+    assert s.held() == before and s.pane.sent == []  # in its place, and nothing typed
+    assert s.client.post(where, params={"box_unseen_ok": True}, headers=s.auth).status_code == 204
+    assert s.pane.sent == [("text", "and Y"), ("key", "Enter")] and s.held() == before[:1]
+
+
 def test_an_agent_that_has_ended_keeps_it(app: FastAPI, tmux: FakeTmux) -> None:
     s = Held(app, tmux)
-    s.shows(screens.IDLE)
+    s.shows(screens.IDLE_BOX)
     held = app.state.directory.held_views(s.id)
     tmux.die_untold(app.state.sessions.record(s.id).pane)
     code, why = s.send()
@@ -127,7 +141,7 @@ def test_a_send_that_breaks_keeps_it_for_the_owner_and_says_nothing_of_it(
     app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     s = Held(app, tmux)
-    s.shows(screens.IDLE)
+    s.shows(screens.IDLE_BOX)
 
     def broken(*_: object, **__: object) -> None:
         raise RuntimeError("could not type: also do X")
@@ -146,9 +160,9 @@ def test_one_held_through_a_login_is_neither_sent_nor_shown(app: FastAPI, tmux: 
     assert [h["text"] for h in s.held()] == [None, None]
     assert s.send(1)[0] == 409
     key = s.held()[1]["id"]
-    s.pane.screen = screens.IDLE
+    s.pane.screen = screens.IDLE_BOX
     assert s.send(1)[0] == 409 and s.pane.sent == []  # the login ended, and no look has let go of it yet
-    s.shows(screens.IDLE)
+    s.shows(screens.IDLE_BOX)
     assert s.client.post(f"{s.url}/held-inputs/{key}/send", headers=s.auth).status_code == 404
     assert s.held() == [] and s.pane.sent == []
 
@@ -180,13 +194,14 @@ def test_a_linked_pane_takes_it_between_turns(
     assert [view.text for view in directory.held_views(sid)] == ["second"]
 
 
-@pytest.mark.parametrize("protocol", [9, 10])
+@pytest.mark.parametrize(("protocol", "unseen"), [(9, False), (10, False), (10, True)])
 def test_a_node_sends_its_own_and_an_older_one_is_asked_nothing(
-    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, protocol: int
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, protocol: int, unseen: bool
 ) -> None:
     node = make_app(state_dir=tmp_path / "node")
     s = Held(node, tmux)
-    s.shows(screens.IDLE)
+    s.shows(screens.TRANSCRIPT_VIEW if unseen else screens.IDLE_BOX)
+    params = {"box_unseen_ok": True} if unseen else {}  # the owner's word crosses the link
     api = NodeApi(node.state.directory, None, None, None, node.state.audit, None)  # type: ignore[arg-type]
     hub = make_app(state_dir=tmp_path / "hub")
     name, _ = hub.state.nodes.claim("build-box")
@@ -211,7 +226,7 @@ def test_a_node_sends_its_own_and_an_older_one_is_asked_nothing(
         def ask() -> SimpleNamespace:
             client, auth = TestClient(hub), {"Authorization": f"Bearer {token}"}
             [held] = client.get(url, headers=auth).json()["held_inputs"]
-            said = client.post(f"{url}/held-inputs/{held['id']}/send", headers=auth)
+            said = client.post(f"{url}/held-inputs/{held['id']}/send", params=params, headers=auth)
             return SimpleNamespace(code=said.status_code, body=said.text, text=held["text"])
 
         return await asyncio.to_thread(ask)
@@ -236,6 +251,6 @@ def test_one_kept_through_a_restart_of_its_machine_can_be_sent(app: FastAPI, tmu
     app.state.directory.input_ended(s.id)
     record.interrupted_at = None  # started again
     repo.upsert(record)
-    s.shows(screens.IDLE)
+    s.shows(screens.IDLE_BOX)
     assert s.pane.sent == [] and [h["delivery"] for h in s.held()] == ["owner"]
     assert s.send()[0] == 204 and s.pane.sent == SENT

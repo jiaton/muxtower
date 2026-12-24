@@ -202,7 +202,9 @@ function start(world: World, body: Record<string, unknown>): Response {
   if (Array.isArray(body.images) && body.images.length) {
     // With pictures it waits a moment for the agent to be ready, as on a real hub (`?ready=never`: for its Send, e2e).
     FIRST.set(world, (FIRST.get(world) ?? new Map()).set(id, prompt ?? ''))
-    world.play(id, [{ after: 0, session: { held_inputs: [{ id: 'first', kind: 'first', delivery: 'auto', late: false }] } }])
+    world.play(id, [
+      { after: 0, session: { held_inputs: [{ id: 'first', kind: 'first', delivery: 'auto', late: false, box_unseen: false }] } },
+    ])
     const never = new URLSearchParams(location.search).get('ready') === 'never'
     if (!never) setTimeout(() => resolveFirst(world, id, true), FIRST_READY_MS)
   } else if (prompt) world.input(id, prompt, true)

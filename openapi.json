@@ -1046,7 +1046,8 @@
           "account_mismatch",
           "recovery_incomplete",
           "input_box_taken",
-          "input_disabled"
+          "input_disabled",
+          "input_box_not_known"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -2663,6 +2664,12 @@
       },
       "HeldInputView": {
         "properties": {
+          "box_unseen": {
+            "default": false,
+            "description": "it waits because its agent's input box cannot be seen (another view, a draft taller than the screen): it goes in by itself once the box shows, empty",
+            "title": "Box Unseen",
+            "type": "boolean"
+          },
           "delivery": {
             "$ref": "#/components/schemas/HeldInputDelivery"
           },
@@ -2707,6 +2714,7 @@
           "prompt",
           "input_box",
           "input_disabled",
+          "input_box_not_known",
           "error",
           "fresh_start"
         ],
@@ -6705,6 +6713,18 @@
             "maxItems": 4,
             "title": "Attachments",
             "type": "array"
+          },
+          "box_unseen_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the owner's word to type it though the agent's input box cannot be seen (409, code `input_box_not_known`): it could join a draft, or run as a command. Not a way past a box that holds text",
+            "title": "Box Unseen Ok"
           },
           "dialog_rule": {
             "anyOf": [
@@ -14519,6 +14539,18 @@
               "title": "Session Id",
               "type": "string"
             }
+          },
+          {
+            "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+            "in": "query",
+            "name": "box_unseen_ok",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+              "title": "Box Unseen Ok",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14569,6 +14601,18 @@
             "schema": {
               "title": "Session Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+            "in": "query",
+            "name": "box_unseen_ok",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+              "title": "Box Unseen Ok",
+              "type": "boolean"
             }
           }
         ],
@@ -14676,6 +14720,18 @@
               "title": "Input Id",
               "type": "string"
             }
+          },
+          {
+            "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+            "in": "query",
+            "name": "box_unseen_ok",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+              "title": "Box Unseen Ok",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14725,6 +14781,18 @@
             "schema": {
               "title": "Input Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+            "in": "query",
+            "name": "box_unseen_ok",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it",
+              "title": "Box Unseen Ok",
+              "type": "boolean"
             }
           }
         ],

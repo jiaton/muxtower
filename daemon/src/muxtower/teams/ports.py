@@ -41,6 +41,7 @@ class HeldReason(StrEnum):
     PROMPT = "prompt"  # its receiver waits on the owner (a permission prompt, a question)
     INPUT_BOX = "input_box"  # its receiver's input box holds text (a draft, a message not sent)
     INPUT_DISABLED = "input_disabled"  # its receiver's input box takes no message now (`Runtime.input_disabled`)
+    INPUT_BOX_NOT_KNOWN = "input_box_not_known"  # its receiver's input box is not seen (`BoxState.NOT_KNOWN`)
     ERROR = "error"  # its receiver's last turn failed (`sessions/failures.py`): until its error passes
     FRESH_START = "fresh_start"  # its receiver is starting fresh (`sessions/fresh_start.py`): after its handover
 

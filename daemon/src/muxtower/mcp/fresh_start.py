@@ -4,18 +4,17 @@ import time
 
 from pydantic import BaseModel, Field
 
-from muxtower.errors import Conflict, Invalid, box_taken
+from muxtower.errors import Conflict, Invalid, box_not_known, box_taken
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE
 from muxtower.mcp.sender import head
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.fresh_start import UNDER_WAY
+from muxtower.sessions.fresh_start import UNDER_WAY, box_refusal
 from muxtower.sessions.shell_prefix import BREAKS
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TEXT_CHARS, label
 
 WAIT_SECONDS = 5.0
-DRAFT = "its input box holds text: send or clear it first"
 
 
 class FreshArgs(BaseModel):
@@ -35,7 +34,7 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
     if sid == directory.concierge_id:
         raise Invalid(NOT_THE_CONCIERGE)
     deadline = None
-    waiting_for_box = False
+    waits_for: Conflict | None = None  # its input box, once it was interrupted: why it does not start yet
     while True:
         me, target = teams.find(caller.session_id), teams.find(sid)
         s = target.session
@@ -52,8 +51,8 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
         if s.on_prompt:
             raise Conflict(f"{s.state.value}: it waits on a prompt")
         if deadline is not None and time.monotonic() >= deadline:
-            if waiting_for_box and s.state in (AgentState.IDLE, AgentState.ERROR):
-                raise Conflict(DRAFT)
+            if waits_for is not None and s.state in (AgentState.IDLE, AgentState.ERROR):
+                raise waits_for
             raise Conflict(f"{s.state.value}: it did not become idle at an empty input box in time")
         prompt = ""
         if args.prompt and args.prompt.strip():
@@ -65,14 +64,14 @@ def fresh_start(teams: TeamService, args: FreshArgs) -> str:
                 directory.fresh_start(sid, False, prompt=prompt, sender=caller.session_id)
                 return f"Clear command typed for {sid}. The handover follows when its new conversation is ready."
             except Conflict as exc:
-                if deadline is None or not box_taken(exc):
+                if deadline is None or not (box_taken(exc) or box_not_known(exc)):
                     raise
-                waiting_for_box = True
+                waits_for = exc
         elif deadline is None:
             if not args.force or s.state != AgentState.BUSY:
                 raise Conflict(f"{s.state.value}: fresh_start needs an idle teammate")
-            if not s.node and directory.terminal.box_taken(sid):
-                raise Conflict(DRAFT)
+            if not s.node and (refusal := box_refusal(directory.terminal.box_state(sid))) is not None:
+                raise refusal  # what an interrupt would do to it is not known either
             directory.interrupt(sid)
             deadline = time.monotonic() + WAIT_SECONDS
         time.sleep(0.2)

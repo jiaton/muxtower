@@ -267,13 +267,16 @@ class NodeSource(PaneInputSource):
             return session.state
         return InterruptResult.model_validate(self._call(session_id, "interrupt")).state
 
-    def fresh_start(self, session_id: str, message: str, check_only: bool) -> str:
+    def fresh_start(self, session_id: str, message: str, check_only: bool, box_unseen_ok: bool = False) -> str:
         """Started fresh on its node, which keeps it under way and sends the handover (protocol 8); an older node
         offers none (`Capabilities.fresh_start` false there): 409."""
         node, _ = self._require(session_id)
         if not supports(self.nodes.link_of(node.record.name).protocol_version, "fresh_start"):
             raise Conflict(f"{node.record.name} runs an older muxtower: it cannot start a session fresh")
-        said = self._call(session_id, "fresh_start", {"message": message, "check_only": check_only})
+        params: dict[str, Any] = {"message": message, "check_only": check_only}
+        if box_unseen_ok:  # a node older than it does not ask: it never refused for that
+            params["box_unseen_ok"] = True
+        said = self._call(session_id, "fresh_start", params)
         return FreshStartMessage.model_validate(said).message
 
     def session_usage(self, session_id: str, zone: str | None) -> SessionUsage:
@@ -310,12 +313,14 @@ class NodeSource(PaneInputSource):
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
         return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
 
-    def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool) -> None:
+    def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool) -> None:
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
         if not supports(link.protocol_version, "resolve_held_input"):
             raise NotFound("that held message is no longer waiting")
         params = {"session_id": session.id, "input_id": input_id, "type_now": type_now}
+        if box_unseen_ok:
+            params["box_unseen_ok"] = True
         self._call_link(link, "resolve_held_input", params, CALL_SECONDS)
 
     def side_chat(self, session_id: str, params: dict[str, Any]) -> Any:
@@ -339,13 +344,14 @@ class NodeSource(PaneInputSource):
     def send_now(self, session_id: str) -> None:
         self._call(session_id, "send_now")
 
-    def send_held_input(self, session_id: str, input_id: str) -> None:
+    def send_held_input(self, session_id: str, input_id: str, box_unseen_ok: bool = False) -> None:
         """Sent by its node, which holds it (protocol 10). An older node is asked nothing: what it knows would type
         the message into a dialog, or cancel it."""
         node, _ = self._require(session_id)
         if not supports(self.nodes.link_of(node.record.name).protocol_version, "send_held_input"):
             raise Conflict(f"{node.record.name} cannot do this yet: update muxtower there")
-        self._call(session_id, "send_held_input", {"input_id": input_id})
+        params = {"input_id": input_id, **({"box_unseen_ok": True} if box_unseen_ok else {})}
+        self._call(session_id, "send_held_input", params)
 
     def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
         self._call(session_id, "resolve_unsent", {"unsent_id": unsent_id, "send": send})
