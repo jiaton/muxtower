@@ -47,7 +47,7 @@ function Stage({
 /**
  * Pictures and videos shown large, one at a time, in a dialog: `count` of them, `index` the one shown, each
  * drawn by `slide(i)` (an <img>, or a `VideoPlayer`). ←/→ (and the arrows on screen with a mouse) or a swipe
- * go to the previous or next, "3 / 7" says where; a two-finger pinch, trackpad pinch, or double tap (or
+ * go to the previous or next, "3 / 7" says where; a mouse wheel, two-finger pinch, trackpad pinch, or double tap (or
  * double click) zooms a picture in, and the zoomed picture follows a drag; a finger held still on it offers to
  * save it; Esc or a tap outside closes. A video is the browser's own player: a tap on it is the player's
  * (never captured, never a zoom), a drag along its controls scrubs rather than swipes, and it pauses when
