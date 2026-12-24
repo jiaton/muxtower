@@ -16,6 +16,7 @@ import { NodeAddress } from '@/features/daemons/components/node-address'
 import { HubUpdate } from '@/features/daemons/components/hub-update'
 import { MachineLabel } from '@/features/daemons/components/machine-label'
 import { useDaemon, useDaemonsStore } from '@/lib/daemons/store'
+import type { NodeInfo } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { useShallow } from 'zustand/react/shallow'
 import { isHub } from '../panels/machines'
@@ -28,6 +29,24 @@ import { RestartBanner } from './restart-banner'
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : 'never')
 const NO_PANELS: ReadonlySet<string> = new Set()
+
+/** How to update a node by hand, as its hub says it for how muxtower was installed there; an older hub does not say. */
+function UpdateHow({ how }: { how: NodeInfo['update_how'] }) {
+  if (!how) return ' with the tool that installed it there, then restart muxtower'
+  const code = (command: string) => (
+    <code key={command} className={`${ink.code} wrap-anywhere`}>
+      {command}
+    </code>
+  )
+  // The daemon's words name a command between backticks: every other part is one.
+  const note = how.note.split('`').map((part, i) => (i % 2 ? code(part) : part))
+  return (
+    <>
+      : {how.command ? <>{code(how.command)}, </> : null}
+      {note}
+    </>
+  )
+}
 
 /**
  * Its settings, by group, each titled with its category. A node's: those that are its own (not the hub's for
@@ -122,8 +141,8 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
           <NodeAddress daemonId={daemonId} node={node} />
           {node.update ? (
             <span className={ink.noteWarning}>
-              Runs {node.version}; update it to {node.update}:{' '}
-              <code className={`${ink.code} break-all`}>pipx install --force muxtower=={node.update}</code>
+              Runs {node.version}; update it to {node.update}
+              <UpdateHow how={node.update_how} />
             </span>
           ) : null}
           <Button variant="ghost" size="sm" className="self-start" onClick={() => setConfirm(true)}>

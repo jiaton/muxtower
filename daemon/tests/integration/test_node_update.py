@@ -13,9 +13,12 @@ from fastapi import FastAPI
 from muxtower import __version__
 from muxtower.app import create_app
 from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.nodes.by_hand import by_hand
 from muxtower.nodes.protocol import OLDEST, PROTOCOL, Hello, agree
 from muxtower.nodes.update import NOT_YET_SECONDS, RETRY_SECONDS, Policy, Updater, newer, not_on_index
 from muxtower.updates.eligible import NotItsOwn, Where
+from muxtower.updates.install import Install
+from muxtower.updates.models import InstallKind
 from tests.fakes import FakeTmux
 from tests.integration.test_node_link import Running, _free_port, _settings, _until, hub  # noqa: F401 - a fixture
 
@@ -28,6 +31,7 @@ def _node(
     client.hello = lambda: Hello(protocol=protocol, oldest=oldest, name="mac", version="0.0.9")
     updater = client.updater
     updater.policy, updater.version, updater.source = policy, "0.0.9", False
+    updater.installed = Install(InstallKind.PIPX, [], python="/opt/venvs/muxtower/bin/python")
     updater.not_its_own = None  # these tests may run in a container or a system Python themselves
     ran: list[list[str]] = []
     restarted = threading.Event()
@@ -53,7 +57,8 @@ def test_a_node_the_hub_refuses_installs_the_hub_s_version(hub: tuple[FastAPI, s
         assert restarted.wait(10)
         assert ran[0][-1] == f"muxtower=={__version__}"
         assert _until(lambda: node.state.hub.status().error) == (
-            f"the hub runs muxtower {__version__}: run `pipx install --force muxtower=={__version__}` here"
+            f"the hub runs muxtower {__version__}: run `pipx install --force muxtower=={__version__}` here, "
+            "then restart muxtower"
         )  # had it not restarted
     finally:
         link.stop()
@@ -82,12 +87,17 @@ def test_an_older_node_is_told_and_follows_only_when_it_always_does(
 ) -> None:
     hub_app, hub_url = hub
     node, ran, _ = _node(tmp_path, "incompatible", PROTOCOL)
+    updater = node.state.hub.updater
+    node.state.hub.hello = lambda: Hello(protocol=PROTOCOL, name="mac", version="0.0.9", install=updater.facts())
     link = Running(node.state.hub.run_loop())
     try:
         _join(hub_app, hub_url, node)
         status = _until(lambda: (s := node.state.hub.status()).connected and s.hub_version and s)
         assert status.update == __version__ and ran == []
-        assert [(n.version, n.update) for n in hub_app.state.nodes.infos()] == [("0.0.9", __version__)]
+        [info] = hub_app.state.nodes.infos()
+        assert (info.version, info.update) == ("0.0.9", __version__)
+        assert info.update_how == by_hand(updater.facts(), __version__, "there")  # as its hello said it was installed
+        assert info.update_how.command == status.update_how.command == f"pipx install --force muxtower=={__version__}"
     finally:
         link.stop()
 

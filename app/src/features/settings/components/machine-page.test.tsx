@@ -8,7 +8,13 @@ import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { MachinePage } from './machine-page'
 
-const m = vi.hoisted(() => ({ remove: vi.fn(), change: vi.fn(), navigate: vi.fn(), settings: undefined as unknown }))
+const m = vi.hoisted(() => ({
+  remove: vi.fn(),
+  change: vi.fn(),
+  navigate: vi.fn(),
+  settings: undefined as unknown,
+  how: undefined as unknown,
+}))
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => m.navigate,
   Link: ({ params, search, children, ...props }: { params?: object; search?: object; children?: ReactNode }) => (
@@ -27,7 +33,15 @@ vi.mock('@/lib/daemons/use-nodes', () => ({
   useNodes: () => ({
     isPending: false,
     data: [
-      { name: 'mac', online: true, version: '0.1.66', update: '0.1.67', default_folder: '/Users/me/work', last_seen: null },
+      {
+        name: 'mac',
+        online: true,
+        version: '0.1.66',
+        update: '0.1.67',
+        update_how: m.how,
+        default_folder: '/Users/me/work',
+        last_seen: null,
+      },
       { name: 'old', online: false, version: '0.1.60', update: null, last_seen: '2026-11-01T10:00:00Z' },
       { name: 'lab', label: 'Studio', online: true, version: '0.1.67', update: null, last_seen: null },
     ],
@@ -62,6 +76,7 @@ beforeEach(() => {
   m.remove.mockClear()
   m.change.mockClear()
   m.settings = { machine: 'mac', settings: [] } satisfies MachineSettings
+  m.how = undefined
 })
 
 it('the hub: online, its version and folder; never removable', () => {
@@ -76,7 +91,6 @@ it('the hub: online, its version and folder; never removable', () => {
 it('a node: its folder and its update; removed only after a confirm that can be cancelled', () => {
   render(<MachinePage daemonId="h1" machine="mac" />)
   expect(screen.getByRole('region', { name: 'About' }).textContent).toContain('/Users/me/work')
-  expect(screen.getByText(/pipx install --force muxtower==0\.1\.67/)).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Remove mac…' }))
   fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Remove mac?' })).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -84,6 +98,23 @@ it('a node: its folder and its update; removed only after a confirm that can be 
   fireEvent.click(screen.getByRole('button', { name: 'Remove mac…' }))
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove mac' }))
   expect(m.remove).toHaveBeenCalledWith('mac', expect.anything())
+})
+
+it('a node to update: the command its hub gives for how it was installed, or what to do where none fits', () => {
+  const line = () => screen.getByText(/Runs 0\.1\.66; update it to 0\.1\.67/).textContent
+  m.how = { command: 'uv tool install --force muxtower==0.1.67', note: 'then restart muxtower' }
+  const { unmount } = render(<MachinePage daemonId="h1" machine="mac" />)
+  expect(screen.getByText('uv tool install --force muxtower==0.1.67').tagName).toBe('CODE')
+  expect(line()).toBe('Runs 0.1.66; update it to 0.1.67: uv tool install --force muxtower==0.1.67, then restart muxtower')
+  unmount()
+  m.how = { command: null, note: 'use the tool that installed it there (`acme update`), then restart' }
+  const container = render(<MachinePage daemonId="h1" machine="mac" />)
+  expect(line()).toBe('Runs 0.1.66; update it to 0.1.67: use the tool that installed it there (acme update), then restart')
+  expect(screen.getByText('acme update').tagName).toBe('CODE') // a command within the words, without its backticks
+  container.unmount()
+  m.how = undefined // an older hub, which cannot say: no guess
+  render(<MachinePage daemonId="h1" machine="mac" />)
+  expect(line()).toBe('Runs 0.1.66; update it to 0.1.67 with the tool that installed it there, then restart muxtower')
 })
 
 it('an offline node: since when, and nothing to set', () => {

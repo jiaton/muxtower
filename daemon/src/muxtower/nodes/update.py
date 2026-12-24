@@ -18,7 +18,6 @@ import json
 import logging
 import os
 import re
-import shlex
 import shutil
 import site
 import subprocess
@@ -29,9 +28,9 @@ from typing import Any, Literal
 
 import muxtower
 from muxtower import __version__
-from muxtower.updates.eligible import Where, not_its_own
-from muxtower.updates.install import Install, detect
-from muxtower.updates.models import InstallKind
+from muxtower.nodes.by_hand import InstallFacts, UpdateByHand, by_hand
+from muxtower.updates.eligible import not_its_own
+from muxtower.updates.install import detect
 
 logger = logging.getLogger("muxtower.update")
 
@@ -95,28 +94,6 @@ def user_install() -> bool:
     return os.path.realpath(muxtower.__file__ or "").startswith(folder + os.sep)
 
 
-def by_hand(install: Install, where: Where, version: str) -> str:
-    """What to do where muxtower may not install `version` itself: the command that fits how it was installed."""
-    pinned = f"muxtower=={version}"
-    if where == Where.CONTAINER:
-        return (
-            f"muxtower runs in a container here: rebuild its image with muxtower {version} (`pip install {pinned}` in "
-            "the image), then restart the container from it"
-        )
-    python = shlex.quote(install.python)
-    commands = {
-        InstallKind.BREW: install.commands[0],
-        InstallKind.PIPX: f"pipx install --force {pinned}",
-        InstallKind.UV_TOOL: f"uv tool install --force {pinned}",
-        InstallKind.UV_PIP: f"uv pip install --python {python} {pinned}",
-        InstallKind.PIP: f"{python} -m pip install {'--user ' if user_install() else ''}{pinned}",
-    }
-    command = commands.get(install.kind)
-    if command is None:
-        return f"install muxtower {version} with the tool that installed it here, then restart muxtower"
-    return f"run `{command}` here, then restart muxtower"
-
-
 NOT_ON_INDEX = (
     "no matching distribution found for ",  # pip (pipx passes on pip's words)
     "could not find a version that satisfies the requirement ",  # pip
@@ -161,6 +138,21 @@ class Updater:
         """The hub's version, when it is a later one than this."""
         return self.hub if newer(self.hub, self.version) else None
 
+    def facts(self) -> InstallFacts | None:
+        """How this muxtower was installed, for the hub to say how to update it."""
+        try:
+            return InstallFacts(
+                kind=self.installed.kind, where=self.not_its_own.where if self.not_its_own else None,
+                python=self.installed.python, user=user_install(), source=self.source,
+            )  # fmt: skip
+        except ValueError:  # an interpreter's path that cannot be shown: said in words instead
+            return None
+
+    @property
+    def how(self) -> UpdateByHand | None:
+        """How to update this muxtower by hand to the hub's version, when that is a later one."""
+        return by_hand(self.facts(), self.available) if self.available else None
+
     def heard(self, data: Any = None) -> str | None:
         """The hub said its version (None: as before): the one to install now, if this node always follows it."""
         if isinstance(data, dict) and isinstance(data.get("version"), str):
@@ -191,7 +183,7 @@ class Updater:
         """Blocking: installs that version from PyPI and starts again on it; on failure, stays as it is.
         Refused, with the command to run, outside an environment of its own."""
         if self.not_its_own is not None:
-            told = by_hand(self.installed, self.not_its_own.where, version)
+            told = by_hand(self.facts(), version).said()
             logger.warning("not installing muxtower %s by itself: %s", version, told)
             return
         self._tried[version] = self.clock()
@@ -226,8 +218,6 @@ class Updater:
 
     def advice(self) -> str:
         """What to do when the hub refused this node's protocol."""
-        if self.hub and self.available and self.not_its_own is not None:
-            return f"the hub runs muxtower {self.hub}: {by_hand(self.installed, self.not_its_own.where, self.hub)}"
-        if self.available:
-            return f"the hub runs muxtower {self.hub}: run `pipx install --force muxtower=={self.hub}` here"
+        if self.how is not None:
+            return f"the hub runs muxtower {self.hub}: {self.how.said()}"
         return f"the hub runs an older muxtower ({self.hub or 'unknown'}): update the hub"

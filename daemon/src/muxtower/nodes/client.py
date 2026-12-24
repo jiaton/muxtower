@@ -101,6 +101,7 @@ class HubClient:
         return HubStatus(
             url=joined.url, name=joined.name, connected=self.connected, error=self.error,
             hub_version=self.updater.hub, update=self.updater.available,
+            update_how=self.updater.how,
         )  # fmt: skip
 
     def join(self, url: str, code: str) -> HubStatus:

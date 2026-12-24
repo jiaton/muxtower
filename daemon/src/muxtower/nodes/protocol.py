@@ -30,7 +30,7 @@ So a release that raises PROTOCOL but keeps OLDEST asks no node to update; raisi
 import json
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidatorFunctionWrapHandler, field_validator
 
 from muxtower.agents.account_models import AccountInfo
 from muxtower.errors import (
@@ -46,6 +46,7 @@ from muxtower.errors import (
     Unauthorized,
     Unavailable,
 )
+from muxtower.nodes.by_hand import InstallFacts
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.security.models import NotAGuess
 from muxtower.sessions.models import CreateSession
@@ -152,6 +153,16 @@ class Hello(BaseModel):
     create_cwd: bool = Field(
         default=False, description="whether this node accepts CreateSession.create_cwd (creates a missing folder)"
     )
+    install: InstallFacts | None = Field(default=None, description="how muxtower was installed there (older: absent)")
+
+    @field_validator("install", mode="wrap")
+    @classmethod
+    def _install_or_none(cls, value: Any, read: ValidatorFunctionWrapHandler) -> Any:
+        """Only for a hint: what cannot be read (a kind this daemon does not know) never costs the link."""
+        try:
+            return read(value)
+        except ValidationError:
+            return None
 
 
 class CreateRequest(BaseModel):

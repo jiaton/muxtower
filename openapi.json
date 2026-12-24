@@ -2860,6 +2860,17 @@
             "description": "the hub's version, when it is later than this one",
             "title": "Update"
           },
+          "update_how": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateByHand"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how to update this one by hand to `update`"
+          },
           "url": {
             "anyOf": [
               {
@@ -4487,6 +4498,17 @@
             ],
             "description": "this daemon's version, when the node runs an older one",
             "title": "Update"
+          },
+          "update_how": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpdateByHand"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how to update it by hand to `update`; null with that (or absent: an older hub)"
           },
           "version": {
             "anyOf": [
@@ -10167,6 +10189,33 @@
           "at"
         ],
         "title": "UnsentInput",
+        "type": "object"
+      },
+      "UpdateByHand": {
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what to run on that machine; null: none is known to fit, see `note`",
+            "title": "Command"
+          },
+          "note": {
+            "description": "what to do after the command, or, without one, instead; a command in it is between backticks",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "note"
+        ],
+        "title": "UpdateByHand",
         "type": "object"
       },
       "UpdateNotice": {

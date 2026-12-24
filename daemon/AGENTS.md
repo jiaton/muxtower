@@ -46,7 +46,8 @@ src/muxtower/
               report), source.py (their sessions as one more source), directory.py (what else goes to a
               node), processes.py (where the hub's Remote Control sessions run), link.py; as a node,
               client.py (join, reconnect), session.py (one open link), api.py (what the hub may do
-              here), update.py (installing the hub's version from PyPI), store.py; protocol.py: the
+              here), update.py (installing the hub's version from PyPI), by_hand.py (the command that updates one by hand, for
+              its install: the only place that says it), store.py; protocol.py: the
               frames between them; routes.py
   lan/        LAN mode (`muxtower expose lan`): scan.py reads this machine's networks (no new dependency), router.py the router's MAC
               address or why it is unknown, identify.py asks for one again (commands only), commands.py runs what they read, plan.py

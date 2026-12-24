@@ -4060,6 +4060,8 @@ export interface components {
              * @description the hub's version, when it is later than this one
              */
             update?: string | null;
+            /** @description how to update this one by hand to `update` */
+            update_how?: components["schemas"]["UpdateByHand"] | null;
             /**
              * Url
              * @description the hub it joined; null when it joined none
@@ -4777,6 +4779,8 @@ export interface components {
              * @description this daemon's version, when the node runs an older one
              */
             update?: string | null;
+            /** @description how to update it by hand to `update`; null with that (or absent: an older hub) */
+            update_how?: components["schemas"]["UpdateByHand"] | null;
             /** Version */
             version?: string | null;
         };
@@ -7433,6 +7437,19 @@ export interface components {
             at: string;
             /** Id */
             id: string;
+        };
+        /** UpdateByHand */
+        UpdateByHand: {
+            /**
+             * Command
+             * @description what to run on that machine; null: none is known to fit, see `note`
+             */
+            command: string | null;
+            /**
+             * Note
+             * @description what to do after the command, or, without one, instead; a command in it is between backticks
+             */
+            note: string;
         };
         /** UpdateNotice */
         UpdateNotice: {

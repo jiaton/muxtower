@@ -366,6 +366,7 @@ def create_app(
     node_api.settings = feature_settings
     node_api.tokens = tokens
     direct_url = usable(settings.public_url) or tailscale_url(settings.port)  # where the app reaches it itself
+    updater = Updater(settings.hub.update)
     hub = HubClient(
         hub_store, settings.hub.headers, node_api, monitor, bus,
         lambda: node_protocol.Hello(
@@ -376,8 +377,9 @@ def create_app(
             icons=[node_protocol.IconFrame(svg=icon.svg.decode()) for icon in icons],
             launch_prefs=True,
             create_cwd=True,
+            install=updater.facts(),
         ),
-        Updater(settings.hub.update),
+        updater,
     )  # fmt: skip
     # Each project's colour: given on the hub as it lists a project's session the first time; a node asks it.
     project_colours = ProjectColourStore(db)

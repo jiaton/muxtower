@@ -32,6 +32,7 @@ from muxtower.config import load_settings
 from muxtower.continuing.models import RestoredContinued
 from muxtower.hooks.agy_install import LOCAL_HOOKS
 from muxtower.infra.db import Database
+from muxtower.nodes.by_hand import UpdateByHand
 from muxtower.nodes.protocol import OLDEST, PROTOCOL
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import Listing, Session
@@ -81,7 +82,9 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
         state = "connected" if hub["connected"] else f"not connected ({hub.get('error') or 'linking'})"
         print(f"node {hub['name']} of {hub['url']}: {state}")
         if hub.get("update"):
-            print(f"  the hub runs muxtower {hub['update']}: pipx install --force muxtower=={hub['update']}")
+            how = hub.get("update_how")  # none from a daemon older than this command, not restarted since
+            said = UpdateByHand.model_validate(how).said() if how else "update muxtower with the tool that installed it"
+            print(f"  the hub runs muxtower {hub['update']}: {said}")
     for node in daemon.request("GET", "/v1/nodes"):
         archived = f", {node['archived']} archived" if node.get("archived") else ""  # none from an older hub
         state = "online" if node["online"] else "offline"

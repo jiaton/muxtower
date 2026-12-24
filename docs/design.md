@@ -724,7 +724,9 @@ joined, if any; a node keeps its own API and UI.
   outside pipx) and execs itself, the same pid, so a service manager sees no exit
   (`nodes/update.py`); by the console script that started it (`bin/muxtower`, kept at its path by pipx and uv),
   so it is still found by its name, else `python -m muxtower` (`infra/restart.self_command`, the hub's own
-  update too). A node that is only older is told (`HubStatus.update`, `NodeInfo.update`), and
+  update too). A node that is only older is told (`HubStatus.update`, `NodeInfo.update`), with the
+  command that fits how it was installed (`update_how`, from `nodes/by_hand.py` alone: the node's hello says facts of
+  its install, `InstallFacts`, never a command; an older node says none, so its owner is given every way in words), and
   follows every update with `hub.update = "always"`. Never downgrades; a source checkout installs
   nothing, nor does a muxtower outside an environment of its own (`updates/eligible.not_its_own`, which the hub's own
   update asks too: Homebrew's keg, the system's Python or a `--user` install, a container, an environment it may not

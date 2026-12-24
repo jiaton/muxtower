@@ -5,6 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from muxtower.agents.account_models import ACCOUNTS_DESCRIPTION, AccountInfo
+from muxtower.nodes.by_hand import UpdateByHand
 from muxtower.offers.models import Offers
 from muxtower.runtimes.models import RuntimeInfo
 
@@ -18,6 +19,9 @@ class NodeInfo(BaseModel):
     online: bool
     version: str | None = None
     update: str | None = Field(default=None, description="this daemon's version, when the node runs an older one")
+    update_how: UpdateByHand | None = Field(
+        default=None, description="how to update it by hand to `update`; null with that (or absent: an older hub)"
+    )
     joined_at: datetime
     last_seen: datetime | None = Field(default=None, description="when it was last connected")
     sessions: int = Field(
@@ -70,3 +74,4 @@ class HubStatus(BaseModel):
     error: str | None = Field(default=None, description="why it is not connected, when it tried")
     hub_version: str | None = Field(default=None, description="the muxtower version the hub runs, as it said")
     update: str | None = Field(default=None, description="the hub's version, when it is later than this one")
+    update_how: UpdateByHand | None = Field(default=None, description="how to update this one by hand to `update`")
