@@ -14,7 +14,6 @@ from muxtower.app import create_app
 from muxtower.config import Settings
 from muxtower.errors import Invalid
 from muxtower.infra.db import Database
-from muxtower.mcp.session_tools import StartArgs
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello
@@ -329,11 +328,6 @@ class TestLaunchPrefsPersistenceAndApi:
         source.send_text("thr-1", "And the party")
         turns = [params for method, params in calls if method == "turn/start"]
         assert [t.get("effort") for t in turns] == ["high", None]  # it holds for the turns after it
-
-
-def test_an_agent_s_start_session_takes_no_model_or_effort() -> None:
-    fields = StartArgs.model_json_schema()["properties"]
-    assert "prompt" in fields and not {"model", "effort"} & set(fields)
 
 
 class TestHubNodeLaunchPrefs:

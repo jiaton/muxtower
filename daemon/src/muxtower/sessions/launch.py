@@ -27,12 +27,18 @@ def find(config: RuntimeConfig, mode: str | None) -> PermissionMode | None:
     return found
 
 
+def trimmed(value: str) -> str:
+    """A model or an effort as given, trimmed; "" where it asks for the agent's own default."""
+    cleaned = value.strip()
+    return "" if cleaned == AGENTS_OWN else cleaned
+
+
 def normalize_model(config: RuntimeConfig, model: str | None, *, headless: bool = False) -> str | None:
     """Validates and normalizes `model`. Returns None when omitted, '' for agent default, or the trimmed id."""
     if model is None:
         return None
-    cleaned = model.strip()
-    if not cleaned or cleaned == AGENTS_OWN:
+    cleaned = trimmed(model)
+    if not cleaned:
         return ""
     if cleaned.startswith("-") or not cleaned.isprintable() or any(ch.isspace() for ch in cleaned):
         raise Invalid(f"invalid model {model!r}")
@@ -45,8 +51,8 @@ def normalize_effort(config: RuntimeConfig, effort: str | None, *, headless: boo
     """Validates and normalizes `effort`. Returns None when omitted, '' for agent default, or a known level id."""
     if effort is None:
         return None
-    cleaned = effort.strip()
-    if not cleaned or cleaned == AGENTS_OWN:
+    cleaned = trimmed(effort)
+    if not cleaned:
         return ""
     if not config.effort_levels or (not headless and not config.effort_args):
         raise Invalid(f"{config.name} does not accept an effort level")

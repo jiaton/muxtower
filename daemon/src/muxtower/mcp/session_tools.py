@@ -10,7 +10,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
@@ -22,7 +22,7 @@ from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
-from muxtower.sessions.launch import agent_may_ask
+from muxtower.sessions.launch import agent_may_ask, trimmed
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.name_rules import SessionName
@@ -73,12 +73,21 @@ class StartArgs(BaseModel):
         "project). Its folder's own project (git, or the folder's name) stays automatic unless set elsewhere",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
-    model: str | None = None
+    model: str | None = Field(
+        default=None,
+        description="set it or effort only if the owner or the playbook asks; empty: the agent CLI's own default",
+    )
     effort: str | None = None
     idempotency_key: str | None = Field(default=None, description="same key within 2 minutes: the same session")
     notify: Literal["all", "needs", "off"] | None = Field(
         default=None, description="its notifications (needs: only when it needs the owner); default: the owner's"
     )
+
+    @field_validator("model", "effort")
+    @classmethod
+    def _empty_is_none(cls, value: str | None) -> str | None:
+        """Empty, or the agent's own default by name: not given (the same start, nothing sent)."""
+        return None if value is None else trimmed(value) or None
 
 
 class RenameArgs(BaseModel):

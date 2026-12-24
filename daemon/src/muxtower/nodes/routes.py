@@ -187,7 +187,14 @@ async def node_link(ws: WebSocket) -> None:
     # First, so a node this hub refuses below knows which version to install (`nodes/update.py`).
     await ws.send_text(
         protocol.event(
-            "hub", {"version": __version__, "protocol": protocol.PROTOCOL, "oldest": protocol.OLDEST, "accounts": True}
+            "hub",
+            {
+                "version": __version__,
+                "protocol": protocol.PROTOCOL,
+                "oldest": protocol.OLDEST,
+                "accounts": True,
+                "launch_prefs": True,
+            },
         )
     )
     # Whether its machine reads its plans (`subscriptions/`): a node reads none until its hub says so.

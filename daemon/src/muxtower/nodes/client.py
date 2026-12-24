@@ -53,6 +53,12 @@ def link_url(hub: str) -> str:
     return "ws" + hub.rstrip("/").removeprefix("http") + "/v1/nodes/link"
 
 
+def _picks(params: dict[str, Any]) -> bool:
+    """Whether what is asked of the hub is a start_session with a model or an effort."""
+    given = params.get("arguments") or {}
+    return params.get("tool") == "start_session" and bool(given.get("model") or given.get("effort"))
+
+
 class HubClient:
     def __init__(
         self, store: HubStore, headers: dict[str, str], api: NodeApi, monitor: Monitor, bus: EventBus,
@@ -65,6 +71,7 @@ class HubClient:
         self.bus = bus
         self.hello = hello
         self.hub_accounts = False
+        self.hub_launch_prefs = False  # whether its start_session takes a model and an effort
         self.updater = updater or Updater("never")
         self._following: asyncio.Task[None] | None = None  # installing the hub's version, `_follow`
         self.connected = False
@@ -223,7 +230,7 @@ class HubClient:
             self.connected, self.error, self.down_since = True, None, None
             self._connected_at = time.monotonic()
             logger.info("linked to the hub %s as %s", joined.url, joined.name)
-            self.hub_accounts = False
+            self.hub_accounts = self.hub_launch_prefs = False
             self._session = LinkSession(ws, self.api, self.monitor, self.bus, self.hello, self._told)
             try:
                 await self._session.run()
@@ -235,6 +242,7 @@ class HubClient:
         """What the hub tells this node unasked: its version (`update.py`)."""
         if kind == "hub" and isinstance(data, dict):
             self.hub_accounts = data.get("accounts") is True
+            self.hub_launch_prefs = data.get("launch_prefs") is True
         if kind == "hub" and isinstance(data, dict) and isinstance(data.get("protocol"), int):
             self.hub_protocol = data["protocol"]
         if kind == "plan_usage" and isinstance(data, dict) and isinstance(data.get("enabled"), bool):
@@ -290,6 +298,8 @@ class HubClient:
                 f"this machine is a node of the hub {joined.url if joined else ''}, which runs an older muxtower "
                 "that answers no team tools: update the hub; other machines are not listed here"
             )
+        if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
+            raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:
             return asked.result(timeout + 5)

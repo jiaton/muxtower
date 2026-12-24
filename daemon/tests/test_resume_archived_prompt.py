@@ -106,6 +106,8 @@ def test_its_name_role_note_project_and_notifications_are_set(lead: tuple[FastAP
         ({"runtime": "codex"}, "runtime"),
         ({"permission_mode": "plan"}, "permission_mode"),
         ({"cwd": "/srv/elsewhere"}, "cwd"),
+        ({"model": "opus"}, "model"),
+        ({"effort": "high"}, "effort"),
     ],
 )
 def test_what_would_start_it_otherwise_is_refused_before_it_starts(
@@ -126,5 +128,5 @@ def test_another_machine_is_refused_and_its_own_as_given_is_fine(lead: tuple[Fas
     sid = _archived(app, tmp_path)
     with pytest.raises(Invalid, match="machine can't be changed here"):
         tools.start_session(StartArgs(resume=sid, machine="laptop"))
-    same = StartArgs(resume=sid, machine=tools.hub, runtime="claude", cwd=str(tmp_path) + "/")
+    same = StartArgs(resume=sid, machine=tools.hub, runtime="claude", cwd=str(tmp_path) + "/", model="", effort="agent")
     assert f"({sid}) again" in tools.start_session(same)  # what it was anyway: no reason to refuse
