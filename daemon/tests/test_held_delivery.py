@@ -96,3 +96,48 @@ def test_a_held_message_the_owner_sends_to_an_agent_that_has_ended_is_kept(app: 
     assert refused.status_code == 409 and "ended" in refused.json()["detail"]
     assert [h["id"] for h in client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]] == [held["id"]]
     assert pane.sent == []
+
+
+def test_a_held_message_that_cannot_be_typed_into_the_dialog_is_kept_for_the_owner(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """tmux fails under it: kept in its place, never sent again by itself."""
+    sid = _held_on_a_dialog(app, tmux, "first", "second", "third")
+    client, auth = _client(app)
+    held = [h["id"] for h in client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]]
+
+    def broken(*_: object, **__: object) -> None:
+        raise RuntimeError("tmux: made-up failure, second")
+
+    with monkeypatch.context() as broke:
+        broke.setattr(tmux, "send_text", broken)
+        refused = client.post(f"/v1/sessions/{sid}/held-inputs/{held[1]}/type-now", headers=auth)
+    assert refused.status_code == 409 and "still held" in refused.json()["detail"]
+    assert "second" not in refused.json()["detail"]
+    kept = [(key, item.body.text, item.deliver_after) for key, item in _kept(app)[sid].items]
+    assert kept == [(held[0], "first", True), (held[1], "second", False), (held[2], "third", True)]
+    [pane] = tmux.panes.values()
+    pane.sent.clear()
+    again = client.post(f"/v1/sessions/{sid}/held-inputs/{held[1]}/type-now", headers=auth)
+    assert again.status_code == 204 and ("text", "second") in pane.sent
+    assert [item.body.text for _, item in _kept(app)[sid].items] == ["first", "third"]
+
+
+def test_a_held_message_whose_enter_alone_fails_is_in_the_dialog_and_not_held_again(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its words are in: put back, they would be typed there a second time (`TerminalService._type`)."""
+    sid = _held_on_a_dialog(app, tmux, "into the dialog")
+    client, auth = _client(app)
+    [held] = client.get(f"/v1/sessions/{sid}", headers=auth).json()["held_inputs"]
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("tmux: made-up failure")
+
+    with monkeypatch.context() as broke:
+        broke.setattr(tmux, "send_key", broken)
+        sent = client.post(f"/v1/sessions/{sid}/held-inputs/{held['id']}/type-now", headers=auth)
+    assert sent.status_code == 204
+    [pane] = tmux.panes.values()
+    assert pane.sent == [("text", "into the dialog")]
+    assert _kept(app) == {}

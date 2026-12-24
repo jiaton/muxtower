@@ -139,6 +139,7 @@ PROMPT_STATES = frozenset(
 )
 
 
+NOT_TYPED = "it could not be typed into the dialog, and is still held: look at the session before you try again"
 NOT_HELD = "that held message is no longer waiting"
 HELD_IN_LOGIN = "a message held during a login waits until that is over"
 PREVIEW_CHARS = 120  # of a held message, in its notice
@@ -1410,7 +1411,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """`box_unseen_ok`: a first message typed though its agent's input box is not seen (`SendInput`)."""
         with self._input_lock(session_id):
             with self._held_lock:
-                item = self._held.get(session_id, {}).get(input_id)
+                waiting = self._held.get(session_id, {})
+                item = waiting.get(input_id)
+                ahead = list(waiting)[: list(waiting).index(input_id)] if item is not None else []
             if type_now and item is not None and item.first:
                 self._send_held(session_id, input_id, box_unseen_ok)
                 return
@@ -1431,8 +1434,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 try:
                     self._type_into_dialog(session_id, item.body)
                 except AgentEnded:  # before anything was typed
-                    self._put_back(session_id, input_id, item)
+                    self._put_back(session_id, input_id, item, ahead)
                     raise
+                except Conflict:  # some of it may be there: theirs to send again or cancel, never by itself
+                    self._put_back(session_id, input_id, replace(item, deliver_after=False), ahead)
+                    raise Conflict(NOT_TYPED) from None
                 self._clear_login_notice(session_id)
 
     def _type_into_dialog(self, session_id: str, body: SendInput) -> None:
