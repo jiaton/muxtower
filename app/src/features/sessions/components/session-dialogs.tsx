@@ -75,6 +75,7 @@ function midTask(session: Session): string | null {
   if (session.interrupted_at) return null
   const status = statusOf(session)
   if (status === 'working') return 'is working'
+  if (status === 'waiting') return 'is waiting for a scheduled follow-up'
   if (status === 'needs') return 'is waiting on you'
   return null
 }

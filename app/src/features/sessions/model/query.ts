@@ -33,7 +33,7 @@ import {
 import { needsYou } from '@/lib/needs-you'
 
 /** What the list shows; hidden and archived sessions are only in their own view, and counted nowhere else. */
-export const VIEWS = ['all', 'needs', 'unread', 'working', 'hidden', 'archived', 'interrupted'] as const
+export const VIEWS = ['all', 'needs', 'unread', 'working', 'waiting', 'hidden', 'archived', 'interrupted'] as const
 export type View = (typeof VIEWS)[number]
 
 /** One way to group the list, as the List options menu offers it: its key (in the URL and kept on the device),
@@ -111,6 +111,7 @@ export const VIEW_LABEL: Record<View, string> = {
   needs: 'Needs you',
   unread: 'Unread',
   working: 'Working',
+  waiting: 'Waiting',
   hidden: 'Hidden',
   archived: 'Archived',
   interrupted: 'Interrupted',

@@ -8,7 +8,7 @@ import type { Session } from '@/lib/api/types'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
 import { headerTags } from '../model/details'
-import { STANDING_LABEL, projectGroupOf, standingOf } from '../model/facets'
+import { STANDING_LABEL, hasFollowups, projectGroupOf, standingOf } from '../model/facets'
 import { SessionDetails } from './session-details'
 import { StateBadge } from './state-badge'
 import { StreamMark } from './stream-mark'
@@ -50,7 +50,16 @@ export function SessionHeader({
   const kind = session.needs_attention ? session.pending?.kind : null
   const standing = standingOf(session)
   const other = standing && STANDING_LABEL[standing]
-  const state = other ? <Badge>{other}</Badge> : <StateBadge state={session.state} kind={kind} />
+  const waitingFollowup = !other && (session.state === 'idle' || session.state === 'unknown') && hasFollowups(session)
+  const state = other ? (
+    <Badge>{other}</Badge>
+  ) : waitingFollowup ? (
+    <Badge tone="busy" title="Waiting for scheduled follow-up">
+      Waiting
+    </Badge>
+  ) : (
+    <StateBadge state={session.state} kind={kind} />
+  )
   return (
     <PaneHeader
       component="session header"
@@ -65,8 +74,8 @@ export function SessionHeader({
       subtitle={
         <MetaLine data-component="session meta" className="pt-0.5" trailing={<SessionDetails daemonId={daemonId} session={session} />}>
           {phone ? (
-            <StateText key="state" state={other ? undefined : session.state}>
-              {other ?? stateLabel(session.state, kind)}
+            <StateText key="state" state={other ? undefined : waitingFollowup ? 'busy' : session.state}>
+              {other ?? (waitingFollowup ? 'Waiting' : stateLabel(session.state, kind))}
             </StateText>
           ) : null}
           {tags.map((t) =>

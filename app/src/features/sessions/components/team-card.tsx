@@ -22,7 +22,7 @@ import { heldLine } from '../model/held'
 const HOVER_MS = 500
 const LEAVE_MS = 200
 const HOLD_MS = 500
-const TONE: Record<string, 'warn' | 'error' | 'ok' | 'idle'> = { needs: 'warn', error: 'error', working: 'ok' }
+const TONE: Record<string, 'warn' | 'error' | 'ok' | 'idle'> = { needs: 'warn', error: 'error', working: 'ok', waiting: 'ok' }
 const STATE = Object.fromEntries(STATUSES.map((s) => [s.id, s.label]))
 
 /**

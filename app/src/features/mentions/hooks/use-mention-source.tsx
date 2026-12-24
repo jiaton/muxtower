@@ -6,10 +6,13 @@ import { handleOf, mentionAt, mentionOf, recentMentions, rememberMention, rowsFo
 
 import { ink } from '@/components/ui/intents'
 import { needsYou } from '@/lib/needs-you'
+import { hasFollowups } from '@/features/sessions/model/facets'
 
-const tone = (s: Session) => (needsYou(s) ? 'warn' : s.state === 'busy' ? 'ok' : s.state === 'error' ? 'error' : ('idle' as const))
+const tone = (s: Session) =>
+  needsYou(s) ? 'warn' : s.state === 'busy' || hasFollowups(s) ? 'ok' : s.state === 'error' ? 'error' : ('idle' as const)
 
-const stateText = (s: Session) => (needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : s.state)
+const stateText = (s: Session) =>
+  needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : hasFollowups(s) ? 'waiting' : s.state
 
 function sessionRow(s: Session): TokenRow {
   const handle = handleOf(s)

@@ -94,6 +94,7 @@ def line(s: Session, hub: str, note_chars: int = 40) -> str:
         ("pinned", s.pinned),
         ("unread", s.unread),
         ("offline", s.offline),
+        ("follow-up", bool(s.followups) and not s.archived_at),
     )
     flags = [f for f, on in marks if on]
     state = " ".join([s.state.value, *flags]) + owner_mark(s)

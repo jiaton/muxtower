@@ -42,6 +42,7 @@ from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
     AlsoWriting,
     Conversation,
+    FollowupSummary,
     FreshStartMessage,
     HeldInputDelivery,
     HeldInputKind,
@@ -191,6 +192,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
+        self.session_followups: Callable[[str], list[FollowupSummary]] | None = None  # set by the app: `followups/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.older_fresh_start: Callable[[str], bool] = lambda _: False

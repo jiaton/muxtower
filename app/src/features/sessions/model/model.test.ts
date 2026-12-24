@@ -49,6 +49,29 @@ describe('facets', () => {
     expect(filterEntries([entry('b'), asking], { view: 'needs', group: 'status' }).map((e) => e.session.id)).toEqual(['watcher'])
   })
 
+  it('places sessions with pending follow-ups in the waiting section instead of idle or unread', () => {
+    const followup = {
+      id: 'fu_1',
+      instruction: 'Check batch jobs',
+      delay_seconds: 300,
+      next_run_at: '2026-12-23T12:00:00Z',
+      runs_done: 2,
+      max_runs: 10,
+      repeat: true,
+    }
+    expect(statusOf(entry('w', { state: 'idle', unread: false, followups: [followup] }).session)).toBe('waiting')
+    expect(statusOf(entry('w', { state: 'idle', unread: true, followups: [followup] }).session)).toBe('waiting')
+    expect(statusOf(entry('w', { state: 'busy', followups: [followup] }).session)).toBe('working')
+    expect(statusOf(entry('w', { state: 'error', followups: [followup] }).session)).toBe('error')
+    expect(statusOf(entry('w', { state: 'needs_permission', needs_attention: true, followups: [followup] }).session)).toBe('needs')
+    expect(statusOf(entry('w', { state: 'idle', archived_at: '2026-12-23T11:00:00Z', followups: [followup] }).session)).toBe('idle')
+    const grouped = groupEntries(
+      [entry('b', { state: 'busy' }), entry('w', { state: 'idle', followups: [followup] }), entry('i', { state: 'idle' })],
+      'status',
+    )
+    expect(grouped.map((g) => g.label)).toEqual(['Working', 'Waiting', 'Idle'])
+  })
+
   it('classifies status, folder and source', () => {
     expect(statusOf(entry('a', { needs_attention: true, state: 'needs_permission' }).session)).toBe('needs')
     expect(statusOf(entry('a', { state: 'busy' }).session)).toBe('working')
@@ -198,7 +221,7 @@ describe('query', () => {
 
   it('counts views, devices with their folders, and sources, without the assistant', () => {
     const facets = facetsOf(entries)
-    expect(facets.views).toEqual({ all: 6, needs: 2, unread: 0, working: 1, hidden: 0, archived: 0, interrupted: 0 })
+    expect(facets.views).toEqual({ all: 6, needs: 2, unread: 0, working: 1, waiting: 0, hidden: 0, archived: 0, interrupted: 0 })
     expect(facets.devices.map(({ label, count, needs }) => ({ label, count, needs }))).toEqual([
       { label: 'hub', count: 5, needs: 2 },
       { label: NO_ENVIRONMENT, count: 1, needs: 0 },

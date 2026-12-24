@@ -22,20 +22,26 @@ export const entryKey = (daemonId: string, sessionId: string) => `${daemonId}/${
 
 /** What a session wants from the owner, most pressing first: it is blocked on them; it failed; it
  *  finished and they have not looked yet (what to pick up next); it is working; nothing. */
-export type Status = 'needs' | 'error' | 'unread' | 'working' | 'idle'
+export type Status = 'needs' | 'error' | 'unread' | 'working' | 'waiting' | 'idle'
 
 export const STATUSES: { id: Status; label: string }[] = [
   { id: 'needs', label: 'Needs you' },
   { id: 'error', label: 'Errors' },
   { id: 'unread', label: 'Finished, unread' },
   { id: 'working', label: 'Working' },
+  { id: 'waiting', label: 'Waiting' },
   { id: 'idle', label: 'Idle' },
 ]
+
+/** Has at least one pending scheduled follow-up (waiting for its next wakeup, not finished yet). */
+export const hasFollowups = (session: Session): boolean =>
+  Boolean(session.followups?.length) && !session.archived_at && !session.interrupted_at
 
 export function statusOf(session: Session): Status {
   if (needsYou(session)) return 'needs'
   if (session.state === 'error') return 'error'
   if (session.state === 'busy') return 'working'
+  if (hasFollowups(session)) return 'waiting'
   return session.unread ? 'unread' : 'idle'
 }
 

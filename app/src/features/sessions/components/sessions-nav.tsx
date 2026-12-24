@@ -1,5 +1,5 @@
 import { Link, useMatch, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
-import { Archive, CircleAlert, CircleCheck, EyeOff, Layers, LoaderCircle, Monitor, RotateCcw, UserRound } from 'lucide-react'
+import { Archive, CircleAlert, CircleCheck, Clock, EyeOff, Layers, LoaderCircle, Monitor, RotateCcw, UserRound } from 'lucide-react'
 import { createContext, useContext, useState, type MouseEvent, type ReactNode } from 'react'
 import { NavCount, NavSection, navItemClass, navItemRoom, navSubItemClass } from '@/components/ui/nav'
 import { cn } from '@/lib/cn'
@@ -102,6 +102,7 @@ const VIEW_ICONS: Record<View, typeof Layers> = {
   needs: CircleAlert,
   unread: CircleCheck,
   working: LoaderCircle,
+  waiting: Clock,
   hidden: EyeOff,
   archived: Archive,
   interrupted: RotateCcw,
@@ -209,7 +210,7 @@ export function SessionsNav({ replace = false }: { replace?: boolean }) {
       <SoleOpener.Provider value={openSole}>
         <nav aria-label="Sessions" className="flex flex-col gap-4">
           <NavSection title="Sessions">
-            {VIEWS.filter((view) => view !== 'interrupted' || facets.views.interrupted).map((view) => {
+            {VIEWS.filter((view) => (view !== 'interrupted' || facets.views.interrupted) && (view !== 'waiting' || facets.views.waiting)).map((view) => {
               const Icon = VIEW_ICONS[view]
               return (
                 <ScopeLink key={view} search={search} scope={{ view }} className={navItemClass}>

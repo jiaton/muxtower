@@ -14,7 +14,7 @@ import type { SessionEntry } from '../model/facets'
 import { Chevron } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 
-const TONE: Record<string, 'warn' | 'error' | 'ok'> = { needs: 'warn', error: 'error', working: 'ok' }
+const TONE: Record<string, 'warn' | 'error' | 'ok'> = { needs: 'warn', error: 'error', working: 'ok', waiting: 'ok' }
 
 /** A group of projects, new (`group` undefined) or to edit: a name, the roles it holds in every project
  *  (every project's PM), then each project, ticked whole (its

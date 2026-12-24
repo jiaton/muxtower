@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
+import { Clock, Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
@@ -10,6 +10,7 @@ import {
   agentOf,
   folderName,
   folderOf,
+  hasFollowups,
   isAssistant,
   machineShown,
   markOf,
@@ -143,7 +144,7 @@ export function SessionRow({
         }}
       >
         <AvatarTile
-          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
+          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} scheduled={hasFollowups(session)} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards
@@ -242,8 +243,12 @@ function marksOf(session: Session, context: RowContext): (MarkItem & { detail?: 
   const writing = alsoWritingText(session)
   const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
   const fork = session.fork_of && !context.nested ? (session.side_chat ? 'Side chat' : 'Fork') : null
+  const followup = hasFollowups(session) ? session.followups![0] : null
+  const followupRuns =
+    followup && (followup.repeat || (followup.max_runs ?? 1) > 1) ? ` (${(followup.runs_done ?? 0) + 1}/${followup.max_runs ?? 1})` : ''
   return [
     session.offline ? { icon: WifiOff, label: 'Offline' } : null,
+    followup ? { icon: Clock, label: `Follow-up scheduled${followupRuns}`, detail: followup.instruction } : null,
     writing ? { icon: GitCompareArrows, label: writing.split('\n')[0]!, detail: writing } : null,
     quieter ? { icon: quieter.icon, label: `Notifications: ${quieter.label}` } : null,
     session.auto_read ? { icon: AUTO_READ.icon, label: AUTO_READ.label } : null,

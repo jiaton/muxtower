@@ -2244,6 +2244,146 @@
         "title": "Firing",
         "type": "object"
       },
+      "Followup": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delay_seconds": {
+            "title": "Delay Seconds",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "title": "Instruction",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_fired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Fired At"
+          },
+          "max_runs": {
+            "default": 1,
+            "title": "Max Runs",
+            "type": "integer"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "title": "Next Run At",
+            "type": "string"
+          },
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "runs_done": {
+            "default": 0,
+            "title": "Runs Done",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "done",
+              "cancelled",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "instruction",
+          "delay_seconds",
+          "next_run_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Followup",
+        "type": "object"
+      },
+      "FollowupSummary": {
+        "description": "A pending scheduled follow-up for this session (`followups/`).",
+        "properties": {
+          "delay_seconds": {
+            "title": "Delay Seconds",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "instruction": {
+            "title": "Instruction",
+            "type": "string"
+          },
+          "max_runs": {
+            "default": 1,
+            "title": "Max Runs",
+            "type": "integer"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "title": "Next Run At",
+            "type": "string"
+          },
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "runs_done": {
+            "default": 0,
+            "title": "Runs Done",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "instruction",
+          "delay_seconds",
+          "next_run_at"
+        ],
+        "title": "FollowupSummary",
+        "type": "object"
+      },
       "FreshStartMessage": {
         "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
         "properties": {
@@ -4076,6 +4216,57 @@
           "label"
         ],
         "title": "ModelInfo",
+        "type": "object"
+      },
+      "NewFollowupRequest": {
+        "properties": {
+          "delay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "duration like '5m', '90s', '1h', or integer seconds (30s..7d)",
+            "title": "Delay"
+          },
+          "instruction": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "max_runs": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Runs"
+          },
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "replace_existing": {
+            "default": false,
+            "title": "Replace Existing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "delay",
+          "instruction"
+        ],
+        "title": "NewFollowupRequest",
         "type": "object"
       },
       "NewInboxItem": {
@@ -6886,6 +7077,14 @@
             ],
             "description": "the folder spelling for display and grouping, otherwise cwd",
             "title": "Folder Cwd"
+          },
+          "followups": {
+            "description": "pending scheduled follow-ups for this session (listed by the hub)",
+            "items": {
+              "$ref": "#/components/schemas/FollowupSummary"
+            },
+            "title": "Followups",
+            "type": "array"
           },
           "fork_of": {
             "anyOf": [
@@ -11687,6 +11886,90 @@
         ]
       }
     },
+    "/v1/followups/{followup_id}": {
+      "delete": {
+        "operationId": "cancel_followup_v1_followups__followup_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "followup_id",
+            "required": true,
+            "schema": {
+              "title": "Followup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Followup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Followup",
+        "tags": [
+          "followups"
+        ]
+      }
+    },
+    "/v1/followups/{followup_id}/run": {
+      "post": {
+        "operationId": "run_followup_now_v1_followups__followup_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "followup_id",
+            "required": true,
+            "schema": {
+              "title": "Followup Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Followup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Followup Now",
+        "tags": [
+          "followups"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "operationId": "health_v1_health_get",
@@ -14479,6 +14762,112 @@
         "summary": "Deny",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/followups": {
+      "get": {
+        "operationId": "list_session_followups_v1_sessions__session_id__followups_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "All",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Followup"
+                  },
+                  "title": "Response List Session Followups V1 Sessions  Session Id  Followups Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Session Followups",
+        "tags": [
+          "followups"
+        ]
+      },
+      "post": {
+        "operationId": "create_session_followup_v1_sessions__session_id__followups_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFollowupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Followup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Session Followup",
+        "tags": [
+          "followups"
         ]
       }
     },

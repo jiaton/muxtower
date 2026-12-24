@@ -111,3 +111,29 @@ export function useFreshStart(daemonId: string, sessionId: string) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
 }
+
+/** Cancels one scheduled follow-up on the hub and refreshes the session list. */
+export function useCancelFollowup(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (followupId: string) =>
+      unwrap(await client!.DELETE('/v1/followups/{followup_id}', { params: { path: { followup_id: followupId } } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+    },
+  })
+}
+
+/** Immediately runs one scheduled follow-up on the hub and refreshes the session list. */
+export function useRunFollowupNow(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (followupId: string) =>
+      unwrap(await client!.POST('/v1/followups/{followup_id}/run', { params: { path: { followup_id: followupId } } })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') })
+    },
+  })
+}

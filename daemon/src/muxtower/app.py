@@ -65,6 +65,9 @@ from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
 from muxtower.errors import Conflict, Unavailable
+from muxtower.followups.schedule import FollowupSchedule, FollowupWork
+from muxtower.followups.store import FollowupStore
+from muxtower.followups.tools import FollowupTools
 from muxtower.hooks.file_events import HOOK_NOTES
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.models import NewInboxItem
@@ -508,6 +511,7 @@ def create_app(
                 "attachments": attachments.run_loop(),
                 "shared": shared.run_loop(),
                 "inbox": inbox_schedule.run_loop(),
+                "followups": followup_schedule.run_loop(),
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
@@ -617,6 +621,18 @@ def create_app(
     # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
     directory.trigger_asks = triggers.asks
     triggers.changed = lambda: bus.publish("sessions", None)
+
+    # Built-in follow-up scheduler (`followups/`): wakes a session on a delay or repeat interval. Kept on the hub.
+    followups = FollowupStore(db)
+    followup_work = FollowupWork(followups, directory, team_tasks, audit)
+    followup_schedule = FollowupSchedule(followup_work, lambda: hub_store.load() is None)
+    directory.session_followups = followups.summaries
+
+    def followups_changed() -> None:
+        followup_schedule.wake()
+        bus.publish("sessions", None)
+
+    followups.changed = followups_changed
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
@@ -756,6 +772,8 @@ def create_app(
         """Continued in a terminal (done): the triggers its agent made go on with the pane session."""
         for t in triggers.reaim(old, new):
             audit.record("continue", "trigger_reaim", t.id, f"{t.name} {old} → {new}")
+        for f in followups.reaim(old, new):
+            audit.record("continue", "followup_reaim", f.session_id, f"{f.id} {old} → {new}")
 
     carry.reaim = reaim_triggers
     continuer.carry = carry
@@ -783,6 +801,8 @@ def create_app(
         notices too. Its approved ones stay: a firing then fails to deliver, logged."""
         for t in triggers.settle_archived(session_id):
             audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
+        for f in followups.cancel_session(session_id, reason="session archived"):
+            audit.record("archive", "followup_cancel", session_id, f"{f.id} (its session was archived)")
 
     archiver.archived = settle_triggers
     told_of_list = directory.listed
@@ -797,10 +817,14 @@ def create_app(
         for s in found:
             if s.archived_at is not None and triggers.asks(s.id) and not continuer.continuing(s.id):
                 settle_triggers(s.id)
+            elif s.archived_at is not None and followups.summaries(s.id) and not continuer.continuing(s.id):
+                settle_triggers(s.id)
 
     directory.listed = listed
     trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
+    followup_tools = FollowupTools(followups, directory, audit, hub.team_tool)
+    mcp.tools.update({t.name: t for t in followup_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook
         team_tools.machines = lambda: [
@@ -838,6 +862,7 @@ def create_app(
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
+        followups=followups, followup_work=followup_work, followup_schedule=followup_schedule,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
