@@ -186,7 +186,25 @@ login = true
 replaces_prompt = true
 dialog = true
 title = '[ \t]*Paste code here if prompted[ \t]*$'
-pattern = '(?m)^[ \t]*Paste code here if prompted[ \t]*\n(?:[ \t]*\n)*[ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*\n(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*\Z'
+# Its field, then the footer; under its panel (the rule, then "Login", at most the item's own line above) with any other
+# line too, one a new version adds or another footer. Never with a cursor on a choice: that dialog only shows the words.
+pattern = '''(?mx)^[ \t]*Paste[ ]code[ ]here[ ]if[ ]prompted[ \t]*\n(?:[ \t]*\n)*
+    [ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*\n(?:[ \t]*\n)*[ \t]*(?i:Esc[ ]to[ ](?:cancel|go[ ]back))[ \t]*\Z
+  | \A(?:[^\n]*\n)??(?:[ \t]*\n)*[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*Login[ \t]*\n(?:[^\n]*\n)*?
+    [ \t]*Paste[ ]code[ ]here[ ]if[ ]prompted[ \t]*\n(?!(?s:.*?)^[ \t]*❯[ \t]*\d+\.[ \t])(?:[^\n]*\n)*?
+    [ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*$'''
+
+[[rules]]
+# The same at a first start, which has no panel, with a line not known: a sign-in, but it can also be a long reply that
+# quotes one, its start scrolled off. So nothing is typed into it: what the owner sends is held, for them.
+name = "login-code-changed"
+state = "needs_answer"
+login = true
+replaces_prompt = true
+dialog = true
+title = '[ \t]*Paste code here if prompted[ \t]*$'
+pattern = '''(?mx)\A[ \t]*Paste[ ]code[ ]here[ ]if[ ]prompted[ \t]*\n(?!(?s:.*?)^[ \t]*❯[ \t]*\d+\.[ \t])(?:[^\n]*\n)*?
+    [ \t]*╭─+╮[ \t]*\n(?:[ \t]*│[^\n]*│[ \t]*\n)+[ \t]*╰─+╯[ \t]*$'''
 
 [[rules]]
 # A message from another Claude session (its SendMessage, or Remote Control from no app of the owner's)
@@ -280,7 +298,14 @@ name = "first-start-login"
 state = "needs_answer"
 login = true
 replaces_prompt = true
-pattern = '(?m)^[ \t]*Select login method:[ \t]*\n(?:[ \t]*\n)*(?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n[ \t]+(?!\d+\.|❯|(?i:Esc to))\S[^\n]*)*(?:\n|\Z))+(?:(?:[ \t]*\n)*[ \t]*(?i:Esc to (?:cancel|go back))[ \t]*)?\Z'
+# Other lines are taken too under its panel, or from the cue on at a first start: none that asks something above the
+# choices, and no second cursor, which would be those of a dialog that only shows the words.
+pattern = '''(?mx)^[ \t]*Select[ ]login[ ]method:[ \t]*\n(?:[ \t]*\n)*
+    (?:[ \t]*(?:❯[ \t]*)?\d+\.[^\n]*(?:\n[ \t]+(?!\d+\.|❯|(?i:Esc[ ]to))\S[^\n]*)*(?:\n|\Z))+
+    (?:(?:[ \t]*\n)*[ \t]*(?i:Esc[ ]to[ ](?:cancel|go[ ]back))[ \t]*)?\Z
+  | \A(?:(?:[^\n]*\n)??(?:[ \t]*\n)*[─▔]{8,}[ \t]*\n(?:[ \t]*\n)*[ \t]*Login[ \t]*\n(?:[^\n]*\n)*?)?
+    [ \t]*Select[ ]login[ ]method:[ \t]*\n(?:(?![ \t]*❯|[^\n]*\?[ \t]*$)[^\n]*\n)*
+    [ \t]*❯[ \t]*\d+\.[ \t]+\S(?!(?s:.*?)^[ \t]*❯[ \t]*\d+\.[ \t])'''
 dialog = true
 title = '[ \t]*Select login method:[ \t]*$'
 

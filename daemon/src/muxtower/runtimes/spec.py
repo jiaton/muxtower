@@ -1221,6 +1221,9 @@ class Runtime:
                     rule.state == AgentState.NEEDS_TRUST or rule.takes_text or rule.login or rule.title or rule.sender
                 )
                 seen = None if here is None else here.said if by_words else here.shown
+                if rule.login and here is not None and not here.whole and with_frame:
+                    # With the line its item starts on, when one is above: words under it can be a reply's.
+                    seen = left_of_preview(with_frame)[-len(here.said) - 1 :]
                 if rule.own_words and here is not None:
                     if here.unknown is not None:
                         self._log_unknown(rule.name, pattern, here.unknown)
