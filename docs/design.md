@@ -720,8 +720,8 @@ joined, if any; a node keeps its own API and UI.
   `PROTOCOL`, and the hub refuses a node only when that is older than either side still speaks
   (`protocol.agree`), so raising `PROTOCOL` alone asks no node to update and raising `OLDEST` does.
   The hub says its own version first on every link (`hub`), even to a node it is about to refuse;
-  such a node installs the hub's version from PyPI (pipx, or pip
-  outside pipx) and execs itself, the same pid, so a service manager sees no exit
+  such a node installs the hub's version from PyPI (with pipx or uv
+  where they installed it, else pip) and execs itself, the same pid, so a service manager sees no exit
   (`nodes/update.py`); by the console script that started it (`bin/muxtower`, kept at its path by pipx and uv),
   so it is still found by its name, else `python -m muxtower` (`infra/restart.self_command`, the hub's own
   update too). A node that is only older is told (`HubStatus.update`, `NodeInfo.update`), with the

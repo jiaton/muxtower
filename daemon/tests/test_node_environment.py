@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from muxtower.nodes import update
 from muxtower.nodes.update import Policy, Updater
 from muxtower.updates import eligible, install
 
@@ -121,3 +122,48 @@ def test_a_node_in_an_environment_of_its_own_still_updates_itself(node: Node, ki
     assert updater.refused() == HUB
     updater.install(HUB)
     assert node.ran and any(f"muxtower=={HUB}" in word for word in node.ran[0]) and node.restarts == 1
+
+
+def _uv(node: Node, kind: str) -> None:
+    if kind == "uv tool":
+        node.at(node.tmp / "uv" / "tools" / "muxtower")
+        (Path(sys.prefix) / "uv-receipt.toml").write_text("")
+    else:
+        node.patch.setattr(install, "_installer", lambda: "uv")
+
+
+@pytest.mark.parametrize("kind", ["uv tool", "uv pip"])
+def test_a_node_uv_installed_updates_itself_with_uv_as_its_environment_has_no_pip(node: Node, kind: str) -> None:
+    _uv(node, kind)
+    node.patch.setattr(update, "find_tool", lambda name: f"/opt/bin/{name}")
+    updater = node.updater("always")
+    assert updater.heard({"version": HUB}) == HUB
+    updater.install(HUB)
+    # The environment's own interpreter, as the hub's own update does: `uv tool install` would pin uv's record.
+    assert node.ran == [
+        [
+            "/opt/bin/uv",
+            "pip",
+            "install",
+            "--python",
+            sys.executable,
+            "--refresh-package",
+            "muxtower",
+            f"muxtower=={HUB}",
+        ]
+    ]
+    assert node.restarts == 1
+
+
+@pytest.mark.parametrize("kind", ["uv tool", "uv pip"])
+def test_a_node_uv_installed_that_finds_no_uv_says_the_command_and_waits_to_try_again(
+    node: Node, kind: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    _uv(node, kind)
+    node.patch.setattr(update, "find_tool", lambda name: None)
+    updater = node.updater("always")
+    updater.heard({"version": HUB})
+    with caplog.at_level(logging.WARNING, logger="muxtower.update"):
+        updater.install(HUB)
+    assert node.ran == [] and node.restarts == 0 and updater.heard() is None
+    assert "uv is not found" in caplog.text and updater.how is not None and f"`{updater.how.command}`" in caplog.text

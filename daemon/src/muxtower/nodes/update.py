@@ -2,9 +2,9 @@
 which version they run.
 
 On every link the hub says its version (event `hub`), before it refuses a node whose protocol it does
-not speak. Such a node must update: it installs the hub's version from PyPI (pipx, or pip outside
-pipx) and execs itself, the same pid, so a service manager sees no exit. A node that is only older is
-told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
+not speak. Such a node must update: it installs the hub's version from PyPI (with pipx or uv where they
+installed it, else pip) and execs itself, the same pid, so a service manager sees no exit. A node that is only
+older is told so (`muxtower`, the app's Settings › Machines) and with `hub.update = "always"` updates itself too;
 `"never"` only tells. A source checkout installs nothing, nor does a muxtower outside an environment of its own
 (`updates/eligible.not_its_own`: Homebrew's keg, the system's Python or a `--user` install, a container, an
 environment it may not write): nothing is installed into the system unasked, so it only tells, with the command to
@@ -29,8 +29,9 @@ from typing import Any, Literal
 import muxtower
 from muxtower import __version__
 from muxtower.nodes.by_hand import InstallFacts, UpdateByHand, by_hand
-from muxtower.updates.eligible import not_its_own
-from muxtower.updates.install import detect
+from muxtower.updates.eligible import find_tool, not_its_own
+from muxtower.updates.install import PACKAGE, Install, detect
+from muxtower.updates.models import InstallKind
 
 logger = logging.getLogger("muxtower.update")
 
@@ -79,7 +80,15 @@ def restart() -> None:
     os.execv(argv[0], argv)  # noqa: S606 - ourselves
 
 
-def installer(requirement: str) -> list[str]:
+def installer(install: Install, requirement: str) -> list[str] | None:
+    """The command that installs it here; None when the tool it needs is not found."""
+    if install.kind in (InstallKind.UV_TOOL, InstallKind.UV_PIP):  # uv puts no pip in the environments it makes
+        uv = find_tool("uv")
+        if uv is None:
+            return None
+        # As the hub updates itself (`updates/steps.py`): `uv tool install` would pin the version in uv's record.
+        # Its cached page of the index may predate the release.
+        return [uv, "pip", "install", "--python", install.python, "--refresh-package", PACKAGE, requirement]
     if os.path.basename(os.path.dirname(sys.prefix)) == "venvs":  # pipx keeps each app in <home>/venvs/<app>
         candidates = [p for p in map(os.path.expanduser, PIPX) if os.access(p, os.X_OK)]
         found = shutil.which("pipx") or next(iter(candidates), None)
@@ -187,15 +196,18 @@ class Updater:
             logger.warning("not installing muxtower %s by itself: %s", version, told)
             return
         self._tried[version] = self.clock()
+        command = installer(self.installed, f"{PACKAGE}=={version}")
+        if command is None:
+            told = by_hand(self.facts(), version).said()
+            logger.warning("could not install muxtower %s: uv is not found by the daemon: %s", version, told)
+            return
         missed = self._not_yet.get(version, 0)
         again = f" (retry {missed} of {len(NOT_YET_SECONDS)}: not on the index before)" if missed else ""
         if missed > len(NOT_YET_SECONDS):
             again = f" (try {missed + 1}; not on the index before)"
         logger.info("installing muxtower %s, the hub's version%s", version, again)
         try:
-            done = self.run(
-                installer(f"muxtower=={version}"), capture_output=True, text=True, timeout=INSTALL_SECONDS, check=False
-            )
+            done = self.run(command, capture_output=True, text=True, timeout=INSTALL_SECONDS, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             self._not_yet.pop(version, None)
             logger.warning("could not install muxtower %s: %s", version, exc)
