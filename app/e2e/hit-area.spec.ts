@@ -3,7 +3,7 @@
 // demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now in the composer's toolbar,
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 import { messageBox } from './message-box'
 import { settled } from './settled'
 
@@ -118,7 +118,8 @@ for (const width of [390, 880]) {
       location.hash = '#/settings/device'
     })
     const how = page.getByRole('button', { name: 'how to update' })
-    await how.click({ timeout: 15_000 })
+    await routeDrawn(how)
+    await how.click()
     await expectTarget(how)
     // Nor the panel it opens (12 px under a link).
     const [link, panel] = [(await how.boundingBox())!, (await page.getByText("On the daemon's machine:").locator('..').boundingBox())!]

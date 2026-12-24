@@ -1,19 +1,22 @@
 // A machine renamed on its Settings page is shown by its new name on its sessions' rows; its name stays the key
 // (the session's id and link). What the rename does in detail is vitest's and the daemon's.
 import { expect, test } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 test('a machine renamed in Settings is shown so on its sessions', async ({ browser }) => {
   const page = await openDemo(browser, '', { viewport: { width: 1280, height: 800 } }) // the demo's hub lives in the page: moved about in the app, never reloaded
   const list = page.locator('section[aria-label="Sessions"]')
   await expect(list).toBeVisible()
   await page.getByRole('link', { name: 'Settings' }).first().click()
-  await page
-    .getByRole('link', { name: /^Machines/ })
-    .first()
-    .click()
-  await page.getByRole('link', { name: 'laptop: its page' }).click()
-  await page.getByRole('button', { name: 'Rename laptop' }).click()
+  const machines = page.getByRole('link', { name: /^Machines/ }).first()
+  await routeDrawn(machines)
+  await machines.click()
+  const laptop = page.getByRole('link', { name: 'laptop: its page' })
+  await routeDrawn(laptop)
+  await laptop.click()
+  const rename = page.getByRole('button', { name: 'Rename laptop' })
+  await routeDrawn(rename)
+  await rename.click()
   const box = page.getByRole('textbox', { name: 'Name laptop is shown as' })
   await expect(box).toHaveValue('laptop')
   await box.fill('Studio')

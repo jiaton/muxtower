@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 // A security incident on the demo's Todo list (`?security=all`: open, ended, and one on the joined computer) and
 // the security history it links to, laid out in a real browser at a phone's width (touch) and a desktop's: the
@@ -45,6 +45,7 @@ for (const [width, touch] of [
     await open.getByRole('link', { name: 'History' }).click()
     await expect(page).toHaveURL(/#\/settings\/security\/history\?incident=7$/)
     const line = page.getByRole('button', { name: /· 1,204 failed sign-ins · 3 addresses$/ })
+    await routeDrawn(line)
     await expect(line).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByRole('button', { name: 'Copy 203.0.113.57' })).toBeVisible()
     await expect(page.getByText('Open', { exact: true })).toBeVisible()

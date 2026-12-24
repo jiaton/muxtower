@@ -2,7 +2,7 @@
 // the setting, and the browser's own voice is never used. What lower tests cannot see: the notice in the real
 // page (in view, over the footer, on a phone too) and Settings opened on that setting.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 const WHY = 'Read aloud needs a voice, and none is set up on the hub.'
 
@@ -26,7 +26,9 @@ async function leadsToTheSetting(page: Page) {
   expect(await page.evaluate(() => (window as unknown as Clip).saidByBrowser)).toBe(0)
   await button.click()
   await expect(page).toHaveURL(/settings\/voice/)
-  await expect(page.getByText('Voice made by')).toBeInViewport()
+  const setting = page.getByText('Voice made by')
+  await routeDrawn(setting)
+  await expect(setting).toBeInViewport()
 }
 
 for (const [width, touch] of [

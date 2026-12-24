@@ -64,9 +64,13 @@ test('desktop: Settings closes back to the session it was opened from, with its 
   const enter = async () => {
     await page.locator('a[href$="/settings"]').first().click()
     await expect(page).toHaveURL(/#\/settings/)
-    await page.locator('a[href$="/settings/voice"]').first().click()
+    const voice = page.locator('a[href$="/settings/voice"]').first()
+    await routeDrawn(voice)
+    await voice.click()
     await expect(page).toHaveURL(/\/settings\/voice$/)
-    await page.locator('main a[href*="/settings/voice/"], [aria-label="Settings"] a[href*="/settings/voice/"]').first().click()
+    const itsPage = page.locator('main a[href*="/settings/voice/"], [aria-label="Settings"] a[href*="/settings/voice/"]').first()
+    await routeDrawn(itsPage)
+    await itsPage.click()
     await expect(page).toHaveURL(/\/settings\/voice\/[^/]+$/)
   }
   await enter()
