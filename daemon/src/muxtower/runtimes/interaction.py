@@ -14,6 +14,7 @@ reply quoting a footer sits above the input box (never read as a dialog: `Runtim
 output; the agent's transcript view ends with its own status line, which is no chrome."""
 
 import logging
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -120,15 +121,56 @@ class Interaction:
             return False
         return all(_any(self.hints, part, whole=True) and not _any(self.not_footer, part) for part in parts)
 
-    def wraps(self, lines: list[str], at: int, widest: int) -> bool:
-        """Whether the footer at line `at` goes on in the next: broken at a "·", or in a hint whose next word had no
-        room left in a pane at least `widest` wide. Words after a footer sign are not its own, however full its line."""
-        dot, line, below = HINT_SEPARATOR.strip(), lines[at].strip(), lines[at + 1].strip()
+    def wraps(self, lines: list[str], at: int, widest: int, text: str = "") -> bool:
+        """Whether the footer at line `at` goes on in the next: broken at a "·", or inside a hint ("esc to"); or in what
+        could be a whole one, when its next word had no room left in a pane at least `widest` wide. Words after a footer
+        sign are not its own, however full its line. `text`: the footer down to there, when it began further up: what a
+        row says alone ("to cancel") does not tell that its hint ends there."""
+        dot, line, below = HINT_SEPARATOR.strip(), text or lines[at].strip(), lines[at + 1].strip()
         if line.endswith(dot) or below.startswith(dot):
             return True
-        if _any(self.footer_signs, line.split(HINT_SEPARATOR)[-1].strip(), whole=True):
+        said = line.split(HINT_SEPARATOR)[-1].strip()
+        if _any(self.footer_signs, said, whole=True):
             return False
+        if not _any(self.hints, said, whole=True) and not (self.new_hint and _any(self.new_hint, said, whole=True)):
+            return True
         return cells(lines[at].rstrip()) + 1 + cells(below.split()[0]) >= widest
+
+    def _joins(self, lines: list[str], first: int, last: int, widest: int) -> str | None:
+        """Rows `first` to `last` as one, when each but the last goes on in the next (`wraps`); else None."""
+        text = lines[first].strip()
+        for at in range(first, last):
+            if not self.wraps(lines, at, widest, text):
+                return None
+            text = f"{text} {lines[at + 1].strip()}"
+        return text
+
+    def joined(self, lines: list[str], is_rule: Callable[[str], bool]) -> list[str]:
+        """`lines`, where a dialog can be, with the footer at their bottom on one row, however many rows a narrow pane
+        wrapped it over: the one place that puts it together, for every rule and reader after it. It is the last rows
+        with none blank between them that are key hints as a whole, each but the last going on in the next (`wraps`).
+        Under it only blank lines, chrome and lines across the pane (`is_rule`). Other lines stay as they are."""
+
+        def ends(line: str) -> bool:
+            return not line.strip() or self.is_chrome(line) or is_rule(line)
+
+        last = next((i for i in range(len(lines) - 1, -1, -1) if not ends(lines[i])), None)
+        if not self.hints or last is None:
+            return lines
+        widest = max(map(cells, lines))
+        size, found = len(lines[last].strip()), None
+        for at in range(last - 1, -1, -1):
+            size += 1 + len(lines[at].strip())
+            if ends(lines[at]) or size > MAX_FOOTER_CHARS:
+                break
+            text = self._joins(lines, at, last, widest)
+            if text is not None and (self.is_footer(text) or self.new_hints([text], widest)):
+                found = at, text
+        if found is None:
+            return lines
+        first, text = found
+        indent = lines[first][: len(lines[first]) - len(lines[first].lstrip())]
+        return [*lines[:first], indent + text, *lines[last + 1 :]]
 
     def new_hints(self, under: list[str], widest: int) -> list[str]:
         """The hints not known yet of the footer that is all there is under a list (`under`), but for blank lines and

@@ -16,6 +16,7 @@ from muxtower.runtimes.spec import RuleConfig, Step
 from muxtower.terminal.models import SendInput
 from tests import screens
 from tests.fakes import FakeTmux
+from tests.screen_proof import redrawn
 from tests.test_codex_trust import codex_trust
 from tests.test_inbox_mcp import _rpc
 from tests.test_trust_dialog import trust_screen
@@ -85,6 +86,51 @@ def test_an_agent_can_neither_approve_nor_type_into_a_sign_in_screen(
         picked = client.post(url, headers={"Authorization": f"Bearer {token}"}, json={"option": "1"})
         assert picked.status_code == 200
         assert pane.sent
+
+
+NARROW = {"folder": (screens.TRUST, "workspace-trust"), "MCP server": (screens.MCP_TRUST, "mcp-server-trust")}
+
+
+@pytest.mark.parametrize("width", [30, 32, 34])
+@pytest.mark.parametrize("what", NARROW)
+@pytest.mark.parametrize("read_now", [False, True])
+@pytest.mark.parametrize("margin", [0, 2])
+def test_nor_in_a_pane_so_narrow_that_its_footer_wraps(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, what: str, width: int, read_now: bool, margin: int
+) -> None:
+    """`margin`: cells its words leave free on the right."""
+    _, token = app.state.tokens.create("phone")
+    screen, rule = NARROW[what]
+    narrow = redrawn(screen, width - margin).replace("─" * (width - margin), "─" * width)  # its rule is as wide as ever
+    assert "to cancel" not in narrow.rstrip().split("\n")[-1] or (width, margin) == (34, 0)  # wrapped up to 32
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen, pane.width = (screens.PERMISSION, None) if read_now else (narrow, width)
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    if not read_now:
+        assert (session.state, session.matched_rule) == (AgentState.NEEDS_TRUST, rule)
+    pane.screen, pane.width = narrow, width
+    said: tuple[tuple[str, dict[str, str]], ...] = (
+        ("approve", {}),
+        ("approve", {"option": "2"}),
+        ("send_message", {"text": "2"}),
+    )
+    for tool, arguments in said:
+        refused = call(client, token, tool, session_id=session.id, **arguments)
+        assert refused["isError"] and "the owner's to answer" in refused["content"][0]["text"], refused
+    assert pane.sent == []
+
+
+@pytest.mark.parametrize("width", [30, 32, 48])
+def test_words_right_under_a_wrapped_footer_are_not_joined_to_it(app: FastAPI, width: int) -> None:
+    """The row that ends a footer says only "to cancel": its hint ends there all the same, and what follows is none."""
+    claude = app.state.sessions.runtimes["claude-code"]
+    footer = [" Enter to confirm · Esc", " to cancel"]
+    said = " Say yes"
+    assert claude.interaction.joined([*footer, said], lambda _: False) == [*footer, said]
+    assert claude.interaction.joined(["─" * width, *footer], lambda _: False)[1:] == [
+        " Enter to confirm · Esc to cancel"
+    ]
 
 
 @pytest.mark.parametrize("command", TRUST)

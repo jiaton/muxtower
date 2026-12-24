@@ -1127,15 +1127,23 @@ class Runtime:
         if box is None:
             # A tall draft can start above the prompt window. A composer match or timeout
             # rules out reading the draft as a dialog, even on a fresh approval capture.
-            return self._unframed_dialog(lines, width)
-        return lines[top + (0 if with_frame else 1) : box] if top is not None else None
+            where = self._unframed_dialog(lines, width)
+            return None if where is None else self._footer_joined(where)
+        return self._footer_joined(lines[top:box])[0 if with_frame else 1 :] if top is not None else None
+
+    def _footer_joined(self, lines: list[str]) -> list[str]:
+        return self.interaction.joined(lines, self._is_rule)
+
+    def _is_rule(self, line: str) -> bool:
+        """A line across the pane, as its dialogs draw them."""
+        return self.layout is not None and self.layout.is_dialog_line(line)
 
     def _without_name(self, lines: list[str], width: int | None) -> list[str]:
         """`lines` without the rule a named session's dialog closes with (`[layout] named_end`), as one of a session
         with no name shows."""
         if self.layout is None or len(lines) < 2 or not self.layout.is_named_end(lines[-1], width):
             return lines
-        rest = lines[:-1]
+        rest = self._footer_joined(lines[:-1])
         return rest if self.interaction.ends_in_footer(rest, max(map(_cells, lines))) else lines
 
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
@@ -1617,7 +1625,7 @@ class Runtime:
         """A footer among the lines after an input box's match: a dialog's cursor row, not the box. Logged once per
         runtime with the footer's keys alone (no screen text), so a status-bar hint not yet in `not_footer` or
         `chrome` shows in the log, not as a prompt that never ends."""
-        footer = self.interaction.held_footer(after)
+        footer = self.interaction.held_footer(self._footer_joined(after))
         if footer is None:
             return False
         if not self._footer_guard_logged:
