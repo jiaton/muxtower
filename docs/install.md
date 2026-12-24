@@ -68,7 +68,7 @@ curl -X POST "http://192.168.1.10:8731/v1/triggers/TRIGGER_ID/fire?key=item-42" 
   -d '{"deal": {"title": "Desk lamp", "price": 19.5}}'
 ```
 
-Prefer the header: `/fire/SECRET` is there for senders that cannot set one, but the secret then shows in proxy logs. On the hub itself use `http://127.0.0.1:8731`. The hub's HTTPS address works too, unless a sign-in gate in front of it stops the request: let `POST /v1/triggers/*/fire` through there. [Firing triggers from a container](trigger-containers.md) has a complete example, cron in a container.
+Prefer the header: `/fire/SECRET` is there for senders that cannot set one, but the secret then shows in the logs of any proxy in front (muxtower's own log leaves it out). On the hub itself use `http://127.0.0.1:8731`. The hub's HTTPS address works too, unless a sign-in gate in front of it stops the request: let `POST /v1/triggers/*/fire` through there. [Firing triggers from a container](trigger-containers.md) has a complete example, cron in a container.
 
 ## Reach it from your phone over HTTPS
 

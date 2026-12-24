@@ -25,19 +25,36 @@ from muxtower.runtimes.spec import load_runtimes
 
 class RedactTokenFilter(logging.Filter):
     """Access log lines include the request path, and so do uvicorn's own lines for WebSockets
-    ("WebSocket /v1/stream?access_token=…" [accepted]): strip the token so it never reaches a log."""
+    ("WebSocket /v1/stream?access_token=…" [accepted]): strip what is secret in it, so it never reaches a log: the
+    token, and a trigger's secret where a sender put it in the path (`/v1/triggers/<id>/fire/<secret>`)."""
 
-    _pattern = re.compile(r"([?&]access_token=)[^&\s\"]+")
+    _pattern = re.compile(r"([?&]access_token=)[^&\s\"]+|(/triggers/[^/?\s\"]+/fire/)[^?\s\"]+")
+
+    def _redacted(self, value: object) -> object:
+        """`value` as it is, unless what it says holds a secret (a URL or an exception can too): then its words."""
+        if value is None or isinstance(value, int | float):
+            return value
+        try:
+            said = str(value)
+        except Exception:  # noqa: BLE001 - logging says so itself, as it writes the line; a log line never fails its caller
+            return value
+        clean = self._pattern.sub(lambda m: f"{m[1] or m[2]}[redacted]", said)
+        return value if clean == said else clean
 
     def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = self._redacted(record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(self._pattern.sub(r"\1[redacted]", a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(self._redacted(a) for a in record.args)
         return True
 
 
 def redact_logs() -> None:
-    for name in ("uvicorn.access", "uvicorn.error"):  # requests; WebSockets
-        logging.getLogger(name).addFilter(RedactTokenFilter())
+    """After `logging.basicConfig`, whose handler writes muxtower's own lines."""
+    redact = RedactTokenFilter()
+    for name in ("uvicorn.access", "uvicorn.error"):  # requests; WebSockets. They have handlers of their own
+        logging.getLogger(name).addFilter(redact)
+    for handler in logging.getLogger().handlers:  # not the root logger: a filter there misses its children's lines
+        handler.addFilter(redact)
 
 
 # A dev daemon's own port: never the real one (8731), which a hub on the same machine holds. A dev app that

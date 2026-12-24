@@ -79,6 +79,6 @@ Triggers are kept on the hub: fire them there, not at a node (its answer is 404)
 
 ## Keep it safe
 
-- **The secret goes in the header, from a file** (as here) or an environment variable. Never in the URL: `/fire/SECRET` exists for senders that cannot set a header, but it then shows in logs. `fire.sh` hands the header to curl on its input, so it is not in the process list either. If it leaks, rotate it in the app; the old one stops working at once.
+- **The secret goes in the header, from a file** (as here) or an environment variable. Never in the URL: `/fire/SECRET` exists for senders that cannot set a header, but it then shows in the logs of any proxy in front (muxtower's own log leaves it out). `fire.sh` hands the header to curl on its input, so it is not in the process list either. If it leaks, rotate it in the app; the old one stops working at once.
 - **Set a rate limit** that fits. A new trigger takes 60 events an hour unless you change it; a loop gone wrong then stops there (`rate_limited`) and you get a push. Empty means no limit.
 - **The secret fires that one trigger and nothing else.** Give the container no device token, and no muxtower or Docker socket.
