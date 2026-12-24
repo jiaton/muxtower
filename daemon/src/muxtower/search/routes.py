@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 
 from muxtower.auth.deps import CurrentDevice
-from muxtower.search.service import SearchResult, SearchService, SearchStatus
+from muxtower.search.service import SearchQuestion, SearchResult, SearchService, SearchStatus
 
 router = APIRouter(prefix="/v1", tags=["search"])
 
@@ -13,13 +13,11 @@ def search_status(request: Request, _: CurrentDevice) -> SearchStatus:
     return service.statuses()
 
 
-@router.get("/search")
-def search(
-    request: Request, _: CurrentDevice, q: str = Query(min_length=1, max_length=200),
-    limit: int = Query(default=20, ge=1, le=50), node: str | None = None,
-) -> SearchResult:  # fmt: skip
+@router.post("/search")
+def search(body: SearchQuestion, request: Request, _: CurrentDevice) -> SearchResult:
     """What was said in the conversations, best matches first: prompts and replies of every session here
     and (a hub) on its nodes, archived ones too. A node too slow to answer is named in `late`; ask it alone
-    with `node`."""
+    with `node`. Changes nothing; a POST because what is searched for travels in the body, never in a query, so no
+    access log holds it."""
     service: SearchService = request.app.state.search
-    return service.search(q, limit, node)
+    return service.search(body.q, body.limit, body.node)

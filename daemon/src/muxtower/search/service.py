@@ -1,6 +1,6 @@
 """Full-text search over the conversations: this daemon's index, and on a hub each node's, asked at once
 and given a short while (`NODE_SECONDS`): a node slower than that is said to be late (the app asks it alone
-then, `node=`), never waited on."""
+then, `node`), never waited on."""
 
 import time
 from collections.abc import Callable
@@ -32,6 +32,12 @@ class SearchStatus(BaseModel):
     nodes: list[NodeIndexStatus] = Field(default_factory=list)
 
 
+class SearchQuestion(BaseModel):
+    q: str = Field(min_length=1, max_length=200)
+    limit: int = Field(default=20, ge=1, le=50)
+    node: str | None = Field(default=None, description="ask this node alone (it was `late`)")
+
+
 class SnippetPart(BaseModel):
     text: str
     match: bool = Field(default=False, description="this part is what was searched for")
@@ -49,7 +55,7 @@ class SearchHit(BaseModel):
 
 class SearchResult(BaseModel):
     hits: list[SearchHit]
-    late: list[str] = Field(default_factory=list, description="nodes that did not answer in time: ask each with node=")
+    late: list[str] = Field(default_factory=list, description="nodes that did not answer in time: ask each with `node`")
     off: bool = Field(default=False, description="full-text search is turned off here (`search.full_text`)")
     took_ms: float = 0
 

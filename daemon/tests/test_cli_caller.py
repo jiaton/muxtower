@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.deps import CLI_WRITES, NOT_THE_CLIS
+from muxtower.auth.deps import CLI_WRITES, NOT_THE_CLIS, READS_BY_POST
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.service import TokenNameTaken, TokenService
 from muxtower.mcp.caller import CALLER, Caller
@@ -82,6 +82,8 @@ def test_over_the_api_it_reads_anything_and_writes_only_what_the_command_writes(
     cli = _bearer(_cli(app))
     for path in ("/v1/sessions", "/v1/health", "/v1/hub", "/v1/nodes", "/v1/triggers", "/v1/settings"):
         assert client.get(path, headers=cli).status_code == 200, path
+    # A read too, though a POST (its words stay out of the URL, so out of the access log).
+    assert client.post("/v1/search", headers=cli, json={"q": "chart"}).status_code == 200
     refused = [
         ("POST", f"/v1/sessions/{worker.id}/input", {"text": "!ls", "enter": True}),
         ("POST", f"/v1/sessions/{worker.id}/input", {"text": "hello", "enter": True}),
@@ -123,6 +125,7 @@ def test_every_write_the_command_makes_is_a_route_it_may_use(app: FastAPI) -> No
     `restore-continued` (`cli/`): each is a route, so a renamed one fails here, not on the owner's machine."""
     routes = {(method.upper(), path) for path, ops in app.openapi()["paths"].items() for method in ops}
     assert CLI_WRITES <= routes, CLI_WRITES - routes
+    assert READS_BY_POST <= routes, READS_BY_POST - routes
 
 
 def test_the_writes_the_command_makes_go_through(app: FastAPI, client: TestClient) -> None:

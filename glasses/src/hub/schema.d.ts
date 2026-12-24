@@ -1192,15 +1192,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Search
          * @description What was said in the conversations, best matches first: prompts and replies of every session here
          *     and (a hub) on its nodes, archived ones too. A node too slow to answer is named in `late`; ask it alone
-         *     with `node`.
+         *     with `node`. Changes nothing; a POST because what is searched for travels in the body, never in a query, so no
+         *     access log holds it.
          */
-        get: operations["search_v1_search_get"];
-        put?: never;
-        post?: never;
+        post: operations["search_v1_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5693,13 +5694,28 @@ export interface components {
             /** Snippet */
             snippet: components["schemas"]["SnippetPart"][];
         };
+        /** SearchQuestion */
+        SearchQuestion: {
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+            /**
+             * Node
+             * @description ask this node alone (it was `late`)
+             */
+            node?: string | null;
+            /** Q */
+            q: string;
+        };
         /** SearchResult */
         SearchResult: {
             /** Hits */
             hits: components["schemas"]["SearchHit"][];
             /**
              * Late
-             * @description nodes that did not answer in time: ask each with node=
+             * @description nodes that did not answer in time: ask each with `node`
              */
             late?: string[];
             /**
@@ -9900,18 +9916,18 @@ export interface operations {
             };
         };
     };
-    search_v1_search_get: {
+    search_v1_search_post: {
         parameters: {
-            query: {
-                q: string;
-                limit?: number;
-                node?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchQuestion"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

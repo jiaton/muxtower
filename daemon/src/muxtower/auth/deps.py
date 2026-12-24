@@ -33,6 +33,8 @@ CLI_WRITES = frozenset(
     }
 )
 READS = frozenset({"GET", "HEAD"})
+# Reads that are a POST only to keep what they ask out of the URL, and so out of access logs: they change nothing.
+READS_BY_POST = frozenset({("POST", "/v1/search")})
 NOT_THE_CLIS = "the muxtower command's token cannot do this: it is a device's, the owner's (pair one: muxtower pair)"
 
 
@@ -62,7 +64,7 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
         raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
     if device.name == CLI_TOKEN_NAME and request.method not in READS:
         route = request.scope.get("route")
-        if (request.method, getattr(route, "path", None)) not in CLI_WRITES:
+        if (request.method, getattr(route, "path", None)) not in CLI_WRITES | READS_BY_POST:
             # 409, an ordinary refusal: the token is a valid one (401/403 are only for a wrong credential, which a
             # log watcher counts as guessing: docs/security.md).
             raise HTTPException(status_code=409, detail=NOT_THE_CLIS)

@@ -23,8 +23,7 @@ export function useTextSearch(query: string, enabled: boolean) {
     enabled: on,
     retry: false,
     staleTime: 30_000,
-    queryFn: async ({ signal }) =>
-      unwrap(await createDaemonClient(hub!).GET('/v1/search', { params: { query: { q: text, limit: LIMIT } }, signal })),
+    queryFn: async ({ signal }) => unwrap(await createDaemonClient(hub!).POST('/v1/search', { body: { q: text, limit: LIMIT }, signal })),
   })
   const late = on ? (main.data?.late ?? []) : []
   const nodes = useQueries({
@@ -33,7 +32,7 @@ export function useTextSearch(query: string, enabled: boolean) {
       retry: false,
       staleTime: 30_000,
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        unwrap(await createDaemonClient(hub!).GET('/v1/search', { params: { query: { q: text, limit: LIMIT, node } }, signal })),
+        unwrap(await createDaemonClient(hub!).POST('/v1/search', { body: { q: text, limit: LIMIT, node }, signal })),
     })),
   })
   const hits: SearchHit[] = on ? [...(main.data?.hits ?? []), ...nodes.flatMap((n) => n.data?.hits ?? [])] : []

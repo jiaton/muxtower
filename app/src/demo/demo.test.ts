@@ -311,11 +311,11 @@ describe('what shipped since 0.1.113, faked', () => {
   it('finds natural words in the conversations, with the node a hit is on', async () => {
     const { w } = world()
     for (const q of ['chart', 'deploy', 'invoice']) {
-      const { hits } = await (await call(w, 'GET', `/v1/search?q=${q}`)).json()
+      const { hits } = await (await call(w, 'POST', '/v1/search', { q })).json()
       expect(hits.length, q).toBeGreaterThan(0)
       expect(hits[0].snippet.find((p: { match: boolean }) => p.match).text.toLowerCase()).toBe(q)
     }
-    const { hits } = await (await call(w, 'GET', '/v1/search?q=invoice')).json()
+    const { hits } = await (await call(w, 'POST', '/v1/search', { q: 'invoice' })).json()
     expect(hits.some((h: { node: string | null }) => h.node === 'laptop')).toBe(true)
   })
 

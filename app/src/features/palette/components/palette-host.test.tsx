@@ -111,10 +111,11 @@ it('searches inside conversations once typing pauses, says a late node is still 
     snippet: [{ text: 'use the ', match: false }, { text: 'chart', match: true }, { text: ' library', match: false }],
   }) // prettier-ignore
   server.use(
-    http.get(`${DAEMON_URL}/v1/search`, ({ request }) => {
-      const url = new URL(request.url)
-      asked.push(`${url.searchParams.get('q')}${url.searchParams.get('node') ? `@${url.searchParams.get('node')}` : ''}`)
-      if (url.searchParams.get('node') === 'mac') return HttpResponse.json({ hits: [hit('mac~m1', 'mac')], late: [], off: false })
+    http.post(`${DAEMON_URL}/v1/search`, async ({ request }) => {
+      expect(new URL(request.url).search).toBe('') // the words go in the body: a URL ends up in access logs
+      const { q, node } = (await request.json()) as { q: string; node?: string }
+      asked.push(node ? `${q}@${node}` : q)
+      if (node === 'mac') return HttpResponse.json({ hits: [hit('mac~m1', 'mac')], late: [], off: false })
       return HttpResponse.json({ hits: [hit('s1', null)], late: ['mac'], off: false })
     }),
   )

@@ -431,8 +431,8 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'GET /v1/search/status': () =>
     json({ here: { state: 'caught_up', size_bytes: 3_200_000 }, nodes: [{ node: 'laptop', status: { state: 'off', size_bytes: 0 } }] }),
   // Full-text search, faked over the demo's own made-up conversations.
-  'GET /v1/search': (world, _, url) => {
-    const q = (url.searchParams.get('q') ?? '').toLowerCase().trim()
+  'POST /v1/search': (world, body) => {
+    const q = (typeof body.q === 'string' ? body.q : '').toLowerCase().trim()
     const hits = world.sessions().flatMap((s) =>
       world
         .items(s.id)

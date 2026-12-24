@@ -132,7 +132,7 @@ def test_login_pane_cannot_enter_session_history(
     app.state.monitor.tick()
     assert client.get("/v1/sessions", headers=auth).json() == []
     assert app.state.hub.api.sessions() == []
-    assert client.get("/v1/search", params={"q": "sign-in"}, headers=auth).json()["hits"] == []
+    assert client.post("/v1/search", json={"q": "sign-in"}, headers=auth).json()["hits"] == []
     assert client.get("/v1/projects/acme/activity", headers=auth).json()["members"] == []
     for call in (team_call, listing):
         assert _rpc(client, auth, "tools/call", call) == before[call["name"]]

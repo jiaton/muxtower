@@ -3,6 +3,7 @@ again from the start after a restart; CJK found by any two characters; a node's 
 named rather than waited on."""
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -10,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -21,6 +24,7 @@ from muxtower.search.indexer import Indexer
 from muxtower.search.service import SearchService
 from muxtower.search.text import CAP, Row, match_query, split, unsplit
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, CreateSession
+from tests.test_failed_tokens import served
 
 
 def _line(kind: str, text: str | None = None, tool_result: str | None = None) -> str:
@@ -196,12 +200,40 @@ def test_the_route_answers_with_hits_on_known_sessions(make_app: Callable[..., F
     _, token = app.state.tokens.create("phone")
     made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="w"))
     app.state.search.index.add(Source("file:x", made.id, 0, 0, None), [Row(30, None, "agent", "the chart library")])
-    res = TestClient(app).get("/v1/search", params={"q": "chart"}, headers={"Authorization": f"Bearer {token}"})
+    res = TestClient(app).post("/v1/search", json={"q": "chart"}, headers={"Authorization": f"Bearer {token}"})
     body = res.json()
     assert res.status_code == 200 and [(h["session_id"], h["seq"], h["role"]) for h in body["hits"]] == [
         (made.id, 30, "agent")
     ]
     assert body["hits"][0]["snippet"][0]["match"] is False and body["off"] is False
+
+
+def test_the_words_searched_for_never_reach_the_access_log(
+    make_app: Callable[..., FastAPI], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Over a real server, its access log as uvicorn writes it: what someone looks for is theirs."""
+    app = make_app()
+    _, token = app.state.tokens.create("phone")
+    for name in ("uvicorn", "uvicorn.access"):  # whatever log config an earlier test's server left
+        monkeypatch.setattr(logging.getLogger(name), "propagate", True)
+    caplog.set_level(logging.INFO, logger="uvicorn.access")
+    auth = {"Authorization": f"Bearer {token}"}
+    with served(app) as port:
+        url = f"http://127.0.0.1:{port}/v1/search"
+        answer = httpx.post(url, json={"q": "umbrella invoice"}, headers=auth)
+        in_the_url = httpx.get(url, params={"q": "nothing"}, headers=auth)
+    assert answer.status_code == 200 and in_the_url.status_code == 405  # no way left to ask by URL
+    line = next(r.getMessage() for r in caplog.records if r.name == "uvicorn.access" and "POST" in r.getMessage())
+    assert '"POST /v1/search HTTP/1.1" 200' in line
+    assert "umbrella" not in caplog.text and "invoice" not in caplog.text
+
+
+@pytest.mark.parametrize("body", [{}, {"q": ""}, {"q": "x" * 201}, {"q": "x", "limit": 0}, {"q": "x", "limit": 51}])
+def test_a_question_out_of_bounds_is_refused(make_app: Callable[..., FastAPI], body: dict[str, Any]) -> None:
+    app = make_app()
+    _, token = app.state.tokens.create("phone")
+    answer = TestClient(app).post("/v1/search", json=body, headers={"Authorization": f"Bearer {token}"})
+    assert answer.status_code == 422
 
 
 def test_a_hit_further_back_than_the_latest_kept_is_read_where_it_is(tmp_path: Path) -> None:
@@ -231,7 +263,7 @@ def test_on_by_default_on_a_hub_off_on_a_node_and_each_says_how_far_it_got(
     )
     status = client.get("/v1/search/status", headers=auth).json()["here"]
     assert status == {"state": "off", "size_bytes": 0}  # a node: off until turned on there
-    assert client.get("/v1/search", params={"q": "x"}, headers=auth).json()["off"] is True
+    assert client.post("/v1/search", json={"q": "x"}, headers=auth).json()["off"] is True
 
 
 def test_a_hub_shows_each_node_s_index() -> None:

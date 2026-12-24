@@ -6448,6 +6448,40 @@
         "title": "SearchHit",
         "type": "object"
       },
+      "SearchQuestion": {
+        "properties": {
+          "limit": {
+            "default": 20,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ask this node alone (it was `late`)",
+            "title": "Node"
+          },
+          "q": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Q",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ],
+        "title": "SearchQuestion",
+        "type": "object"
+      },
       "SearchResult": {
         "properties": {
           "hits": {
@@ -6458,7 +6492,7 @@
             "type": "array"
           },
           "late": {
-            "description": "nodes that did not answer in time: ask each with node=",
+            "description": "nodes that did not answer in time: ask each with `node`",
             "items": {
               "type": "string"
             },
@@ -13724,50 +13758,19 @@
       }
     },
     "/v1/search": {
-      "get": {
-        "description": "What was said in the conversations, best matches first: prompts and replies of every session here\nand (a hub) on its nodes, archived ones too. A node too slow to answer is named in `late`; ask it alone\nwith `node`.",
-        "operationId": "search_v1_search_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "q",
-            "required": true,
-            "schema": {
-              "maxLength": 200,
-              "minLength": 1,
-              "title": "Q",
-              "type": "string"
+      "post": {
+        "description": "What was said in the conversations, best matches first: prompts and replies of every session here\nand (a hub) on its nodes, archived ones too. A node too slow to answer is named in `late`; ask it alone\nwith `node`. Changes nothing; a POST because what is searched for travels in the body, never in a query, so no\naccess log holds it.",
+        "operationId": "search_v1_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchQuestion"
+              }
             }
           },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 20,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "node",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Node"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
