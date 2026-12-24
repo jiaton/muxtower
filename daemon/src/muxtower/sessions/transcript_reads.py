@@ -116,12 +116,11 @@ class TranscriptReads:
         further back than the items kept in memory (MAX_ITEMS)."""
         kind = kind_of(key, path)
         needles = {written.encode(), json.dumps(written)[1:-1].encode()}
-        if written.startswith("/"):  # or as a file address, which may spell it otherwise (%20)
-            needles |= {b"file:///", b"FILE:///"}
+        addressed = written.startswith("/")  # maybe as a file address, which may spell it otherwise (%20)
         try:
             with kind.open(path) as f:
                 for n, raw in enumerate(f, 1):
-                    if not any(needle in raw for needle in needles):
+                    if not any(needle in raw for needle in needles) and not (addressed and b"file:///" in raw.lower()):
                         continue
                     builder = kind.builder()
                     builder._seq = n - 1

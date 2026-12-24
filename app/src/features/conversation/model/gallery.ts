@@ -73,10 +73,10 @@ function withoutDot(path: string): string {
 const rowKey = (media: GalleryMedia) => (media.from === 'file' ? `file:${withoutDot(media.path)}` : media.key)
 
 /** The one of an item's own files that its Markdown puts in place as `src` (`picturesIn`): the same path, as
- *  written or as Markdown spells it, never one that only ends alike. */
+ *  written, else as Markdown spells it, never one that only ends alike. */
 export function mediaAt(media: GalleryMedia[], src: string): GalleryMedia | undefined {
-  const paths = FILE_ADDRESS.test(src) ? [unescaped(src.slice('file://'.length))] : [src, unescaped(src)].map(withoutDot)
-  return media.find((m) => (m.from === 'file' || m.from === 'path') && paths.includes(withoutDot(m.path)))
+  const at = (path: string) => media.find((m) => (m.from === 'file' || m.from === 'path') && withoutDot(m.path) === withoutDot(path))
+  return FILE_ADDRESS.test(src) ? at(unescaped(src.slice('file://'.length))) : (at(src) ?? at(unescaped(src)))
 }
 
 /** A tool run leaves repeated files to its immediately following reply. Inline results are snapshots,

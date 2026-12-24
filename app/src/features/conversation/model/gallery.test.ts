@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { ConversationItem, SharedFile } from '@/lib/api/types'
 import { conversationRows } from './rows'
-import { conversationMedia as gallery, isExpired, itemMedia, sharedWhen, withoutKeys } from './gallery'
+import { conversationMedia as gallery, isExpired, itemMedia, mediaAt, sharedWhen, withoutKeys } from './gallery'
 
 const conversationMedia = (items: ConversationItem[], now: number) => gallery(conversationRows(items), now)
 const NOW = Date.parse('2026-11-26T08:00:00Z')
@@ -115,4 +115,18 @@ it('keeps legacy image requests separate and stops at the edge of a folded group
     withMedia(5, [{ source: 'file', kind: 'image', path: './out/a.png' }]),
   ]
   expect(conversationMedia(items, NOW).map((m) => m.key)).toEqual([path, `file:${path}`, 'file:out/a.png', 'file:./out/a.png'])
+})
+
+it('takes the path as written before the one it spells, whichever is listed first', () => {
+  const paths = ['/srv/a b.png', '/srv/a%20b.png', '/srv/c d.png']
+  const media = itemMedia(
+    withMedia(
+      1,
+      paths.map((path) => ({ source: 'file', kind: 'image', path })),
+    ),
+  )
+  const at = (src: string) => media.indexOf(mediaAt(media, src)!)
+  expect(at('/srv/a%20b.png')).toBe(1)
+  expect(at('/srv/c%20d.png')).toBe(2)
+  expect(at('file:///srv/a%20b.png')).toBe(0) // an address: %20 is a space
 })
