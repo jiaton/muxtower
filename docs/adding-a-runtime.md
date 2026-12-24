@@ -16,7 +16,8 @@ against the installed CLI and its documented interfaces.
    Capture a fresh prompt, work in progress, permission and trust dialogs, and a completed
    turn on an isolated tmux socket. Recreate their layout with fictional text in
    `daemon/tests/screens.py`. Match the input box with `prompt`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`:
-   the line its input box opens with and, when it has one, the edge it ends with (`closing`). A rule about the last
+   the line its input box opens with and, when it has one, the edge it ends with (`closing`). If it can draw a pane beside the chat, name
+   that pane's edge in `side_pane_edge`: what is right of it is not read. A rule about the last
    thing said or done (working, failed) takes `last_item`, one about the bar under the box `status_bar`, never a number
    of lines. A dialog's rule takes `dialog = true`: it is read from the line the dialog opens with (`[layout] dialog`, as wide
    as the pane) to the bottom, and where that line is off the screen, only for its choices, never for what it is about: `scripts/check-screen-positions.py` refuses a new one. Add its screens to

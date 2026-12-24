@@ -125,14 +125,8 @@ class TerminalAnswers:
         write: Callable[[str], None], sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:  # fmt: skip
-        self.runtime, self.read, self.send, self.write, self.sleep, self.clock = (
-            runtime,
-            read,
-            send,
-            write,
-            sleep,
-            clock,
-        )
+        self.runtime, self.send, self.write, self.sleep, self.clock = runtime, send, write, sleep, clock
+        self.read: Callable[[], str] = lambda: runtime.chat_of(read())[0]
         self.shown = ""  # the screen as it was when keys were last sent
 
     def _settled(self, ready: Callable[[str, Menu | None], bool]) -> Menu | None | bool:

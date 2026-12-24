@@ -43,6 +43,8 @@ from muxtower.runtimes.layout import Layout, LayoutConfig
 from muxtower.runtimes.models import APPROVABLE_STATES, DIALOG, PANEL, AgentState, Option, Queue
 from muxtower.runtimes.patterns import DOTALL, MULTILINE, ScreenPattern
 from muxtower.runtimes.resets import reset_time, usable_formats
+from muxtower.runtimes.side_pane import ANSI as ANSI
+from muxtower.runtimes.side_pane import without_side_pane
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
 from muxtower.summaries.cli import SUMMARIZERS
@@ -59,8 +61,6 @@ class Step(BaseModel):
     key: str | None = None
 
 
-# Colours, and links (`capture-pane -e` writes each one's address), which tmux ends with ESC \\ and others with BEL.
-ANSI = re.compile(r"\x1b\[[0-9;:?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _FRAME = "╌─━│┃╎┆┊"
 
 
@@ -777,6 +777,9 @@ class RuntimeConfig(BaseModel):
     # With it, whether the box shows (`Classification.box_shown`) is read so; the rules for dialogs still go by
     # `prompt` and `prompt_last_lines`.
     layout: Annotated[LayoutConfig | None, MERGE_TABLE] = None
+    # The edge of a side pane the agent draws beside its chat, one character ("│"): what is right of it is not read
+    # (`runtimes/side_pane.py`). None: it draws none.
+    side_pane_edge: Annotated[str | None, SHIPPED] = Field(default=None, min_length=1, max_length=1)
     panel_rule: str | None = None  # a line that frames the box and a panel above it, e.g. '^─{8,}\s*$'
     panel_lines: int = Field(default=25, ge=1)  # the tallest such panel
     menu: Annotated[MenuConfig, MERGE_TABLE] = Field(default_factory=MenuConfig)
@@ -1086,6 +1089,12 @@ class Runtime:
         span = self._box_span(lines)
         return span if span is None or span is TIMED_OUT else span[0]
 
+    def chat_of(self, screen: str, width: int | None = None) -> tuple[str, int | None]:
+        """The screen, with its colours or not, without the side pane beside the chat (`side_pane_edge`), and how wide
+        the chat is drawn. Every reader of a whole screen starts with it."""
+        edge = self.config.side_pane_edge
+        return without_side_pane(screen, edge, width) if edge else (screen, width)
+
     def _plain_box(self, lines: list[str]) -> list[str]:
         """For the patterns that know the input box as it is mostly drawn (`Layout.plain`)."""
         return self.layout.plain(lines) if self.layout is not None else lines
@@ -1180,6 +1189,7 @@ class Runtime:
     def classify(self, screen: str, now: datetime | None = None, width: int | None = None) -> Classification:
         """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives; `width`: how
         many cells wide its pane was as it was read (None: not known, and then neither is where a dialog opens)."""
+        screen, width = self.chat_of(screen, width)
         lines = self._plain_box(screen.rstrip().splitlines())
         classification = self._classified(screen, lines, now, width)
         classification.box_shown = (
@@ -1643,7 +1653,7 @@ class Runtime:
         `suggestion_of`): only while the box shows at the bottom."""
         if self.suggestion_line is None:
             return None
-        lines = screen.rstrip().splitlines()
+        lines = self.chat_of(screen)[0].rstrip().splitlines()
         box = self.box_at(lines)
         if not isinstance(box, int):
             return None
@@ -1656,7 +1666,7 @@ class Runtime:
         """The suggestion on a screen with its colours: the input line's text, drawn in its style."""
         if self.suggestion_line is None or self.suggestion_style is None:
             return None
-        raw = ansi.rstrip().splitlines()
+        raw = self.chat_of(ansi)[0].rstrip().splitlines()
         plain_lines = [ANSI.sub("", line) for line in raw]
         box = self.box_at(plain_lines)
         if not isinstance(box, int):
@@ -1681,7 +1691,7 @@ class Runtime:
         said = self.config.send_queued
         if said is None or self.queued_shown is None or self.queued_box_empty is None:
             return Queue.NONE
-        lines = screen.rstrip().splitlines()
+        lines = self.chat_of(screen)[0].rstrip().splitlines()
         box = self.box_at(lines)
         if not isinstance(box, int):
             return Queue.NONE
@@ -1750,7 +1760,7 @@ class Runtime:
         """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
         if self.layout is None or not self.reads_box:
             return False
-        lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
+        lines = [ANSI.sub("", line) for line in self.chat_of(ansi)[0].rstrip().splitlines()]
         if self.layout.read(lines).composer is None or self.typed_text(ansi, cursor) != "" or self.input_disabled(ansi):
             return False
         if self.layout.closing is None:
@@ -1764,13 +1774,13 @@ class Runtime:
 
     def shell_mode(self, ansi: str) -> bool:
         """Its input box shows in shell mode: what is typed there, or already is, runs as a command."""
-        lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
+        lines = [ANSI.sub("", line) for line in self.chat_of(ansi)[0].rstrip().splitlines()]
         return self.layout is not None and self.layout.shell_at(lines) is not None
 
     def input_disabled(self, ansi: str) -> bool:
         """Its input box shows, and takes no message now (`SubmitConfig.disabled`), read on a capture with colours. Says
         nothing of what is in it: a draft can be drawn faint with the whole box (`typed_text`)."""
-        raw = ansi.rstrip().splitlines()
+        raw = self.chat_of(ansi)[0].rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
         box = self._typed_of(*self._box_match(lines)) if self.submit_disabled else None
         return box is not None and self._takes_none(raw[box[1]], lines[box[1]]) is True
@@ -1797,7 +1807,7 @@ class Runtime:
         if captured is None:
             return BoxState.NOT_KNOWN
         ansi, cursor = captured
-        raw = ansi.rstrip().splitlines()
+        raw = self.chat_of(ansi)[0].rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
         box = self._typed_of(*self._box_match(lines))
         if box is None:
@@ -1828,14 +1838,14 @@ class Runtime:
     def typed_in(self, screen: str) -> str | None:
         """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not
         show, or that is not known."""
-        matched = self._typed_match(screen.rstrip().splitlines())
+        matched = self._typed_match(self.chat_of(screen)[0].rstrip().splitlines())
         return None if matched is None else matched[0]
 
     def typed_text(self, ansi: str, cursor: tuple[int, int] | None = None) -> str | None:
         """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
         placeholder or a suggestion (`SubmitConfig.placeholder`, or `ghost` with tmux's `cursor` (x, y) on the
         capture); None when no box shows."""
-        raw = ansi.rstrip().splitlines()
+        raw = self.chat_of(ansi)[0].rstrip().splitlines()
         plain = [ANSI.sub("", line) for line in raw]
         while plain and not plain[-1].strip():
             plain.pop()
@@ -1942,7 +1952,7 @@ class Runtime:
         description, all in one column; None unless the block is whole such choices, the cursor on a label."""
         if self.config.menu.rule_only:
             return None
-        shown = screen.rstrip().splitlines()
+        shown = self.chat_of(screen)[0].rstrip().splitlines()
         where = self.dialog_lines(shown, self.box_at(shown), with_frame=True) or []
         lines = left_of_preview(where[-self.config.menu.search_last_lines :])
         for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
