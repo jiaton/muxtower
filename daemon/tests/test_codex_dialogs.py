@@ -29,6 +29,8 @@ READS = {
     "TRUST": (AgentState.NEEDS_TRUST, "workspace-trust"),
     "LONG_QUESTION": (AgentState.NEEDS_ANSWER, "question"),
     "NOTES": (AgentState.NEEDS_ANSWER, "question"),
+    "TWO": (AgentState.NEEDS_ANSWER, "question"),
+    "LAST": (AgentState.NEEDS_ANSWER, "question"),
     "UPGRADE": (AgentState.NEEDS_ANSWER, "dialog-unknown"),
 }
 # Taller than its pane: neither its title nor its footer is left, and one choice of three.

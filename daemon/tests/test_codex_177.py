@@ -79,6 +79,10 @@ def test_signing_in_from_the_phone_moves_from_the_ascii_cursor(
         "tab to add notes | enter to submit answer | esc to interrupt",  # the binary's "to submit answer"
         "tab add notes · enter submit answer · esc interrupt",  # 0.177's other footers dropped "to"
         "Tab to add notes | Enter to submit answer | Esc to interrupt",
+        "tab to add notes | enter to submit answer | ←/→ to navigate questions | esc to interrupt",
+        "tab to add notes | enter to submit all | ←/→ to navigate questions | esc to interrupt",
+        "tab add notes · enter submit all · ←/→ change question · esc interrupt",
+        "tab to add notes | enter to submit all",
     ],
 )
 def test_its_question_is_read_with_either_footer(footer: str) -> None:

@@ -1,5 +1,6 @@
 """Codex 0.177.3's dialogs as it draws them, from the owner's message on where it shows. <dialog>_<columns>X<rows>: the
 size of the pane each was captured in. Words made up, folders replaced. NOTES_*: a question with its notes open.
+TWO_*, LAST_*: the first and the last of two questions.
 UPGRADE_*: offered at start-up, over nothing. REPLY_*: a reply that quotes a whole dialog, with the box under it.
 DRAFT_*: a draft that does."""
 
@@ -791,4 +792,92 @@ NOTES_45X13 = """\
                           (tab)
   tab or esc to clear notes
   enter to submit answer
+"""
+TWO_100X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 1/2 (2 unanswered)
+  Which made-up option?
+
+  › 1. Option A           The first
+    2. No                 The second
+    3. None of the above  Optionally, add details in notes (tab)
+
+  tab to add notes | enter to submit answer | ←/→ to navigate questions | esc to interrupt
+"""
+TWO_45X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 1/2 (2 unanswered)
+  Which made-up option?
+
+  › 1. Option A           The first
+    2. No                 The second
+    3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+
+  tab to add notes | enter to submit answer
+  ←/→ to navigate questions
+  esc to interrupt
+"""
+TWO_45X13 = """\
+  Question 1/2 (2 unanswered)
+  Which made-up option?
+
+  › 1. Option A           The first
+    2. No                 The second
+    3. None of the above  Optionally, add
+
+  option 1/3 | tab to add notes
+  enter to submit answer
+  ←/→ to navigate questions
+"""
+LAST_100X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add details in notes (tab)
+
+  tab to add notes | enter to submit all | ←/→ to navigate questions | esc to interrupt
+"""
+LAST_45X45 = """\
+› Ask me two made-up things
+
+
+
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add
+                          details in notes
+                          (tab)
+
+  tab to add notes | enter to submit all
+  ←/→ to navigate questions
+  esc to interrupt
+"""
+LAST_45X13 = """\
+  Question 2/2 (1 unanswered)
+  Which made-up colour?
+
+  › 1. Red                Warm
+    2. Blue               Cold
+    3. None of the above  Optionally, add
+
+  option 1/3 | tab to add notes
+  enter to submit all
+  ←/→ to navigate questions
 """
