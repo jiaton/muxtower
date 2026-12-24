@@ -1716,17 +1716,23 @@ class Runtime:
     def _box_match(self, lines: list[str]) -> tuple[Found, int]:
         """The input box, group 1 what is typed in it, and the line it was matched from: where the layout says the box
         is, else in the last lines."""
-        if self.config.submit is None:
-            return None, 0
         if self.layout is None or self.layout.typed is None:
+            if self.config.submit is None:
+                return None, 0
             return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
         at, lines = self.layout.block(lines), self.layout.plain(lines)
-        found = None if at is None else self.layout.typed.match("\n".join(lines[at:]))
-        if at is None or found is None or found is TIMED_OUT:
+        box = None if at is None else self.layout.inside(lines, at)
+        found = None if box is None else self.layout.typed.match(box)
+        if at is None or found is None or found is TIMED_OUT or self.layout.framed:
             return found, at or 0
         if self.layout.closing is not None and self.footer_guard and self._footer_under_box(self._under(found)):
             return None, at
         return found, at
+
+    @property
+    def reads_box(self) -> bool:
+        """Whether it says how to read its input box (`box_state`): its layout does, or its `[submit]`."""
+        return self.config.submit is not None or (self.layout is not None and self.layout.typed is not None)
 
     @property
     def takes_first_images(self) -> bool:
@@ -1736,26 +1742,19 @@ class Runtime:
 
     def composer_empty(self, ansi: str, cursor: tuple[int, int] | None = None) -> bool:
         """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
-        if self.layout is None:
+        if self.layout is None or not self.reads_box:
             return False
         lines = [ANSI.sub("", line) for line in ansi.rstrip().splitlines()]
-        at = self.layout.read(lines).composer
-        if at is None:
+        if self.layout.read(lines).composer is None or self.typed_text(ansi, cursor) != "" or self.input_disabled(ansi):
             return False
-        if self.config.submit is not None and (self.typed_text(ansi, cursor) != "" or self.input_disabled(ansi)):
-            return False
-        if self.config.submit is not None and self.layout.closing is None:
+        if self.layout.closing is None:
             # Nothing marks where the box ends. Its hint shows on its first line: empty. That line blank: only with
             # nothing at all under it, as a draft can open with blank lines, wherever the cursor is.
             typed = self._typed_of(*self._box_match(lines))
             if typed is None or typed[0].strip():
                 return typed is not None
             return cursor is not None and cursor[1] == typed[1] and not any(ln.strip() for ln in lines[typed[1] + 1 :])
-        if self.config.submit is not None:
-            return True
-        # No placeholder of it is known: whatever is in it counts as typed.
-        found = self.layout.typed.match("\n".join(lines[at:])) if self.layout.typed else None
-        return found is not None and found is not TIMED_OUT and not (found.group(1) or "").strip()
+        return True
 
     def shell_mode(self, ansi: str) -> bool:
         """Its input box shows in shell mode: what is typed there, or already is, runs as a command."""
@@ -1787,8 +1786,8 @@ class Runtime:
 
     def box_state(self, captured: tuple[str, tuple[int, int] | None] | None, *, message: bool = True) -> BoxState:
         """What its input box holds, by one capture with colours and tmux's cursor (None: the capture failed), for a
-        runtime with `[submit]`. `message`: what is to be typed is a message, which a box can refuse to take
-        (`input_disabled`); a slash command it still takes."""
+        runtime that says how to read it (`reads_box`). `message`: what is to be typed is a message, which a box can
+        refuse to take (`input_disabled`); a slash command it still takes."""
         if captured is None:
             return BoxState.NOT_KNOWN
         ansi, cursor = captured
@@ -1806,11 +1805,15 @@ class Runtime:
             return BoxState.NOT_KNOWN
         if self.layout is not None and self.layout.shell_at(lines) is not None:
             return BoxState.SHELL
-        return BoxState.TAKEN if typed else BoxState.EMPTY
+        if typed:
+            return BoxState.TAKEN
+        if self.layout is not None and self.layout.read(lines).composer is None:
+            return BoxState.NOT_KNOWN  # empty, with a dialog under it that its layout names: the keys are the dialog's
+        return BoxState.EMPTY
 
     def _typed_of(self, found: Found, offset: int) -> tuple[str, int] | None:
         """`_typed_match` from the box's match, made from line `offset` on."""
-        if found is None or found is TIMED_OUT or self.config.submit is None:
+        if found is None or found is TIMED_OUT:
             return None
         pos = found.start(1) if found.start(1) >= 0 else found.start()
         at = offset + found.string.count("\n", 0, pos)
@@ -1839,6 +1842,8 @@ class Runtime:
             return typed  # its mark is no placeholder, nor what may be suggested after it
         if not typed.strip():
             return self._typed_below(plain, at, cursor)
+        if self.layout is not None and self.layout.is_hint(typed):
+            return ""
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""

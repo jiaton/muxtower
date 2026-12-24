@@ -897,7 +897,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         captured = self.local.tmux.capture_box(record.pane)
         if captured is not None and runtime.composer_empty(*captured):
             return True
-        if runtime.config.submit is not None:
+        if runtime.reads_box:
             state = runtime.box_state(captured)
             if state is BoxState.DISABLED:
                 raise InputDisabled

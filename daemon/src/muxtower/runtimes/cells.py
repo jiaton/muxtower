@@ -14,6 +14,17 @@ def _cells_of(char: str) -> int:
     return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
 
 
+def cut(text: str, width: int) -> str:
+    """`text` up to `width` cells; a wide character that would go past them is left out."""
+    if text.isascii():
+        return text[:width]
+    for at, char in enumerate(text):
+        width -= _cells_of(char)
+        if width < 0:
+            return text[:at]
+    return text
+
+
 def wide(*chars: str) -> bool:
     """Every one of `chars` is a wide (East Asian) character."""
     return all(len(c) == 1 and _cells_of(c) == 2 for c in chars)

@@ -62,7 +62,7 @@ def launch(
     created = client.post("/v1/sessions", json={"runtime": runtime, "cwd": str(tmp_path)}, headers=auth)
     assert created.status_code == 201, created.text
     pane = next(iter(tmux.panes.values()))
-    pane.screen = EMPTY_BOX["codex"] if runtime == "codex" else box("")
+    pane.screen = EMPTY_BOX.get("agy" if runtime == "antigravity" else runtime, box(""))
     return created.json()["id"], pane
 
 
@@ -284,6 +284,7 @@ def test_a_runtime_without_submit_signals_is_typed_into_as_before(
     app.state.monitor.tick()
     sid = client.get("/v1/sessions", headers=auth).json()[0]["id"]
     assert app.state.sessions.runtimes["opencode"].config.submit is None
+    pane.screen = EMPTY_BOX["opencode"]
     send(client, auth, sid, ASCII)
     pane.screen = box(ASCII)  # whatever it shows, nothing is checked
     for _ in range(6):

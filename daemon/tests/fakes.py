@@ -18,6 +18,8 @@ RULE = "─" * 80
 EMPTY_BOX = {
     "claude": f"{RULE}\n❯ \n{RULE}\n  ? for shortcuts",
     "codex": f"{RULE}\n› \x1b[2mAsk Codex to do anything\x1b[0m\n{RULE}\n  a-model default · ~/demo",
+    "opencode": f"\n  ┃\n  ┃\n  ┃\n  ┃  Build · some-model\n  ╹{'▀' * 60}\n   ~/demo      ctrl+p commands",
+    "agy": f"{RULE}\n>\n{RULE}\n? for shortcuts",
 }
 
 

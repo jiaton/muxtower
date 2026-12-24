@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, field_validator
 
 from muxtower.matching import TIMED_OUT
-from muxtower.runtimes.cells import cells
+from muxtower.runtimes.cells import cells, cut
 from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
 
 
@@ -31,9 +31,17 @@ class LayoutConfig(BaseModel):
     # What is typed in that block, group 1, matched at its start: read whatever it says, a dialog's words too. Without
     # it, `SubmitConfig.box` finds it.
     typed: str | None = None
+    # The box has an edge at the left of each line (what `bottom` matches) and one under it (`closing`) as wide as the
+    # box: `typed` is matched on what is between them, so neither the edges nor what a wide pane draws beside the box is
+    # taken for a draft.
+    framed: bool = False
+    # What an empty box shows in place of a draft, in the agent's own words: matched on all that is typed, each run of
+    # spaces one space. For an agent whose hint is told by nothing better (`SubmitConfig.placeholder`: its colour).
+    hint: str | None = None
     # The same block in the agent's shell mode, where what is typed runs as a command: it opens with `mark` in the place
     # of `sign` (both plain text), and `shell` is matched at its start. It then reads as the input box opened with
-    # `sign`, holding all it shows, its mark first: never empty. All three, or none.
+    # `sign`, holding all it shows, its mark first: never empty. All three, or none; for a `framed`
+    # box `shell` alone, matched on what is between its edges (its last line names the mode).
     shell: str | None = None
     mark: str | None = None
     sign: str | None = None
@@ -63,6 +71,7 @@ class LayoutConfig(BaseModel):
         "composer",
         "not_composer",
         "typed",
+        "hint",
         "shell",
         "mark",
         "sign",
@@ -108,7 +117,10 @@ class Layout:
         self.above = one("above", config.above) if config.above else None
         self.draft = one("draft", config.draft)
         self.typed = one("typed", config.typed) if config.typed else None
-        self.shell = one("shell", config.shell) if config.shell and config.mark and config.sign else None
+        self.framed = config.framed
+        has_mark = config.framed or (config.mark and config.sign)
+        self.hint = one("hint", config.hint) if config.hint else None
+        self.shell = one("shell", config.shell) if config.shell and has_mark else None
         self.mark, self.sign = config.mark or "", config.sign or ""
         self.aside = one("aside", config.aside) if config.aside else None
         self.dialog = one("dialog", config.dialog) if config.dialog else None
@@ -124,6 +136,7 @@ class Layout:
             self.item,
             self.not_composer,
             self.typed,
+            self.hint,
             self.shell,
             self.aside,
         ]
@@ -200,6 +213,33 @@ class Layout:
                 return None
         return None
 
+    def inside(self, lines: list[str], at: int) -> str | None:
+        """What `typed` is matched on: the box that starts on line `at`. `framed`: what is between its edges, line for
+        line. None when a line under it has such an edge too: that is what shows, and the box further up is only drawn
+        in the conversation."""
+        if not self.framed or self.closing is None:
+            return "\n".join(lines[at:])
+        edge = next((n for n in range(at, len(lines)) if _fits(self.closing, lines[n])), None)
+        if edge is None or any(self.bottom.match(line) is not None for line in lines[edge + 1 :]):
+            return None
+        rule = lines[edge].rstrip()
+        found = self.closing.match(rule)
+        if found is None or found is TIMED_OUT or not found.end():
+            return None
+        end = found.end()
+        while end < len(rule) and rule[end] == rule[found.end() - 1]:
+            end += 1
+        width, between = cells(rule[:end]), []
+        for line in lines[at:edge]:
+            left = self.bottom.match(line)
+            if left is None or left is TIMED_OUT:
+                return None
+            between.append(cut(line, width)[left.end() :])
+        return "\n".join(between)
+
+    def is_hint(self, typed: str) -> bool:
+        return self.hint is not None and _fits(self.hint, " ".join(typed.split()))
+
     def plain(self, lines: list[str]) -> list[str]:
         """`lines` with the input box as it is mostly drawn: a plain rule over it, where a long name takes that one, and
         its usual sign, where it is in shell mode. Whatever looks for the box, or for what is typed in it, looks here:
@@ -207,7 +247,7 @@ class Layout:
         if isinstance(lines, PlainLines):
             return lines
         lines = PlainLines(self._plain_top(lines))
-        if (at := self.shell_at(lines)) is not None:
+        if not self.framed and (at := self.shell_at(lines)) is not None:
             lines[at] = f"{self.sign} {lines[at].rstrip()}"
         return lines
 
@@ -216,7 +256,8 @@ class Layout:
         if self.shell is None or not any(line.startswith(self.mark) for line in lines):  # before the slower look
             return None
         at = self.block(lines)
-        return at if at is not None and _fits(self.shell, "\n".join(lines[at:])) else None
+        box = None if at is None else self.inside(lines, at)
+        return at if box is not None and _fits(self.shell, box) else None
 
     def _plain_top(self, lines: list[str]) -> list[str]:
         """`lines` with the input box's top rule as a session with a short name, or none, has it: a long name in it

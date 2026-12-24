@@ -74,7 +74,7 @@ def samples() -> dict[str, tuple[Runtime, str]]:
         for name, text in vars(module).items():
             if not isinstance(text, str) or "\n" not in text or not name.isupper() and not name[-1].isdigit():
                 continue
-            if name.startswith(("__", "AGY_", "OPENCODE_")):  # they say nothing of their box (no `[submit]`)
+            if name.startswith(("__", "AGY_", "OPENCODE_")):  # in `test_box_without_submit.py`
                 continue
             codex = module is codex_captures or name.startswith("CODEX_")
             runtime = RUNTIMES["codex" if codex else "claude-code"]
@@ -253,16 +253,6 @@ def test_commands_keys_and_answers_to_a_dialog_go_as_before(
     pane.sent.clear()
     assert post(client, auth, sid, text="/srv/app fails to start").status_code == 409  # a path is no command
     assert pane.sent == []
-
-
-@pytest.mark.parametrize("runtime", ["opencode", "antigravity"])
-def test_a_runtime_that_says_nothing_of_its_box_is_typed_into_as_before(
-    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, runtime: str
-) -> None:
-    sid, pane = launch(client, auth, tmux, tmp_path, runtime)
-    pane.screen = "anything at all\n"
-    app.state.terminal.send(sid, SendInput(text="hello", enter=True), Sender.TEAM)
-    assert ("text", "hello") in pane.sent and app.state.terminal.box_state(sid) is BoxState.EMPTY
 
 
 # --- looked for a moment, on the last capture alone -------------------------------------------------------------------

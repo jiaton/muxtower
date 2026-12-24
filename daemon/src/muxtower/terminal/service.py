@@ -136,11 +136,11 @@ class TerminalService:
         return (runtime.config.image_only_text if runtime else None) or text
 
     def box_state(self, session_id: str, *, wait: bool = True) -> BoxState:
-        """Blocking. What its agent's input box holds now; EMPTY for a runtime that says nothing of it (no
-        `[submit]`). `wait`: one not seen is looked for a moment longer."""
+        """Blocking. What its agent's input box holds now; EMPTY for a runtime that says nothing of it
+        (`Runtime.reads_box`). `wait`: one not seen is looked for a moment longer."""
         record = self.sessions.record(session_id)
         runtime = self.sessions.runtime_of(record)
-        if runtime is None or runtime.config.submit is None:
+        if runtime is None or not runtime.reads_box:
             return BoxState.EMPTY
         state = self._look_at_box(record, runtime, message=False, wait=wait)
         self._note_box(session_id, state)
@@ -159,7 +159,7 @@ class TerminalService:
           so (`SendInput.box_unseen_ok`); anyone else's wait. Not asked of a slash command, of words put there without
           an Enter, or of an answer to a dialog."""
         runtime = self.sessions.runtime_of(record)
-        if runtime is None or runtime.config.submit is None:
+        if runtime is None or not runtime.reads_box:
             return
         if record.login_terminal and sender is Sender.OWNER:
             return  # no agent runs there, only its CLI's sign-in, waiting for the owner's code: it has no input box
