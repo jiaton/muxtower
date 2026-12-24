@@ -75,3 +75,23 @@ describe('Codex tool runs', () => {
     expect(toolRunSummary(run).text).toBe('Ran 2 commands, edited 1 file, updated the plan')
   })
 })
+
+describe('Antigravity tool runs', () => {
+  it('counts its tools like their Claude Code kin', () => {
+    const run = [
+      tool('run_command', 'npm test'),
+      tool('run_command', 'ls'),
+      tool('view_file', '/work/a.ts'),
+      tool('multi_replace_file_content', '/work/a.ts'),
+      tool('grep_search', 'total'),
+      tool('list_dir', ''),
+    ]
+    expect(toolRunSummary(run).text).toBe('Ran 2 commands, read 1 file, edited 1 file, searched 2 times')
+    expect(toolRunSummary([tool('run_command', 'npm test')]).text).toBe('Ran npm test')
+  })
+
+  it('names a call that says nothing of what it did', () => {
+    expect(toolRunSummary([tool('find_by_name', '')]).text).toBe('Used find by name')
+    expect(toolRunSummary([tool('TodoWrite', '')]).text).toBe('Updated the plan')
+  })
+})

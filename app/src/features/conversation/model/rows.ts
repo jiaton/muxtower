@@ -104,6 +104,17 @@ const KIND_OF: Record<string, keyof typeof ACTIVITIES> = {
   web_search: 'web',
   update_plan: 'plan',
   spawn_agent: 'agent',
+  // Antigravity
+  run_command: 'command',
+  view_file: 'read',
+  replace_file_content: 'edit',
+  multi_replace_file_content: 'edit',
+  grep_search: 'search',
+  find_by_name: 'search',
+  list_dir: 'search',
+  search_web: 'web',
+  read_url_content: 'fetch',
+  invoke_subagent: 'agent',
 }
 const activityOf = (tool: ConversationItem): Activity => {
   const kind = KIND_OF[tool.tool_name ?? ''] ?? (/plan/i.test(tool.tool_name ?? '') ? 'plan' : undefined)
@@ -119,7 +130,9 @@ export function toolRunSummary(tools: ConversationItem[]): { text: string; faile
   const running = tools.some((t) => t.status === 'running')
   if (tools.length === 1) {
     const [tool] = tools
-    return { text: tool.description ?? activityOf(tool).one(tool), failed, running }
+    // One that does not say what it did it to is only named ("Used find by name").
+    const told = tool.text || activityOf(tool) === ACTIVITIES.plan
+    return { text: tool.description ?? (told ? activityOf(tool).one(tool) : `Used ${toolName(tool)}`), failed, running }
   }
   const counts = new Map<string, { activity: Activity; n: number }>()
   for (const tool of tools) {
