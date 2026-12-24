@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
+import { TOUCH_QUERY } from '@/lib/use-media-query'
 import { useSeenWhileOpen } from './use-seen-while-open'
 
 const sendRead = vi.fn()
@@ -12,6 +13,7 @@ describe('useSeenWhileOpen', () => {
   afterEach(() => {
     sendRead.mockReset()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -38,6 +40,7 @@ describe('useSeenWhileOpen', () => {
     })
     expect(sendRead).toHaveBeenCalledWith({ daemonId: 'd1', sessionId: 's1', read: true })
   })
+
   it('says so every half minute, and stops once the window loses the focus or the page is hidden', () => {
     vi.useFakeTimers()
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
@@ -55,6 +58,20 @@ describe('useSeenWhileOpen', () => {
     visible.mockReturnValue('visible')
     document.dispatchEvent(new Event('visibilitychange'))
     expect(sendRead).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([
+    { touch: true, visible: true, read: true }, // iOS: opened from a notification, scrolled, never tapped
+    { touch: true, visible: false, read: false },
+    { touch: false, visible: true, read: false },
+  ])('without the focus: touch $touch, visible $visible → read $read', ({ touch, visible, read }) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: touch && query === TOUCH_QUERY }))
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(visible ? 'visible' : 'hidden')
+    const { rerender } = renderHook(({ s }) => useSeenWhileOpen('d1', s), { initialProps: { s: session() } })
+    expect(sendRead).toHaveBeenCalledTimes(read ? 1 : 0) // as it opens
+    rerender({ s: session({ unread: true }) })
+    expect(sendRead).toHaveBeenCalledTimes(read ? 2 : 0) // with news
   })
 
   it('never reads an archived session, nor one left', () => {
