@@ -63,14 +63,35 @@ escalate = true
 # screens. Tried in order, first match wins.
 
 [[rules]]
-# Its permission box at the bottom ("△ Permission required", what it would run, then "Allow once   Allow
-# always   Reject"). Only in the lines that box takes: the conversation may say the words (a 403 explained).
-# Its choices are one row whose selection shows only in colour, so none are read off the screen: approving it
-# away from the terminal goes through the link.
+# Its permission box: lines with an edge at their left ("┃") down to the end of the screen, however many, where its input
+# box would have an edge under it. Its title and what it would run, then "Allow once   Allow always   Reject"; in a short
+# pane its first or last lines are not drawn, in a wide one the sidebar is beside them. What the conversation says has no
+# such edge, or lines without one under it. The choice picked shows only in colour, so none are read off the screen:
+# approving it away from the terminal goes through the link. An Enter typed here approves it.
 name = "permission"
 state = "needs_permission"
-pattern = 'Permission\s+required'
-last_lines = 12
+pattern = '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)\s*\Z)(?:[ \t]*┃[^\n]*\n)*?[ \t]*┃[ \t]+(?:△[ \t]+Permission[ \t]+required(?:[ \t]{2,}[^\n]*)?$|Allow[ \t]+once[ \t]+Allow[ \t]+always[ \t]+Reject\b)'
+# Its own command, or what else it names: the same edge is beside each command that ran, further up.
+detail = [
+  '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)\s*\Z)(?:[ \t]*┃[^\n]*\n)*?[ \t]*┃[ \t]+△[ \t]+Permission[ \t]+required(?:[ \t]{2,}[^\n]*)?$(?:\n[ \t]*┃[^\n]*)*?\n[ \t]*┃[ \t]+(\$[ \t][^\n]+)',
+  '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)\s*\Z)(?:[ \t]*┃[^\n]*\n)*?[ \t]*┃[ \t]+△[ \t]+Permission[ \t]+required(?:[ \t]{2,}[^\n]*)?$\n[ \t]*┃[ \t]+(?:#[ \t]+)?(\S[^\n]*)',
+]
+
+[[rules]]
+# The step after "Allow always" (Enter confirms the patterns it lists, until OpenCode is restarted) and after "Reject"
+# (what to do instead, for a subagent's): the owner's.
+name = "permission-step"
+state = "needs_answer"
+pattern = '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)\s*\Z)(?:[ \t]*┃[^\n]*\n)*?[ \t]*┃[ \t]+(?:△[ \t]+(?:Always[ \t]+allow|Reject[ \t]+permission)(?:[ \t]{2,}[^\n]*)?$|Confirm[ \t]+Cancel\b)'
+detail = []
+
+[[rules]]
+# A question of the agent's, in such a box: its keys on the last line, or, those not drawn in a short pane, its numbered
+# choices. An Enter typed here answers it.
+name = "question"
+state = "needs_answer"
+pattern = '(?m)(?:\A|^(?![ \t]*┃)[^\n]*\n)(?=(?>(?:[ \t]*┃[^\n]*(?:\n|\Z))+)\s*\Z)(?:[ \t]*┃[^\n]*\n)*?[ \t]*┃[ \t]+(?:[^\n]*\besc[ \t]+dismiss\b|\d+\.[ \t]+\S)'
+detail = []
 
 [[rules]]
 # "esc interrupt" in its status line, under the box, while a turn runs (beside "ctrl+p commands").

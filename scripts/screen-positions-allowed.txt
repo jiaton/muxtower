@@ -30,7 +30,6 @@ runtimes/defaults/codex.toml	submit.last_lines	default	1	a count by default, fro
 runtimes/defaults/opencode.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/opencode.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
 runtimes/defaults/opencode.toml	rules:idle.last_lines	count	1	a sign of being idle, only while its link is down: moves with the dialog rules
-runtimes/defaults/opencode.toml	rules:permission.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
 runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
 runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
