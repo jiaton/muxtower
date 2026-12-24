@@ -418,6 +418,8 @@ class SessionService:
             if not runtime.config.resume:
                 return f"{runtime.name} sessions cannot be resumed from here"
             self._launchable(runtime, True, None, None, agent_id)
+            mode, args = self.launch_defaults(runtime.name)
+            check_mode(runtime.config, launch_args(runtime.config, mode, args, []), lambda: self._version(runtime))
         except (Conflict, Invalid, NotFound, Unavailable) as exc:
             return str(exc)
         return None

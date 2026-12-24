@@ -96,6 +96,19 @@ def test_a_session_started_in_it_before_is_not_started_again_in_another(
     assert len(tmux.panes) == panes and sessions.record(sid).launch_args == ["--ask-for-approval", "untrusted"]
 
 
+def test_a_session_to_continue_here_hears_it_before_it_is_archived(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = make_app(launch={"mode": {"codex": "untrusted"}})
+    sessions = app.state.sessions
+    monkeypatch.setattr(sessions, "_launchable", lambda *_: (None, None))  # its transcript and login are there
+    asked = says(app, "codex-cli 0.172.0")
+    assert SAID in (sessions.preflight_resume("codex", str(tmp_path), "conversation") or "")
+    assert len(asked) == 1 and tmux.panes == {}
+    says(app, "codex-cli 0.148.0")
+    assert sessions.preflight_resume("codex", str(tmp_path), "conversation") is None
+
+
 def test_a_triggers_start_says_so(make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path) -> None:
     rig = Rig(make_app(launch={"mode": {"codex": "untrusted"}}, triggers={"start_mode": {"codex": "untrusted"}}), tmux)
     says(rig.app, "codex-cli 0.172.0")
