@@ -22,6 +22,7 @@ import { useColorScheme } from '@/lib/use-color-scheme'
 import { useReadyMark } from '@/lib/use-ready-mark'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { useDrawerHistory, useLayoutDrawer } from '@/lib/layout-drawer'
+import { NavigationBar } from '@/components/ui/navigation-bar'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import {
   SIDEBAR_WIDTH_MIN,
@@ -128,6 +129,7 @@ function RootLayout() {
       <QuickAdd />
       <SettledNotifications />
       <ReadyMark />
+      <NavigationBar />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
         <aside
