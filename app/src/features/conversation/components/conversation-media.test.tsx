@@ -146,3 +146,26 @@ it('opens an identified prompt image with the same authenticated request as its 
   await waitFor(() => expect(screen.getAllByAltText("Image 1 of a tool's result")).toHaveLength(2))
   expect(asked).toEqual(['tail'])
 })
+
+it('asks for nothing again when a search shows an older part and back, only for a reply that came meanwhile', async () => {
+  const source = { daemonId: addDaemon().id, sessionId: 's1' }
+  const plan = [file('out/plan.png')]
+  const latest = [reply(300, plan), reply(301, [])]
+  const older = [reply(10, plan), reply(11, [])]
+  const { rerender } = render(<ConversationView items={latest} source={source} />, { wrapper: wrapper() })
+  const picture = () => screen.findByRole('img', { name: 'plan.png' })
+  const jump = async () => {
+    rerender(<ConversationView items={older} source={source} focus={10} earlier={() => {}} />)
+    await screen.findByText('Reply 11')
+    await picture()
+  }
+  await picture()
+  await jump()
+  rerender(<ConversationView items={latest} source={source} />)
+  await screen.findByText('Reply 301')
+  await jump()
+  await new Promise((done) => setTimeout(done, 50)) // a request would have been made by now
+  expect(asked).toEqual(['out/plan.png'])
+  rerender(<ConversationView items={[...latest, reply(302, [])]} source={source} />)
+  await waitFor(() => expect(asked).toEqual(['out/plan.png', 'out/plan.png']))
+})

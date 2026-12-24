@@ -88,16 +88,17 @@ export function ConversationGallery({
   daemonId,
   sessionId,
   media: all,
-  items,
+  latest,
   children,
 }: {
   daemonId: string
   sessionId: string
   media: GalleryMedia[]
-  items?: ConversationItem[]
+  /** The latest items, when they are what is shown: a newer one asks again for the pictures. */
+  latest?: ConversationItem[]
   children: ReactNode
 }) {
-  useRefreshFileMedia(daemonId, sessionId, items)
+  useRefreshFileMedia(daemonId, sessionId, latest)
   // What cannot show (its thumbnail asked: gone, too large, not media, its machine away) does not count.
   const unshown = useUnshownMedia(daemonId, sessionId)
   const media = useMemo(() => withoutKeys(all, unshown), [all, unshown])

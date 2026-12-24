@@ -109,7 +109,7 @@ const filesOf = (item: ConversationItem): string[] =>
 /**
  * Asks again for a session's pictures that are files when a newer reply, or a newer item naming a file, arrives: an
  * agent often writes a picture again in place. The daemon sends only those that changed. Older items loaded later ask
- * for nothing. Videos are only marked, and asked for when next opened. Images in a tool's result never change. One
+ * for nothing; while an older part is shown (a search led there), `items` is undefined, and it waits. Videos are only marked, and asked for when next opened. Images in a tool's result never change. One
  * that could not show is asked for again if it is named again, or if the failure was passing.
  */
 export function useRefreshFileMedia(daemonId: string | undefined, sessionId: string | undefined, items: ConversationItem[] | undefined) {

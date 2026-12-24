@@ -340,7 +340,12 @@ export function ConversationView({
     </div>
   )
   return source ? (
-    <ConversationGallery daemonId={source.daemonId} sessionId={source.sessionId} media={allMedia} items={items}>
+    <ConversationGallery
+      daemonId={source.daemonId}
+      sessionId={source.sessionId}
+      media={allMedia}
+      latest={earlier ? undefined : items} // an older part (a search's) says nothing of what is new
+    >
       {view}
     </ConversationGallery>
   ) : (
