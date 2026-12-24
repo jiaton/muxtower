@@ -69,6 +69,9 @@ def test_another_agents_address_is_no_matter(
 ) -> None:
     sid, key, _ = active
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.com")
+    folder = Path(app.state.sessions.record(sid).cwd) / ".claude"
+    folder.mkdir()
+    (folder / "settings.json").write_text('{"env":{"ANTHROPIC_BASE_URL":"https://gateway.example.com"}}')
     assert app.state.side_chat.ask(sid, key, AskSideChat(question="Now?")).assistant_message.content == "Answer"
 
 

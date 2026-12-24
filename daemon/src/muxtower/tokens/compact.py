@@ -55,15 +55,20 @@ def _tokens(value: object, least: int) -> int | None:
     return value if value >= max(least, 1) else None
 
 
+def located(pattern: str, home: Path | None, cwd: str | None) -> Path | None:
+    """The settings file a pattern names: `{home}/…` in the agent's home, else `{cwd}/…` in its session's folder.
+    None: that base is not known."""
+    if pattern.startswith("{home}/"):
+        return home / os.path.normpath(pattern.removeprefix("{home}/")) if home else None
+    return Path(cwd) / os.path.normpath(pattern.removeprefix("{cwd}/")) if cwd else None
+
+
 def compact_window(setting: CompactSetting, home: Path | None, cwd: str | None, model: str | None) -> int | None:
     """Blocking. The window set for `model`: the last file that sets one wins; within a file, its per-model key."""
     found: int | None = None
     for pattern in setting.files:
-        base, rest = (home, pattern.removeprefix("{home}/")) if pattern.startswith("{home}/") else (
-            Path(cwd) if cwd else None, pattern.removeprefix("{cwd}/"))  # fmt: skip
-        if base is None:
-            continue
-        data = _load(base / os.path.normpath(rest), setting.format)
+        path = located(pattern, home, cwd)
+        data = _load(path, setting.format) if path else None
         if data is None:
             continue
         for key in (setting.model_key, setting.key):

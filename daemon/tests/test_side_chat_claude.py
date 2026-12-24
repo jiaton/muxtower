@@ -116,6 +116,55 @@ def test_a_custom_address_is_refused(active: Active, monkeypatch: pytest.MonkeyP
     assert active.ask() == "Answer"
 
 
+SETTINGS = ("login/settings.json", ".claude/settings.json", ".claude/settings.local.json")
+NAMING = [{"env": {name: "made-up-value"}} for name in (
+    "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+)] + [{"apiKeyHelper": "made-up-value"}]  # fmt: skip
+
+
+def write_settings(root: Path, file: str, data: object) -> None:
+    path = root / file
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data))
+
+
+@pytest.mark.parametrize("excerpt", [False, True])
+@pytest.mark.parametrize("file", SETTINGS)
+def test_a_provider_in_its_settings_is_refused(
+    active: Active, tmp_path: Path, caplog: pytest.LogCaptureFixture, file: str, excerpt: bool
+) -> None:
+    for naming in NAMING:
+        write_settings(tmp_path, file, {"model": "made-up"} | naming)
+        with pytest.raises(Conflict, match="doesn't run through a custom API address, key or provider") as refused:
+            active.ask(AskSideChat(question="Now?", excerpt=excerpt))
+        assert "made-up-value" not in str(refused.value) + caplog.text
+    assert not active.runner.called
+
+
+@pytest.mark.parametrize("file", SETTINGS)
+@pytest.mark.parametrize("data", ["{broken", "", "[]", {"env": "made-up"}, "[" * 100_000])
+def test_settings_that_cannot_be_read_are_refused(active: Active, tmp_path: Path, file: str, data: object) -> None:
+    write_settings(tmp_path, file, data)
+    with pytest.raises(Conflict, match="can't read Claude Code's settings"):
+        active.ask()
+    assert not active.runner.called
+
+
+def test_settings_that_are_no_plain_file_are_refused(active: Active) -> None:
+    (active.home / "settings.json").mkdir()
+    with pytest.raises(Conflict, match="can't read Claude Code's settings"):
+        active.ask()
+
+
+def test_other_settings_are_no_matter(active: Active, tmp_path: Path) -> None:
+    assert active.ask() == "Answer"  # no file at all
+    unset = {"ANTHROPIC_BASE_URL": "", "ANTHROPIC_API_KEY": None, "MADE_UP": "x"}
+    for file in SETTINGS:
+        write_settings(tmp_path, file, {"env": unset, "apiKeyHelper": "", "model": "made-up"})
+    assert active.ask() == "Answer"
+
+
 def test_remote_control_on(active: Active) -> None:
     active.local.live_of(active.sid).remote_id = "cse_mine"
     active.process(os.getpid(), sessionId=active.agent, bridgeSessionId="session_mine")

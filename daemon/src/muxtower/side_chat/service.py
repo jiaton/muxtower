@@ -21,6 +21,7 @@ from muxtower.side_chat.context import INSTRUCTIONS, build_payload, format_sessi
 from muxtower.side_chat.identity import side_key
 from muxtower.side_chat.models import AskSideChat, SideChatMessage, SideChatReply, SideChatRole, SideChatThread
 from muxtower.side_chat.ports import SideChatRunner, SideChatStore
+from muxtower.side_chat.settings import Unreadable, names_provider
 
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}")  # one that can be named to a CLI
 
@@ -168,6 +169,19 @@ class SideChatService:
         if home is None or str(home.root) != record.launch_home:
             raise Conflict("Side chat login changed.")
         accounts.check(config, binding, check_default=True)
+        try:
+            elsewhere = adapter.settings and names_provider(
+                adapter.settings, (*adapter.address_env, *config.auth_overrides), home.root, record.cwd
+            )
+        except Unreadable:
+            raise Conflict(
+                f"Side chat can't read {config.label}'s settings, which may name a custom API address."
+            ) from None
+        if elsewhere:
+            raise Conflict(
+                f"Side chat doesn't run through a custom API address, key or provider yet: {config.label}'s settings "
+                "name one."
+            )
         path = local.transcript_of(sid)
         if (
             not path

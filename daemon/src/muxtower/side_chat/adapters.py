@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from muxtower.side_chat.settings import ProviderSettings
+
 MAX_ANSWER = 24_000
 REPLY = "reply.txt"
 SYSTEM_PATH = "/usr/bin:/bin"
@@ -69,6 +71,8 @@ class ForkAdapter:
     # Variables that send the session's requests to another address. The fork is not given them, so it would go past
     # that address: refused while the daemon has one.
     address_env: tuple[str, ...] = ()
+    # The agent's own settings files, which may name such an address, another provider or a key: refused then too.
+    settings: ProviderSettings | None = None
     cost_note: bool = False  # `Capabilities.side_chat_cost_note`
 
 
@@ -196,6 +200,11 @@ ADAPTERS = {
         note="The main session may still be working on its last request. A tool call shown as interrupted in the "
         "conversation may still be running there.",
         address_env=("ANTHROPIC_BASE_URL",),
+        settings=ProviderSettings(
+            files=("{home}/settings.json", "{cwd}/.claude/settings.json", "{cwd}/.claude/settings.local.json"),
+            env="env",
+            keys=("apiKeyHelper",),
+        ),
         cost_note=True,
     ),
 }
