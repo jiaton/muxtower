@@ -1,6 +1,6 @@
-"""A trust prompt is the owner's to answer: an agent's MCP approve and send_message are refused while one
-shows, as last read or as the screen reads now (any runtime's `needs_trust` rule). Other prompts are theirs to
-answer as before. Made-up data."""
+"""A trust prompt and a sign-in screen are the owner's to answer: an agent's MCP approve and send_message are refused
+while one shows, as last read or as the screen reads now (any runtime's `needs_trust` rule, or one with `login`).
+Other prompts are theirs to answer as before. Made-up data."""
 
 from typing import Any
 
@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import RuleConfig, Step
+from muxtower.terminal.models import SendInput
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_codex_trust import codex_trust
@@ -42,6 +43,36 @@ def test_an_agent_can_neither_approve_nor_type_into_a_trust_prompt(
         refused = call(client, token, tool, session_id=session.id, **arguments)
         assert refused["isError"] and "the owner's to answer" in refused["content"][0]["text"], refused
     assert pane.sent == []
+
+
+@pytest.mark.parametrize("sign_in", [screens.LOGIN_SELECT, screens.FIRST_LOGIN, screens.LOGIN_CODE])
+@pytest.mark.parametrize("read_now", [False, True])
+def test_an_agent_can_neither_approve_nor_type_into_a_sign_in_screen(
+    app: FastAPI, client: TestClient, tmux: FakeTmux, sign_in: str, read_now: bool
+) -> None:
+    _, token = app.state.tokens.create("phone")
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.PERMISSION if read_now else sign_in
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    pane.screen = sign_in
+    said: tuple[tuple[str, dict[str, str]], ...] = (
+        ("approve", {}),
+        ("approve", {"option": "1"}),
+        ("send_message", {"text": "1"}),
+    )
+    for tool, arguments in said:
+        refused = call(client, token, tool, session_id=session.id, **arguments)
+        assert refused["isError"], refused
+        assert "a sign-in screen is the owner's to answer" in refused["content"][0]["text"], refused
+    # A task, a trigger's event and a watch's go in only where no dialog shows.
+    assert app.state.directory.send_if_no_dialog(session.id, SendInput(text="1", enter=True)) is False
+    assert pane.sent == []
+    if sign_in != screens.LOGIN_CODE:  # the owner still picks
+        url = f"/v1/sessions/{session.id}/approve"
+        picked = client.post(url, headers={"Authorization": f"Bearer {token}"}, json={"option": "1"})
+        assert picked.status_code == 200
+        assert pane.sent
 
 
 @pytest.mark.parametrize("command", TRUST)

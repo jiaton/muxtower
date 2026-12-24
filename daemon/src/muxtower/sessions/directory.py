@@ -144,6 +144,11 @@ HELD_IN_LOGIN = "a message held during a login cannot be sent"
 PREVIEW_CHARS = 120  # of a held message, in its notice
 
 
+# What `SessionDirectory.owners_prompt` finds.
+TRUST_PROMPT = "a trust prompt"
+SIGN_IN = "a sign-in screen"
+
+
 def shown_is_dialog(shown: Classification | None) -> bool:
     """A dialog or the agent's own panel shows: what is typed would land in it (`PANEL`, e.g. a settings search)."""
     return shown is not None and (shown.state in PROMPT_STATES or shown.kind == PANEL)
@@ -1643,20 +1648,26 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             send_steps(self.local.tmux, record.pane, steps)
         return session.state
 
-    def shows_trust_prompt(self, session_id: str) -> bool:
-        """A trust prompt (`needs_trust`: a folder, an MCP server, hooks to review) is up: as it was last read,
-        or as its screen reads now. Only the owner answers one: never an agent (MCP approve, send_message)."""
+    def owners_prompt(self, session_id: str) -> str | None:
+        """What only the owner answers, never an agent (MCP approve, send_message), when it is up: a trust prompt
+        (`needs_trust`: a folder, an MCP server, hooks to review) or a sign-in screen (a rule's `login`: how to sign
+        in, the code). As it was last read, or as its screen reads now."""
         session = self.get(session_id)
         if session.state == AgentState.NEEDS_TRUST:
-            return True
+            return TRUST_PROMPT
+        if session.pending and session.pending.login:
+            return SIGN_IN
         runtime = self._dialog_runtime(session)
         if runtime is None:
-            return False
+            return None
         try:
             text = self.screen(session_id, 0).text
         except (NotFound, Conflict, Unavailable):  # unread: as it was last read
-            return False
-        return runtime.classify(text).state == AgentState.NEEDS_TRUST
+            return None
+        shown = runtime.classify(text)
+        if shown.state == AgentState.NEEDS_TRUST:
+            return TRUST_PROMPT
+        return SIGN_IN if shown.login else None
 
     def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
         asked = self.find(session_id)
