@@ -565,10 +565,12 @@ not_footer = [
   '(?i)\bctrl\+b\s+to\s+run\s+in\s+background\b', '^↓\s+to\s+manage\b',
 ]
 # What may sit under a dialog's footer: the status bar (its modes, background shells, "? for shortcuts"), a scroll hint.
+# The editor's hint, alone on its line: among a dialog's keys ("·") it is a part of the footer.
 # The bare hints from the line's start: the spinner line says "esc to interrupt" too, and is work, not chrome.
 chrome = [
   '^[⏵⏸]', '(?i)\(shift\+tab\s+to\s+cycle\)', '^\?\s+for\s+shortcuts\b', '(?i)^esc\s+to\s+inter',
   '(?i)^ctrl\+t\s+to\s+(?:hide|show)\s+todos\b', '^[↑↓][ \t]*\d+[ \t]+more\b',
+  '(?i)^ctrl\+g\s+to\s+edit\s+in\s+[^·\n]+$',
 ]
 # What its own dialogs draw under their choices: /model's further models and its effort, /mcp's servers that cannot be
 # picked, the theme's preview.

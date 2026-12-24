@@ -105,6 +105,39 @@ def test_auto_approve_presses_nothing_in_a_scrolled_draft(app: FastAPI, tmux: Fa
         assert not pane.sent
 
 
+@pytest.mark.parametrize("hint", ["ctrl+g to edit in Vim", "ctrl+g to edit in nano", "Ctrl+G to edit in VS Code"])
+def test_the_editor_s_hint_under_a_draft_that_fits_its_box_makes_it_no_dialog(
+    hint: str, app: FastAPI, tmux: FakeTmux
+) -> None:
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = screens.IDLE_BOX
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    app.state.directory.local.update(record.id, UpdateSession(auto_approve=True))
+    auto = AutoApprover(app.state.approvals, app.state.mcp.session_tools.audit)
+    for name, dialog in DIALOGS.items():
+        rule = "─" * (drawn_width(dialog) + 2)
+        said = "\n".join(f"  {line}" if line else line for line in dialog.rstrip().splitlines())
+        pane.screen = f"● Done.\n\n{rule}\n❯ see this:\n{said}\n{rule}\n  {hint}\n"
+        found = CLAUDE.classify(pane.screen, width=len(rule))
+        assert (found.state, found.options) == (AgentState.IDLE, []), name
+        assert CLAUDE.box_state((pane.screen, None)) == BoxState.TAKEN, name
+        assert app.state.monitor.tick().attention == []
+        asyncio.run(auto._try(record.id))
+        assert not pane.sent, name
+
+
+def test_the_editor_s_hint_among_a_dialog_s_keys_is_its_footer() -> None:
+    said = "ctrl+g to edit in nano"
+    assert not CLAUDE.interaction.is_footer(said)
+    for footer in (f"enter to submit · {said} · esc to cancel", f"{said} · esc to cancel"):
+        assert CLAUDE.interaction.is_footer(footer), footer
+    with_it = {name: dialog for name, dialog in DIALOGS.items() if said in dialog}
+    assert with_it
+    for name, dialog in with_it.items():
+        assert CLAUDE.classify(dialog, width=drawn_width(dialog)).options, name
+
+
 def test_a_dialog_with_its_own_count_of_lines_above_is_still_one() -> None:
     counted = {k: v for k, v in DIALOGS.items() if "↑" in v and not k.startswith("THEME_")}
     assert counted
