@@ -153,36 +153,33 @@ export function NewSessionDialog({
               info?.supports_model && !setBy('model', info, extra, asHeadless) ? said(model, info.default_model) : undefined
             const chosenEffort =
               info?.effort_levels?.length && !setBy('effort', info, extra, asHeadless) ? said(effort, info.default_effort) : undefined
-            create.mutate(
-              {
-                runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
-                ...(accountId ? { account_id: accountId } : {}),
-                ...(chosenModel !== undefined ? { model: chosenModel } : {}),
-                ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
-                permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
-                ...(images.length ? { images } : {}), // an older daemon refuses a field it does not know
-              }, // prettier-ignore
-              {
-                onSuccess: async (session) => {
-                  // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
-                  if (preset?.project && (preset.setProject || role.trim())) {
-                    const body = {
-                      rename_project: false,
-                      ...(preset.setProject ? { project: preset.project } : {}),
-                      ...(role.trim() ? { role: role.trim() } : {}),
-                    }
-                    await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
-                      params: { path: { session_id: session.id } },
-                      body,
-                    })
-                  }
-                  rememberRuntime(runtime)
-                  pictures.clear()
-                  setOpen(false)
-                  void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
-                },
-              },
-            )
+            const starting = create.mutateAsync({
+              runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
+              ...(accountId ? { account_id: accountId } : {}),
+              ...(chosenModel !== undefined ? { model: chosenModel } : {}),
+              ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
+              permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
+              ...(images.length ? { images } : {}), // an older daemon refuses a field it does not know
+            }) // prettier-ignore
+            // Awaited here, not in the mutation's callbacks: those are dropped when another request takes the dialog's place.
+            const session = await starting.catch(() => null) // why is shown below (`create.isError`)
+            if (!session) return
+            // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
+            if (preset?.project && (preset.setProject || role.trim())) {
+              const body = {
+                rename_project: false,
+                ...(preset.setProject ? { project: preset.project } : {}),
+                ...(role.trim() ? { role: role.trim() } : {}),
+              }
+              await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
+                params: { path: { session_id: session.id } },
+                body,
+              })
+            }
+            rememberRuntime(runtime)
+            pictures.clear()
+            setOpen(false)
+            void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
           }}
         >
           {daemons.length > 1 ? (

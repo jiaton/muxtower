@@ -202,17 +202,20 @@ export function presetForFilter(
 ): { label: string; preset: NewSessionPreset } | null {
   const { agent, account, headless } = choicesIn(query)
   const place = hasPlace(query) ? presetForScope(entries, nodes, query) : null
-  const like = agent || account || headless ? entries[0]?.session : undefined
-  if (!place && !like) return null
   // An account is kept on a computer: without a place, one where it is used.
-  const base = place?.preset ?? (account ? presetForDevice(entries, nodes) : null) ?? { daemonId: '', node: null, cwd: '' }
+  const at = place?.preset ?? (account ? presetForDevice(entries, nodes) : null)
+  // Modelled on a session of that computer: another one's account can have another id, or not be there.
+  const there = at ? entries.filter((e) => e.daemon.id === at.daemonId && computerOf(e.session, nodes) === at.node) : entries
+  const like = agent || account || headless ? there[0]?.session : undefined
+  if (!place && !like) return null
+  const as = like && at ? account : undefined
   const kind = like && [agent, headless && 'headless'].filter(Boolean).join(' ')
   return {
-    label: `New ${kind ? `${kind} ` : ''}session${place ? ` in ${place.name}` : ''}${like && account ? ` as ${account}` : ''}`,
+    label: `New ${kind ? `${kind} ` : ''}session${place ? ` in ${place.name}` : ''}${as ? ` as ${as}` : ''}`,
     preset: {
-      ...base,
+      ...(at ?? { daemonId: '', node: null, cwd: '' }),
       ...(like ? { runtime: like.runtime } : {}),
-      ...(like && account ? { account: like.account_id ?? account } : {}),
+      ...(as && like?.account_id ? { account: like.account_id } : {}), // none: that computer's Default
       ...(like && headless ? { headless } : {}),
     },
   }

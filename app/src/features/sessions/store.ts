@@ -107,17 +107,20 @@ export const useNewSessionPrefs = create<NewSessionPrefs>()(
  *  menu, a list header): where it starts. `NewSessionHost` opens the dialog for it, one at a time. */
 interface NewSessionRequest {
   preset: NewSessionPreset | null
+  open: boolean
   /** Counts the requests, so each opens a fresh dialog. */
   n: number
   start: (preset: NewSessionPreset) => void
-  close: () => void
+  /** Closes the dialog of request `n`, if it is still the one shown. */
+  close: (n: number) => void
 }
 
 export const useNewSessionRequest = create<NewSessionRequest>()((set) => ({
   preset: null,
   n: 0,
-  start: (preset) => set((s) => ({ preset, n: s.n + 1 })),
-  close: () => set({ preset: null }),
+  open: false,
+  start: (preset) => set((s) => ({ preset, open: true, n: s.n + 1 })),
+  close: (n) => set((s) => (s.n === n ? { open: false } : s)),
 }))
 
 interface ChipSwitchPrefs {

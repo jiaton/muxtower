@@ -214,6 +214,22 @@ describe('a new session as the list is filtered (its header\'s "+")', () => {
       label: 'New session as Work', preset: { daemonId: 'd1', node: 'mac', cwd: '', runtime: 'codex', account: 'work' },
     }) // prettier-ignore
   })
+  it('an account in a place: as the computer the new session starts on knows it, not another one', () => {
+    const email = 'me@example.com'
+    const shop = { runtime: 'claude-code', project: 'acme/shop', project_auto: true, account: email }
+    const onHub = hub({ id: 'h', ...shop })
+    const onMac = (id: string, account_id: string | null) => nodeTmux({ id: `mac~${id}`, ...shop, ...codex, account_id })
+    const query = { view: 'all', group: 'project', project: 'acme/shop', account: email } as const
+    const preset = (sessions: Session[]) => presetForFilter(inFilter(sessions.map(entry), query), NODES, query)
+    expect(preset([onHub, onMac('x', 'work'), onMac('y', 'work')])).toMatchObject({
+      label: `New session in acme/shop as ${email}`,
+      preset: { node: 'mac', runtime: 'codex', account: 'work' },
+    })
+    // Signed in there without a named account: that computer's Default.
+    const plain = preset([hub({ id: 'h', ...shop, account_id: 'home' }), onMac('x', null), onMac('y', null)])
+    expect(plain?.preset).toMatchObject({ node: 'mac', runtime: 'codex' })
+    expect(plain?.preset).not.toHaveProperty('account')
+  })
   it('both: both', () => {
     expect(filter({ device: 'mac', agent: 'Codex' })).toEqual({
       label: 'New Codex session in mac', preset: { daemonId: 'd1', node: 'mac', cwd: '', runtime: 'codex' },
