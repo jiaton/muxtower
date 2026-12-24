@@ -25,7 +25,6 @@ runtimes/defaults/claude-code.toml	submit.last_lines	default	1	a count by defaul
 runtimes/defaults/codex.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/codex.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/codex.toml	prompt_last_lines	count	1	the anchor the dialog rules still see their dialog by: goes with them; everything else uses [layout]
-runtimes/defaults/codex.toml	rules:first-start-sign-in.last_lines	count	1	a dialog from before this check: moves with the other dialog rules
 runtimes/defaults/codex.toml	submit.box	run	2	the box as the dialog rules tell a draft from a dialog: goes with them; what is typed is layout.typed
 runtimes/defaults/codex.toml	submit.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/opencode.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting

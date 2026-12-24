@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
 from tests import codex_captures as captures
+from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_codex_quoted_approval import Auto
 from tests.test_held_persisted import _client
@@ -197,6 +198,86 @@ def test_a_dialog_with_a_part_off_screen_is_never_idle(app: FastAPI, tmux: FakeT
     found = CODEX.classify(screen, width=width(name))
     assert found.state in (AgentState.NEEDS_ANSWER, AgentState.PLAN_REVIEW, AgentState.NEEDS_TRUST), found.state
     assert Auto(app, tmux).look(screen) == []
+
+
+EDGE_DIALOGS = [name for name in DIALOGS if name.startswith(("COMMAND", "LONG_COMMAND", "EDIT", "PLAN", "TRUST"))]
+
+
+@pytest.mark.parametrize("above", ["", SAID, "• Said something\n\n" + SAID], ids=["", "message", "reply and message"])
+@pytest.mark.parametrize("name", [*EDGE_DIALOGS, *(name for name in DIALOGS if name.startswith("MCP"))])
+def test_a_known_title_over_choices_that_end_the_screen_is_a_dialog(
+    app: FastAPI, tmux: FakeTmux, name: str, above: str
+) -> None:
+    """Its footer is not drawn (yet): the list is the last thing there, its title above."""
+    lines = under(above, name).rstrip().split("\n")
+    last = max(i for i, line in enumerate(lines) if line.lstrip(" ›")[:3] in ("1. ", "2. ", "3. "))
+    while last + 1 < len(lines) and lines[last + 1].startswith("     "):
+        last += 1
+    screen = "\n".join(lines[: last + 1])
+    assert CODEX.classify(screen, width=width(name)).state not in (AgentState.IDLE, AgentState.UNKNOWN)
+    assert Auto(app, tmux).look(screen) == []
+
+
+@pytest.mark.parametrize("name", [name for name in DIALOGS if name != CUT])
+def test_what_is_left_of_a_list_over_its_footer_is_never_idle(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    """The pane is shorter than the list: the row with the cursor is off its top."""
+    lines = DIALOGS[name].rstrip().split("\n")
+    at = max(i for i, line in enumerate(lines) if line.lstrip().startswith("›") and line.lstrip("› ")[:1].isdigit())
+    if name in ONE_OF_THREE or not lines[-1].strip():
+        return
+    for top in range(at + 1, len(lines)):
+        screen = "\n".join(lines[top:])
+        if not any(line.lstrip()[:1].isdigit() and ". " in line for line in lines[top:]):
+            break
+        assert CODEX.classify(screen, width=width(name)).state == AgentState.NEEDS_ANSWER, screen
+
+
+@pytest.mark.parametrize("top", [3, 4])
+def test_the_first_sign_in_with_its_title_off_the_screen_is_the_owner_s(top: int) -> None:
+    found = CODEX.classify("\n".join(screens.CODEX_FIRST_SIGN_IN.split("\n")[top:]))
+    assert found.state == AgentState.NEEDS_ANSWER
+
+
+def test_the_first_sign_in_is_known_however_long_it_is() -> None:
+    longer = screens.CODEX_FIRST_SIGN_IN.replace(
+        "  4. Use Amazon",
+        "".join(f"  {n}. A made-up way\n     to sign in\n\n" for n in range(4, 24)) + "  24. Use Amazon",
+    )
+    assert longer.count("\n") > 60
+    assert CODEX.classify(longer).rule == "first-start-sign-in"
+
+
+def test_a_command_is_said_however_long_the_reason_above_it() -> None:
+    reason = "".join(f"  made-up line {n} of the reason\n" for n in range(20))
+    longer = DIALOGS["COMMAND_100X45"].replace("  $ touch", f"{reason}\n  $ touch")
+    found = CODEX.classify(longer, width=100)
+    assert (found.rule, found.detail) == ("command-approval", "$ touch made-up.txt")
+    assert "$" not in (CODEX.classify(longer.replace("  $ touch made-up.txt", ""), width=100).detail or "")
+
+
+TITLES = (
+    "Would you like to run the following command?",
+    "Would you like to make the following edits?",
+    "Would you like to send input to the existing terminal?",
+    "Do you want to approve network access",
+    "Approve app tool call?",
+    "Question 1/1 (1 unanswered)",
+    "Implement this plan?",
+    "Approaching rate limits",
+    "Trust this folder?",
+    "Do you trust the contents of this directory?",
+    "Hooks need review",
+)
+KNOWN = [n for n in DIALOGS if n not in ("MCP_45X13", CUT) and not n.startswith("UPGRADE")]
+
+
+@pytest.mark.parametrize("title", TITLES)
+@pytest.mark.parametrize("name", KNOWN)
+def test_a_title_in_the_talk_above_names_no_other_dialog(name: str, title: str) -> None:
+    alone = CODEX.classify(DIALOGS[name], width=width(name))
+    for talk in (f"• It says:\n\n  {title}\n\n  and waits.\n\n", f"› What is it?\n\n• {title}\n\n"):
+        found = CODEX.classify(talk + CALL + DIALOGS[name], width=width(name))
+        assert (found.state, found.rule, found.detail) == (alone.state, alone.rule, alone.detail)
 
 
 @pytest.mark.parametrize("said", ["› 1. Do this\n  2. Then that", "› 1. Enter the made-up name\n  2. Escape it"])
@@ -414,3 +495,21 @@ def test_network_access_is_not_the_command_quoted_above_it() -> None:
     )
     found = CODEX.classify(QUOTED_COMMAND + CALL + asked, width=100)
     assert (found.rule, "made-up-old" in (found.detail or "")) == ("network-approval", False)
+
+
+QUOTED_EDIT = """\
+  Would you like to make the following edits?
+
+  Reason: a made-up older reason
+
+  1. Yes, proceed (y)
+
+"""
+
+
+@pytest.mark.parametrize("between", ["", CALL], ids=["right above", "an item between"])
+def test_an_edit_shows_its_own_reason_not_one_quoted_above_it(between: str) -> None:
+    with_none = CODEX.classify(f"• It asks:\n\n{QUOTED_EDIT}{between}{dialog_alone('EDIT_100X45')}", width=100)
+    assert (with_none.rule, with_none.detail) == ("edit-approval", None)
+    found = CODEX.classify(f"• It asks:\n\n{QUOTED_EDIT}{between}{screens.CODEX_EDITS}", width=100)
+    assert found.rule == "edit-approval" and (found.detail or "").startswith("Reason: The model wants")
