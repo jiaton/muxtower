@@ -5951,7 +5951,7 @@ export interface components {
             readonly listing: components["schemas"]["Listing"];
             /**
              * Login Input Notice Id
-             * @description identifies a login discard notice
+             * @description identifies the notice that messages held during a login were not sent
              */
             login_input_notice_id?: string | null;
             /**

@@ -405,7 +405,9 @@ class Session(BaseModel):
     )
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 
-    login_input_notice_id: str | None = Field(default=None, description="identifies a login discard notice")
+    login_input_notice_id: str | None = Field(
+        default=None, description="identifies the notice that messages held during a login were not sent"
+    )
     held_not_sent: int = Field(
         default=0,
         description="an archived session's: how many of the owner's held messages (`held_inputs`) were waiting when "

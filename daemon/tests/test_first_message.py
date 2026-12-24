@@ -148,7 +148,7 @@ def test_every_runtime_what_the_owner_sends_next_waits_behind_it(app: FastAPI, t
     assert s.app.state.directory.send_if_no_dialog(s.id, SendInput(text="a teammate's", enter=True)) is True
 
 
-def test_a_login_drops_what_else_is_held_and_never_the_first_message(started: Started) -> None:
+def test_a_login_leaves_what_else_is_held_to_the_owner_and_never_the_first_message(started: Started) -> None:
     started.shows(screens.FIRST_LOGIN)
     login = started.client.get(f"/v1/sessions/{started.id}", headers=started.auth).json()["pending"]
     if not (login and login["login"]):
@@ -157,9 +157,11 @@ def test_a_login_drops_what_else_is_held_and_never_the_first_message(started: St
     started.shows(screens.FIRST_LOGIN, ticks=2)
     assert started.pane.sent == []
     started.ready()
-    _arrived_once(started)
+    started.ready(ticks=3)
+    assert started.texts() == [WORDS]  # once, and nothing else by itself
     shown = started.client.get(f"/v1/sessions/{started.id}", headers=started.auth).json()
     assert shown["login_input_notice_id"]  # the other's notice, as ever
+    assert [(h["text"], h["delivery"]) for h in shown["held_inputs"]] == [("perhaps a code", "owner")]
 
 
 @pytest.mark.parametrize(("screen", "source"), [(screens.BUSY_BOX, "screen"), (screens.IDLE_BOX, "hook")])

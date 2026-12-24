@@ -28,7 +28,7 @@ class HeldState:
     """One session's held input. Empty: nothing kept for it."""
 
     items: list[tuple[str, HeldInput]] = field(default_factory=list)
-    login: bool = False  # held during a login: let go, with a notice, once it ends (never typed into it)
+    login: bool = False  # held during a login: once it ends it waits for the owner, with a notice (never typed into it)
     login_notice: str | None = None
     unsent: tuple[UnsentInput, SendInput] | None = None  # a linked pane's, its send tried and failed
 

@@ -270,7 +270,7 @@ def test_login_code_goes_into_the_dialog_and_never_the_chat(
     assert len(pane.sent) == 2
 
 
-def test_messages_held_through_a_login_are_dropped_with_notice(
+def test_messages_held_through_a_login_wait_for_the_owner_with_a_notice(
     app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
 ) -> None:
     pane = tmux.add_pane("default", "work", "claude")
@@ -291,7 +291,8 @@ def test_messages_held_through_a_login_are_dropped_with_notice(
     pane.screen = screens.PERMISSION  # the login ended, even though another dialog replaced it
     assert app.state.monitor.tick().sessions_changed
     shown = client.get(url, headers=auth).json()
-    assert shown["held_inputs"] == [] and shown["login_input_notice_id"]
+    kept = [("before login", "owner"), ("example-code", "owner")]
+    assert [(h["text"], h["delivery"]) for h in shown["held_inputs"]] == kept and shown["login_input_notice_id"]
     notice_id = shown["login_input_notice_id"]
     assert notice_id
     pane.screen = screens.IDLE_BOX
@@ -395,7 +396,7 @@ def test_ending_a_session_clears_its_live_login_notice(
     pane.screen = screens.IDLE
     app.state.monitor.tick()
     assert client.get(url, headers=auth).json()["login_input_notice_id"]
-    assert not app.state.directory.held(sid)
+    assert app.state.directory.held(sid) == 1  # the owner's to send or cancel
     assert client.delete(url, headers=auth).status_code == 204
     assert sid not in app.state.directory._login_dropped
 

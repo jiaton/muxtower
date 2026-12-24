@@ -7035,7 +7035,7 @@
                 "type": "null"
               }
             ],
-            "description": "identifies a login discard notice",
+            "description": "identifies the notice that messages held during a login were not sent",
             "title": "Login Input Notice Id"
           },
           "machine": {

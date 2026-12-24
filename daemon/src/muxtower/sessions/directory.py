@@ -140,7 +140,7 @@ PROMPT_STATES = frozenset(
 
 
 NOT_HELD = "that held message is no longer waiting"
-HELD_IN_LOGIN = "a message held during a login cannot be sent"
+HELD_IN_LOGIN = "a message held during a login waits until that is over"
 PREVIEW_CHARS = 120  # of a held message, in its notice
 
 
@@ -295,7 +295,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def held_views(self, session_id: str) -> list[HeldInputView]:
         """Its held messages as the owner sees them (`Session.held_inputs`), as they are now."""
         with self._held_lock:
-            login = session_id in self._held_login  # what was typed then may be meant for it: never shown
+            login = session_id in self._held_login  # what was typed then may be meant for it: not shown meanwhile
             return [
                 HeldInputView(
                     id=key,
@@ -1212,7 +1212,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
     def _mark_login(self, session_id: str) -> None:
         with self._held_lock:
             others = any(not item.first for item in self._held.get(session_id, {}).values())
-            marked = others and session_id not in self._held_login  # a login lets go of all but a first message
+            marked = others and session_id not in self._held_login  # a first message goes by itself all the same
             if marked:
                 self._held_login.add(session_id)
         if marked:
@@ -1277,7 +1277,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if (shown and shown.login) or (session.pending and session.pending.login):
             self.firsts.dialog(session.id)
         else:
-            self._drop_held_in_login(session.id)
+            self._leave_login(session.id)
             if shown_is_dialog(shown) or at_prompt(session):
                 self.firsts.dialog(session.id)
             elif session.state == AgentState.BUSY:
@@ -1388,15 +1388,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             if self.get(session_id).state != AgentState.IDLE or not self._takes_message(session_id):
                 raise Conflict("it is at work: send it once it is idle")
 
-    def _drop_held_in_login(self, session_id: str) -> bool:
-        """Once a login ends: what was held during it is let go, with a notice (it may have been meant for the login),
-        but for a first message."""
+    def _leave_login(self, session_id: str) -> bool:
+        """Once a login ends: what was held during it waits for the owner, with a notice (it may have been meant for
+        the login, or the login was none), but for a first message, which still goes by itself. Never discarded."""
         with self._held_lock:
             if session_id not in self._held_login:
                 return False
-            kept = {key: item for key, item in self._held.pop(session_id, {}).items() if item.first}
-            if kept:
-                self._held[session_id] = kept
+            for item in self._held.get(session_id, {}).values():
+                if not item.first:
+                    item.deliver_after = False
             self._held_login.discard(session_id)
             self._login_dropped[session_id] = uuid4().hex
         self._keep_held(session_id)
@@ -1441,7 +1441,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             raise Conflict("could not type into the dialog") from None
 
     def deliver_held(self) -> None:
-        """Only release text explicitly held for a safe dialog. A login invalidates the whole queue."""
+        """Only release text explicitly held for a safe dialog. After a login the whole queue waits for the owner."""
         with self._held_lock:
             waiting = list(self._held)
         self._look_failed.intersection_update(waiting)
@@ -1487,7 +1487,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 return
             if shown and shown.login:
                 return
-            if self._drop_held_in_login(session_id):
+            if self._leave_login(session_id):
                 return
             automatic = self._next_automatic(session_id)
             if automatic is None or shown_is_dialog(shown) or self._at_prompt(session):

@@ -153,18 +153,24 @@ def test_a_send_that_breaks_keeps_it_for_the_owner_and_says_nothing_of_it(
     assert "also do X" not in caplog.text
 
 
-def test_one_held_through_a_login_is_neither_sent_nor_shown(app: FastAPI, tmux: FakeTmux) -> None:
+def test_one_held_through_a_login_is_neither_sent_nor_shown_and_then_waits_for_the_owner(
+    app: FastAPI, tmux: FakeTmux
+) -> None:
     s = Held(app, tmux)
     s.shows(screens.LOGIN_SELECT)
     s.hold("example-code")
     assert [h["text"] for h in s.held()] == [None, None]
     assert s.send(1)[0] == 409
-    key = s.held()[1]["id"]
     s.pane.screen = screens.IDLE_BOX
-    assert s.send(1)[0] == 409 and s.pane.sent == []  # the login ended, and no look has let go of it yet
+    assert s.send(1)[0] == 409 and s.pane.sent == []  # the login ended, and no look has seen that yet
     s.shows(screens.IDLE_BOX)
-    assert s.client.post(f"{s.url}/held-inputs/{key}/send", headers=s.auth).status_code == 404
-    assert s.held() == [] and s.pane.sent == []
+    s.shows(screens.IDLE_BOX)
+    assert [(h["text"], h["delivery"]) for h in s.held()] == [("also do X", "owner"), ("example-code", "owner")]
+    assert s.pane.sent == []  # none by itself
+    key = s.held()[1]["id"]
+    assert s.client.delete(f"{s.url}/held-inputs/{key}", headers=s.auth).status_code == 204
+    assert s.send(0)[0] == 204
+    assert s.held() == [] and s.pane.sent == SENT
 
 
 def test_its_notice_shows_its_first_line_only(app: FastAPI, tmux: FakeTmux) -> None:
