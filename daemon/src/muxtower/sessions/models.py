@@ -604,6 +604,11 @@ class CreateSession(BaseModel):
     cwd: str | None = Field(
         default=None, description="its folder; none: the machine's default ([sessions] default_cwd)"
     )
+    create_cwd: bool | None = Field(
+        default=None,
+        description="create `cwd` when it is missing (only under the machine's home or default folder), after asking "
+        "the owner: without it the start is refused with `directory_missing`",
+    )
     name: SessionName | None = None
     args: list[str] = Field(default_factory=list, description="extra arguments for the agent binary")
     prompt: str | None = Field(

@@ -28,6 +28,7 @@ class NodeLink:
         self.accounts: list[AccountInfo] | None = None
         self.offers: Offers | None = None  # how the app could reach the node itself, as it last said (`offers`)
         self.launch_prefs: bool = False
+        self.create_cwd: bool = False
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         if self.closed:

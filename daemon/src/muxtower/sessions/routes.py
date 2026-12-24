@@ -100,11 +100,17 @@ def list_sessions(_: CurrentDevice, directory: Directory) -> list[Session]:
 
 @router.post("/sessions", status_code=201, responses={409: {"model": ConflictResponse}})
 async def create_session(body: CreateSession, device: CurrentDevice, launcher: LauncherDep, audit: Audit) -> Session:
-    if is_cli(device) and (body.node is not None or body.prompt or body.images):
+    if is_cli(device) and (body.node is not None or body.prompt or body.images or body.create_cwd):
         # `muxtower run` starts one here: its token (an agent can read it) starts none on a node. Here only, no node,
         # is the rule; `prompt` is refused too, but that is no guarantee: `run` passes the agent's arguments through,
         # and Claude Code takes a positional one as its first prompt. On this machine an agent runs commands anyway.
-        raise Conflict("the muxtower command's token starts a session here only (no node, no prompt, no images)")
+        # `create_cwd` is the owner's answer to the app's question, never the command's.
+        raise Conflict(
+            "the muxtower command's token starts a session here only (no node, no prompt, no images, no new folder)"
+        )
+    if body.create_cwd:  # before: the folder stays even when the agent then fails to start
+        where = f" node={body.node}" if body.node else ""
+        await asyncio.to_thread(audit.record, device.name, "create_folder", None, f"cwd={body.cwd or 'default'}{where}")
     session = await asyncio.to_thread(launcher.create, body, remember_prefs=not is_cli(device))
     headless = " headless" if body.headless else ""
     detail = f"runtime={session.runtime} cwd={session.cwd}{headless}"

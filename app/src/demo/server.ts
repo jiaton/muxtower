@@ -4,7 +4,7 @@ import { APP_VERSION } from '@/lib/app-update'
 import type { SideChatMessage, MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
-import { startedScene } from './scenes/started'
+import { missingFolder, startedScene } from './scenes/started'
 import { plain } from './scenes/terminal'
 import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
@@ -194,6 +194,8 @@ function start(world: World, body: Record<string, unknown>): Response {
   if (!runtime || !RUNTIMES.some((r) => r.name === runtime)) return refuse(422, 'no such runtime')
   const node = text('node')
   if (node && !NODES.some((n) => n.name === node)) return refuse(404, `no node named ${node}`)
+  const missing = missingFolder({ cwd: text('cwd'), node }, world.sessions())
+  if (missing && body.create_cwd !== true) return json({ detail: `the folder ${missing} does not exist`, code: 'directory_missing' }, 409)
   const n = (STARTED.get(world) ?? 0) + 1
   STARTED.set(world, n)
   const scene = startedScene({ runtime, node, cwd: text('cwd'), name: text('name') }, world.sessions(), n)

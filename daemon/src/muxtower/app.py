@@ -375,6 +375,7 @@ def create_app(
             accounts=sessions.account_infos(),
             icons=[node_protocol.IconFrame(svg=icon.svg.decode()) for icon in icons],
             launch_prefs=True,
+            create_cwd=True,
         ),
         Updater(settings.hub.update),
     )  # fmt: skip

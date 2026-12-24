@@ -185,3 +185,29 @@ it('the dialog gone, its pictures are let go', async () => {
   expect(useAttachmentDrafts.getState().size).toBe(0)
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:made-up-1')
 })
+
+it('a folder to create first: held back as Start is, then created and started with the pictures', async () => {
+  let made = false
+  const { sent } = await show(() =>
+    made
+      ? HttpResponse.json({ id: 'new1', name: 'new1' })
+      : HttpResponse.json({ detail: 'the folder does not exist', code: 'directory_missing' }, { status: 409 }),
+  )
+  await screen.findByRole('button', { name: 'Add photos' })
+  await paste(picture())
+  await screen.findByRole('img', { name: 'Picture 1' })
+  start()
+  const create = await screen.findByRole('button', { name: 'Create and start' })
+  expect(create).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Plain Agent' })) // takes no pictures: nothing can start
+  expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+  expect(create).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Claude Code' }))
+  expect(create).toBeEnabled()
+  made = true
+  fireEvent.click(create)
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).toEqual({ ...sent[0], create_cwd: true })
+  expect(sent[1]).toMatchObject({ images: [sentAs()] })
+})

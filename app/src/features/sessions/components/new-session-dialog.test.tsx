@@ -484,3 +484,111 @@ it('falls back to its own choices where the computer has neither that agent nor 
   expect(sent[0]).toMatchObject({ runtime: 'claude-code', headless: false })
   expect(sent[0]).not.toHaveProperty('account_id')
 })
+
+const RUNTIME = { name: 'claude-code', label: 'Claude Code', binary: 'claude', available: true, headless: false, has_hooks: true }
+const BUILD_BOX = { name: 'build-box', online: true, home_folder: '/Users/dev', runtimes: [RUNTIME] } as Partial<NodeInfo>
+
+/** A daemon with no folder but its home: every start is refused until it may create one. */
+function folderless(created: () => Response | HttpResponse<Record<string, string>>) {
+  const sent: Record<string, unknown>[] = []
+  show(undefined, undefined, [BUILD_BOX], { home_folder: '/home/me' })
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      sent.push(body)
+      if (body.create_cwd) return created()
+      return HttpResponse.json({ detail: 'the folder does not exist', code: 'directory_missing' }, { status: 409 })
+    }),
+  )
+  return sent
+}
+
+const started = () => HttpResponse.json({ id: 'new1', name: 'new1' }, { status: 201 })
+const createButton = () => screen.queryByRole('button', { name: 'Create and start' })
+
+it('asks before a missing folder is created, with its whole path, and creates it only then', async () => {
+  const sent = folderless(started)
+  fireEvent.click(await screen.findByRole('button', { name: 'build-box' }))
+  fireEvent.change(screen.getByRole('combobox', { name: 'Directory' }), { target: { value: '~/code/new' } })
+  fireEvent.change(screen.getByRole('textbox', { name: /First message/ }), { target: { value: 'Plan the launch' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+  expect(await screen.findByText('/Users/dev/code/new')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull() // a question, not an error
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).not.toHaveProperty('create_cwd')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Start' })) // Start asks again, it never creates
+  await waitFor(() => expect(sent).toHaveLength(2))
+  expect(sent[1]).not.toHaveProperty('create_cwd')
+  fireEvent.click(await screen.findByRole('button', { name: 'Create and start' }))
+  await waitFor(() => expect(sent).toHaveLength(3))
+  expect(sent[2]).toMatchObject({ node: 'build-box', cwd: '~/code/new', prompt: 'Plan the launch', create_cwd: true })
+})
+
+it('takes the question away on Cancel, for another folder, and for another computer', async () => {
+  const sent = folderless(started)
+  const folder = await screen.findByRole('combobox', { name: 'Directory' })
+  await screen.findByRole('button', { name: 'build-box' })
+  const ask = async () => {
+    fireEvent.change(folder, { target: { value: '/home/me/new' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await screen.findByRole('button', { name: 'Create and start' })
+  }
+  await ask()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(createButton()).toBeNull())
+  await ask()
+  fireEvent.change(folder, { target: { value: '/home/me/other' } })
+  expect(createButton()).toBeNull()
+  await ask()
+  fireEvent.click(screen.getByRole('button', { name: 'build-box' }))
+  expect(createButton()).toBeNull()
+  expect(sent.some((body) => 'create_cwd' in body)).toBe(false)
+})
+
+it('says why when the folder could not be created', async () => {
+  folderless(() => HttpResponse.json({ detail: 'could not create the folder /home/me/new: No space left' }, { status: 409 }))
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Directory' }), { target: { value: '~/new' } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Create and start' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('could not create the folder /home/me/new: No space left')
+  expect(createButton()).toBeNull()
+})
+
+it('takes the question away when the dialog is closed: opened again, it asks nothing', async () => {
+  showClosed()
+  server.use(
+    http.post(`${DAEMON_URL}/v1/sessions`, () =>
+      HttpResponse.json({ detail: 'the folder does not exist', code: 'directory_missing' }, { status: 409 }),
+    ),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'New' }))
+  await pressStart()
+  await screen.findByRole('button', { name: 'Create and start' })
+  await close()
+  fireEvent.click(screen.getByRole('button', { name: 'New' }))
+  await screen.findByRole('button', { name: 'Start' })
+  expect(createButton()).toBeNull()
+})
+
+it('starts nothing, by its button or by Enter, while the account asked for is not known yet', async () => {
+  const work: AccountInfo = { id: 'work', runtime: 'claude-code', label: 'Work' }
+  const sent = show((daemonId) => ({ daemonId, node: null, cwd: '/home/me/code', account: 'Work' }))
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  server.use(
+    http.get(`${DAEMON_URL}/v1/me`, async () => {
+      await held
+      return HttpResponse.json({ token_name: 'phone', daemon_name: 'box', accounts: [work] })
+    }),
+  )
+  await screen.findByRole('button', { name: 'claude-code' })
+  expect(screen.getByRole('button', { name: 'Start' })).toBeDisabled()
+  fireEvent.keyDown(screen.getByRole('textbox', { name: /First message/ }), { key: 'Enter' })
+  await new Promise((r) => setTimeout(r, 50))
+  expect(sent).toHaveLength(0)
+  answer()
+  await pressStart()
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0]).toMatchObject({ account_id: 'work' }) // never as Default
+})

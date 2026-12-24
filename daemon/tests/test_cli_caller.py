@@ -104,16 +104,17 @@ def test_over_the_api_it_reads_anything_and_writes_only_what_the_command_writes(
 PICTURE = {"media_type": "image/png", "data": "YSBtYWRlLXVwIHBpY3R1cmU="}
 
 
-@pytest.mark.parametrize("extra", [{"node": "build-box"}, {"prompt": "go"}, {"images": [PICTURE]}])
+@pytest.mark.parametrize(
+    "extra", [{"node": "build-box"}, {"prompt": "go"}, {"images": [PICTURE]}, {"create_cwd": True}]
+)
 def test_it_starts_a_session_only_here_and_without_a_prompt(
     app: FastAPI, client: TestClient, tmp_path: Path, extra: dict[str, object]
 ) -> None:
     cli = _bearer(_cli(app))
     body = {"runtime": "claude", "cwd": str(tmp_path), "name": "run", "args": []}
     answer = client.post("/v1/sessions", headers=cli, json={**body, **extra})
-    assert (
-        answer.status_code == 409 and "here only (no node, no prompt, no images)" in answer.json()["detail"]
-    ), answer.text
+    said = "here only (no node, no prompt, no images, no new folder)"
+    assert answer.status_code == 409 and said in answer.json()["detail"], answer.text
     assert client.post("/v1/sessions", headers=cli, json=body).status_code == 201  # as `muxtower run` asks
 
 

@@ -467,11 +467,15 @@ class NodeSource(PaneInputSource):
         link = self.nodes.link_of(name)
         if (request.model or request.effort) and not link.launch_prefs:
             raise NodeOutdated(name, "a model or effort picked here (or start it with the agent's default)")
+        if request.create_cwd and not link.create_cwd:
+            raise NodeOutdated(name, "creating a missing folder (or start it in a folder that is there)")
         excluded = {field for field in ("account_id", "resume", "model", "effort") if getattr(request, field) is None}
         if not link.launch_prefs:
             excluded.update({"model", "effort"})
         if not request.images:
             excluded.add("images")  # a node that does not know the field refuses the whole request
+        if not request.create_cwd:
+            excluded.add("create_cwd")  # as above
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if request.images:
             self._check_images(name, request, body)

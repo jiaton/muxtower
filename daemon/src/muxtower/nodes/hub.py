@@ -264,6 +264,7 @@ class Nodes:
             link.accounts = hello.accounts
             link.offers = None  # not known until it says (`offers`): an older node never does
             link.launch_prefs = hello.launch_prefs
+            link.create_cwd = hello.create_cwd
             link.protocol_version = agree(hello.protocol, hello.oldest) or OLDEST
             if self.icons is not None:  # checked here, few and small: on the loop with the rest of the hello
                 checked = [checked_icon(frame.svg.encode(), f"from node {name}") for frame in hello.icons]

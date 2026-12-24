@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { usePairedDaemons } from '@/lib/daemons/store'
+import { expandHome } from '@/lib/folder-paths'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
 import { useNewSessionPrefs } from '../store'
@@ -16,6 +17,7 @@ import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
 import { said, setBy, splitArgs } from '../model/launch'
 import { SessionLaunchError } from './session-launch-error'
+import { MissingFolder, isFolderMissing } from './missing-folder'
 import { LaunchOptions } from './launch-options'
 import { FirstMessage, useFirstPictures } from './first-message'
 import { Label } from '@/components/ui/label'
@@ -110,6 +112,69 @@ export function NewSessionDialog({
   if (!current) return null
   const computer = nodeName ? (node?.label ?? nodeName) : "the daemon's machine"
 
+  // Start and "Create and start" alike.
+  const cannotStart = create.isPending || reading || picturesWait || accountUnavailable || accountWaits || (!!nodeName && !node)
+
+  // Refused as its folder is missing: asked about while the form still names that folder on that computer.
+  const refused = create.variables
+  const folderMissing = create.isError && isFolderMissing(create.error)
+  const asksToCreate =
+    folderMissing &&
+    launchDaemonId === current.id &&
+    (refused?.node ?? null) === nodeName &&
+    (refused?.cwd ?? null) === (directory.cwd.trim() || null)
+
+  /** `createCwd`: only from the owner's "Create and start", never from Start. */
+  const start = async (createCwd = false) => {
+    if (cannotStart) return
+    setUnread(null)
+    let images: ImageInput[] | undefined = []
+    if (pictures.items.length) {
+      setReading(true)
+      try {
+        images = await pictures.encode()
+      } catch {
+        setUnread('Could not read a picture: remove it and add it again.')
+        return
+      } finally {
+        setReading(false)
+      }
+      if (!images) return // the dialog went meanwhile
+    }
+    setLaunchDaemonId(current.id)
+    const chosenModel = info?.supports_model && !setBy('model', info, extra, asHeadless) ? said(model, info.default_model) : undefined
+    const chosenEffort =
+      info?.effort_levels?.length && !setBy('effort', info, extra, asHeadless) ? said(effort, info.default_effort) : undefined
+    const starting = create.mutateAsync({
+      runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
+      ...(accountId ? { account_id: accountId } : {}),
+      ...(chosenModel !== undefined ? { model: chosenModel } : {}),
+      ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
+      permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
+      ...(images.length ? { images } : {}), // an older daemon refuses a field it does not know
+      ...(createCwd ? { create_cwd: true } : {}),
+    }) // prettier-ignore
+    // Awaited here, not in the mutation's callbacks: those are dropped when another request takes the dialog's place.
+    const session = await starting.catch(() => null) // why is shown below (`create.isError`)
+    if (!session) return
+    // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
+    if (preset?.project && (preset.setProject || role.trim())) {
+      const body = {
+        rename_project: false,
+        ...(preset.setProject ? { project: preset.project } : {}),
+        ...(role.trim() ? { role: role.trim() } : {}),
+      }
+      await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
+        params: { path: { session_id: session.id } },
+        body,
+      })
+    }
+    rememberRuntime(runtime)
+    pictures.clear()
+    setOpen(false)
+    void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
+  }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {preset && !trigger ? null : (
@@ -131,55 +196,9 @@ export function NewSessionDialog({
       >
         <form
           className="flex flex-col gap-4"
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault()
-            if (create.isPending || reading || picturesWait || (nodeName && !node) || accountUnavailable || accountWaits) return
-            setUnread(null)
-            let images: ImageInput[] | undefined = []
-            if (pictures.items.length) {
-              setReading(true)
-              try {
-                images = await pictures.encode()
-              } catch {
-                setUnread('Could not read a picture: remove it and add it again.')
-                return
-              } finally {
-                setReading(false)
-              }
-              if (!images) return // the dialog went meanwhile
-            }
-            setLaunchDaemonId(current.id)
-            const chosenModel =
-              info?.supports_model && !setBy('model', info, extra, asHeadless) ? said(model, info.default_model) : undefined
-            const chosenEffort =
-              info?.effort_levels?.length && !setBy('effort', info, extra, asHeadless) ? said(effort, info.default_effort) : undefined
-            const starting = create.mutateAsync({
-              runtime, cwd: directory.cwd.trim() || null, name: name.trim() || null, headless: asHeadless, node: node?.name ?? null,
-              ...(accountId ? { account_id: accountId } : {}),
-              ...(chosenModel !== undefined ? { model: chosenModel } : {}),
-              ...(chosenEffort !== undefined ? { effort: chosenEffort } : {}),
-              permission_mode: asHeadless ? null : mode, args: asHeadless ? [] : splitArgs(extra), prompt: prompt.trim() || null,
-              ...(images.length ? { images } : {}), // an older daemon refuses a field it does not know
-            }) // prettier-ignore
-            // Awaited here, not in the mutation's callbacks: those are dropped when another request takes the dialog's place.
-            const session = await starting.catch(() => null) // why is shown below (`create.isError`)
-            if (!session) return
-            // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
-            if (preset?.project && (preset.setProject || role.trim())) {
-              const body = {
-                rename_project: false,
-                ...(preset.setProject ? { project: preset.project } : {}),
-                ...(role.trim() ? { role: role.trim() } : {}),
-              }
-              await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
-                params: { path: { session_id: session.id } },
-                body,
-              })
-            }
-            rememberRuntime(runtime)
-            pictures.clear()
-            setOpen(false)
-            void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
+            void start()
           }}
         >
           {daemons.length > 1 ? (
@@ -351,11 +370,18 @@ export function NewSessionDialog({
             autoFocus={!!preset}
           />
           {unread ? <Banner tone="error">{unread}</Banner> : null}
-          {create.isError ? <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} /> : null}
-          <Button
-            type="submit"
-            disabled={create.isPending || reading || picturesWait || accountUnavailable || accountWaits || (!!nodeName && !node)}
-          >
+          {asksToCreate ? (
+            <MissingFolder
+              path={expandHome(refused?.cwd || fallback || '', home)}
+              disabled={cannotStart}
+              onCreate={() => void start(true)}
+              onCancel={() => create.reset()}
+            />
+          ) : null}
+          {create.isError && !folderMissing ? (
+            <SessionLaunchError error={create.error} daemonId={launchDaemonId} node={create.variables?.node} />
+          ) : null}
+          <Button type="submit" disabled={cannotStart}>
             {create.isPending || reading ? 'Starting…' : 'Start'}
           </Button>
         </form>

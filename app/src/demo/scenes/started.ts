@@ -24,14 +24,27 @@ export interface Start {
   prompt?: string | null
 }
 
+function placeOf(start: Pick<Start, 'cwd' | 'node'>) {
+  const machine = start.node || DEMO_DAEMON.name
+  const home = HOMES[machine] ?? HOME
+  const asked = start.cwd?.trim().replace(/\/+$/, '') || DEFAULT_FOLDER[machine] || `${home}/code`
+  return { machine, home, cwd: asked === '~' ? home : asked.replace(/^~\//, `${home}/`) }
+}
+
+/** The folder asked for, when that machine has none: under its home, and neither one a session works in nor above
+ *  one. Else null. */
+export function missingFolder(start: Pick<Start, 'cwd' | 'node'>, others: Session[]): string | null {
+  const { machine, home, cwd } = placeOf(start)
+  if (!cwd.startsWith(`${home}/`) || cwd === DEFAULT_FOLDER[machine]) return null
+  const there = others.some((s) => (s.node ?? DEMO_DAEMON.name) === machine && `${folderPath(s)}/`.startsWith(`${cwd}/`))
+  return there ? null : cwd
+}
+
 /** A session the reader started: a fresh agent in its folder, on the machine asked for. It joins the
  *  project of a session already in that folder, and answers as every demo session does. `others` are the
  *  sessions there are; `n` makes its id unique. */
 export function startedScene(start: Start, others: Session[], n: number): Scene {
-  const machine = start.node || DEMO_DAEMON.name
-  const home = HOMES[machine] ?? HOME
-  const asked = start.cwd?.trim().replace(/\/+$/, '') || DEFAULT_FOLDER[machine] || `${home}/code`
-  const cwd = asked === '~' ? home : asked.replace(/^~\//, `${home}/`)
+  const { machine, home, cwd } = placeOf(start)
   const scene = byRuntime.get(start.runtime) ?? STARTS['claude-code']
   const shown = cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd
   const near = others.find((s) => folderPath(s) === cwd && (s.node ?? DEMO_DAEMON.name) === machine && s.project)

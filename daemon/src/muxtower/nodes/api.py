@@ -262,6 +262,8 @@ class NodeApi:
                     launch = CreateRequest.model_validate(params)
                 except ValidationError as exc:
                     raise Invalid("invalid create request") from exc
+                if launch.request.create_cwd:
+                    self.audit.record("hub", "create_folder", detail=f"cwd={launch.request.cwd or 'default'}")
                 return _json(
                     self.launcher.create(
                         launch.request,

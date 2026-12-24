@@ -1,7 +1,6 @@
 """Starting a session: in a tmux session of muxtower's own, or without a terminal in a source that runs
 its runtime so (`HeadlessStarter`: Codex in muxtower's own app-server)."""
 
-import os
 import shutil
 from typing import Protocol
 
@@ -12,6 +11,7 @@ from muxtower.sessions.launch import args_set, normalize_effort, normalize_model
 from muxtower.sessions.launch_prefs import LaunchPref, remember_pick
 from muxtower.sessions.models import CreateSession, Session
 from muxtower.sessions.ports import HeadlessStarter
+from muxtower.sessions.start_folder import StartFolder
 from muxtower.terminal.images import decoded
 from muxtower.terminal.models import SendInput
 
@@ -123,10 +123,9 @@ class Launcher:
             raise Conflict(f"{rt.name} cannot run headless here")
         model = normalize_model(rt.config, request.model, headless=True)
         effort = normalize_effort(rt.config, request.effort, headless=True)
-        cwd = os.path.abspath(os.path.expanduser(request.cwd or self.directory.local.default_folder()))
-        if not os.path.isdir(cwd):
-            raise Invalid(f"not a directory: {cwd}")
-        started = starter.start(cwd, request.name, model=model or None, effort=effort or None)
+        folder = StartFolder(request.cwd, self.directory.local.default_folder(), create=bool(request.create_cwd))
+        folder.create()
+        started = starter.start(folder.path, request.name, model=model or None, effort=effort or None)
         prefs = self.directory.local.launch_prefs
         if remember_prefs and prefs is not None:
             remember_pick(prefs.save, rt.name, model, effort)

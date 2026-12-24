@@ -3222,7 +3222,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3444,6 +3444,11 @@ export interface components {
              * @description extra arguments for the agent binary
              */
             args?: string[];
+            /**
+             * Create Cwd
+             * @description create `cwd` when it is missing (only under the machine's home or default folder), after asking the owner: without it the start is refused with `directory_missing`
+             */
+            create_cwd?: boolean | null;
             /**
              * Cwd
              * @description its folder; none: the machine's default ([sessions] default_cwd)

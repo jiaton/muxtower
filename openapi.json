@@ -1060,7 +1060,8 @@
           "input_box_taken",
           "input_disabled",
           "input_box_not_known",
-          "input_box_shell"
+          "input_box_shell",
+          "directory_missing"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -1641,6 +1642,18 @@
             },
             "title": "Args",
             "type": "array"
+          },
+          "create_cwd": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "create `cwd` when it is missing (only under the machine's home or default folder), after asking the owner: without it the start is refused with `directory_missing`",
+            "title": "Create Cwd"
           },
           "cwd": {
             "anyOf": [

@@ -147,6 +147,9 @@ class Hello(BaseModel):
         default=False,
         description="whether this node accepts CreateSession.model/effort and CreateRequest.remember_prefs",
     )
+    create_cwd: bool = Field(
+        default=False, description="whether this node accepts CreateSession.create_cwd (creates a missing folder)"
+    )
 
 
 class CreateRequest(BaseModel):

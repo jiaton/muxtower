@@ -58,6 +58,7 @@ from muxtower.sessions.live import Effective, HookState, LiveSession, merge, new
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionRepository, SessionSource
+from muxtower.sessions.start_folder import StartFolder
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
 from muxtower.sessions.views import session_view
@@ -279,9 +280,7 @@ class SessionService:
                 accounts.login_label(runtime.name) if accounts else None,
                 machine,
             )
-        cwd = os.path.abspath(os.path.expanduser(request.cwd or self.default_folder()))
-        if not os.path.isdir(cwd):
-            raise Invalid(f"not a directory: {cwd}")
+        folder = StartFolder(request.cwd, self.default_folder(), create=bool(request.create_cwd))
         default_mode, default_args = self.launch_defaults(runtime.name)
         mode = request.permission_mode or default_mode
         model = normalize_model(runtime.config, request.model)
@@ -293,13 +292,14 @@ class SessionService:
             args = [*args, *runtime.config.resume, request.resume]
         created = self.launch(
             runtime,
-            cwd,
+            folder.path,
             args,
             request.name,
             hooks=True,
             prompt=request.prompt,
             account_id=request.account_id,
             resume=request.resume,
+            make_folder=folder.create,
         )
         if remember_prefs and self.launch_prefs is not None:
             remember_pick(self.launch_prefs.save, runtime.name, model, effort)
@@ -428,12 +428,14 @@ class SessionService:
         self, runtime: Runtime, cwd: str, args: Sequence[str], name: str | None, hooks: bool,
         again: SessionRecord | None = None, prompt: str | None = None, account_id: str | None = None,
         resume: str | None = None, concierge_id: str | None = None, login: bool = False,
+        make_folder: Callable[[], None] | None = None,
     ) -> Session:  # fmt: skip
         """Starts the runtime's binary with `args` in a tmux session of its own; with its hooks, if it has
         them, reporting to this daemon. `again`: an interrupted session started again under its own id
         (its name, marks and team stay with it). The first prompt comes last, with the
         runtime's `prompt_args` or after `--` so an option taking several values cannot consume it.
         `login`: no agent, only its CLI's sign-in (`SessionRecord.login_terminal`).
+        `make_folder`: creates `cwd` if it is missing, once every check has passed (`start_folder.py`).
         Conflict, with what the agent said, when it exits at once."""
         session_id = again.id if again else concierge_id or self.new_id()
         concierge = concierge_id is not None or self.is_concierge(session_id)
@@ -484,6 +486,8 @@ class SessionService:
             argv = AccountLaunch.apply(runtime.config, binding, env, argv)
         tmux_session = f"mxt-{session_id[:8]}"
         self.sweep_leftovers()
+        if make_folder is not None:
+            make_folder()
         launch_file = self.launch_files.write(session_id, secret)
         with self._launch_lock:
             self._launching += 1
