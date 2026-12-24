@@ -39,12 +39,20 @@ prompt_last_lines = 16
 # Its input box: lines with an edge at their left ("┃"), as a message of the owner's has, down to its own lower edge.
 bottom = '[ \t]*┃'
 under = '.|$'
-closing = '[ \t]*╹▀'
+# In a short pane the folder and version are drawn over that edge's ends: what is left of it is still one.
+closing = '[ \t]*╹▀|(?![ \t]*┃)[^\n▀]*▀{8,}'
 above = '(?![ \t]*┃)'
 draft = '[ \t]*┃'
 composer = '[ \t]*┃'
 not_composer = 'Permission\s+required'
 item = '[ \t]*[┃▣]'
+# Between its edges: the draft, then the agent and model ("Build · …"), or in shell mode "Shell".
+framed = true
+typed = '((?:[^\n]*\n)++)(?:[ \t]*+Shell[ \t]*+|(?:(?! · )[^\n])++ · [^\n]*+)\Z'
+shell = '(?:[^\n]*\n)++[ \t]*+Shell[ \t]*+\Z'
+# Shown before the first message, the example another each time. Told by its words, as the whole draft: the same words
+# typed by the owner read as an empty box too.
+hint = 'Ask anything…(?: "[^"]*")?\Z'
 
 # The API its TUI serves: port 0 is 4096, or a free one when that is taken; found through /proc, never guessed.
 [server]
