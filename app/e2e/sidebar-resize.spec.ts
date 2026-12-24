@@ -2,7 +2,7 @@
 // panes flush with no gap, persists across reloads, and resets on double-click.
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 import { messageBox } from './message-box'
 
 async function dragBy(page: Page, handle: Locator, dx: number) {
@@ -145,7 +145,9 @@ test('phone 390: no resize handles shown when panes are not docked', async ({ br
   const listWidth = Math.round((await page.locator('section[aria-label="Sessions"]').boundingBox())!.width)
   expect(listWidth).toBe(390)
   await openDemo(page, '#/d/demo/s/web-app')
-  await page.getByRole('button', { name: /^Show sessions/ }).tap()
+  const show = page.getByRole('button', { name: /^Show sessions/ })
+  await routeDrawn(show)
+  await show.tap()
   await expect(page.getByRole('dialog', { name: 'Sessions' })).toBeVisible()
   await expect(page.getByRole('separator', { name: /^Resize / })).toHaveCount(0)
 })

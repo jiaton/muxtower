@@ -50,7 +50,7 @@ export const routeDrawn = (its: Locator) => coldLoad((timeout) => expect(its).to
  * timeout. After it, every assertion keeps Playwright's default timeout. Given a browser, the page is a new
  * context's, made with `context` (a viewport, `hasTouch` and `isMobile` for a phone). A path that changes only
  * the hash of the page's current URL navigates within the document: the mark is already there, so it returns
- * at once. Every spec opens the demo so, never with its own `goto` and a long first wait.
+ * at once, and a page not opened before is waited for with `routeDrawn`. Every spec opens the demo so, never with its own `goto` and a long first wait.
  */
 export async function openDemo(target: Page, path?: string): Promise<Page>
 export async function openDemo(target: Browser, path?: string, context?: BrowserContextOptions): Promise<Page>
