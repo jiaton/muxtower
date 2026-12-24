@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 // A picture sent from the message box waits at the conversation's end as words do: drawn there while the agent has
 // not taken it in, gone once its prompt is in the conversation, and never said "Not delivered" then.
@@ -15,6 +15,7 @@ for (const [name, query] of [
     await openDemo(page, `${query}#/d/demo/s/laptop~infra`)
     await page.getByRole('radio', { name: 'Conversation' }).click()
     const log = page.getByRole('log', { name: 'Conversation' })
+    await routeDrawn(log)
     const composer = page.locator('[data-component="composer"]')
     await composer
       .locator('input[data-picker="photos"]')

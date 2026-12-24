@@ -21,6 +21,7 @@ async function sendInConversation(page: Page, text: string) {
   await page.getByRole('radio', { name: /^Conversation/ }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
   const views = page.getByRole('region', { name: 'Session views' })
+  await routeDrawn(log)
   // The composer can send while the conversation is still sliding into the clipped pager.
   await expect
     .poll(async () => {

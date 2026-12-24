@@ -3,7 +3,7 @@
 // height, as Chrome on Android resizes the page for it (`interactive-widget=resizes-content`). On the demo's
 // made-up hub.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 import { messageBox } from './message-box'
 
 const WIDTH = 360
@@ -23,7 +23,7 @@ async function conversation(browser: Browser, height: number) {
   await messageBox(page, { prompt: scene.prompt })
   if (scene.pick) await page.getByRole('radio', { name: 'Conversation' }).click()
   const log = page.getByRole('log', { name: 'Conversation' })
-  await expect(log).toBeVisible()
+  await routeDrawn(log)
   await expect.poll(() => log.evaluate((el) => el.scrollHeight > el.clientHeight + 200)).toBe(true)
   await log.evaluate((el) => (el.scrollTop = el.scrollHeight)) // reading the latest, as when typing
   return { page, log }
@@ -141,6 +141,7 @@ test('desktop: a draft of more lines after Reply leaves the conversation followi
   const page = await openDemo(browser, '?clip&long=400#/d/demo/s/plan-launch', { viewport: { width: 1280, height: 900 } })
   const log = page.getByRole('log', { name: 'Conversation' })
   await messageBox(page, { prompt: false }) // its page is drawn
+  await routeDrawn(log)
   await expect(log.locator('[data-seq="400"]')).toBeVisible()
   const fromEnd = () => log.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
   await log.evaluate((el) => (el.scrollTop = el.scrollHeight))

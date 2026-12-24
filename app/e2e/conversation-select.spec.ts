@@ -4,7 +4,7 @@
 // conversation's end and back: `VirtualRows`' rows reach over their gaps), and a triple click on the last line
 // selects that line and brings up the selection's buttons (its paragraph once ran into the message box).
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 const LAST = 'Cut to 140 words, opening with the free tier.'
 
@@ -12,6 +12,7 @@ async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 840 })
   await openDemo(page, '#/d/demo/s/plan-launch')
   const log = page.getByRole('log', { name: 'Conversation' })
+  await routeDrawn(log)
   await expect(log.getByText(LAST)).toBeVisible()
   return log
 }

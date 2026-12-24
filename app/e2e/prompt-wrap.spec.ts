@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { Step } from '../src/demo/world'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 const token = 'ABC123'.repeat(40)
 const message = [
@@ -67,6 +67,7 @@ for (const width of [1568, 390]) {
     })
     const composer = page.getByPlaceholder('Message the agent')
     await expect(composer).toBeVisible()
+    await routeDrawn(page.getByRole('log', { name: 'Conversation' }))
     await page.evaluate(() => (window as unknown as { muxtowerClip: Clip }).muxtowerClip.hold())
     if (!mobile) await page.getByRole('separator', { name: 'Resize session list' }).press('ArrowRight')
     await composer.focus()

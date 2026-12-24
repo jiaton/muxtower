@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { openDemo, routeDrawn } from './demo'
 
 // A slash command runs in the agent's CLI, which records it as no prompt (the demo, as Codex and Claude Code's
 // local commands). Where the session confirms a typed message's Enter (`submit_checked`), it leaves the
@@ -15,7 +15,7 @@ async function open(page: Page, session: string) {
   const conversation = page.getByRole('radio', { name: 'Conversation' })
   if (await conversation.count()) await conversation.click()
   const log = page.getByRole('log', { name: 'Conversation' })
-  await expect(log).toBeVisible()
+  await routeDrawn(log)
   const send = async (text: string) => {
     await box.fill(text)
     await page.locator('[data-component="composer"]').getByRole('button', { name: 'Send', exact: true }).click()
