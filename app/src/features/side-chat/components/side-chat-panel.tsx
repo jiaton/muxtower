@@ -1,6 +1,7 @@
 import { RotateCcw, X } from 'lucide-react'
 import { FooterBar } from '@/components/ui/bar'
 import { Button } from '@/components/ui/button'
+import { ink } from '@/components/ui/intents'
 import { PaneBody, PaneHeader } from '@/components/ui/pane'
 import { SidePanel } from '@/components/ui/side-panel'
 import type { AskSideChat } from '@/lib/api/types'
@@ -15,11 +16,16 @@ export function SideChatPanel({
   sessionId,
   sessionKey,
   enabled,
+  costNote = false,
+  onToSession,
 }: {
   daemonId: string
   sessionId: string
   sessionKey: string
   enabled: boolean
+  /** The daemon says a first question costs more (`capabilities.side_chat_cost_note`). */
+  costNote?: boolean
+  onToSession?: (answer: string) => void
 }) {
   const open = useSideChatStore((s) => Boolean(s.openByKey[sessionKey]))
   const quote = useSideChatStore((s) => s.quoteByKey[sessionKey] ?? null)
@@ -84,6 +90,7 @@ export function SideChatPanel({
           messages={messages}
           pending={pending}
           error={error}
+          onToSession={onToSession}
           onRetry={failed && !busy ? () => send(failed.payload.question, failed.payload.quote ?? null, failed.payload.excerpt) : undefined}
           onExcerpt={
             failed && !busy && !failed.payload.excerpt ? () => send(failed.payload.question, failed.payload.quote ?? null, true) : undefined
@@ -91,6 +98,9 @@ export function SideChatPanel({
         />
       </PaneBody>
       <FooterBar>
+        {costNote ? (
+          <p className={`${ink.meta} pb-1.5`}>Uses this session’s account. The first question on a long conversation costs more.</p>
+        ) : null}
         <SideChatComposer
           quote={quote}
           draft={draft}

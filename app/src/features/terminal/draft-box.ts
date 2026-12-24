@@ -53,6 +53,17 @@ export const draftBox = {
     state.land(key) // the box glows a moment: the words are there
   },
 
+  /** A side chat's answer, after what is typed and a blank line, always in the box itself (`append` joins with a space
+   *  and may write into a quote's reply). Its own first line keeps an answer starting with "!" or "/" from being a
+   *  shell or slash command once sent. Never sends. */
+  addSideAnswer(target: Target, answer: string) {
+    const key = draftKey(target.daemonId, target.sessionId)
+    const state = useDrafts.getState()
+    const typed = (state.drafts[key] ?? '').trimEnd()
+    state.setDraft(key, `${typed ? `${typed}\n\n` : ''}From side chat:\n${answer.trim()}`)
+    state.land(key)
+  },
+
   clear(target: Target) {
     const key = draftKey(target.daemonId, target.sessionId)
     useDrafts.getState().setDraft(key, '')

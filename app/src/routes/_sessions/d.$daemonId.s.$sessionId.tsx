@@ -320,6 +320,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const controlSize = useControlSize()
   const side = writable && !session.fresh_start && session.capabilities.side_chat
   const openSideChat = useSideChatStore((s) => s.open)
+  const closeSideChat = useSideChatStore((s) => s.close)
+  // A side answer goes into the message box, which then shows: a prompt over it is put aside, and on a phone the
+  // panel, as wide as the screen, closes.
+  const sideAnswerToBox = (answer: string) => {
+    draftBox.addSideAnswer({ daemonId, sessionId: session.id }, answer)
+    if (coversComposer) setAsideFor(promptId)
+    if (phone && side) closeSideChat(side)
+  }
   const play = { daemonId, sessionId: session.id, reply: session.last_message, name: session.name }
   const playItem = phone && !!session.last_message
   // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
@@ -600,7 +608,17 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           </FooterBar>
         </>
       ) : null}
-      {side ? <SideChatPanel key={side} daemonId={daemonId} sessionId={session.id} sessionKey={side} enabled /> : null}
+      {side ? (
+        <SideChatPanel
+          key={side}
+          daemonId={daemonId}
+          sessionId={session.id}
+          sessionKey={side}
+          enabled
+          costNote={!!session.capabilities.side_chat_cost_note}
+          onToSession={sideAnswerToBox}
+        />
+      ) : null}
     </Pane>
   )
 }

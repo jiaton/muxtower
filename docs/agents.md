@@ -230,6 +230,8 @@ binary = "agy-headless"
 
 In a supported session, open **Side chat** in the header or select text and choose **Side chat**. By default, each question starts a temporary fork of the latest main thread on its own machine, using that session’s CLI login. It includes the question, any selected text and up to ten recent side exchanges (12,000 characters). Closing the panel leaves the request running for up to two minutes. The owning daemon keeps the last 20 exchanges separately. **New side chat** clears them before the next question.
 
+**Send to session** under an answer puts it in the session’s message box, after what you typed and under a line “From side chat:”. It is sent only when you press Send there.
+
 Requires a running Codex CLI 0.177.3 or Claude Code 2.1.358 (or newer) terminal launched by muxtower, a known thread and login folder, and an updated hub and node. The version is checked on demand. Environment-only credentials are unsupported.
 
 - **Codex**: side chat requests a read-only sandbox and disables shell, hooks, plugins, apps and web search. A fork can inherit subagent capabilities and incur additional model charges.

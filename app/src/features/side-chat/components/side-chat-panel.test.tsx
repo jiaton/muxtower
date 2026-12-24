@@ -109,6 +109,35 @@ describe('SideChatPanel and SideChatButton', () => {
     await screen.findByText('Ask on the side')
   })
 
+  it.each([true, false])('hands an answer to the session and says what a question costs: %s', async (costNote) => {
+    const daemon = addDaemon()
+    const answer: SideChatMessage = { id: 'a', role: 'assistant', content: '**Use** a queue.', created_at: '2026-11-02T09:00:01Z' }
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/${SESSION_ID}/side-chat`, () =>
+        HttpResponse.json({ session_id: SESSION_ID, messages: [answer] }),
+      ),
+    )
+    const toSession = vi.fn()
+    const Wrapper = wrapper()
+    render(
+      <Wrapper>
+        <SideChatPanel
+          daemonId={daemon.id}
+          sessionId={SESSION_ID}
+          sessionKey={SESSION_KEY}
+          enabled
+          costNote={costNote}
+          onToSession={toSession}
+        />
+      </Wrapper>,
+    )
+    useSideChatStore.getState().open(SESSION_KEY)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'In the message box' })) // a second click adds nothing
+    expect(toSession.mock.calls).toEqual([['**Use** a queue.']])
+    expect(screen.queryAllByText(/The first question on a long conversation costs more/)).toHaveLength(costNote ? 1 : 0)
+  })
+
   it.each(['Retry', 'Ask with recent excerpt instead'])('waits for an explicit %s after failure', async (action) => {
     const daemon = addDaemon()
     const failOnce = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)

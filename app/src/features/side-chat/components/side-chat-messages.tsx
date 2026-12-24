@@ -1,8 +1,8 @@
-import { MessageSquareText } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { Check, MessageSquareText, TextCursorInput } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
-import { CopyButton } from '@/components/ui/copy-button'
+import { COPIED_MS, CopyButton } from '@/components/ui/copy-button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Spinner } from '@/components/ui/indicators'
 import { bubble, ink, look } from '@/components/ui/intents'
@@ -16,12 +16,15 @@ export function SideChatMessages({
   error,
   onRetry,
   onExcerpt,
+  onToSession,
 }: {
   messages: SideChatMessage[]
   pending: AskSideChat | null
   error: string | null
   onExcerpt?: () => void
   onRetry?: () => void
+  /** Puts an answer in the session's message box, to read and send (or not) there. */
+  onToSession?: (answer: string) => void
 }) {
   const endRef = useRef<HTMLDivElement>(null)
 
@@ -33,8 +36,8 @@ export function SideChatMessages({
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <EmptyState icon={<MessageSquareText />} title="Ask on the side">
-          Each question starts a separate fork of the latest main thread with recent side chat history. Only the last 20 pairs are kept.
-          Closing this panel lets a pending answer finish.
+          Each question starts a separate fork of this session’s latest conversation, with recent side chat history. The session itself goes
+          on undisturbed. Only the last 20 pairs are kept. Closing this panel lets a pending answer finish.
         </EmptyState>
       </div>
     )
@@ -53,7 +56,8 @@ export function SideChatMessages({
             <div className={`${look.panel} p-3`}>
               <Markdown>{msg.content}</Markdown>
             </div>
-            <div className="flex items-center justify-end">
+            <div className="flex items-center justify-end gap-1">
+              {onToSession ? <ToSessionButton onClick={() => onToSession(msg.content)} /> : null}
               <CopyButton text={msg.content} label="Copy reply" />
             </div>
           </div>
@@ -93,6 +97,32 @@ export function SideChatMessages({
 
       <div ref={endRef} />
     </div>
+  )
+}
+
+/** Says for a moment that the answer was put there: on a wide screen the message box is behind this panel. */
+function ToSessionButton({ onClick }: { onClick: () => void }) {
+  const [added, setAdded] = useState(false)
+  useEffect(() => {
+    if (!added) return
+    const timer = setTimeout(() => setAdded(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [added])
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      tone={added ? 'accent' : undefined}
+      title="Put in the session’s message box, to send from there"
+      onClick={() => {
+        if (added) return
+        setAdded(true)
+        onClick()
+      }}
+    >
+      {added ? <Check aria-hidden /> : <TextCursorInput aria-hidden />}
+      {added ? 'In the message box' : 'Send to session'}
+    </Button>
   )
 }
 

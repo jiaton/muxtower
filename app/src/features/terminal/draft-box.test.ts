@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { draftBox, submitters } from './draft-box'
 import { useDrafts } from './store'
 
@@ -22,6 +22,34 @@ it('appends at the end of the box, takes back the last words, clears the box (no
   expect(useDrafts.getState().drafts['nas/s1'] ?? '').toBe('')
   expect(useDrafts.getState().quotes['nas/s1']).toHaveLength(1)
   expect(draftBox.undo(A)).toBe(false) // nothing appended left
+})
+
+it.each([
+  ['', 'Use a queue.', 'From side chat:\nUse a queue.'],
+  ['typed first\n', 'Use a queue.\n', 'typed first\n\nFrom side chat:\nUse a queue.'],
+  ['', '!rm made-up', 'From side chat:\n!rm made-up'],
+  ['', '/clear', 'From side chat:\n/clear'],
+])('adds a side answer after %j on lines of its own, never first', (typed, answer, box) => {
+  const sent = vi.fn(() => 'sent' as const)
+  submitters.set('nas/s1', sent)
+  const before = useDrafts.getState().landed['nas/s1'] ?? 0
+  useDrafts.getState().setDraft('nas/s1', typed)
+  draftBox.addSideAnswer(A, answer)
+  expect(useDrafts.getState().drafts['nas/s1']).toBe(box)
+  expect(useDrafts.getState().landed['nas/s1']).toBe(before + 1)
+  expect(sent).not.toHaveBeenCalled()
+})
+
+it("keeps a side answer out of the quote's reply in focus", () => {
+  useDrafts.getState().addQuote('nas/s1', 'Pick a date')
+  const field = document.createElement('textarea')
+  field.dataset.quote = 'Pick a date'
+  field.dataset.draft = 'nas/s1'
+  document.body.append(field)
+  field.focus()
+  draftBox.addSideAnswer(A, '11/9')
+  expect(useDrafts.getState().quotes['nas/s1']![0]!.reply).toBe('')
+  expect(useDrafts.getState().drafts['nas/s1']).toBe('From side chat:\n11/9')
 })
 
 it("goes into a quote's reply when that is the field in focus", () => {
