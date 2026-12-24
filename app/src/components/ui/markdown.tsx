@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/cn'
 import { CodeBlock } from './code-block'
 import { remarkCjkAutolink } from './markdown-autolink'
+import { MarkdownImage } from './markdown-image'
 import { remarkFormulas } from './markdown-math'
 import { MathFormula } from './math-formula'
 
@@ -41,6 +42,7 @@ const components: Components = {
       {children}
     </a>
   ),
+  img: ({ node: _node, ...props }) => <MarkdownImage {...props} />,
   code: ({ node: _node, className, children }) => (
     <code className={cn('rounded bg-surface-muted px-1 py-0.5 font-mono', className)}>{children}</code>
   ),
@@ -63,26 +65,52 @@ const components: Components = {
  *  is shown as text, never rendered. Wide tables and code scroll on their own, never the page; code blocks
  *  have a Copy button. */
 export function Markdown({ children, className }: { children: string; className?: ComponentProps<'div'>['className'] }) {
-  return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children)}</div>
+  return <div className={cn('flex min-w-0 flex-col gap-2 break-words', className)}>{parsed(children).elements}</div>
+}
+
+/** The addresses of the pictures a text puts in place, as `PlacedPictures` is given them: none quoted as code. */
+export const picturesIn = (text: string): readonly string[] => (text.includes('![') ? parsed(text).pictures : NONE)
+const NONE: readonly string[] = []
+
+interface Parsed {
+  elements: ReactElement
+  pictures: string[]
+}
+
+type HtmlNode = { type: string; tagName?: string; properties?: Record<string, unknown>; children?: HtmlNode[] }
+/** Notes the address of each picture in the tree. */
+const notePictures = (found: string[]) => () => {
+  const look = (node: HtmlNode) => {
+    if (node.tagName === 'img' && typeof node.properties?.src === 'string') found.push(node.properties.src)
+    node.children?.forEach(look)
+  }
+  return look
 }
 
 const PLUGINS = [remarkGfm, remarkCjkAutolink, remarkCjkFriendly]
 /** How many texts keep what they were parsed into: a long conversation's replies (400 items at most),
  *  with room for a few others. */
 const KEEP = 600
-const kept = new Map<string, ReactElement>()
+const kept = new Map<string, Parsed>()
 
 /** A text's elements, parsed once (`ReactMarkdown` is a plain function of its text: the same text gives
  *  the same elements, which can be drawn again anywhere): a conversation opened again, or a reply scrolled
  *  back into view in a long one, is not parsed again. The latest `KEEP` texts are kept. */
-function parsed(text: string): ReactElement {
-  let elements = kept.get(text)
-  if (elements) kept.delete(text)
+function parsed(text: string): Parsed {
+  let done = kept.get(text)
+  if (done) kept.delete(text)
   else {
     const math = text.includes('$') || text.includes('\\(') || text.includes('\\[')
-    elements = ReactMarkdown({ children: text, remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS, components })
+    const pictures: string[] = []
+    const elements = ReactMarkdown({
+      children: text,
+      remarkPlugins: math ? [...PLUGINS, [remarkFormulas, text]] : PLUGINS,
+      rehypePlugins: text.includes('![') ? [notePictures(pictures)] : undefined,
+      components,
+    })
+    done = { elements, pictures }
   }
-  kept.set(text, elements)
+  kept.set(text, done)
   if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
-  return elements
+  return done
 }

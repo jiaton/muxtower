@@ -11,6 +11,7 @@ vi.mock('@/components/ui/markdown', () => ({
     drawn.count += 1
     return <div>{children}</div>
   },
+  picturesIn: () => [],
 }))
 
 it('draws only the rows in view, and only the new row when a long conversation gets one more item', () => {

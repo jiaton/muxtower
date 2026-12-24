@@ -4,14 +4,15 @@ import { Clamp } from '@/components/ui/clamp'
 import { CircleX, RotateCw, X } from 'lucide-react'
 import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { Markdown } from '@/components/ui/markdown'
+import { Markdown, picturesIn } from '@/components/ui/markdown'
+import { PlacedPictures, type PlacePicture } from '@/components/ui/markdown-image'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import { canSendAgain, lostOf, type ShownOutgoing } from '@/lib/outbox'
 import { useObjectUrl } from '@/lib/use-object-url'
-import { itemMedia, rowMedia } from '../model/gallery'
+import { itemMedia, mediaAt, rowMedia } from '../model/gallery'
 import { toolName, toolRunSummary } from '../model/rows'
-import { ConversationImages } from './conversation-images'
+import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { bubble, found, ink, look } from '@/components/ui/intents'
@@ -115,6 +116,43 @@ function visiblePrompt(text?: string | null) {
   return text && /[^\s\p{Cf}\p{Cc}]/u.test(text) ? text : null
 }
 
+/** A reply's Markdown, with the files its item lists where the text puts them (`![…](path)`), and the rest of
+ *  them below. Only those: a path the daemon does not list for the item is named, never asked for. */
+function Reply({ item, source, focused }: { item: ConversationItem; source?: ConversationSource; focused: boolean }) {
+  const text = item.text ?? ''
+  const media = useMemo(() => rowMedia([item]), [item])
+  const below = useMemo(() => {
+    const placed = new Set(picturesIn(text).map((src) => mediaAt(media, src)))
+    return media.filter((m) => !placed.has(m))
+  }, [text, media])
+  const daemonId = source?.daemonId
+  const sessionId = source?.sessionId
+  const place = useMemo<PlacePicture | null>(() => {
+    if (daemonId === undefined || sessionId === undefined) return null
+    return (src, name) => {
+      const at = mediaAt(media, src)
+      if (!at) return name
+      return (
+        // In a link, a press on the picture opens the picture, not the link as well.
+        <span
+          className="inline-flex max-w-full align-bottom"
+          onClick={(e) => (e.target as Element).closest('button') && e.preventDefault()}
+        >
+          <MediaThumb daemonId={daemonId} sessionId={sessionId} media={at} hidden={name} />
+        </span>
+      )
+    }
+  }, [daemonId, sessionId, media])
+  return (
+    <div className={cn('flex flex-col gap-2', found(focused))}>
+      <PlacedPictures.Provider value={place}>
+        <Markdown>{text}</Markdown>
+      </PlacedPictures.Provider>
+      {source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={below} /> : null}
+    </div>
+  )
+}
+
 export const ItemView = memo(function ItemView({
   item,
   source,
@@ -141,13 +179,7 @@ export const ItemView = memo(function ItemView({
       </div>
     )
   }
-  if (item.kind === 'reply')
-    return (
-      <div className={cn('flex flex-col gap-2', found(focused))}>
-        <Markdown>{item.text ?? ''}</Markdown>
-        <Images source={source} items={[item]} />
-      </div>
-    )
+  if (item.kind === 'reply') return <Reply item={item} source={source} focused={focused} />
   if (item.kind === 'shared' && item.shared)
     return (
       <div className={found(focused)}>

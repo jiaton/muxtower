@@ -1,5 +1,6 @@
 import type { ConversationItem, MediaRef, SharedFile } from '@/lib/api/types'
 import { mediaKind, type MediaKind } from '@/lib/media'
+import { unescaped } from '@/lib/unescaped'
 import type { Row } from './rows'
 
 /** One thing the conversation's gallery shows large, a picture or a video: a file an item names
@@ -59,14 +60,23 @@ export function sharedMedia(file: SharedFile): GalleryMedia | null {
 /** The daemon no longer keeps it (`expires_at` passed): the item stays, the file is gone. */
 export const isExpired = (file: SharedFile, now = Date.now()) => Date.parse(file.expires_at) <= now
 
-/** Compare only within a row and its following reply. Keep the original spelling for authorization.
- *  Removing ./ must never turn a relative path into an absolute or home-relative one. */
-function rowKey(media: GalleryMedia): string {
-  if (media.from !== 'file' || !media.path.startsWith('./')) return media.key
+/** Removing ./ must never turn a relative path into an absolute or home-relative one. */
+function withoutDot(path: string): string {
+  if (!path.startsWith('./')) return path
   let at = 2
-  while (media.path.startsWith('./', at)) at += 2
-  const rest = media.path.slice(at)
-  return !rest || rest.startsWith('/') || rest.startsWith('~/') ? media.key : `file:${rest}`
+  while (path.startsWith('./', at)) at += 2
+  const rest = path.slice(at)
+  return !rest || rest.startsWith('/') || rest.startsWith('~/') ? path : rest
+}
+
+/** Compare only within a row and its following reply. Keep the original spelling for authorization. */
+const rowKey = (media: GalleryMedia) => (media.from === 'file' ? `file:${withoutDot(media.path)}` : media.key)
+
+/** The one of an item's own files that its Markdown puts in place as `src` (`picturesIn`): the same path, as
+ *  written or as Markdown spells it, never one that only ends alike. */
+export function mediaAt(media: GalleryMedia[], src: string): GalleryMedia | undefined {
+  const paths = [src, unescaped(src)].map(withoutDot)
+  return media.find((m) => (m.from === 'file' || m.from === 'path') && paths.includes(withoutDot(m.path)))
 }
 
 /** A tool run leaves repeated files to its immediately following reply. Inline results are snapshots,

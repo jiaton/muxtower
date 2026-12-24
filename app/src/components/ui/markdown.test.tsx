@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { Markdown } from './markdown'
 
@@ -35,4 +35,26 @@ it('renders aligned rows and inline math with the original delimited sources for
   await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2))
   expect(container.querySelectorAll('.katex-display')).toHaveLength(1)
   expect([...container.querySelectorAll('.select-all')].map((node) => node.textContent)).toEqual([inline, aligned])
+})
+
+it('loads a picture from the web without saying where it is shown, bounded, and says its name when it cannot', () => {
+  render(<Markdown>{'![Logo](https://example.com/logo.png)'}</Markdown>)
+  const picture = screen.getByRole('img', { name: 'Logo' })
+  expect(picture).toHaveAttribute('src', 'https://example.com/logo.png')
+  expect(picture).toHaveAttribute('referrerpolicy', 'no-referrer')
+  expect(picture).toHaveAttribute('loading', 'lazy')
+  fireEvent.error(picture)
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.getByText('Logo')).toBeInTheDocument()
+})
+
+it.each([
+  ['![Plan](/srv/plan.png)', 'Plan'],
+  ['![](out/plan%20b.png)', 'plan b.png'],
+  ['![](file:///srv/plan.png)', 'Picture'],
+  ['![Dot](data:image/png;base64,AAAA)', 'Dot'],
+])('names a picture that is not on the web, and asks for nothing: %s', (text, name) => {
+  const { container } = render(<Markdown>{text}</Markdown>)
+  expect(screen.getByText(name)).toBeInTheDocument()
+  expect(container.querySelector('img')).toBeNull()
 })

@@ -140,23 +140,26 @@ function Large({ daemonId, sessionId, media }: { daemonId: string; sessionId: st
 
 /** A picture or video small, opening large in its conversation's gallery when tapped. A picture loads with
  *  it (loading or failed, a placeholder that says so); a video is a tile (`VideoTile`) that loads nothing
- *  until opened, as it may be large. A shared file that is gone, `gone` instead (its item says "Expired"). */
+ *  until opened, as it may be large. A shared file that is gone, `gone` instead (its item says "Expired"); one
+ *  the daemon does not show, or that is no picture, `hidden` instead: nothing, unless its place says its name. */
 export function MediaThumb({
   daemonId,
   sessionId,
   media,
   gone: whenGone = null,
+  hidden = null,
 }: {
   daemonId: string
   sessionId: string
   media: GalleryMedia
   gone?: ReactNode
+  hidden?: ReactNode
 }) {
   const open = useContext(Gallery)
   const video = media.kind === 'video'
   const { url, failed, gone, problem, retry } = useMediaUrl(daemonId, sessionId, media, !video)
   if (gone) return whenGone
-  if (problem && problem !== 'failed') return problem === 'hidden' ? null : <Problem problem={problem} onRetry={retry} />
+  if (problem && problem !== 'failed') return problem === 'hidden' ? hidden : <Problem problem={problem} onRetry={retry} />
   if (video)
     return (
       <Button

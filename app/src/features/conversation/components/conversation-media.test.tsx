@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ConversationItem, MediaRef } from '@/lib/api/types'
@@ -168,4 +168,79 @@ it('asks for nothing again when a search shows an older part and back, only for 
   expect(asked).toEqual(['out/plan.png'])
   rerender(<ConversationView items={[...latest, reply(302, [])]} source={source} />)
   await waitFor(() => expect(asked).toEqual(['out/plan.png', 'out/plan.png']))
+})
+
+const says = (seq: number, text: string, media: MediaRef[], images: string[] = []) => ({ ...reply(seq, media, images), text })
+/** The paragraph a reply's words are in, and what of its pictures is in it. */
+const beside = (words: RegExp) => within(screen.getByText(words))
+
+it('shows a picture where the reply puts it, not again below, and opens it in the same gallery', async () => {
+  show([
+    says(1, 'Before: ![the old page](out/old.png) as it was.\n\nMore in out/new.png.', [file('out/old.png'), file('out/new.png')]),
+    says(2, 'Then ![](/work/last.png)', [file('/work/last.png')]),
+  ])
+  expect(await beside(/Before:/).findByRole('img', { name: 'old.png' })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: 'new.png' })).toBeInTheDocument()
+  expect(beside(/More in/).queryByRole('img')).toBeNull() // named in the text only: below, as ever
+  expect(await beside(/Then/).findByRole('img', { name: 'last.png' })).toBeInTheDocument()
+  expect(screen.getAllByRole('img')).toHaveLength(3)
+  expect(asked.sort()).toEqual(['/work/last.png', 'out/new.png', 'out/old.png'])
+  fireEvent.click(beside(/Then/).getByRole('img', { name: 'last.png' }))
+  expect(screen.getByText('3 / 3')).toBeInTheDocument()
+})
+
+it('knows a picture by its path as written, however Markdown spells it, and never by a path like it', async () => {
+  show([
+    says(1, 'One ![a](out/图.png) here', [file('out/图.png')]),
+    says(2, 'Two ![b](./out/b%20c.png) here', [file('./out/b%20c.png')]),
+    says(3, 'Three ![c](./out/c.png) here, out/c.png', [file('out/c.png'), file('./out/c.png')]),
+    says(4, 'Four ![d](/tmp/old.png) here', [], ['/tmp/old.png']),
+    says(5, 'Five ![other](d.png) here', [file('/work/d.png')]),
+  ])
+  for (const [words, name] of [
+    [/One/, '图.png'],
+    [/Two/, 'b%20c.png'],
+    [/Three/, 'c.png'],
+    [/Four/, 'old.png'],
+  ] as const)
+    expect(await beside(words).findByRole('img', { name })).toBeInTheDocument()
+  expect(beside(/Five/).queryByRole('img')).toBeNull()
+  expect(beside(/Five/).getByText('other')).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: 'd.png' })).toBeInTheDocument() // below the reply
+  expect(screen.getAllByRole('img')).toHaveLength(5)
+})
+
+it('keeps a picture below the reply when its Markdown is only quoted as code', async () => {
+  show([says(1, 'Write `![chart](out/chart.png)` in the page.', [file('out/chart.png')])])
+  expect(await screen.findByRole('img', { name: 'chart.png' })).toBeInTheDocument()
+  expect(beside(/Write/).queryByRole('img')).toBeNull()
+})
+
+it('says quietly what cannot show in place, and never loads the path itself', async () => {
+  status = { 'out/drawing.svg': 415, 'out/away.png': 409, 'out/gone.png': 410 }
+  const { container } = show([
+    says(1, 'Not one: ![a drawing](out/drawing.svg)', [file('out/drawing.svg')]), // refused by its content
+    says(2, 'Away: ![a](out/away.png)', [file('out/away.png')]),
+    says(3, 'Gone: ![b](out/gone.png)', [file('out/gone.png')]),
+    says(4, 'Unlisted: ![](/etc/logo.svg)', []),
+  ])
+  expect(await beside(/Not one:/).findByText('a drawing')).toBeInTheDocument()
+  expect(await beside(/Away:/).findByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  expect(await beside(/Gone:/).findByText('File no longer there')).toBeInTheDocument()
+  expect(beside(/Unlisted:/).getByText('logo.svg')).toBeInTheDocument()
+  expect(container.querySelector('img')).toBeNull()
+  expect(asked).not.toContain('/etc/logo.svg')
+})
+
+it('plays a video put in a reply as a tile there, and a picture inside a link opens the picture', async () => {
+  show([
+    says(1, 'See ![run](out/run.webm) and [![shot](out/shot.png)](https://example.com)', [
+      file('out/run.webm', 'video'),
+      file('out/shot.png'),
+    ]),
+  ])
+  expect(beside(/See/).getByRole('button', { name: 'Play run.webm' })).toBeInTheDocument()
+  const shot = await beside(/See/).findByRole('img', { name: 'shot.png' })
+  expect(fireEvent.click(shot)).toBe(false) // the link is not followed as well
+  expect(screen.getByText('2 / 2')).toBeInTheDocument()
 })
