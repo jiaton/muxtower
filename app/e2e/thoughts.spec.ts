@@ -4,6 +4,25 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
 
+/** Opens a thought, whose text comes a while after the tap (`?latency`), and how far its line moved at most until the
+ *  text was there, looked at in every frame. */
+async function openLate(line: Locator, text: Locator) {
+  const seen = await line.evaluateHandle((el) => {
+    const top = el.getBoundingClientRect().top
+    const seen = { moved: 0, waited: false }
+    requestAnimationFrame(function look() {
+      seen.moved = Math.max(seen.moved, Math.abs(el.getBoundingClientRect().top - top))
+      seen.waited ||= !!document.querySelector('[aria-label="Loading the thought"]')
+      requestAnimationFrame(look)
+    })
+    return seen
+  })
+  await line.click()
+  await expect(text).toBeVisible()
+  await line.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))) // drawn with it
+  return seen.jsonValue()
+}
+
 for (const [name, viewport] of [
   ['phone', { width: 390, height: 844 }],
   ['desktop', { width: 1280, height: 900 }],
@@ -13,7 +32,7 @@ for (const [name, viewport] of [
       if (process.env.THOUGHTS_SHOTS) await page.screenshot({ path: `${process.env.THOUGHTS_SHOTS}/${name}-${what}.png` })
     }
     await page.setViewportSize(viewport)
-    await openDemo(page, '?thoughts=20#/d/demo/s/plan-launch')
+    await openDemo(page, '?thoughts=20&latency=700#/d/demo/s/plan-launch')
     const log = page.getByRole('log', { name: 'Conversation' })
     await routeDrawn(log)
     await expect(log.getByText('All pricing tests pass.')).toBeInViewport()
@@ -54,10 +73,9 @@ for (const [name, viewport] of [
     await run.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await expect(long).toBeInViewport()
     await shot('open')
-    const top = await y(long)
-    await long.click()
-    await expect(log.getByText('I check who imports it before I take it out.')).toBeVisible()
-    expect(Math.abs((await y(long)) - top)).toBeLessThanOrEqual(1)
+    const inRun = await openLate(long, log.getByText('I check who imports it before I take it out.'))
+    expect(inRun.waited).toBe(true)
+    expect(inRun.moved).toBeLessThanOrEqual(1)
     await shot('thought')
     await long.click()
     await expect(log.getByText('I check who imports it before I take it out.')).toHaveCount(0)
@@ -67,8 +85,7 @@ for (const [name, viewport] of [
     await expect(steps).toHaveCount(0)
     await log.evaluate((el) => (el.scrollTop = el.scrollHeight))
     await expect(log.getByText('All pricing tests pass.')).toBeInViewport()
-    const alone = await y(thoughts)
-    await thoughts.click()
-    await expect(log.getByText('So the page must not keep its own table.')).toBeVisible()
-    expect(Math.abs((await y(thoughts)) - alone)).toBeLessThanOrEqual(1)
+    const alone = await openLate(thoughts, log.getByText('So the page must not keep its own table.'))
+    expect(alone.waited).toBe(true)
+    expect(alone.moved).toBeLessThanOrEqual(1)
   })
