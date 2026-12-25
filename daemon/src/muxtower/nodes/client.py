@@ -36,6 +36,7 @@ from muxtower.sessions.monitor import Monitor
 logger = logging.getLogger("muxtower.hub")
 
 MAX_BACKOFF_SECONDS = 30.0
+FOLLOW_SECONDS = 5.0  # how often a node that follows its hub looks whether an update is due
 STABLE_LINK_SECONDS = 5.0  # a link open this long resets backoff even when it drops with an error
 ASK_SECONDS = 20.0
 START_ASK_SECONDS = 60.0  # start_session: the hub may start it on another node, which may take 45 s there
@@ -102,7 +103,7 @@ class HubClient:
         return HubStatus(
             url=joined.url, name=joined.name, connected=self.connected, error=self.error,
             hub_version=self.updater.hub, update=self.updater.available,
-            update_how=self.updater.how,
+            update_how=self.updater.how, update_error=self.updater.failed(),
         )  # fmt: skip
 
     def join(self, url: str, code: str) -> HubStatus:
@@ -195,9 +196,9 @@ class HubClient:
                     continue
                 if exc.rcvd is not None and exc.rcvd.code == protocol.CLOSE_INCOMPATIBLE:
                     incompatible = True
-                    if target := self.updater.refused():
-                        await asyncio.to_thread(self.updater.install, target)  # restarts when it worked
-                    self.error = self.updater.advice()
+                    if target := await asyncio.to_thread(self.updater.refused):  # none while it installs one
+                        await asyncio.to_thread(self.updater.install, target, self._left(joined))
+                    self.error = await asyncio.to_thread(self.updater.advice)
                     logger.warning("the hub refused this node: %s", self.error)
                 else:
                     self.error = f"link closed ({exc.rcvd.code if exc.rcvd else 'no close frame'})"
@@ -268,16 +269,28 @@ class HubClient:
                 self.plan_approval = data["pick"]
                 for told in self.plan_approval_told:
                     told()
-        following = self._following is not None and not self._following.done()
-        if kind == "hub" and (target := self.updater.heard(data)) and not following:
-            self._following = asyncio.create_task(self._follow(target))
+        if kind == "hub":
+            self.updater.hear(data)
+            if self.updater.follows and (self._following is None or self._following.done()):
+                self._following = asyncio.create_task(self._follow())
 
-    async def _follow(self, target: str | None) -> None:
-        """Installs the hub's version (and restarts on it); after a failure, again later while it runs one."""
-        while target:
-            await asyncio.to_thread(self.updater.install, target)
-            await asyncio.sleep(self.updater.retry_after(target))  # sooner while the index has not listed it yet
-            target = self.updater.heard()
+    async def _follow(self) -> None:
+        """Installs the hub's version (and restarts on it); after a failure, again when that is due, whatever the
+        link does meanwhile, while this node has a hub that runs a later one."""
+        while self.updater.follows and (joined := await asyncio.to_thread(self.store.load)) is not None:
+            if target := await asyncio.to_thread(self.updater.heard):
+                await asyncio.to_thread(self.updater.install, target, self._left(joined))
+            await asyncio.sleep(FOLLOW_SECONDS)
+
+    def _left(self, joined: Joined) -> Callable[[], str | None]:
+        """Whether an update that hub's version asked for is still wanted, for just before it changes anything."""
+
+        def why() -> str | None:
+            if self.store.load() != joined:
+                return "this computer left the hub that asked for it: nothing was changed"
+            return "hub.update is never now: nothing was changed" if self.updater.policy == "never" else None
+
+        return why
 
     # --- asking the hub (blocking, from a request thread) --------------------------------------
 

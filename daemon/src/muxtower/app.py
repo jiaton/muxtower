@@ -100,7 +100,7 @@ from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.repository import SqliteNodeRepository
 from muxtower.nodes.source import NodeSource
 from muxtower.nodes.store import HubStore
-from muxtower.nodes.update import Updater, newer
+from muxtower.nodes.update import Updater
 from muxtower.notify import notices
 from muxtower.notify.ended import EndedWatch
 from muxtower.notify.repository import SqliteShownStore, SqliteSubscriptionRepository
@@ -179,6 +179,7 @@ from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.tools import TriggerTools
 from muxtower.tts.service import TtsService
+from muxtower.updates.versions import newer
 from muxtower.updates.wiring import wire_hub_installer, wire_update_check
 from muxtower.usage.sampler import UsageSampler
 from muxtower.writes.tracker import WriteTracker, Writing
@@ -417,6 +418,7 @@ def create_app(
     update_check = wire_update_check(settings, db, hub_store, feature_settings)
     restarter = Restarter()
     hub_installer = wire_hub_installer(settings, db, update_check, hub_store, audit, restarter.request)
+    updater.runs = hub_installer  # one update at a time, whoever asks
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
         terminal.submits.check,  # a message typed and not sent gets its Enter again, else says so

@@ -75,3 +75,4 @@ class HubStatus(BaseModel):
     hub_version: str | None = Field(default=None, description="the muxtower version the hub runs, as it said")
     update: str | None = Field(default=None, description="the hub's version, when it is later than this one")
     update_how: UpdateByHand | None = Field(default=None, description="how to update this one by hand to `update`")
+    update_error: str | None = Field(default=None, description="why this one's own update to `update` failed last")

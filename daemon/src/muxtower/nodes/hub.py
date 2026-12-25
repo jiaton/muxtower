@@ -30,7 +30,6 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.models import NodeInfo
 from muxtower.nodes.protocol import CLOSE_REVOKED, OLDEST, Hello, agree
 from muxtower.nodes.repository import NodeRecord, NodeRepository
-from muxtower.nodes.update import newer
 from muxtower.offers.models import told as told_offers
 from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
@@ -39,6 +38,7 @@ from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.teams.tasks import waiting_text
 from muxtower.terminal.patches import ScreenFeed
+from muxtower.updates.versions import newer
 from muxtower.usage.models import MachineUsage
 
 logger = logging.getLogger("muxtower.nodes")

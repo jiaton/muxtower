@@ -17,11 +17,11 @@ from datetime import UTC, datetime, timedelta
 
 from muxtower import __version__
 from muxtower.errors import Unavailable
-from muxtower.nodes.update import newer
 from muxtower.updates.install import Install
 from muxtower.updates.models import ImportantRelease, UpdateNotice
 from muxtower.updates.ports import Known, KnownStore, ReleasesPort
 from muxtower.updates.releases import important_releases, pypi_releases
+from muxtower.updates.versions import newer
 
 logger = logging.getLogger("muxtower.updates")
 

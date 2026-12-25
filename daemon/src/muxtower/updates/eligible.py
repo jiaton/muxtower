@@ -3,20 +3,21 @@ the request. When it cannot, the app shows the copyable commands with the reason
 
 It can only in an environment of its own (a venv, pipx's, uv's) that it may write, outside a container (an
 install there is lost when the container is made again: rebuild the image), with the tool that made it found
-(pipx at least 1.4; proved on 1.4.3, 1.17.10 and 1.21.4, each with the backends it has: its `upgrade` keeps the
-record unpinned and the venv in place, `steps.py`).
+(pipx at least 1.0; proved on 1.0.0, 1.1.0, 1.4.3, 1.17.10 and 1.21.4, each with the backends it has: its
+`upgrade` keeps the record unpinned and the venv in place, `steps.py`).
 Never a system Python (sudo, PEP 668), never a `--user` install, never a Homebrew keg (brew owns the Cellar).
 
-Whether the environment is muxtower's own to change (`not_its_own`) also decides for a node that follows its hub
-(`nodes/update.py`), which installs in its own way."""
+A node that follows its hub (`nodes/update.py`) goes by the same, but where the tool is not known or uv not found
+its environment's own pip will do (`node_eligibility`): it always updated itself with that."""
 
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,7 @@ from muxtower.updates.install import Install
 from muxtower.updates.models import InstallKind
 from muxtower.updates.steps import pipx_backend
 
-PIPX_OLDEST = (1, 4)
+PIPX_OLDEST = (1, 0)
 UV_ELSEWHERE = ("target", "prefix")  # uv's own settings, under [pip], that send an install to another folder
 # Off a service's PATH: where pipx and uv are usually installed.
 PLACES = ("~/.local/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin")
@@ -193,7 +194,7 @@ def eligibility(
             return Eligibility(None, f"pipx is not found by the daemon: run `{command}`")
         version = pipx_at(pipx)
         if version is None or version < PIPX_OLDEST:
-            return Eligibility(None, f"pipx too old (1.4 or later updates from the app): run `{command}`")
+            return Eligibility(None, f"pipx too old (1.0 or later updates it by itself): run `{command}`")
         if pipx_backend(Path(install.prefix)) != "uv" or pipx_uv(pipx):
             return Eligibility(pipx, None)
         uv = find("uv")  # pipx itself looks only on PATH: the run adds this one's folder there
@@ -206,3 +207,19 @@ def eligibility(
             return Eligibility(None, f"uv is not found by the daemon: run `{command}`")
         return Eligibility(uv, None)
     return Eligibility(None, None)  # pip: its own interpreter
+
+
+def has_pip() -> bool:
+    """Whether the environment this muxtower runs from has pip."""
+    return importlib.util.find_spec("pip") is not None
+
+
+def node_eligibility(install: Install, *, base_prefix: str, work: Path) -> tuple[Install, Eligibility]:
+    """As `eligibility`, for a node: with the install to go by, whose kind is pip's where its own pip stands in."""
+    found = eligibility(install, base_prefix=base_prefix, find=find_tool, pipx_at=pipx_version, work=work)
+    if found.cannot is None or os.name == "nt":
+        return install, found
+    unknown = install.kind == InstallKind.UNKNOWN or (install.kind == InstallKind.UV_PIP and find_tool("uv") is None)
+    if unknown and not_its_own(install, base_prefix=base_prefix) is None and has_pip():
+        return replace(install, kind=InstallKind.PIP), Eligibility(None, None)
+    return install, found

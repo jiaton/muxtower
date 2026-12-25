@@ -3727,6 +3727,12 @@ export interface components {
          */
         ErrorKind: "login_required" | "subscription" | "usage_limit" | "rate_limited" | "connection" | "unknown";
         /**
+         * Failure
+         * @description What a failed update means for the next try: when a node makes it (`nodes/update.py`).
+         * @enum {string}
+         */
+        Failure: "not_listed" | "nothing_changed" | "bad_release";
+        /**
          * FailureKind
          * @description Which credential was wrong.
          * @enum {string}
@@ -4092,6 +4098,11 @@ export interface components {
              * @description the hub's version, when it is later than this one
              */
             update?: string | null;
+            /**
+             * Update Error
+             * @description why this one's own update to `update` failed last
+             */
+            update_error?: string | null;
             /** @description how to update this one by hand to `update` */
             update_how?: components["schemas"]["UpdateByHand"] | null;
             /**
@@ -7545,12 +7556,13 @@ export interface components {
         };
         /**
          * UpdateRun
-         * @description One update the hub ran on itself, asked from the app: kept until the next one (one row).
+         * @description One update of this daemon by itself, asked from the app or, on a node, by its hub's version: kept until the
+         *     next one (one row).
          */
         UpdateRun: {
             /**
              * By
-             * @description the device that asked
+             * @description the device that asked; `hub`: a node that follows its hub's version
              */
             by: string;
             /**
@@ -7558,6 +7570,15 @@ export interface components {
              * @description why it failed (every URL cut to scheme://host)
              */
             error?: string | null;
+            /** @description when it failed: what that means for the next try */
+            failure?: components["schemas"]["Failure"] | null;
+            /**
+             * Failures
+             * @description how often this version failed here so far, per `failure`
+             */
+            failures?: {
+                [key: string]: number;
+            };
             /** Finished At */
             finished_at?: string | null;
             /**

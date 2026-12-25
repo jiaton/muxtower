@@ -4,7 +4,7 @@ missing or of another shape leaves that release out, never fails the rest."""
 from datetime import UTC, datetime
 from typing import Any
 
-from muxtower.nodes.update import VERSION
+from muxtower.updates.versions import VERSION
 
 MAX_REASON = 80
 

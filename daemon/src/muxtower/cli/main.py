@@ -88,6 +88,8 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
             how = hub.get("update_how")  # none from a daemon older than this command, not restarted since
             said = UpdateByHand.model_validate(how).said() if how else "update muxtower with the tool that installed it"
             print(f"  the hub runs muxtower {hub['update']}: {said}")
+            if hub.get("update_error"):
+                print(f"  updating by itself failed: {hub['update_error']}")
     for node in daemon.request("GET", "/v1/nodes"):
         archived = f", {node['archived']} archived" if node.get("archived") else ""  # none from an older hub
         state = "online" if node["online"] else "offline"

@@ -1,7 +1,7 @@
 """The commands of one update, per install kind: what fetches (every network step, before anything changes), what
 installs (offline, from what was fetched, in place), and what checks the result (the design:
-`plans/hub-update/DESIGN.md` §2.1). Proved in scratch homes on pipx 1.4.3, 1.17.10 and 1.21.4 (each backend, with
-pipx's shared libraries fresh, older than 30 days, or gone) and uv 0.13:
+`plans/hub-update/DESIGN.md` §2.1). Proved in scratch homes on pipx 1.0.0, 1.1.0, 1.4.3, 1.17.10 and 1.21.4
+(each backend, with pipx's shared libraries fresh, older than 30 days, or gone) and uv 0.13:
 
 - pipx: `pipx upgrade` in the existing venv, pinned through its environment (`PIP_CONSTRAINT`, and `UV_CONSTRAINT`
   with `UV_OFFLINE` for a venv pipx made with its uv backend). Never `--pip-args` (pipx keeps those in its record:

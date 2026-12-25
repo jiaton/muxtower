@@ -1,4 +1,5 @@
-"""One update of the hub's own environment, in phases, so that a failure leaves it as it was:
+"""One update of this daemon's own environment (the hub's, or a node's), in phases, so that a failure leaves it
+as it was:
 
 1. fetch: every network step (the wheels, or uv's cache), before anything changes; the muxtower wheel's sha256
    checked against PyPI's;
@@ -29,10 +30,11 @@ from muxtower import __version__
 from muxtower.errors import Unavailable
 from muxtower.updates import putback
 from muxtower.updates.install import PACKAGE, Install
-from muxtower.updates.models import RunState
+from muxtower.updates.models import Failure, RunState
 from muxtower.updates.putback import recovery as recovery
 from muxtower.updates.redact import redact, tail
 from muxtower.updates.steps import Plan, pin_file
+from muxtower.updates.versions import not_on_index
 
 logger = logging.getLogger("muxtower.updates")
 
@@ -55,11 +57,16 @@ RunCommand = Callable[[list[str], Mapping[str, str], float, Path], tuple[int, st
 class StepFailed(Exception):
     """Its message is already redacted: it goes to the log, the API and the stored run as it is."""
 
+    def __init__(self, message: str, failure: Failure = Failure.NOTHING_CHANGED) -> None:
+        super().__init__(message)
+        self.failure = failure  # before anything changed; after that it is always a bad release
+
 
 @dataclass(frozen=True)
 class Outcome:
     error: str | None = None  # None: installed and verified; the restart is next
     rolled_back: bool = False
+    failure: Failure | None = None
 
 
 def run_command(argv: list[str], extra: Mapping[str, str], timeout: float, cwd: Path) -> tuple[int, str]:
@@ -143,8 +150,11 @@ class Runner:
                 raise StepFailed(STOPPED)
 
     def perform(
-        self, install: Install, plan: Plan, version: str, work: Path, phase: Callable[[RunState], None]
-    ) -> Outcome:
+        self, install: Install, plan: Plan, version: str, work: Path, phase: Callable[[RunState], None],
+        strict: bool = True, unwanted: Callable[[], str | None] = lambda: None,
+    ) -> Outcome:  # fmt: skip
+        """`strict`: never without PyPI's sha256; else, with PyPI out of reach, what the owner's index gave is taken.
+        `unwanted`: asked last before anything changes, why it is not to be installed any more."""
         prefix = Path(install.prefix)
         try:
             putback.begin(work, prefix, __version__, version)
@@ -154,23 +164,25 @@ class Runner:
             self._room(work, need, "")
             pin_file(work, version)
             before = self._problems(plan, work)
-            self._step(plan.fetch, plan.fetch_env, FETCH_SECONDS, work, "downloading")
+            self._step(plan.fetch, plan.fetch_env, FETCH_SECONDS, work, "downloading", version)
             if plan.wheels is not None:
-                self._check_digest(plan.wheels, version)
+                self._check_digest(plan.wheels, version, strict)
             self._room(work, need, " after the download")  # what it took (wheels, uv's cache, its stage) is gone
             phase(RunState.INSTALLING)
             shutil.copytree(prefix, work / "snapshot.part", symlinks=True)
             os.sync()  # whole on the disk before it has the name of a whole one
             os.rename(work / "snapshot.part", work / "snapshot")
             self._going_on()
+            if (why := unwanted()) is not None:
+                raise StepFailed(why)
             logger.warning(
                 "update: if muxtower does not come back, put the old version back: %s", putback.recovery(prefix, work)
             )
             putback.changing(work)
         except StepFailed as exc:
-            return Outcome(STOPPED if self._stopping else str(exc))
+            return Outcome(STOPPED if self._stopping else str(exc), failure=exc.failure)
         except OSError as exc:
-            return Outcome(redact(f"before installing: {exc}"))
+            return Outcome(redact(f"before installing: {exc}"), failure=Failure.NOTHING_CHANGED)
         try:
             self._step(plan.install, plan.install_env, INSTALL_SECONDS, work, "installing")
             phase(RunState.VERIFYING)
@@ -183,12 +195,16 @@ class Runner:
             error = str(exc) if isinstance(exc, StepFailed) else redact(f"installing: {exc}")
             error = STOPPED if self._stopping else error
             restored = self._restore(prefix, work)
-            return Outcome(error if restored else f"{error}; {BROKEN}", rolled_back=restored)
+            error = error if restored else f"{error}; {BROKEN}"
+            return Outcome(error, rolled_back=restored, failure=Failure.BAD_RELEASE)
         return Outcome()
 
     # --- the steps -------------------------------------------------------------------------------
 
-    def _step(self, argv: list[str], extra: Mapping[str, str], timeout: float, work: Path, what: str) -> str:
+    def _step(
+        self, argv: list[str], extra: Mapping[str, str], timeout: float, work: Path, what: str, version: str = ""
+    ) -> str:
+        """`version`: the one it downloads, which its index may not list yet (told from all it said)."""
         self._going_on()
         try:
             code, out = self.run(argv, extra, timeout, work)
@@ -199,7 +215,11 @@ class Runner:
         if code != 0:
             said = tail(out)
             logger.warning("update: %s failed (exit %d): %s", what, code, said)
-            raise StepFailed(f"{what} failed: {said}" if said else f"{what} failed (exit {code})")
+            not_yet = version and not_on_index(out, version)
+            raise StepFailed(
+                f"{what} failed: {said}" if said else f"{what} failed (exit {code})",
+                Failure.NOT_LISTED if not_yet else Failure.NOTHING_CHANGED,
+            )
         return out
 
     def _room(self, work: Path, need: int, when: str) -> None:
@@ -207,21 +227,26 @@ class Runner:
         if free < need:
             raise StepFailed(f"not enough disk space{when}: {free >> 20} MB free, {need >> 20} MB needed")
 
-    def _check_digest(self, wheels: Path, version: str) -> None:
+    def _check_digest(self, wheels: Path, version: str, strict: bool) -> None:
         files = sorted(wheels.glob(f"{PACKAGE}-{version}-*.whl"))
         if not files:
             raise StepFailed(f"the download has no {PACKAGE} {version} wheel")
         try:
             expected = self.digests(version)
         except Unavailable as exc:
+            if not strict:
+                said = "update: PyPI is out of reach: going on with muxtower %s without checking its sha256 (%s)"
+                logger.warning(said, version, redact(str(exc)))
+                return
             raise StepFailed(redact(f"could not check the download against PyPI: {exc}")) from None
         for wheel in files:
             if wheel.name not in expected:  # a release is on the index a little before it is in this list
                 logger.warning("update: PyPI does not list %s yet", wheel.name)
-                raise StepFailed(f"PyPI does not list {wheel.name} yet, so it could not be checked: try again later")
+                said = f"PyPI does not list {wheel.name} yet, so it could not be checked: try again later"
+                raise StepFailed(said, Failure.NOT_LISTED)
             if expected[wheel.name] != _sha256(wheel):
                 logger.error("update: %s does not match the sha256 PyPI gives for it", wheel.name)
-                raise StepFailed(f"the downloaded {wheel.name} does not match PyPI's sha256")
+                raise StepFailed(f"the downloaded {wheel.name} does not match PyPI's sha256", Failure.BAD_RELEASE)
 
     def _problems(self, plan: Plan, work: Path) -> set[str]:
         """What the dependency check says, muxtower's own version left out (a problem it had stays the same one)."""

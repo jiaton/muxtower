@@ -2145,6 +2145,16 @@
         "title": "ErrorKind",
         "type": "string"
       },
+      "Failure": {
+        "description": "What a failed update means for the next try: when a node makes it (`nodes/update.py`).",
+        "enum": [
+          "not_listed",
+          "nothing_changed",
+          "bad_release"
+        ],
+        "title": "Failure",
+        "type": "string"
+      },
       "FailureKind": {
         "description": "Which credential was wrong.",
         "enum": [
@@ -2885,6 +2895,18 @@
             ],
             "description": "the hub's version, when it is later than this one",
             "title": "Update"
+          },
+          "update_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why this one's own update to `update` failed last",
+            "title": "Update Error"
           },
           "update_how": {
             "anyOf": [
@@ -10348,10 +10370,10 @@
         "type": "object"
       },
       "UpdateRun": {
-        "description": "One update the hub ran on itself, asked from the app: kept until the next one (one row).",
+        "description": "One update of this daemon by itself, asked from the app or, on a node, by its hub's version: kept until the\nnext one (one row).",
         "properties": {
           "by": {
-            "description": "the device that asked",
+            "description": "the device that asked; `hub`: a node that follows its hub's version",
             "title": "By",
             "type": "string"
           },
@@ -10366,6 +10388,25 @@
             ],
             "description": "why it failed (every URL cut to scheme://host)",
             "title": "Error"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Failure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when it failed: what that means for the next try"
+          },
+          "failures": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "how often this version failed here so far, per `failure`",
+            "title": "Failures",
+            "type": "object"
           },
           "finished_at": {
             "anyOf": [

@@ -25,15 +25,18 @@ class ReleaseClient:
         return self._get(IMPORTANT_URL)
 
     def release(self, version: str) -> Any:
-        return self._get(RELEASE_URL.format(version=version))
+        """One release's files; none for one PyPI does not know (yet)."""
+        return self._get(RELEASE_URL.format(version=version), missing={})
 
-    def _get(self, url: str) -> Any:
+    def _get(self, url: str, missing: Any = None) -> Any:
         host = httpx.URL(url).host
         try:
             with httpx.Client(transport=self.transport, timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
                 response = client.get(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         except httpx.HTTPError as exc:
             raise Unavailable(f"{host}: {type(exc).__name__}") from None
+        if response.status_code == 404 and missing is not None:
+            return missing
         if response.status_code != 200:
             raise Unavailable(f"{host} answered {response.status_code}")
         try:

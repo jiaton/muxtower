@@ -50,8 +50,17 @@ class RunState(StrEnum):
     FAILED = "failed"
 
 
+class Failure(StrEnum):
+    """What a failed update means for the next try: when a node makes it (`nodes/update.py`)."""
+
+    NOT_LISTED = "not_listed"  # the index, or PyPI's list of files, does not have it yet: nothing changed
+    NOTHING_CHANGED = "nothing_changed"  # the network, the disk, or it is no longer wanted
+    BAD_RELEASE = "bad_release"  # it did not install, did not pass its checks, did not start, or was cut off
+
+
 class UpdateRun(BaseModel):
-    """One update the hub ran on itself, asked from the app: kept until the next one (one row)."""
+    """One update of this daemon by itself, asked from the app or, on a node, by its hub's version: kept until the
+    next one (one row)."""
 
     id: str
     version: str = Field(description="the release being installed")
@@ -61,7 +70,11 @@ class UpdateRun(BaseModel):
     finished_at: datetime | None = None
     error: str | None = Field(default=None, description="why it failed (every URL cut to scheme://host)")
     rolled_back: bool = Field(default=False, description="the installed files were put back as they were")
-    by: str = Field(description="the device that asked")
+    by: str = Field(description="the device that asked; `hub`: a node that follows its hub's version")
+    failure: Failure | None = Field(default=None, description="when it failed: what that means for the next try")
+    failures: dict[str, int] = Field(
+        default_factory=dict, description="how often this version failed here so far, per `failure`"
+    )
 
 
 class InstallRequest(BaseModel):
