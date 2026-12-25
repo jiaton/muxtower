@@ -368,7 +368,14 @@ class Monitor(Reconciler):
                     kept = previous is not None and previous.classification.box_shown and previous.box_since is not None
                     box_since = previous.box_since if kept and previous is not None else now
                 live.screen = ScreenState(
-                    classification, text, since, ansi, dialog_authoritative=local, box_since=box_since, read_at=now
+                    classification,
+                    text,
+                    since,
+                    ansi,
+                    dialog_authoritative=local,
+                    box_since=box_since,
+                    read_at=now,
+                    width=width,
                 )
                 live.screen.dialog = None if live.shared else fullest
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)

@@ -189,7 +189,7 @@ async def test_a_screen_that_cannot_be_read_is_no_approval(world: World, how: st
 
 
 @pytest.mark.parametrize("first", ["approve-not-taken", "approve-unconfirmed"])
-@pytest.mark.parametrize("then", ["told again", "a blank screen", "an idle box"])
+@pytest.mark.parametrize("then", ["told again", "a blank screen", "an idle box", "its top line cut off"])
 async def test_a_dialog_once_pressed_is_never_pressed_again(world: World, first: str, then: str) -> None:
     """Its agent has still to read the first Enter: a second would answer the question that comes next."""
     agent = world.agent("work", QUESTION)
@@ -199,14 +199,16 @@ async def test_a_dialog_once_pressed_is_never_pressed_again(world: World, first:
         agent.on_enter = lambda: agent.draw("\n\n")
     assert await world.run(lambda: world.audit(agent) == [first])
     told = len(world.attention)
-    if then != "told again":
+    if then in ("a blank screen", "an idle box"):
         agent.draw("\n\n" if then == "a blank screen" else screens.IDLE_BOX)
         world.app.state.monitor.tick()
-    agent.draw(FIRST)
+    agent.draw(FIRST if then != "its top line cut off" else FIRST.split("\n", 2)[2])
     asyncio.get_running_loop().call_later(0.05, world.bus.publish, f"attention:{agent.sid}", None)
     await world.run(lambda: False, seconds=0.8)
     assert (agent.enters, world.audit(agent)) == (1, [first])
-    assert then == "told again" or len(world.attention) > told  # the monitor told of it once more too
+    assert (
+        then in ("told again", "its top line cut off") or len(world.attention) > told
+    )  # the monitor told of it once more too
     agent.wake()
     await world.run(lambda: False, seconds=0.4)
     assert (agent.enters, agent.taken, agent.pane.screen) == (1, 1, QUESTION)

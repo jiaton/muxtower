@@ -127,6 +127,7 @@ class ScreenState:
     # The fullest reading of the dialog it shows, only to tell whether the next is the same (`fuller`): what is shown
     # and answered is `classification` alone.
     dialog: Classification | None = None
+    width: int | None = None  # how many columns the pane had, where the caller said
 
 
 @dataclass
@@ -144,6 +145,7 @@ class LiveSession:
     # The dialog the owner was last told of, while the screen shows it: back after a hook hid it, it is no news.
     told: Classification | None = None
     told_at: float = 0.0  # monotonic time that dialog was last read
+    told_width: int | None = None  # the pane's columns in that reading
     told_by_hook: HookState | None = None  # the hook that told them last, while its dialog was not read on screen
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
@@ -213,6 +215,8 @@ def same_dialog(a: Classification, b: Classification) -> bool:
     it) is none of the dialog's."""
     if a.state != b.state or a.state not in APPROVABLE_STATES:
         return a.state == b.state
+    if a.asks and b.asks and "".join(a.asks) == "".join(b.asks) != "":
+        return True  # all its words, however wide the pane: lines and frames in `detail` and choices follow the width
     if a.part or b.part:  # one shows less of it: resized, or taller than the pane
         return _shows_the_same(a, b)
     if a.asks and b.asks and a.asks[1] != b.asks[1]:
@@ -269,31 +273,55 @@ def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
     """Whether a session that just came to need the owner (`entered`) is news to them; keeps what they were told of.
     What a hook asks always is. A dialog on screen is, unless the owner was told of that very one: by the screen, before
     a hook's "working" hid it, or by the hook that asked for it. In doubt it is news: told twice, never not at all.
-    So is another one in its place, with nothing seen between: only one known to be up, not words quoted in output."""
+    So is another one in its place, with nothing seen between: only one known to be up, not words quoted in output or a
+    dialog half drawn. What they were told of is kept till then."""
     screen, hook, rang = live.screen, live.hook, live.told_by_hook
     shown = screen.classification if screen and screen.classification.state in APPROVABLE_STATES else None
-    another = live.told is not None and shown is not None and not same_dialog(live.told, shown)
-    if live.told is not None:
-        if shown is None or not same_dialog(live.told, shown) or _asked_since(hook, live.told_at, live.told, shown):
+    told, another = live.told, False
+    if told is not None:
+        if shown is None:
             live.told = None
-        else:
-            live.told = fuller(live.told, shown)
+        elif screen is not None and _told_of(live, told, screen, shown):
+            if _asked_since(hook, live.told_at, told, shown):
+                live.told = None
+            else:
+                _tell(live, fuller(told, shown), screen)
+        elif entered or is_live(shown):
+            live.told, another = None, True
     if rang is not None:
         asked_since = hook is not None and hook is not rang and hook.state in APPROVABLE_STATES
         if asked_since or (screen is not None and shown is None and _read_at(screen) > rang.at):
             rang = None
     if entered and effective.source == StateSource.HOOK:
         rang = hook
-    if rang is not None and shown is not None and _asked_for(rang, shown):
-        live.told, rang = shown, None
-    if entered and shown is not None and effective.source == StateSource.SCREEN:
-        entered, live.told = live.told is None, live.told or shown
-    elif another and shown is not None and live.told is None and rang is None and effective.state in APPROVABLE_STATES:
-        entered, live.told = is_live(shown), shown
-    if live.told is not None and screen is not None:
-        live.told_at = _read_at(screen)
+    if screen is not None and shown is not None:
+        if rang is not None and _asked_for(rang, shown):
+            _tell(live, shown, screen)
+            rang = None
+        by_screen = entered and effective.source == StateSource.SCREEN
+        if by_screen and live.told is not None:
+            entered = False
+        elif by_screen or (another and live.told is None and rang is None and effective.state in APPROVABLE_STATES):
+            entered = True
+            _tell(live, shown, screen)
     live.told_by_hook = rang
     return entered
+
+
+def _tell(live: LiveSession, dialog: Classification, screen: ScreenState) -> None:
+    live.told, live.told_at = dialog, _read_at(screen)
+    if dialog is screen.classification:  # else the fuller reading before it, at its own width
+        live.told_width = screen.width
+
+
+def _told_of(live: LiveSession, told: Classification, screen: ScreenState, shown: Classification) -> bool:
+    """Whether `shown` is the dialog the owner was told of. In a pane of another width an agent may word the question
+    otherwise (Claude Code adds "This tool: …" in a narrow one): what is asked about is enough there."""
+    if same_dialog(told, shown):
+        return True
+    wider = None not in (live.told_width, screen.width) and live.told_width != screen.width
+    a, b = told.asks, shown.asks
+    return wider and told.state == shown.state and a is not None and b is not None and a[0] == b[0] != ""
 
 
 def _asked_for(hook: HookState, shown: Classification) -> bool:
