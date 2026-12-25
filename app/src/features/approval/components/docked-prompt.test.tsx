@@ -14,6 +14,7 @@ it('says what a prompt asks in a few words, for its line', () => {
   expect(promptTitle({ ...base, kind: 'peer_message', sender: 'builder-7' })).toBe('Message from builder-7')
   expect(promptTitle({ ...base, kind: 'dialog' }, 'Codex')).toBe('Waiting on a Codex dialog')
   expect(promptTitle({ ...base, takes_text: true, login: true })).toBe('A code to type')
+  expect(promptTitle({ ...base, state: 'needs_trust' })).toBe('Trust prompt')
 })
 
 it('put aside, says which dialog it is and how many options it has', () => {
