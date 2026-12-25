@@ -37,6 +37,7 @@ logger = logging.getLogger("muxtower.hub")
 
 MAX_BACKOFF_SECONDS = 30.0
 FOLLOW_SECONDS = 5.0  # how often a node that follows its hub looks whether an update is due
+UNREAD_SECONDS = 1.0  # at the start, how often the file that names the hub is tried again while it cannot be read
 STABLE_LINK_SECONDS = 5.0  # a link open this long resets backoff even when it drops with an error
 ASK_SECONDS = 20.0
 START_ASK_SECONDS = 60.0  # start_session: the hub may start it on another node, which may take 45 s there
@@ -132,6 +133,7 @@ class HubClient:
             raise Unavailable("the hub's answer was not a node token; is a gate in front of it?") from exc
         self.error = None
         self.store.save(Joined(url=url, name=claimed.name, token=claimed.token))
+        self._forget_told()  # before this answers: what the hub before said is not this one's
         self._changed()
         return self.status()
 
@@ -183,7 +185,7 @@ class HubClient:
     async def run_loop(self) -> None:
         self._loop = asyncio.get_running_loop()
         wake = self._wake = asyncio.Event()
-        self._hub = self.store.load()  # joined before this start: nothing changed
+        self._hub = await self._joined_before(wake)
         link: asyncio.Task[None] | None = None
         backoff = 1.0
         last_logged_error: str | None = None
@@ -258,6 +260,17 @@ class HubClient:
             if self._wake is wake:
                 self._loop = self._wake = None  # `_changed` sees to it itself from now on
 
+    async def _joined_before(self, wake: asyncio.Event) -> Joined | None:
+        """The hub this daemon was a node of as it started, which is no change. Waited for while its file cannot be
+        read: taken for none, it would be a new hub once it can."""
+        while (joined := self.store.load()) is None and self.store.unread:
+            try:
+                await asyncio.wait_for(wake.wait(), UNREAD_SECONDS)
+                return None  # joined one meanwhile: that is a change
+            except TimeoutError:
+                pass
+        return joined
+
     async def _while_joined(self, link: "asyncio.Task[None]", joined: Joined) -> None:
         """Until the link ends, or its hub is not the stored one any more."""
         assert self._wake is not None
@@ -298,7 +311,7 @@ class HubClient:
             logger.info("linked to the hub %s as %s", joined.url, joined.name)
             self.hub_accounts = self.hub_launch_prefs = False
             session = LinkSession(
-                ws, self.api, self.monitor, self.bus, self.hello, self._told, lambda: self.store.load() == joined
+                ws, self.api, self.monitor, self.bus, self.hello, self._told, lambda: self.store.last == joined
             )
             self._session = session
             try:

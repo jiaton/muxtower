@@ -223,7 +223,7 @@ def test_what_the_old_hub_still_says_changes_nothing(new: tuple[FastAPI, str], o
     )
     time.sleep(0.3)
     assert asked == ["names"]
-    assert (node.hub.plan_approval, node.hub.plan_usage, node.hub.updater.hub) == ("auto", True, "0.0.1")
+    assert (node.hub.plan_approval, node.hub.plan_usage, node.hub.updater.hub) == (None, None, None)
     go()
     _until(lambda: node.linked(new[1]) and node.hub.updater.hub not in (None, "0.0.1", "0.0.2"))
     assert asked == ["names"]
