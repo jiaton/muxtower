@@ -126,29 +126,29 @@ pattern = '(?m)^ *↑/↓\s+Navigate\s+·\s+(?:space\s|enter\s+Sub)[^\n]*+(?:\n(
 # The last question: an answered one can still show above it.
 detail = ['(?m)^Question \d+/\d+: ([^\n]+(?:\n(?![> ] \d+\. )[^\n]*\S[^\n]*)*)(?!(?s:.*)^Question \d+/\d+: )']
 
-# The quota dialog draws under the input box, which stays above it. Each choice has its description on
-# the next line, in the same column (only its colour differs). The owner decides: nothing picks a choice.
-# Its labels are named: the rest of a wrapped description would pass for one, and an arrow would go to the wrong choice.
+# The quota dialog draws under the input box, which stays above it. Each choice has its description under it, in the
+# same column (only its colour differs), wrapped in a narrow pane. The owner decides: nothing picks a choice.
+# Its labels are named, all three: a description's wrapped rest would pass for one, and an arrow would go to the wrong
+# choice. Right under the box: a second ">" before it is a draft that quotes the whole screen.
 [[rules]]
 name = "quota-limit"
 state = "needs_answer"
 kind = "dialog"
 below_prompt = true
-choice_lines = 2
-pattern = '(?m)^─{8,}\nAntigravity CLI +quota limit reached\nQuota limit reached[^\n]*\n\n(?P<choices>[> ] (?:Upgrade your plan|Switch model|Not now)\n  \S[^\n]*(?:\n[> ] (?:Upgrade your plan|Switch model|Not now)\n  \S[^\n]*)+)\n\nKeyboard: ↑/↓ Navigate +enter Select +esc Close(?:\n *\S[^\n]*)?\Z'
+choice_label = '[> ] (?:Upgrade your plan|Switch model|Not now)'
+pattern = '(?m)\A(?:(?!>)[^\n]*\n)*?─{8,}\nAntigravity CLI\s+quota\s+limit\s+reached\nQuota limit reached[^\n]*(?:\n[^\n]*\S[^\n]*)*\n\n(?P<choices>[> ] Upgrade your plan(?:\n(?![> ] Switch model\n)  \S[^\n]*+)++\n[> ] Switch model(?:\n(?![> ] Not now\n)  \S[^\n]*+)++\n[> ] Not now(?:\n  \S[^\n]*+)++)\n\nKeyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close(?:(?:\n +)?\n *\S[^\n]*(?:\n +\S[^\n]*)*)?\Z'
 detail = ['(?m)^(Quota limit reached[^\n]*)$']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]
 
-# The same, wrapped or half drawn: a wrapped description looks like one more choice, so none are offered.
-# Right under the box: a second ">" before it is a draft that quotes the whole screen.
+# The same, half drawn or wrapped in another way: its choices are not surely read, so none are offered.
 [[rules]]
 name = "quota-form"
 state = "needs_answer"
 unnamed = true
 kind = "dialog"
 below_prompt = true
-pattern = '(?m)\A(?:(?!>)[^\n]*\n)*?─{8,}\nAntigravity CLI\s+quota\s+limit\s+reached\nQuota limit reached(?s:.*?)^Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close(?:\n *\S[^\n]*)?\Z'
+pattern = '(?m)\A(?:(?!>)[^\n]*\n)*?─{8,}\nAntigravity CLI\s+quota\s+limit\s+reached\nQuota limit reached(?s:.*?)^Keyboard:\s+↑/↓\s+Navigate\s+enter\s+Select\s+esc\s+Close(?:(?:\n +)?\n *\S[^\n]*(?:\n +\S[^\n]*)*)?\Z'
 detail = ['(?m)^(Quota limit reached[^\n]*)$']
 resets = '[Rr]esets\s+(?P<at>[A-Z][a-z]{2,8}\s+\d{1,2}\s+at\s+\d{1,2}(?::\d\d)?\s*[AP]M|\d{1,2}(?::\d\d)?\s*[AP]M)'
 resets_formats = ["%b %d at %I:%M %p", "%b %d at %I %p", "%B %d at %I:%M %p", "%B %d at %I %p", "%I:%M %p", "%I %p"]

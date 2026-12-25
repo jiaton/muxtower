@@ -430,23 +430,6 @@ def test_a_new_rule_with_a_bad_place_is_ignored(tmp_path: Path) -> None:
     assert "mine" not in rule_names(load(tmp_path, "antigravity", text))
 
 
-def test_choice_lines_is_refused_where_the_menu_names_checkboxes(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    assert SHIPPED["claude-code"].config.menu.checkboxes  # #001's action rows: a shallower line is a choice of its own
-    text = (
-        'name = "claude-code"\n[[rules]]\nname = "described"\nstate = "needs_answer"\npattern = "Pick a plan"\n'
-        "choice_lines = 2\n"
-    )
-    runtime = load(tmp_path, "claude-code", text, caplog)
-    assert "described" not in rule_names(runtime)
-    assert "ignoring rules described in runtime file claude-code.toml: choice_lines cannot be used" in caplog.text
-    assert "remove choice_lines from the rule or checkboxes from [menu]" in caplog.text
-    assert rule_names(runtime) == rule_names(SHIPPED["claude-code"])
-    # Where the menu names none, as Antigravity's, the shipped rule that uses it stays.
-    assert not SHIPPED["antigravity"].config.menu.checkboxes and "quota-limit" in rule_names(SHIPPED["antigravity"])
-
-
 @pytest.mark.parametrize(
     ("text", "said"),
     [

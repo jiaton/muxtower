@@ -4,10 +4,8 @@
 # how often, and why, tab-separated. Nothing is added for a new rule: say what its lines look like.
 # scripts/check-screen-positions.py.
 runtimes/defaults/antigravity.toml	errors.text:quota.pattern	run	1	words of one sentence, which may wrap: no distance from anything
-runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	a label on one line, its description on one: wrapped in a narrow pane they are not read; moves with the dialogs (L13)
 runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
 runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
 runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
-runtimes/spec.py	RuleConfig.choice_lines	count	1	what the setting above is read by: goes with it
 runtimes/spec.py	Runtime._menu_at	number	2	cells across a row: how wide a choice is, not where it is
 runtimes/spec.py	Runtime._undrafted	number	2	past a line and the blank one under it, both just looked at

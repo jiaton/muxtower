@@ -1,8 +1,12 @@
 """A list's rows, read off the screen: a wrapped label continues its choice, while a row of the list's own (a
 multi-select's submit row, indented less deep than the labels and without a checkbox) is a choice of its own."""
 
+import logging
 from pathlib import Path
 
+import pytest
+
+from muxtower.matching import TIMED_OUT
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
 from tests import screens
@@ -130,37 +134,67 @@ def test_without_checkboxes_declared_every_deeper_line_continues(tmp_path: Path)
     assert menu.options[-1].label == "[✔] acme-metrics-admin Enable selected"
 
 
-def codex():  # type: ignore[no-untyped-def]
-    return load_runtimes(None)["codex"]
-
-
-# A rule's `choice_lines`: each choice is its label and the description under it, in the same column.
-DESCRIBED = (
-    "─" * 40 + "\n"
-    "  Pick a plan\n"
-    "\n"
-    "  › Keep going\n"
-    "    Carry on with the current model\n"
-    "    Stop here\n"
-    "    Wait until it resets\n"
+# A rule's `choice_label`: each choice is its label and the description under it, in the same column.
+DESCRIBED = "Pick a plan\n\n{}Keep going\n  Carry on with the current\n  model\n{}Stop here\n  Wait until it resets\n"
+RULE = (
+    'name = "acme"\nbinary = "acme"\n[menu]\ncursor = ">"\n{}[[rules]]\nname = "plan"\nstate = "needs_answer"\n'
+    "pattern = '(?m)^Pick a plan\\n\\n(?P<choices>[> ] \\S[^\\n]*(?:\\n[> ] \\S[^\\n]*)*)\\Z'\n"
 )
+LABEL = "choice_label = '[> ] (?:Keep going|Stop here)'\n"
 
 
-def test_each_choice_takes_its_description_when_the_rule_says_so() -> None:
-    rt = codex()  # its menu names no checkboxes: those and choice_lines never meet (`_checked_choice_lines`)
-    menu = rt.parse_menu(DESCRIBED, choice_lines=2)
-    assert menu is not None and menu.cursor == 0
-    assert [(o.key, o.label) for o in menu.options] == [
-        ("1", "Keep going · Carry on with the current model"),
-        ("2", "Stop here · Wait until it resets"),
-    ]
-    # Without it the same rows stay one choice each, as before.
-    plain = rt.parse_menu(DESCRIBED)
-    assert plain is not None and len(plain.options) == 4
+@pytest.mark.parametrize("menu", ["", "checkboxes = ['\\[.\\]']\n", "rule_only = true\n"])
+def test_each_choice_takes_its_description_when_the_rule_says_what_a_label_is(tmp_path: Path, menu: str) -> None:
+    (tmp_path / "acme.toml").write_text(RULE.format(menu) + LABEL)
+    runtime = load_runtimes(tmp_path)["acme"]
+    for at, signs in enumerate((("> ", "  "), ("  ", "> "))):
+        found = runtime.classify(DESCRIBED.format(*signs), width=30)
+        assert [(o.key, o.label) for o in found.options] == [
+            ("1", "Keep going · Carry on with the current model"),
+            ("2", "Stop here · Wait until it resets"),
+        ]
+        assert found.menu is not None and found.menu.cursor == at
+    for half in (
+        DESCRIBED.format("> ", "> "),
+        DESCRIBED.format("  ", "  "),
+        DESCRIBED.format("> ", "  ").replace("  Wait until it resets\n", ""),
+    ):
+        assert not runtime.classify(half, width=30).options
 
 
-def test_described_choices_must_come_whole_with_the_cursor_on_a_label() -> None:
-    rt = codex()  # its menu names no checkboxes: those and choice_lines never meet (`_checked_choice_lines`)
-    assert rt.parse_menu(DESCRIBED.replace("    Wait until it resets\n", ""), choice_lines=2) is None
-    on_description = DESCRIBED.replace("› Keep", "  Keep").replace("    Carry", "  › Carry")
-    assert rt.parse_menu(on_description, choice_lines=2) is None
+def test_a_rule_that_only_counts_the_lines_of_a_choice_tells_its_dialog_without_choices(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "acme.toml").write_text(RULE.format("") + "choice_lines = 2\n")
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        found = load_runtimes(tmp_path)["acme"].classify(DESCRIBED.format("> ", "  "))
+    assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, "plan")
+    assert not found.options and found.cut and found.more_choices
+    [said] = [r.getMessage() for r in caplog.records if "choice_l" in r.getMessage()]
+    assert "ignoring rules.plan.choice_lines" in said and "`choice_label`" in said
+
+
+def test_an_owners_copy_of_a_shipped_rule_keeps_its_label(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    (tmp_path / "antigravity.toml").write_text(
+        'name = "antigravity"\n[[rules]]\nname = "quota-limit"\nchoice_lines = 2\n'
+    )
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        runtime = load_runtimes(tmp_path)["antigravity"]
+    assert len(runtime.classify(screens.AGY_QUOTA_DIALOG).options) == 3
+    [said] = [r.getMessage() for r in caplog.records if "choice_l" in r.getMessage()]
+    assert "ignoring rules.quota-limit.choice_lines" in said and "`choice_label`" not in said
+
+
+def test_a_label_needs_the_choices_its_pattern_finds(tmp_path: Path) -> None:
+    rule = '[[rules]]\nname = "plan"\nstate = "needs_answer"\npattern = "Pick"\n' + LABEL
+    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\n' + rule)
+    assert not load_runtimes(tmp_path)["acme"].config.rules
+
+
+def test_a_label_out_of_time_offers_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "acme.toml").write_text(RULE.format("") + LABEL)
+    runtime = load_runtimes(tmp_path)["acme"]
+    label = runtime.choice_labels["plan"]
+    match = label.match
+    monkeypatch.setattr(label, "match", lambda text: TIMED_OUT if "Carry" in text else match(text))
+    assert not runtime.classify(DESCRIBED.format("> ", "  "), width=30).options

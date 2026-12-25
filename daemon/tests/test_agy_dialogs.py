@@ -12,6 +12,7 @@ from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.runtimes.spec import load_runtimes
 from tests import screens
 from tests.fakes import FakeTmux
+from tests.screen_proof import redrawn
 from tests.test_screen_layout import wrapped
 
 AGY = load_runtimes(None)["antigravity"]
@@ -231,13 +232,113 @@ def test_a_wrapped_quota_dialog_asks_the_owner_and_offers_nothing(width: int) ->
     assert (found.detail or "").startswith("Quota limit reached")
 
 
-@pytest.mark.parametrize("cursor", ["Upgrade", "Switch", "Not"])
-def test_wrapped_quota_descriptions_in_line_with_the_choices_are_none(cursor: str) -> None:
-    """Two of them wrapped make the count even again: each pair read then was half of one choice, half of the next."""
-    text = QUOTA.replace("faster quota", "faster\n  quota").replace("available model", "available\n  model")
-    text = text.replace("> Upgrade", "  Upgrade").replace(f"  {cursor}", f"> {cursor}", 1)
+QUOTA_LABELS = ["Upgrade your plan", "Switch model", "Not now"]
+QUOTA_CHOICES = [
+    "Upgrade your plan · Higher rate limits and faster quota refreshes",
+    "Switch model · Continue with another available model (/model)",
+    "Not now · Wait until quota resets Dec 21 at 10:11 PM",
+]
+
+
+def on(label: str, text: str = QUOTA) -> str:
+    return text.replace("> Upgrade", "  Upgrade").replace(f"  {label}\n", f"> {label}\n", 1)
+
+
+@pytest.mark.parametrize("width", [35, 40, 45, 46, 50, 60, 80, 100, 120])
+@pytest.mark.parametrize("cursor", QUOTA_LABELS)
+def test_a_quota_dialog_wrapped_in_its_column_offers_its_choices(cursor: str, width: int) -> None:
+    found = AGY.classify(redrawn(on(cursor) + "\n", width), width=width)
+    assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, "quota-limit")
+    assert [o.label for o in found.options] == QUOTA_CHOICES
+    at = QUOTA_LABELS.index(cursor)
+    assert found.menu is not None and found.menu.cursor == at
+    for to in range(3):  # over the labels between, not the lines
+        keys = ["Down" if to > at else "Up"] * abs(to - at) + ["Enter"]
+        assert [step.key for step in AGY.select_steps(found.menu, str(to + 1))] == keys
+    assert AGY.choose_option(found.state, found.options) is None  # the owner's alone
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        QUOTA.replace("model (/model)", "model:\n  Not now"),  # a wrapped rest that is exactly a label
+        QUOTA.replace("faster quota", "faster\n  Switch model\n  quota"),
+        QUOTA.replace("at 10:11 PM", "at 10:11 PM\n  Switch model"),
+        QUOTA.replace("  Switch model\n", ""),  # one missing: its description would go to the one above
+        QUOTA.replace("  Not now\n", ""),
+        QUOTA.replace("  Switch model\n", "  Switch models\n"),  # another list than the one known
+        QUOTA.replace("  Continue with another available model (/model)\n", ""),  # no description
+        QUOTA.replace("  Not now", "> Not now"),  # two cursors
+        QUOTA.replace("> Upgrade", "  Upgrade"),  # none
+        QUOTA.replace("> Upgrade", "  Upgrade").replace("  Continue", "> Continue"),  # on a description
+        QUOTA.replace("  Switch model\n", "  Switch model to\n"),
+        QUOTA.replace("faster quota", "faster\nquota"),  # a rest not in the label's column: a shape not known
+    ],
+)
+def test_a_quota_list_not_surely_read_is_told_without_choices(text: str) -> None:
     found = AGY.classify(text)
-    assert (found.state, found.options) == (AgentState.NEEDS_ANSWER, [])
+    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_ANSWER, "quota-form", [])
+
+
+def test_a_rest_that_starts_as_a_label_is_no_choice() -> None:
+    said = "Continue with another, or Switch model to go on (/model)"
+    text = drawn(QUOTA.replace("Continue with another available model (/model)", said), 33)
+    assert "\n  Switch model to go on (/model)\n" in text
+    found = AGY.classify(text, width=33)
+    assert [o.label.split(" · ")[0] for o in found.options] == QUOTA_LABELS
+    assert found.options[1].label == f"Switch model · {said}"
+
+
+# A choice muxtower does not know, with its description: an arrow would stop at it.
+NEW = "  Buy credits\n  Pay for more of it as you go\n"
+WITH_NEW = {
+    "between 1 and 2": QUOTA.replace("  Switch model\n", NEW + "  Switch model\n"),
+    "between 2 and 3": QUOTA.replace("  Not now\n", NEW + "  Not now\n"),
+    "at the end": QUOTA.replace("at 10:11 PM\n\nKeyboard", "at 10:11 PM\n" + NEW + "\nKeyboard"),
+    "short ones": QUOTA.replace("Higher rate limits and faster quota refreshes", "Get more quota").replace(
+        "  Switch model\n", "  Buy credits\n  Pay for more\n  Switch model\n"
+    ),
+}
+
+
+def drawn(text: str, width: int) -> str:
+    return redrawn(text + "\n", width).rstrip("\n")
+
+
+@pytest.mark.parametrize("width", [80, 120, 45, 40, 35, 30])
+@pytest.mark.parametrize("where", WITH_NEW)
+def test_a_choice_not_known_among_the_known_offers_none(where: str, width: int, app: FastAPI, tmux: FakeTmux) -> None:
+    text = drawn(WITH_NEW[where], width)
+    found = AGY.classify(text, width=width)
+    assert (found.state, found.rule, found.options) == (AgentState.NEEDS_ANSWER, "quota-form", [])
+    pane = tmux.add_pane("default", "work", "agy")
+    pane.screen, pane.width = text, width
+    app.state.monitor.tick()
+    [record] = app.state.sessions.repo.list()
+    for option in ("1", "2", "3", None):
+        with pytest.raises(Conflict):
+            app.state.approvals.approve(record.id, option)
+    assert not pane.sent
+
+
+def test_a_wrapped_description_is_one_only_where_the_panes_width_says_so() -> None:
+    wrapped_at_45 = drawn(QUOTA, 45)
+    assert len(AGY.classify(wrapped_at_45, width=45).options) == 3
+    # Not known; wider or narrower than it was drawn in (resized, not drawn again yet).
+    for width in (None, 60, 120, 40, 30):
+        assert not AGY.classify(wrapped_at_45, width=width).options, width
+    for width in (None, 80, 45):  # a line each: nothing is wrapped
+        assert len(AGY.classify(QUOTA, width=width).options) == 3, width
+
+
+def test_a_wide_description_wraps_between_any_two_characters() -> None:
+    words = "請求の上限を上げて、もっと早く使えるようにします。"  # 25 characters, 50 cells
+    text = QUOTA.replace("Higher rate limits and faster quota refreshes", f"{words[:18]}\n  {words[18:]}")
+    for width, count in ((38, 3), (39, 3), (40, 0), (45, 0), (80, 0)):  # two spaces and 36 cells on its first line
+        short = text.replace("another available model (/model)", "another model").replace("quota resets Dec", "Dec")
+        found = AGY.classify(short, width=width)
+        assert len(found.options) == count, width
+        assert not count or found.options[0].label == f"Upgrade your plan · {words}"
 
 
 def test_a_quota_dialog_quoted_above_the_box_is_none() -> None:

@@ -121,10 +121,16 @@ class RuleConfig(BaseModel):
     # while the box shows, on the lines below the box's opening (the end of the `prompt` match), never the
     # conversation above it.
     below_prompt: StrictBool = False
-    # Each choice of its `choices` takes this many lines, all in one column: its label, then its description
-    # (a dialog that tells them apart only by colour). The description joins the label ("Switch model ·
-    # Continue with another model"); the cursor is only ever on a label.
-    choice_lines: int = Field(default=1, ge=1, le=4)
+    # Its choices (`pattern`'s group "choices") have a description under each, in the label's own column (a dialog that
+    # tells them apart only by colour): what a line that opens a choice looks like, the whole of it, its sign too. The
+    # lines down to the next one are its description, which joins the label ("Switch model · Continue with another
+    # model"); the cursor is only ever on a label. A second line of a description is one only where the pane's width
+    # says why it was wrapped: the next line's first word had no room on it. Else it can be a choice this does not
+    # name, and an arrow would stop there: no choices then, nor where the width is not known.
+    choice_label: str | None = None
+    # Its choices take several lines, and nothing says which of them open one: the dialog is told without choices. What
+    # an owner's `choice_lines` is read as, where there is no `choice_label`.
+    choices_unknown: StrictBool = False
     # When the limit it shows lifts (`Classification.resets_at`): a pattern searched in the text the rule
     # matched, its group "at" (else its first) the time as the screen says it, read with the first of
     # `resets_formats` (strptime) that fits (`runtimes/resets.py`).
@@ -192,6 +198,10 @@ class RuleConfig(BaseModel):
             raise ValueError("title and own_words are for a dialog rule")
         if self.last_item or self.status_bar or self.state in APPROVABLE_STATES:  # a place of its own already
             self.since_last_item = False
+        if self.choice_label is not None:
+            if self.state not in APPROVABLE_STATES or self.dialog or "(?P<choices>" not in self.pattern:
+                raise ValueError('choice_label is for a dialog whose pattern has a group "choices", not with dialog')
+            self.choices_unknown = False
         # A reset time is a detail of the rule: what cannot read one drops (logged), never the rule or its file.
         self.resets_formats = usable_formats(self.resets_formats, f"rule {self.name}")
         if bool(self.resets) != bool(self.resets_formats):
@@ -1055,6 +1065,8 @@ class Runtime:
         self.hidden_choices = each("menu.hidden_choices", config.menu.hidden_choices)
         self.checkboxes = each("menu.checkboxes", config.menu.checkboxes)
         self.free_text = each("menu.free_text", config.menu.free_text)
+        self.choice_labels = {r.name: one(f"{r.name}.choice_label", _whole(r.choice_label))
+                              for r in config.rules if r.choice_label is not None}  # fmt: skip
         self.layout = Layout(config.name, config.layout) if config.layout else None
         self.layout_patterns = self.layout.patterns() if self.layout else []  # for what walks the patterns
         self.errors = Errors(config.name, config.errors)
@@ -1491,18 +1503,20 @@ class Runtime:
                     menu = here.menu
                     if menu is None:
                         self._log_lost(rule.name, here)
+                elif rule.choices_unknown:
+                    menu = None
                 elif reads_menu:
-                    if self.config.menu.rule_only:
+                    if self.config.menu.rule_only or rule.choice_label is not None:
                         rows = found.groupdict().get("choices")
                         if rows and dialog is not None:
                             asked = len(dialog) - 1 - found.string.count("\n", found.start())
-                            menu = self._captured_menu(dialog, asked, rows.splitlines(), rule.choice_lines)
+                            menu = self._captured_menu(
+                                dialog, asked, rows.splitlines(), self.choice_labels.get(rule.name), width
+                            )
                             if menu is None:
                                 continue
                     else:
-                        menu = self.parse_menu(screen, rule.menu_notes, rule.choice_lines, known=True)
-                        if menu is None and rule.choice_lines > 1:
-                            continue  # its choices, as it says they look, are not all there
+                        menu = self.parse_menu(screen, rule.menu_notes, known=True)
                 resets_at = self._resets_at(rule, found.group(), now)
                 if rule.state in APPROVABLE_STATES and dialog is not None:
                     if rule.takes_text or rule.login:
@@ -1543,7 +1557,7 @@ class Runtime:
                         rule.kind,
                         sender,
                         deliver_after=rule.deliver_after and not (here is not None and here.cut),
-                        cut=here is not None and here.cut,
+                        cut=rule.choices_unknown or (here is not None and here.cut),
                         goes_on=here is not None and here.goes_on,
                         part=whose is not None and not whose.whole,
                         asks=whose.asks if whose is not None else None,
@@ -2262,19 +2276,39 @@ class Runtime:
                 return detail if len(detail) <= most else detail[: most - 1].rstrip() + "…"
         return None
 
-    def _captured_menu(self, dialog: list[str], asked: int, rows: list[str], choice_lines: int = 1) -> Menu | None:
+    def _captured_menu(
+        self,
+        dialog: list[str],
+        asked: int,
+        rows: list[str],
+        label: ScreenPattern | None = None,
+        width: int | None = None,
+    ) -> Menu | None:
         """A complete list from the matched dialog, whose question is line `asked`: each choice a number and its words,
-        however they wrap, or `choice_lines` lines (its label, then its description). A redraw can leave two
-        highlights, duplicate numbers or a missing row. Never navigate a partial list."""
+        however they wrap, or a line that is a `label` and the description under it, down to the next, wrapped as the
+        pane's `width` makes it. A redraw can leave two highlights, duplicate numbers or a missing row. Never navigate a
+        partial list."""
         cursor = self.config.menu.cursor
         if sum(line.lstrip().startswith(cursor) for line in dialog[asked:]) != 1:
             return None
         if any(line.lstrip().startswith(cursor) and not self._is_message(dialog, i)
                for i, line in enumerate(dialog[:asked])):  # fmt: skip
             return None
-        if len(rows) % choice_lines:
-            return None
-        labels = rows[::choice_lines] if choice_lines > 1 else self._unwrapped(rows)
+        if label is not None:
+            read = [label.match(row.rstrip()) for row in rows]
+            opens = [n for n, found in enumerate(read) if found is not None]
+            said = [rows[n].strip().removeprefix(cursor).strip() for n in opens]
+            ends = [*opens[1:], len(rows)]
+            bare = any(end == at + 1 for at, end in zip(opens, ends, strict=False))
+            # One there twice: a description's wrapped rest can read as a label, and an arrow would stop short of it.
+            if TIMED_OUT in read or opens[:1] != [0] or bare or len(set(said)) != len(said):
+                return None
+            under = [n for n in range(1, len(rows) - 1) if n not in opens and n + 1 not in opens]
+            if under and (width is None or any(_cells(row.rstrip()) > width for row in rows)):
+                return None  # not known, or not drawn at this width: what wrapped is not known either
+            if not all(_wrapped_at(width or 0, rows[n], rows[n + 1]) for n in under):
+                return None
+        labels = self._unwrapped(rows) if label is None else [rows[n] for n in opens]
         highlighted = [i for i, row in enumerate(labels) if row.lstrip().startswith(cursor)]
         if len(highlighted) != 1 or len(labels) < 2:
             return None
@@ -2283,7 +2317,11 @@ class Runtime:
             return None
         if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
             return None
-        return _described(menu, rows, choice_lines)
+        if label is None:
+            return menu
+        told = [self._joined(rows[a + 1 : b]).lstrip() for a, b in zip(opens, ends, strict=True)]
+        options = [Option(key=o.key, label=f"{o.label} · {more}") for o, more in zip(menu.options, told, strict=True)]
+        return Menu(options=options, cursor=menu.cursor, goes_on=menu.goes_on)
 
     def _is_message(self, lines: list[str], at: int) -> bool:
         """The cursor's glyph there opens one of the owner's messages in the conversation: a blank line above it, and
@@ -2298,16 +2336,22 @@ class Runtime:
             if not choices or _NUMBERED.match(row.lstrip().removeprefix(cursor).strip()):
                 choices.append(row.rstrip())
             else:
-                said = row.strip()
-                choices[-1] += ("" if _wide(choices[-1][-1:], said[:1]) else " ") + said
+                choices[-1] = self._joined([choices[-1], row])
         return choices
 
-    def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1, known: bool = False) -> Menu | None:
+    @staticmethod
+    def _joined(rows: list[str]) -> str:
+        """Lines a pane wrapped, as one: what is drawn wide wraps between any two characters, with no space there."""
+        text = rows[0].rstrip()
+        for row in rows[1:]:
+            said = row.strip()
+            text += ("" if _wide(text[-1:], said[:1]) else " ") + said
+        return text
+
+    def parse_menu(self, screen: str, notes: bool = False, known: bool = False) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line, below the conversation's last item; with none on the
         screen, only one that surely begins there (`_is_asked`). A lone cursor line is the prompt input. With
-        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice. With
-        `choice_lines` (a rule's), every so many lines of the block are one choice: its label, then its
-        description, all in one column; None unless the block is whole such choices, the cursor on a label."""
+        `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice."""
         if self.config.menu.rule_only:
             return None
         shown = self.chat_of(screen)[0].rstrip().splitlines()
@@ -2322,10 +2366,10 @@ class Runtime:
                 if not lines[at].lstrip().startswith(cursor):
                     continue
                 menu = self._menu_at(lines, at, cursor, notes)
-                if menu is not None and (len(menu.options) >= 2 or choice_lines > 1):
+                if menu is not None and len(menu.options) >= 2:
                     if menu.start is None or not self._is_asked(lines, menu, item is not None, known):
                         return None
-                    return _paired(menu, choice_lines) if choice_lines > 1 else menu
+                    return menu
                 if self.layout is None:
                     break  # what is above the lowest cursor may be long said, and nothing tells
         return None
@@ -2598,31 +2642,13 @@ class Runtime:
         return [Step(key=move)] * abs(target - menu.cursor) + [Step(key=self.config.approve.confirm_key)]
 
 
-def _described(menu: Menu, rows: list[str], choice_lines: int) -> Menu:
-    """`menu`, read off every `choice_lines`-th of `rows`, each option's label with the rows under it joined."""
-    options = []
-    for n, option in enumerate(menu.options):
-        said = [r.strip() for r in rows[n * choice_lines + 1 : (n + 1) * choice_lines] if r.strip()]
-        options.append(Option(key=option.key, label=" · ".join([option.label, *said])))
-    return Menu(options=options, cursor=menu.cursor, goes_on=menu.goes_on)
-
-
-def _paired(menu: Menu, choice_lines: int) -> Menu | None:
-    """A menu whose every `choice_lines` options are one choice (its label, then its description, read as
-    options of their own because they share its column): None unless they come whole and the cursor is on a label, and
-    from the first (how many lines are hidden above is not how many choices)."""
-    if (
-        menu.start != 1
-        or len(menu.options) % choice_lines
-        or menu.cursor % choice_lines
-        or len(menu.options) < 2 * choice_lines
-    ):
-        return None
-    options: list[Option] = []
-    for start in range(0, len(menu.options), choice_lines):
-        group = menu.options[start : start + choice_lines]
-        options.append(Option(key=str(len(options) + 1), label=" · ".join(o.label for o in group)))
-    return Menu(options=options, cursor=menu.cursor // choice_lines, goes_on=menu.goes_on)
+def _wrapped_at(width: int, text: str, rest: str) -> bool:
+    """Whether a pane `width` cells wide is why `rest` is not on `text`: its first word had no room there. What is drawn
+    wide wraps between any two characters."""
+    text, said = text.rstrip(), rest.strip()
+    first = next((n for n, char in enumerate(said) if char.isspace() or _wide(char, char)), len(said))
+    space = 0 if _wide(text[-1:]) or _wide(said[:1]) else 1  # beside one there may have been none
+    return _cells(text) + space + _cells(said[: max(first, 1)]) > width
 
 
 def inherited_fields() -> list[str]:
@@ -2669,6 +2695,10 @@ def _warn_replaced(shipped: RuntimeConfig, data: dict[str, object], file: str) -
     logger.warning("; ".join(parts))
 
 
+def _whole(pattern: str) -> str:
+    return rf"(?:{pattern})\Z"
+
+
 def checked_rule(rule: object) -> RuleConfig:
     """A rule of a runtime file as the runtime keeps it, its patterns compiled; ValueError when it cannot be."""
     parsed = RuleConfig.model_validate(rule)
@@ -2677,6 +2707,8 @@ def checked_rule(rule: object) -> RuleConfig:
         ScreenPattern(parsed.name, parsed.sender, MULTILINE)
     for pattern in parsed.detail or []:
         ScreenPattern(parsed.name, pattern)
+    if parsed.choice_label is not None:
+        ScreenPattern(parsed.name, _whole(parsed.choice_label))
     if parsed.resets:
         ScreenPattern(parsed.name, parsed.resets, MULTILINE)
     return parsed
@@ -2733,7 +2765,7 @@ DROPPED_COUNTS = (
 
 def without_counts(data: dict[str, Any]) -> list[str]:
     """An owner's file from when screens were read by a number of lines, without those settings, which are named. A
-    rule's `last_lines` is read as `since_last_item`."""
+    rule's `last_lines` is read as `since_last_item`, its `choice_lines` as `choices_unknown`."""
     found = []
     for *tables, key in DROPPED_COUNTS:
         table: object = data
@@ -2748,6 +2780,10 @@ def without_counts(data: dict[str, Any]) -> list[str]:
             if rule.pop("last_lines") != 0:
                 rule.setdefault("since_last_item", True)
             found.append(f"rules.{rule.get('name')}.last_lines")
+        if isinstance(rule, dict) and "choice_lines" in rule:
+            if rule.pop("choice_lines") != 1:
+                rule.setdefault("choices_unknown", True)
+            found.append(f"rules.{rule.get('name')}.choice_lines")
     return found
 
 
@@ -2767,6 +2803,12 @@ def _tell_counts(runtime: "Runtime", file: str, ignored: list[str], since: list[
             "are, and a rule of work, idle or an error that had last_lines from the start of the conversation's last "
             "item"
         )
+    said += [
+        f"Rule {rule.name} tells its dialog and offers no choices: say in `choice_label` what a line that opens one "
+        "looks like"
+        for rule in runtime.config.rules
+        if rule.choices_unknown and f"rules.{rule.name}.choice_lines" in ignored
+    ]
     if runtime.layout is None:
         kept = {rule.name for rule in runtime.config.rules}
         needs = [
@@ -2864,7 +2906,7 @@ def replaced_runtime(
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
     config = checked_box(RuntimeConfig.model_validate(data), file)
-    config = _checked_launch(_checked_choice_lines(checked_since(config), file), file)
+    config = _checked_launch(checked_since(config), file)
     if (
         default is None
         and source == "user"
@@ -2976,25 +3018,6 @@ def checked_box(config: RuntimeConfig, file: str) -> RuntimeConfig:
         )  # fmt: skip
         changed["send_queued"] = None
     return config.model_copy(update=changed) if changed else config
-
-
-def _checked_choice_lines(config: RuntimeConfig, file: str) -> RuntimeConfig:
-    """`config` without a rule whose choices take several lines (`choice_lines`) where its menu names checkboxes:
-    there a deeper line is a wrapped label and a shallower one the list's action row, which pairing a label with
-    the line under it would read as its description. Each such rule is dropped, logged."""
-    if not config.menu.checkboxes:
-        return config
-    kept = [r for r in config.rules if r.choice_lines == 1]
-    if len(kept) == len(config.rules):
-        return config
-    for rule in config.rules:
-        if rule.choice_lines != 1:
-            said = (
-                "choice_lines cannot be used with [menu] checkboxes "
-                "(remove choice_lines from the rule or checkboxes from [menu])"
-            )
-            logger.error("ignoring rules %s in runtime file %s: %s", rule.name, file, said)
-    return config.model_copy(update={"rules": kept})
 
 
 def _checked_launch(config: RuntimeConfig, file: str) -> RuntimeConfig:

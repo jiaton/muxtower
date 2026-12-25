@@ -252,12 +252,11 @@ def _words(node: ast.expr) -> str:
 
 
 def _counts(node: ast.AST) -> bool:
-    """A setting that says how far to look, read; `choice_lines` says how a choice is drawn."""
+    """A setting that says how far to look, read."""
     return (
         isinstance(node, ast.Attribute)
         and isinstance(node.ctx, ast.Load)
         and bool(COUNTS.search(node.attr))
-        and node.attr != "choice_lines"
     )
 
 

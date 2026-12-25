@@ -16,7 +16,6 @@ from muxtower.runtimes.spec import (
     RuntimeConfig,
     ServerConfig,
     StopConfig,
-    _checked_choice_lines,
     _checked_launch,
     check_submit,
     checked_box,
@@ -166,7 +165,7 @@ def compiled(
     the shipped value kept (D10: it failed the whole file before)."""
     for _ in range(100):
         config = checked_box(validated(merged, shipped_data, user, m), m.file)
-        config = _checked_launch(_checked_choice_lines(checked_since(config), m.file), m.file)
+        config = _checked_launch(checked_since(config), m.file)
         try:
             runtime = Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
             runtime.shipped = shipped.config
