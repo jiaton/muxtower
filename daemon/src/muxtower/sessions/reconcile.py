@@ -25,7 +25,7 @@ from muxtower.sessions.exits import launched, settle_exit
 from muxtower.sessions.launch_marks import LAUNCHED_PREFIX, ours, runtime_started
 from muxtower.sessions.ports import SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.terminal.ports import PaneInfo, PaneRef
+from muxtower.terminal.ports import TERMINAL_SERVER, PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.monitor")
 
@@ -78,7 +78,7 @@ class Reconciler:
         # pane cannot be missing from `panes` and it is never dropped as gone.
         generation = svc.launch_generation()
         records = svc.repo.list()
-        sockets = dict.fromkeys([svc.config.socket, *svc.config.adopt_sockets])
+        sockets = dict.fromkeys([svc.config.socket, TERMINAL_SERVER, *svc.config.adopt_sockets])
         panes: list[PaneInfo] = []
         seen: set[tuple[str, str]] = set()
         for pane in (p for socket in sockets for p in svc.tmux.list_panes(socket)):
@@ -155,7 +155,7 @@ class Reconciler:
             # on a fresh scan. Neither its name nor a failed lookup proves that a pane is external.
             if generation is None or svc.launch_generation() != generation:
                 break
-            if pane.socket == svc.config.socket and pane.session_name.startswith(LAUNCHED_PREFIX):
+            if pane.socket in (svc.config.socket, TERMINAL_SERVER) and pane.session_name.startswith(LAUNCHED_PREFIX):
                 outcome = self._restore(pane, generation)
                 if outcome == "restored":
                     changed = True

@@ -39,7 +39,7 @@ from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import ResumeBlock, Session
 from muxtower.sessions.ports import ArchiveRecord, ConversationLookup, SessionRecord, SessionSource
 from muxtower.sessions.service import SessionService
-from muxtower.terminal.ports import PaneRef
+from muxtower.terminal.ports import TERMINAL_SERVER, PaneRef
 
 logger = logging.getLogger("muxtower.recovery")
 
@@ -167,7 +167,8 @@ class RecoveryService:
         named_at = kept.get("named_at")
         again = SessionRecord(
             id=view.id, name=view.name, runtime=runtime.name, cwd=cwd or view.cwd or "", source=SessionSource.LAUNCHED,
-            pane=PaneRef("", ""), tmux_session="", hook_token_hash=None,
+            pane=PaneRef(TERMINAL_SERVER if kept.get("terminal_server") else "", ""), tmux_session="",
+            hook_token_hash=None,
             auto_approve=bool(kept.get("auto_approve")),
             created_at=datetime.fromisoformat(kept["created_at"]) if kept.get("created_at") else view.created_at,
             named=bool(kept.get("named", True)), named_at=datetime.fromisoformat(named_at) if named_at else None,

@@ -3267,7 +3267,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3549,6 +3549,11 @@ export interface components {
             resume?: string | null;
             /** Runtime */
             runtime: string;
+            /**
+             * Terminal Server
+             * @description `muxtower run`'s, on a Mac: start it in the tmux server the owner's terminal started, which has the terminal's access to folders macOS may block to what this daemon starts. This daemon never starts that server: 409 `terminal_server_missing` when it sees none. With `cwd` in full; not with `node`, `headless` or `create_cwd`
+             */
+            terminal_server?: boolean | null;
         };
         /**
          * Dedupe
@@ -6073,6 +6078,12 @@ export interface components {
             machine_label?: string | null;
             /** Matched Rule */
             matched_rule: string | null;
+            /**
+             * May Be Blocked
+             * @description started again here by the background service, in a folder macOS may block to it (Documents, Desktop, Downloads, iCloud Drive): `muxtower run` in a terminal there has the terminal's access
+             * @default false
+             */
+            may_be_blocked: boolean;
             /** Name */
             name: string;
             /** Needs Attention */

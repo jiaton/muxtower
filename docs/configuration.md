@@ -15,7 +15,7 @@
 | `extra_hosts` | — | — | fixed LAN listeners (private addresses, or `0.0.0.0`), bound at start |
 | `push_contact` | `MUXTOWER_PUSH_CONTACT` | `public_url` | who push services may contact about this daemon's notifications (`mailto:` or `https://`); iPhones get no notifications without one or an HTTPS `public_url` |
 | `cors.allowed_origins` | `MUXTOWER_CORS_ALLOWED_ORIGINS` | `["*"]` | restrict which app origins may call the API |
-| `adopt_sockets` | `MUXTOWER_ADOPT_SOCKETS` | `["default"]` | other tmux servers to scan for agents |
+| `adopt_sockets` | `MUXTOWER_ADOPT_SOCKETS` | `["default"]` | other tmux servers to scan for agents (`muxtower-term`, which `muxtower run` starts on a Mac, always is) |
 | `audit.keep_days`, `audit.keep_rows` | `MUXTOWER_AUDIT_KEEP_DAYS`, `MUXTOWER_AUDIT_KEEP_ROWS` | `90`, `100000` | how long the audit log is kept, whichever is reached first (at least 8 days, 1000 rows; the rows limit never takes the last 8 days) |
 | `audit.security_keep_days`, `audit.security_keep_rows` | `MUXTOWER_AUDIT_SECURITY_KEEP_DAYS`, `MUXTOWER_AUDIT_SECURITY_KEEP_ROWS` | `365`, `20000` | the same for its security events, what Settings › Security › History shows (at least 90 days, 1000 rows; the rows limit never takes the last 90 days); not on the settings page |
 | `tmux_socket` | `MUXTOWER_TMUX_SOCKET` | `muxtower` | tmux server for sessions muxtower starts |

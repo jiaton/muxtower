@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from muxtower.infra.tmux import TmuxError
-from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
+from muxtower.infra.tmux import NoTerminalServer, TmuxError
+from muxtower.terminal.ports import TERMINAL_SERVER, LaunchMarks, PaneInfo, PaneRef
 
 
 def drawn_width(screen: str) -> int:
@@ -78,6 +78,8 @@ class FakeTmux:
         rows: int,
         launch_file: Path | None = None,
     ) -> PaneRef:
+        if socket == TERMINAL_SERVER and self.server_id(socket) is None:
+            raise NoTerminalServer("no server running")
         pane = self.add_pane(socket, name, argv[0], cwd)
         pane.argv, pane.tmux_env, pane.env = argv, dict(env), dict(env)
         pane.command = ["python", "secret_env.py", str(launch_file), "--", *argv] if launch_file else list(argv)

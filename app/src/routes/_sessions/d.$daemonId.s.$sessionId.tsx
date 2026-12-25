@@ -423,6 +423,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </HeaderStrip>
       ) : null}
 
+      {session.may_be_blocked ? (
+        <HeaderStrip icon={<Info />} wrap>
+          macOS may block the agent in this folder, as muxtower's background service started it. If it cannot read its files, start it from
+          a terminal there: <code className="whitespace-nowrap">muxtower run</code>
+        </HeaderStrip>
+      ) : null}
+
       {session.interrupted_at ? (
         <InterruptedState daemonId={daemonId} session={session} compact={hasConversation && !keptGone} gone={keptGone} />
       ) : null}

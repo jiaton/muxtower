@@ -34,9 +34,12 @@ def start_installed_service() -> str | None:
 class DaemonError(Exception):
     """The daemon refused (`status`: its HTTP status), or could not be reached (`status` None)."""
 
-    def __init__(self, message: str, status: int | None = None, timed_out: bool = False) -> None:
+    def __init__(
+        self, message: str, status: int | None = None, timed_out: bool = False, code: str | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.code = code  # why, for a client (`ConflictCode`)
         self.timed_out = timed_out  # sent, and no answer came in time: the daemon may have acted on it
 
 
@@ -77,10 +80,10 @@ class LocalDaemon:
                 raw = res.read()
         except urllib.error.HTTPError as exc:
             try:
-                detail = json.loads(exc.read() or b"{}").get("detail", exc.reason)
+                said = json.loads(exc.read() or b"{}")
             except ValueError:
-                detail = exc.reason  # not the daemon's JSON (a proxy's page)
-            raise DaemonError(str(detail), exc.code) from exc
+                said = {}  # not the daemon's JSON (a proxy's page)
+            raise DaemonError(str(said.get("detail", exc.reason)), exc.code, code=said.get("code")) from exc
         except OSError as exc:
             if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
                 raise DaemonError(

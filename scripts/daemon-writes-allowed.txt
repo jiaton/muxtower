@@ -12,6 +12,7 @@ daemon/src/muxtower/sessions/fresh_start.py	FreshStarts.start	none: a slash comm
 daemon/src/muxtower/sessions/launcher.py	_first	none: a headless thread's first prompt, as SessionService.create passes one on: the owner's own from POST /v1/sessions
 daemon/src/muxtower/sessions/service.py	SessionService.start_concierge	none: passes on the concierge's first prompt, headed already (concierge/launch.py first_prompt)
 daemon/src/muxtower/sessions/service.py	SessionService.create	none: passes on the prompt it is given: the owner's own from POST /v1/sessions, headed already from start_session and a trigger
+daemon/src/muxtower/sessions/service.py	SessionService.launch	none: passes on to _launch the prompt SessionService.create or start_concierge gave it
 daemon/src/muxtower/sessions/titles.py	Titles.flush	none: a slash command (/rename) the agent's own CLI takes, never a prompt
 daemon/src/muxtower/sessions/watches.py	send_event	head: render (each event line, a watcher's or the concierge's: concierge/events.py event_head; the concierge's catch-up line events_head)
 daemon/src/muxtower/sessions/failures.py	FailedTurn.pending	none: no text: the digest of the prompt whose turn failed

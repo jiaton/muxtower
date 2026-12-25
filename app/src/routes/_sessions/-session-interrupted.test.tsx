@@ -75,6 +75,13 @@ it('a session whose terminal closed under its agent says so, shows its conversat
   expect(read).toContain('left')
 })
 
+it('a session started again by the background service in a folder macOS may block says where it would not be', async () => {
+  interrupted('blocked', true, true, { interrupted_at: null, state: 'idle', may_be_blocked: true })
+  openSession(addDaemon().id, 'blocked')
+  expect(await screen.findByText(/macOS may block the agent in this folder/, {}, { timeout: 10_000 })).toBeVisible()
+  expect(screen.getByText('muxtower run').tagName).toBe('CODE')
+})
+
 it('an interrupted session with no conversation to read shows only Start again, and asks for none', async () => {
   const read = interrupted('none', false)
   openSession(addDaemon().id, 'none')

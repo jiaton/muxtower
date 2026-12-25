@@ -14,6 +14,7 @@ from muxtower.sessions.left_running import OWNER_ARCHIVES
 from muxtower.sessions.models import ConversationItem, Session
 from muxtower.sessions.ports import SessionRecord, SparingSource
 from muxtower.sessions.transcript_formats import agent_id_of
+from muxtower.terminal.ports import TERMINAL_SERVER
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ def relaunch_of(record: SessionRecord | None, transcript: str | None, transcript
         "agent_id": record.agent_id or agent_id_of(transcript, transcript_key),
         "account": record.account.model_dump(mode="json") if record.account else None,
         "launch_home": record.launch_home,
+        "terminal_server": record.pane.socket == TERMINAL_SERVER,
         "named": record.named,
         "named_at": record.named_at.isoformat() if record.named_at else None,
         "auto_approve": record.auto_approve,

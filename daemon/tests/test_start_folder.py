@@ -214,7 +214,8 @@ def test_a_node_creates_it_and_an_older_one_is_named(
         with pytest.raises(Conflict) as refused:
             await asyncio.to_thread(create, request)
         assert refused.value.response.code is ConflictCode.DIRECTORY_MISSING
-        assert "create_cwd" not in asked[0]  # an older node refuses a field it does not know
+        # An older node refuses a field it does not know.
+        assert "create_cwd" not in asked[0] and "terminal_server" not in asked[0]
         said_yes = request.model_copy(update={"create_cwd": True})
         if knows:
             assert (await asyncio.to_thread(create, said_yes)).cwd == f"{home}/new"

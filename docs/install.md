@@ -33,7 +33,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | | |
 |---|---|
 | `muxtower` | status: is the daemon running, its live sessions and which need you (archived and hidden ones are only counted, in one line); sessions a restart interrupted are listed below, to start again (all, some, or not now) |
-| `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it. On macOS, in Documents, Desktop, Downloads or iCloud Drive, it offers to start the agent from this terminal instead: macOS may block an agent muxtower's background service starts there |
+| `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it. On macOS, in Documents, Desktop, Downloads or iCloud Drive, macOS may block an agent muxtower's background service starts: there it runs in a tmux server started from your terminal ([below](#folders-macos-may-block)) |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
 | `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
 | `muxtower setup` | set this machine up, in plain questions: tmux and agents, a background service, how the phone connects (LAN or Tailscale), pairing; again later to change one |
@@ -43,6 +43,15 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower trigger NAME` | fire one of your triggers from your own script: `--data FILE` (or `-` for stdin) for the event, `--key KEY` for its dedupe key; `--list` lists them. See [Triggers](#triggers) |
 | `muxtower forget-lineage SESSION_ID` | forget where a Remote Control session came from (a fork shown under the wrong session): it is worked out again when the daemon restarts; `--all` for every session |
 | `muxtower serve` | run the daemon in the foreground (systemd, Docker). `muxtower run` starts it for you otherwise |
+
+### Folders macOS may block
+
+On a Mac, macOS may block an agent muxtower's background service starts in Documents, Desktop, Downloads or iCloud Drive. So there `muxtower run`, in a terminal, starts the agent in a tmux server that terminal started (`muxtower-term`), with its hooks and muxtower's tools as anywhere. It needs tmux 3.2 or later. Where that cannot work, it offers to start the agent in your own tmux instead.
+
+- The first terminal app that starts that server decides what it may read. It closes with its last session, or when you log out or restart.
+- A session started again after that runs in the background service's tmux server; the app then says that macOS may block it there.
+- muxtower's own reads in that folder (git, files) are still the background service's.
+- With another `TMUX_TMPDIR` in the terminal than muxtower's, muxtower does not see that server, and says so.
 
 ## Triggers
 

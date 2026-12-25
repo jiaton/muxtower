@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from muxtower.infra import secret_env
-from muxtower.terminal.ports import LaunchMarks, PaneInfo, PaneRef
+from muxtower.terminal.ports import TERMINAL_SERVER, LaunchMarks, PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.tmux")
 
@@ -116,6 +116,10 @@ class TmuxTimeout(TmuxError):
     """No answer in time: what was asked may still happen."""
 
 
+class NoTerminalServer(TmuxError):
+    """The server the owner's terminal starts (`TERMINAL_SERVER`) is not there, and is not started here."""
+
+
 def literal(arg: str) -> str:
     """An argument as tmux passes it on: tmux ends a command at any argument ending in ";" (dropping the ";"),
     and takes "\\;" there for a plain ";". So a prompt or typed text ending in ";" keeps it."""
@@ -176,7 +180,28 @@ class TmuxCli:
         self.binary = binary
 
     def _base(self, socket: str) -> list[str]:
+        """`-N` on the terminal's server: whatever is run there, tmux never starts it. A look first is not enough: it
+        can end in between, and tmux would start it anew with this daemon's access."""
+        if socket == TERMINAL_SERVER:
+            return [self.binary, "-N", "-L", socket]
         return [self.binary] if socket == DEFAULT_SOCKET else [self.binary, "-L", socket]
+
+    # --- what only `muxtower run` does, in the owner's terminal
+
+    def can_keep_from_starting(self) -> bool:
+        """Whether this tmux is there and takes `-N`."""
+        try:
+            return self._run(TERMINAL_SERVER, "-V", check=False).returncode == 0
+        except TmuxError:
+            return False
+
+    def hold_open(self, socket: str) -> None:
+        """Starts that server unless it is up; empty, it waits, until `let_go`."""
+        self._run(DEFAULT_SOCKET, "-L", socket, "start-server", ";", "set-option", "-s", "exit-empty", "off")
+
+    def let_go(self, socket: str) -> None:
+        """That server ends with its last session again; at once when it has none."""
+        self._run(socket, "set-option", "-s", "exit-empty", "on", check=False)
 
     def _run(
         self, socket: str, *args: str, check: bool = True, stdin: str | None = None, within: list[str] | None = None
@@ -224,12 +249,27 @@ class TmuxCli:
             "--", *command,
             ";", "set-option", "-w", "-t", f"={name}:", "remain-on-exit", "on",
         ]  # fmt: skip
-        result = self._start_server(socket, new) if self.server_id(socket) is None else self._run(socket, *new)
+        if socket == TERMINAL_SERVER:
+            result = self._in_terminal_server(new)
+        elif self.server_id(socket) is None:
+            result = self._start_server(socket, new)
+        else:
+            result = self._run(socket, *new)
         fields = result.stdout.splitlines()[0].split("\t")
         identity = None
         if len(fields) == 3 and fields[2].isdecimal():
             identity = (fields[1], int(fields[2]), env.get("MUXTOWER_SESSION_ID", ""))
         return PaneRef(socket, fields[0], identity)
+
+    def _in_terminal_server(self, new: list[str]) -> subprocess.CompletedProcess[str]:
+        try:
+            return self._run(TERMINAL_SERVER, *new)
+        except TmuxTimeout:
+            raise  # it may yet start
+        except TmuxError as exc:
+            if self.server_id(TERMINAL_SERVER) is None:
+                raise NoTerminalServer(str(exc)) from exc
+            raise
 
     def _start_server(self, socket: str, new: list[str]) -> subprocess.CompletedProcess[str]:
         """A new session that starts its tmux server too: outside this daemon's service where systemd can."""

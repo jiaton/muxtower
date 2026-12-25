@@ -81,6 +81,11 @@ class PaneRef:
     launch_identity: tuple[str, int, str] | None = field(default=None, compare=False, repr=False)
 
 
+# The tmux server the owner's terminal starts (`muxtower run`, `cli/mac_folders.py`): it has the terminal's access to
+# folders macOS may block to what this daemon starts. Never started by the daemon (`TmuxCli._base`).
+TERMINAL_SERVER = "muxtower-term"
+
+
 class TmuxPort(Protocol):
     def new_session(
         self,

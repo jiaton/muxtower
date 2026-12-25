@@ -485,6 +485,7 @@ class NodeSource(PaneInputSource):
             excluded.add("images")  # a node that does not know the field refuses the whole request
         if not request.create_cwd:
             excluded.add("create_cwd")  # as above
+        excluded.add("terminal_server")  # never a node's; as above
         body = request.model_copy(update={"node": None}).model_dump(mode="json", exclude=excluded)
         if request.images:
             self._check_images(name, request, body)

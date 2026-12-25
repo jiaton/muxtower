@@ -398,6 +398,11 @@ class Session(BaseModel):
         "ends, its state as its hooks report it. It takes no message, key or answer, and cannot be started again; "
         "archiving it stops the running agent (SIGTERM, then SIGKILL)",
     )
+    may_be_blocked: bool = Field(
+        default=False,
+        description="started again here by the background service, in a folder macOS may block to it (Documents, "
+        "Desktop, Downloads, iCloud Drive): `muxtower run` in a terminal there has the terminal's access",
+    )
     login_terminal: bool = Field(
         default=False,
         description="no agent runs in it, only its CLI's sign-in, which waits for the owner's code: nothing from an "
@@ -625,6 +630,13 @@ class CreateSession(BaseModel):
     headless: bool = Field(
         default=False, description="run it without a terminal, where the runtime can (`RuntimeInfo.headless`)"
     )
+    terminal_server: bool | None = Field(
+        default=None,
+        description="`muxtower run`'s, on a Mac: start it in the tmux server the owner's terminal started, which has "
+        "the terminal's access to folders macOS may block to what this daemon starts. This daemon never starts that "
+        "server: 409 `terminal_server_missing` when it sees none. With `cwd` in full; not with `node`, `headless` or "
+        "`create_cwd`",
+    )
     node: str | None = Field(default=None, description="start it on this node instead of here (GET /v1/nodes)")
     permission_mode: str | None = Field(
         default=None,
@@ -646,6 +658,14 @@ class CreateSession(BaseModel):
     def _message_fits(self) -> "CreateSession":
         if self.images and len(self.prompt or "") > MAX_TEXT:
             raise ValueError(f"a first message with pictures is at most {MAX_TEXT} characters")
+        return self
+
+    @model_validator(mode="after")
+    def _terminal_server_is_here(self) -> "CreateSession":
+        if self.terminal_server and (self.node or self.headless or self.create_cwd):
+            raise ValueError("terminal_server goes with neither node, headless nor create_cwd")
+        if self.terminal_server and not (self.cwd or "").startswith("/"):
+            raise ValueError("terminal_server needs cwd, a path in full")
         return self
 
 

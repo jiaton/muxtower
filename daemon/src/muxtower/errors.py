@@ -19,6 +19,7 @@ class ConflictCode(StrEnum):
     INPUT_BOX_NOT_KNOWN = "input_box_not_known"
     INPUT_BOX_SHELL = "input_box_shell"
     DIRECTORY_MISSING = "directory_missing"
+    TERMINAL_SERVER_MISSING = "terminal_server_missing"
 
 
 class LoginConflict(BaseModel):

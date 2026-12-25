@@ -1061,7 +1061,8 @@
           "input_disabled",
           "input_box_not_known",
           "input_box_shell",
-          "directory_missing"
+          "directory_missing",
+          "terminal_server_missing"
         ],
         "title": "ConflictCode",
         "type": "string"
@@ -1784,6 +1785,18 @@
           "runtime": {
             "title": "Runtime",
             "type": "string"
+          },
+          "terminal_server": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`muxtower run`'s, on a Mac: start it in the tmux server the owner's terminal started, which has the terminal's access to folders macOS may block to what this daemon starts. This daemon never starts that server: 409 `terminal_server_missing` when it sees none. With `cwd` in full; not with `node`, `headless` or `create_cwd`",
+            "title": "Terminal Server"
           }
         },
         "required": [
@@ -7217,6 +7230,12 @@
               }
             ],
             "title": "Matched Rule"
+          },
+          "may_be_blocked": {
+            "default": false,
+            "description": "started again here by the background service, in a folder macOS may block to it (Documents, Desktop, Downloads, iCloud Drive): `muxtower run` in a terminal there has the terminal's access",
+            "title": "May Be Blocked",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
