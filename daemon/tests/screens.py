@@ -228,6 +228,7 @@ CODEX_APP_TOOL = """\
   Press enter to confirm or esc to cancel
 """
 
+# Its footer is missing: it stands for a list whose footer is cut off.
 CODEX_RATE_LIMIT = """\
   Approaching rate limits
   Switch to a model with lower credit usage?
@@ -236,6 +237,24 @@ CODEX_RATE_LIMIT = """\
   2. Keep current model
   3. Keep current model (never show again)
 """
+
+# The offer as 0.172.0 draws it, recorded in a home of its own against a stand-in for the API.
+CODEX_RATE_LIMIT_OFFER = """\
+  Approaching rate limits
+  Switch to gpt-6-luna for lower credit usage?
+
+
+› 1. Switch to gpt-6-luna                   Fast and affordable model for easier tasks.
+  2. Keep current model
+  3. Keep current model (never show again)  Hide future rate limit reminders about switching models
+
+  enter select · esc back
+"""
+
+# The same with the other wording of that footer in Codex's source: made by hand from it, not recorded.
+CODEX_RATE_LIMIT_OFFER_PRESS = CODEX_RATE_LIMIT_OFFER.replace(
+    "enter select · esc back", "Press enter to confirm or esc to go back"
+)
 
 # Claude Code at work in a narrow pane: the status bar's hint is cut short, the spinner line says it.
 WORKING_NARROW = """\

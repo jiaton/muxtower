@@ -516,3 +516,12 @@ def test_an_edit_shows_its_own_reason_not_one_quoted_above_it(between: str) -> N
     assert (with_none.rule, with_none.detail) == ("edit-approval", None)
     found = CODEX.classify(f"• It asks:\n\n{QUOTED_EDIT}{between}{screens.CODEX_EDITS}", width=100)
     assert found.rule == "edit-approval" and (found.detail or "").startswith("Reason: The model wants")
+
+
+@pytest.mark.parametrize("above", ["", "• Done.\n\n", "› look at this\n\n"], ids=["alone", "a reply", "a message"])
+@pytest.mark.parametrize("offer", [screens.CODEX_RATE_LIMIT_OFFER, screens.CODEX_RATE_LIMIT_OFFER_PRESS])
+def test_the_offer_near_the_rate_limit_waits_for_the_owner_wherever_it_is(offer: str, above: str) -> None:
+    for cursor in (False, None):
+        found = CODEX.classify(above + offer, width=100, cursor=cursor)
+        assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, "rate-limit-model")
+        assert [option.key for option in found.options] == ["1", "2", "3"]
