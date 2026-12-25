@@ -427,3 +427,39 @@ describe('the way out: beside Next or Submit, else a row of its own under the op
     expect(screen.getByRole('button', { name: 'Cancel' }).parentElement).toBe(line.parentElement)
   })
 })
+
+it.each([
+  [
+    'its choices',
+    {
+      options: [
+        { key: '1', label: 'Yes, I trust this folder' },
+        { key: '2', label: 'No, exit' },
+      ],
+    },
+    null,
+  ],
+  ['no choices', { options: [] }, 'Answer it on the screen, with the keys there.'],
+  ['a code to type', { options: [], takes_text: true, login: true }, 'Type the code in the message box and send'],
+] as const)(
+  'no key says no to it (%s): no Deny in the card nor the list row; an older daemon says nothing: there it is',
+  (_, fields, said) => {
+    const { id } = addDaemon()
+    const Wrapper = wrapper()
+    const show = (can_deny?: boolean) => {
+      const pending = { state: 'needs_trust', recommended: '1', can_deny, ...fields } as unknown as PendingAction
+      return render(
+        <Wrapper>
+          <PendingActionCard daemonId={id} sessionId="s1" pending={pending} />
+          <QuickApproval daemonId={id} sessionId="s1" pending={pending} />
+        </Wrapper>,
+      )
+    }
+    const without = show(false)
+    expect(screen.queryByRole('button', { name: /Deny|Cancel/ })).toBeNull()
+    if (said) expect(screen.getByText(said)).toBeInTheDocument()
+    without.unmount()
+    show()
+    expect(screen.getAllByRole('button', { name: /Deny|Cancel/ }).length).toBeGreaterThan(0)
+  },
+)

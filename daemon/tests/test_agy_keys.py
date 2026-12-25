@@ -35,7 +35,7 @@ def test_explicit_pick(app: FastAPI, tmux: FakeTmux, capture: str, option: str, 
     assert pane.sent == [("key", key) for key in keys]
 
 
-@pytest.mark.parametrize("capture", [screens.AGY_TRUST, screens.AGY_SIGN_IN, "Data Use", "Choose your color scheme:"])
+@pytest.mark.parametrize("capture", [screens.AGY_SIGN_IN, "Data Use", "Choose your color scheme:"])
 def test_terminal_only(app: FastAPI, tmux: FakeTmux, capture: str) -> None:
     pane = tmux.add_pane("default", "work", "agy")
     pane.screen = capture

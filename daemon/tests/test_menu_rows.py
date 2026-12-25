@@ -162,6 +162,22 @@ def test_each_choice_takes_its_description_when_the_rule_says_what_a_label_is(tm
         assert not runtime.classify(half, width=30).options
 
 
+def test_a_labelled_list_without_descriptions_is_read_whole_or_not_at_all(tmp_path: Path) -> None:
+    """An owner's file too: a choice its rule does not name, wherever it stands, and none are offered."""
+    (tmp_path / "acme.toml").write_text(RULE.format("") + LABEL)
+    runtime = load_runtimes(tmp_path)["acme"]
+    rows = ["> Keep going", "  Stop here"]
+    for width in (None, 30):
+        found = runtime.classify("Pick a plan\n\n" + "\n".join(rows), width=width)
+        assert [(o.key, o.label) for o in found.options] == [("1", "Keep going"), ("2", "Stop here")]
+        for at in range(3):
+            for unknown in ("  Start over", "> Start over"):
+                known = [row.replace(">", " ") if unknown[0] == ">" else row for row in rows]
+                more = [*known[:at], unknown, *known[at:]]
+                found = runtime.classify("Pick a plan\n\n" + "\n".join(more), width=width)
+                assert not found.options, more
+
+
 def test_a_rule_that_only_counts_the_lines_of_a_choice_tells_its_dialog_without_choices(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

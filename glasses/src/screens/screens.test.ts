@@ -61,6 +61,12 @@ it('the menu denies only what is pending', () => {
   const nav = { ...initialNav(), stack: [{ screen: 'session' as const, id: 'a' }] }
   expect(menuAct(appState([waiting('a', '2026-10-18T11:00:00Z')], { nav }), 1).command).toEqual({ type: 'deny', id: 'a' })
   expect(menuAct(appState([session('a')], { nav }), 1).notice).toBe('Nothing to deny')
+  const inTerminal = waiting('a', '2026-10-18T11:00:00Z', { pending: { state: 'needs_trust', can_deny: false } })
+  expect(menuAct(appState([inTerminal], { nav }), 1)).toEqual({ nav, notice: 'Say no in its terminal' })
+  const choices = waiting('a', '2026-10-18T11:00:00Z', {
+    pending: { state: 'needs_trust', can_deny: false, options: [{ key: '2', label: 'No, exit' }] },
+  })
+  expect(menuAct(appState([choices], { nav }), 1)).toEqual({ nav, notice: 'Pick one of its choices' })
   const failed = waiting('a', '2026-10-18T11:00:00Z', {
     state: 'error',
     pending: { state: 'error', detail: 'Slow down.', error: { kind: 'rate_limited', since: '2026-10-18T11:00:00Z' } },

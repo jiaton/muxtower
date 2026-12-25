@@ -21,8 +21,8 @@ from tests.test_codex_trust import codex_trust
 from tests.test_inbox_mcp import _rpc
 from tests.test_trust_dialog import trust_screen
 
-TRUST = {"claude": trust_screen(120), "codex": codex_trust(120)}
-ASKS = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS}
+TRUST = {"claude": trust_screen(120), "codex": codex_trust(120), "agy": screens.AGY_TRUST}
+ASKS = {"claude": screens.PERMISSION, "codex": screens.CODEX_PERMISSIONS, "agy": screens.AGY_EDIT}
 
 
 def call(client: TestClient, token: str, name: str, **arguments: Any) -> dict[str, Any]:
@@ -142,7 +142,8 @@ def test_other_prompts_are_still_theirs_to_answer(
     pane.screen = ASKS[command]
     app.state.monitor.tick()
     [session] = app.state.directory.list()
-    assert not call(client, token, "approve", session_id=session.id)["isError"]
+    option = {"option": "1"} if command == "agy" else {}  # which recommends none
+    assert not call(client, token, "approve", session_id=session.id, **option)["isError"]
     assert pane.sent
     pane.sent.clear()
     assert not call(client, token, "send_message", session_id=session.id, text="use the staging bucket")["isError"]
