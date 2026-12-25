@@ -11,8 +11,10 @@ from fastapi import FastAPI
 
 from muxtower.approval import auto as auto_module
 from muxtower.approval.auto import AutoApprover
+from muxtower.errors import Conflict
 from muxtower.hooks.events import HookEvent
 from muxtower.infra.bus import EventBus
+from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import UpdateSession
 from muxtower.terminal.ports import PaneRef
@@ -87,11 +89,11 @@ class World:
             ).fetchall()
         return [row["action"] for row in rows]
 
-    async def run(self, done: Callable[[], bool], after: float = 0.0) -> bool:
+    async def run(self, done: Callable[[], bool], after: float = 0.0, seconds: float = 5) -> bool:
         """The monitor and auto-approve as the daemon runs them, till `done` (and `after` seconds more)."""
         loop = asyncio.create_task(self.approver.run_loop(self.bus))
         await asyncio.sleep(0)
-        end, met = time.monotonic() + 5, None
+        end, met = time.monotonic() + seconds, None
         try:
             while time.monotonic() < end and (met is None or time.monotonic() < met + after):
                 for sid in (await asyncio.to_thread(self.app.state.monitor.tick)).attention:
@@ -155,10 +157,11 @@ async def test_an_agent_that_reads_nothing_for_a_while_then_gets_one_enter(world
     assert world.audit(agent) == ["approve-not-taken"]
 
 
-@pytest.mark.parametrize("how", ["no pane", "a dead pane", "tmux says nothing", "a blank screen"])
+@pytest.mark.parametrize("how", ["no pane", "a dead pane", "tmux says nothing", "a tmux error", "a blank screen"])
 async def test_a_screen_that_cannot_be_read_is_no_approval(world: World, how: str) -> None:
     agent = world.agent("work", lost=99)
     agent.draw(FIRST)
+    world.app.state.monitor.tick()
     ref = PaneRef("default", agent.pane.info.pane_id)
     pressed: list[bool] = []
 
@@ -171,11 +174,97 @@ async def test_a_screen_that_cannot_be_read_is_no_approval(world: World, how: st
         elif how == "a blank screen":
             agent.pane.screen = "\n\n"
         else:
-            world.tmux.capture_sized = lambda pane: None  # type: ignore[method-assign]
+
+            def capture(pane: PaneRef) -> None:
+                if how == "a tmux error":
+                    raise TmuxError("made up")
+
+            world.approver.approvals.sessions.tmux.capture_sized = capture  # type: ignore[method-assign]
 
     agent.on_enter = lose
-    await world.run(lambda: bool(pressed), after=0.4)
-    assert (agent.enters, world.audit(agent)) == (1, [])
+    await world.approver._approve(agent.sid)  # with no monitor beside it: that one reads the same screen
+    assert pressed == [True]
+    assert (agent.enters, world.audit(agent)) == (1, ["approve-unconfirmed"])
+
+
+@pytest.mark.parametrize("first", ["approve-not-taken", "approve-unconfirmed"])
+@pytest.mark.parametrize("then", ["told again", "a blank screen", "an idle box"])
+async def test_a_dialog_once_pressed_is_never_pressed_again(world: World, first: str, then: str) -> None:
+    """Its agent has still to read the first Enter: a second would answer the question that comes next."""
+    agent = world.agent("work", QUESTION)
+    agent.draw(FIRST)
+    agent.frozen = True
+    if first == "approve-unconfirmed":
+        agent.on_enter = lambda: agent.draw("\n\n")
+    assert await world.run(lambda: world.audit(agent) == [first])
+    told = len(world.attention)
+    if then != "told again":
+        agent.draw("\n\n" if then == "a blank screen" else screens.IDLE_BOX)
+        world.app.state.monitor.tick()
+    agent.draw(FIRST)
+    asyncio.get_running_loop().call_later(0.05, world.bus.publish, f"attention:{agent.sid}", None)
+    await world.run(lambda: False, seconds=0.8)
+    assert (agent.enters, world.audit(agent)) == (1, [first])
+    assert then == "told again" or len(world.attention) > told  # the monitor told of it once more too
+    agent.wake()
+    await world.run(lambda: False, seconds=0.4)
+    assert (agent.enters, agent.taken, agent.pane.screen) == (1, 1, QUESTION)
+
+
+async def test_another_dialog_after_one_not_taken_is_approved(world: World) -> None:
+    agent = world.agent("work", lost=1)
+    agent.draw(FIRST)
+    assert await world.run(lambda: world.audit(agent) == ["approve-not-taken"])
+    agent.draw(SECOND)
+    asyncio.get_running_loop().call_later(0.05, world.bus.publish, f"attention:{agent.sid}", None)
+    assert await world.run(lambda: world.audit(agent) == ["approve-not-taken", "approve"], after=0.2)
+    assert (agent.enters, agent.taken) == (2, 1)
+
+
+async def test_the_same_one_asked_again_after_it_was_approved_is_approved(world: World) -> None:
+    agent = world.agent("work")
+    for n in (1, 2):
+        agent.draw(FIRST)
+        assert await world.run(lambda n=n: world.audit(agent) == ["approve"] * n, after=0.1)  # type: ignore[misc]
+    assert (agent.enters, agent.taken) == (2, 2)
+
+
+async def test_one_refused_before_any_key_is_tried_again(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = world.agent("work")
+    agent.draw(FIRST)
+    approve, refused = world.app.state.approvals.approve, list[bool]()
+
+    def not_yet(*args: object) -> object:
+        if len(refused) < 2:
+            refused.append(True)
+            raise Conflict("the dialog is not on screen yet")
+        return approve(*args)
+
+    monkeypatch.setattr(world.app.state.approvals, "approve", not_yet)
+    assert await world.run(lambda: world.audit(agent) == ["approve"])
+    assert (agent.enters, len(refused)) == (1, 2)
+
+
+async def test_a_press_that_fails_halfway_is_recorded_and_not_made_again(world: World) -> None:
+    agent = world.agent("work", lost=99)
+    agent.draw(FIRST)
+
+    def fail() -> None:
+        raise TmuxError("made up")
+
+    agent.on_enter = fail
+    assert await world.run(lambda: world.audit(agent) != [])
+    asyncio.get_running_loop().call_later(0.05, world.bus.publish, f"attention:{agent.sid}", None)
+    await world.run(lambda: False, seconds=0.6)
+    assert (agent.enters, world.audit(agent)) == (1, ["approve-unconfirmed"])
+
+
+def test_a_dialog_with_its_top_cut_off_may_be_the_one_pressed() -> None:
+    dialog = load_runtimes(None)["claude-code"].classify(FIRST, width=70)
+    assert dialog.asks is not None
+    cut = replace(dialog, part=True, asks=("", dialog.asks[1]))
+    assert not auto_module._same(dialog, cut) and auto_module._may_be(dialog, cut)
+    assert not auto_module._may_be(dialog, replace(cut, asks=("", "Doyouwanttoproceed?")))
 
 
 def test_a_session_that_is_gone_is_no_approval(world: World) -> None:
@@ -295,4 +384,4 @@ async def test_watchers_stop_with_the_daemon(world: World) -> None:
     assert await world.run(lambda: agent.enters == 1)  # then the loop is cancelled, as the daemon does
     assert watchers() == []
     await asyncio.sleep(0.4)
-    assert (agent.enters, world.audit(agent)) == (1, [])
+    assert (agent.enters, world.audit(agent)) == (1, ["approve-unconfirmed"])  # the key it sent leaves a trace

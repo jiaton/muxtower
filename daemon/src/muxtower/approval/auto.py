@@ -29,12 +29,23 @@ def _same(a: Classification, b: Classification) -> bool:
     return same_dialog(a, b) and (a.asks is None or b.asks is None or a.asks[1] == b.asks[1])
 
 
+def _may_be(pressed: Classification, shown: Classification) -> bool:
+    """`_same`, or nothing on the screen says it is another: the same question, all that was asked above it cut off."""
+    if _same(pressed, shown):
+        return True
+    a, b = pressed.asks, shown.asks
+    return bool((pressed.part or shown.part) and a and b and a[1] == b[1] and not (a[0] and b[0]))
+
+
 class AutoApprover:
     def __init__(self, approvals: ApprovalService, audit: AuditLog) -> None:
         self.approvals = approvals
         self.audit = audit
         self._running: dict[str, asyncio.Task[None]] = {}  # by session: one at a time
         self._again: set[str] = set()  # told of once more while it runs
+        # By session: the dialog a key was sent for, till it is seen gone after it. Never pressed again, however often
+        # it is told of or the screen shows something else for a moment: its key may still be waiting to be read.
+        self._pressed: dict[str, Classification] = {}
 
     def _eligible(self, session_id: str) -> bool:
         sessions = self.approvals.sessions
@@ -57,14 +68,23 @@ class AutoApprover:
         found = runtime.classify(text, width=width)
         return found if found.state in runtime.config.auto_approve_states else None
 
-    def _press(self, session_id: str) -> AgentState | None:
+    def _press(self, session_id: str, dialog: Classification) -> AgentState | None:
         """The state it was approved in; None when nothing was pressed: turned off since, or not to be answered now."""
         if not self._eligible(session_id):
             return None
+        before = self._pressed.get(session_id)
+        self._pressed[session_id] = dialog
         try:
             return self.approvals.approve(session_id, None, True).state
-        except Conflict:
+        except Conflict:  # refused before any key
+            if before is None:
+                del self._pressed[session_id]
+            else:
+                self._pressed[session_id] = before
             return None
+        except TmuxError:  # perhaps halfway through its keys
+            self.audit.record("auto-approve", "approve-unconfirmed", session_id, f"state={dialog.state}")
+            raise
 
     async def _try(self, session_id: str) -> tuple[Classification, AgentState] | None:
         """Presses the dialog that waits, once it has been up for SETTLE_SECONDS. What was pressed, and its state."""
@@ -73,10 +93,13 @@ class AutoApprover:
                 return None
             seen = await asyncio.to_thread(self._dialog, session_id)
             if seen is not None:
+                pressed = self._pressed.get(session_id)
+                if pressed is not None and _may_be(pressed, seen):
+                    return None  # the owner's
                 await asyncio.sleep(SETTLE_SECONDS)
                 now = await asyncio.to_thread(self._dialog, session_id)
                 if now is not None and _same(seen, now):
-                    state = await asyncio.to_thread(self._press, session_id)
+                    state = await asyncio.to_thread(self._press, session_id, now)
                     if state is not None:
                         return now, state
             await asyncio.sleep(RETRY_SECONDS)
@@ -92,17 +115,19 @@ class AutoApprover:
         """Whether the dialog, pressed once, was then seen gone: only that is recorded as approved. One that stays is
         never pressed again: an agent that reads no keys for a while would take each of them later, for whatever it
         shows then."""
-        await asyncio.sleep(CHECK_SECONDS)
-        stays = await asyncio.to_thread(self._stays, session_id, dialog)
-        if stays is False:
-            self.audit.record("auto-approve", "approve", session_id, f"state={state}")
+        action = "approve-unconfirmed"  # what is recorded, unless the screen says more: also when the daemon stops now
+        try:
+            await asyncio.sleep(CHECK_SECONDS)
+            stays = await asyncio.to_thread(self._stays, session_id, dialog)
+            if stays is not None:
+                action = "approve-not-taken" if stays else "approve"
+        finally:
+            self.audit.record("auto-approve", action, session_id, f"state={state}")
+        if action == "approve":
+            self._pressed.pop(session_id, None)
             return True
         self._again.discard(session_id)  # what it was told meanwhile was of this very dialog
-        if stays is None:
-            logger.warning("auto-approve: %s could not be looked at after the press: not known to be taken", session_id)
-        else:
-            logger.warning("auto-approve: %s keeps its dialog after the press: left to the owner", session_id)
-            self.audit.record("auto-approve", "approve-not-taken", session_id, f"state={state}")
+        logger.warning("auto-approve: %s pressed once, %s: left to the owner", session_id, action)
         return False
 
     def _stays(self, session_id: str, dialog: Classification) -> bool | None:
@@ -119,7 +144,7 @@ class AutoApprover:
             return None
         if captured is None or not captured[0].strip():
             return None
-        return _same(dialog, runtime.classify(captured[0], width=captured[1]))
+        return _may_be(dialog, runtime.classify(captured[0], width=captured[1]))
 
     async def _run(self, session_id: str) -> None:
         try:
