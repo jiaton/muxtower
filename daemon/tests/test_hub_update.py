@@ -24,7 +24,7 @@ from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
-from muxtower.infra.restart import Restarter, self_command, sweep_children
+from muxtower.infra.restart import Restarter, children, self_command, sweep_children
 from muxtower.updates.eligible import Eligibility, eligibility
 from muxtower.updates.install import Install
 from muxtower.updates.installer import HubInstaller
@@ -647,6 +647,25 @@ def test_children_are_waited_for_then_stopped() -> None:
     assert stopped == [11, 12]
     assert sent == [(11, signal.SIGTERM), (12, signal.SIGTERM), (12, signal.SIGKILL)]
     assert sweep_children(lambda: [], kill, sleep, lambda: now[0]) == []
+
+
+def test_its_children_are_found_where_the_kernel_keeps_no_list_of_them(tmp_path: Path) -> None:
+    """Built without CONFIG_PROC_CHILDREN: there is no /proc/<pid>/task/<tid>/children."""
+    (tmp_path / "40" / "task" / "40").mkdir(parents=True)
+    for pid, name, parent in ((40, "muxtower", 1), (41, "a) S 1 (b", 40), (42, "claude", 41), (43, "git", 40)):
+        (tmp_path / str(pid)).mkdir(exist_ok=True)
+        (tmp_path / str(pid) / "stat").write_text(f"{pid} ({name}) S {parent} 0 0")
+    assert children(40, tmp_path) == [41, 43]
+
+
+def test_its_children_are_found_here() -> None:
+    started = subprocess.Popen(["sleep", "30"])  # noqa: S603, S607
+    try:
+        assert started.pid in children()
+    finally:
+        started.kill()
+        started.wait()
+    assert started.pid not in children()
 
 
 def test_a_finished_child_is_not_waited_for_long() -> None:
