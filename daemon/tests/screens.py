@@ -1681,28 +1681,28 @@ CODEX_QUESTION_NOTES = """\
 """
 
 # Dialogs taller than any count of lines the engine once read them by. Their words are made up.
-_ACROSS = "─" * 100
-_EMPTY_BOX = f"{_ACROSS}\n❯ \n{_ACROSS}\n  ? for shortcuts\n"
-_ASKS = " Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude what to do differently (esc)\n"
-_LONG_COMMAND = "".join(f"   echo step {n} of the demo build\n" for n in range(1, 51))
+_across = "─" * 100
+_empty_box = f"{_across}\n❯ \n{_across}\n  ? for shortcuts\n"
+_asks = " Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude what to do differently (esc)\n"
+_long_command = "".join(f"   echo step {n} of the demo build\n" for n in range(1, 51))
 # A numbered list, and one with no numbers, whose choices are known by their place alone. The cursor far down.
 TALL_LIST = (
-    f"● I have a question.\n\n{_ACROSS}\n Which demo page comes first?\n\n"
+    f"● I have a question.\n\n{_across}\n Which demo page comes first?\n\n"
     + "".join(f" {'❯' if n == 50 else ' '} {n}. Page {n}\n" for n in range(1, 61))
     + "\nEnter to select · ↑/↓ to navigate · Esc to cancel\n"
 )
 TALL_LIST_NO_NUMBERS = (
-    f"● Pick one.\n\n{_ACROSS}\n Pick a demo page\n\n"
+    f"● Pick one.\n\n{_across}\n Pick a demo page\n\n"
     + "".join(f" {'❯' if n == 50 else ' '} Page {n}\n" for n in range(1, 61))
     + "\nEnter to confirm · Esc to cancel\n"
 )
-# A dialog framed right above the input box, which stays.
-TALL_PANEL = f"● Bash(./demo.sh)\n\n{_ACROSS}\n Bash command\n\n{_LONG_COMMAND}\n{_ASKS}\n{_EMPTY_BOX}"
-# The same words in a reply under a line across the pane, near and far: no panel, as an item starts between them.
-QUOTED_UNDER_AN_ITEM = f"{_ACROSS}\n● It asked:\n Bash command\n\n   ls demo\n\n{_ASKS}\n{_EMPTY_BOX}"
-TALL_QUOTED_UNDER_AN_ITEM = f"{_ACROSS}\n● It asked:\n Bash command\n\n{_LONG_COMMAND}\n{_ASKS}\n{_EMPTY_BOX}"
-# A list a reply quotes, with a later item under it, and no input box known to show.
-OLD_LIST_ABOVE_AN_ITEM = f"● It asked:\n{_ASKS}● Then I went on.\n  And on.\n"
+# A panel framed right above the input box, which stays.
+TALL_TIP = AUTO_MODE_TIP.replace(
+    "environment?\n", "environment?\n\n" + "".join(f"  Step {n} of the demo tour\n" for n in range(1, 51)) + "\n"
+)
+# A permission's words in a reply, under a line across the pane, near and far: no panel, as an item starts between them.
+QUOTED_UNDER_AN_ITEM = f"{_across}\n● It asked:\n Bash command\n\n   ls demo\n\n{_asks}\n{_empty_box}"
+TALL_QUOTED_UNDER_AN_ITEM = f"{_across}\n● It asked:\n Bash command\n\n{_long_command}\n{_asks}\n{_empty_box}"
 CODEX_TALL_COMMAND = CODEX_COMMAND.replace(
     "  $ echo hello world\n",
     "  $ echo step 1 of the demo build\n" + "".join(f"    echo step {n} of the demo build\n" for n in range(2, 51)),
