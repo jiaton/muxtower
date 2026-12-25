@@ -1,5 +1,7 @@
 """What is held goes in after each tick (`SessionDirectory.deliver_held`), session by session."""
 
+import threading
+
 import pytest
 from fastapi import FastAPI
 
@@ -141,3 +143,23 @@ def test_a_held_message_whose_enter_alone_fails_is_in_the_dialog_and_not_held_ag
     [pane] = tmux.panes.values()
     assert pane.sent == [("text", "into the dialog")]
     assert _kept(app) == {}
+
+
+def test_one_that_is_typed_into_now_holds_up_no_other(app: FastAPI, tmux: FakeTmux) -> None:
+    """A pick can take seconds (`ApprovalService`), and this runs in the monitor's tick."""
+    lock, deliver = app.state.directory.input_lock, app.state.directory.deliver_held
+    typed, other = Started(app, tmux), Started(app, tmux)
+    while lock(other.id) is lock(typed.id):  # one lock serves several sessions
+        other = Started(app, tmux)
+    typed.pane.screen = other.pane.screen = screens.IDLE_BOX
+    with lock(typed.id):
+        for _ in range(2):  # it goes in once the box is seen ready twice
+            tick = threading.Thread(target=deliver, daemon=True)
+            tick.start()
+            tick.join(5)
+            assert not tick.is_alive()
+        _arrived_once(other)
+        assert typed.pane.sent == []
+    for _ in range(2):
+        deliver()
+    _arrived_once(typed)
