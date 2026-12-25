@@ -448,10 +448,7 @@ def test_a_session_whose_first_picture_cannot_be_kept_is_not_started(
 def test_a_write_that_hangs_holds_up_no_other_session(
     app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    slow, locks = Room(app, tmux), len(app.state.directory._input_locks)
-    other = next(
-        r for n in range(20) if hash((r := Room(app, tmux, name=f"other{n}")).id) % locks != hash(slow.id) % locks
-    )
+    slow, other = Room(app, tmux), Room(app, tmux, name="other")
     hung, go_on, real = threading.Event(), threading.Event(), os.fsync
 
     def fsync(fd: int) -> None:
