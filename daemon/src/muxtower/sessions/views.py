@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
+from muxtower.runtimes.models import ATTENTION_STATES, PANEL, AgentState, Queue
 from muxtower.sessions.interrupted import interrupted_view
 from muxtower.sessions.launch import mode_of
 from muxtower.sessions.merged import deeper
@@ -31,6 +31,9 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if eff.pending is not None and runtime is not None and eff.pending.options and not eff.pending.more_choices:
         eff.pending.recommended = runtime.choose_option(eff.state, eff.pending.options, svc.plan_pick())
     pending = eff.pending
+    if pending is not None and runtime is not None and eff.matched_rule and pending.kind != PANEL:
+        if not runtime.deny_keys(eff.matched_rule):
+            pending = pending.model_copy(update={"can_deny": False})
     if pending is not None and live.shared:
         pending = pending.model_copy(update={"note": note_of(live)})
     elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:

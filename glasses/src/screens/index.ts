@@ -47,6 +47,9 @@ export function menuAct(state: AppState, item: number): Outcome {
   if (!session) return { nav, notice: 'Open a session first' }
   if (item === 1) {
     if (!session.needs_attention || !session.pending || session.state === 'error') return { nav, notice: 'Nothing to deny' }
+    if (session.pending.can_deny === false)
+      // no key says no to it
+      return { nav, notice: session.pending.options?.length ? 'Pick one of its choices' : 'Say no in its terminal' }
     return { nav: { ...nav, armed: null }, notice: 'Denying…', command: { type: 'deny', id: session.id } }
   }
   if (item === 2) {

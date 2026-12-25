@@ -1904,7 +1904,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def _quits_when_declined(self, asked: Session) -> bool:
         """Whether saying no to what it asked can end it (`notify/ended.py`): a trust prompt, or a dialog whose
-        no is its own keys (`deny`: quitting). A tool's permission declined never ends it."""
+        no is its own keys (`deny`: quitting). A tool's permission declined never ends it, nor does a no that sent
+        nothing (`PendingAction.can_deny`)."""
+        if asked.pending is not None and asked.pending.can_deny is False:
+            return False
         if asked.state == AgentState.NEEDS_TRUST:
             return True
         runtime = self.local.runtimes.get(asked.runtime)

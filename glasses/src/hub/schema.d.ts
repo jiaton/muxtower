@@ -5085,6 +5085,11 @@ export interface components {
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
          */
         PendingAction: {
+            /**
+             * Can Deny
+             * @description false: no key muxtower could send says no to it (deny sends nothing): offer no Deny; one of its `options` may be a no, else it is told so in its terminal. null: deny answers it, or not known, or from a node older than this field
+             */
+            can_deny?: boolean | null;
             /** Detail */
             detail?: string | null;
             /** @description state error: why its last turn failed. null from a node older than this field */

@@ -126,7 +126,8 @@ class RuleConfig(BaseModel):
     # lines down to the next one are its description, which joins the label ("Switch model · Continue with another
     # model"); the cursor is only ever on a label. A second line of a description is one only where the pane's width
     # says why it was wrapped: the next line's first word had no room on it. Else it can be a choice this does not
-    # name, and an arrow would stop there: no choices then, nor where the width is not known.
+    # name, and an arrow would stop there: no choices then, nor where the width is not known. A list may also have no
+    # description at all; one under some choices only is not read.
     choice_label: str | None = None
     # Its choices take several lines, and nothing says which of them open one: the dialog is told without choices. What
     # an owner's `choice_lines` is read as, where there is no `choice_label`.
@@ -2299,7 +2300,8 @@ class Runtime:
             opens = [n for n, found in enumerate(read) if found is not None]
             said = [rows[n].strip().removeprefix(cursor).strip() for n in opens]
             ends = [*opens[1:], len(rows)]
-            bare = any(end == at + 1 for at, end in zip(opens, ends, strict=False))
+            alone = [end == at + 1 for at, end in zip(opens, ends, strict=False)]
+            bare = any(alone) and not all(alone)  # a description under each, or under none
             # One there twice: a description's wrapped rest can read as a label, and an arrow would stop short of it.
             if TIMED_OUT in read or opens[:1] != [0] or bare or len(set(said)) != len(said):
                 return None
@@ -2318,6 +2320,8 @@ class Runtime:
         if any(o.key != str(i) or not o.label for i, o in enumerate(menu.options, 1)):
             return None
         if label is None:
+            return menu
+        if all(alone):
             return menu
         told = [self._joined(rows[a + 1 : b]).lstrip() for a, b in zip(opens, ends, strict=True)]
         options = [Option(key=o.key, label=f"{o.label} · {more}") for o, more in zip(menu.options, told, strict=True)]
@@ -2593,7 +2597,7 @@ class Runtime:
         return rule == INTERACTION_RULE or any(r.unnamed for r in self.config.rules if r.name == rule)
 
     def has_own_deny(self, rule: str | None) -> bool:
-        return any(r.deny is not None for r in self.config.rules if r.name == rule)
+        return any(r.deny for r in self.config.rules if r.name == rule)
 
     def deny_keys(self, rule: str | None) -> list[Step]:
         """The keys that say no to the dialog `rule` matched: its own (`deny`), else the runtime's."""

@@ -17,9 +17,11 @@ export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: stri
       <Button size="sm" variant="approve" disabled={busy} onClick={() => !isUnder() && approve.mutate(choice.key)} className="max-w-full">
         <Check /> <span className="truncate">{choice.label}</span>
       </Button>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => !isUnder() && deny.mutate()}>
-        <X /> Deny
-      </Button>
+      {pending.can_deny === false ? null : (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => !isUnder() && deny.mutate()}>
+          <X /> Deny
+        </Button>
+      )}
       {error ? <span className={ink.noteDanger}>{error.message}</span> : null}
     </div>
   )

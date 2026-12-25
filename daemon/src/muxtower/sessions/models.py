@@ -117,6 +117,12 @@ class PendingAction(BaseModel):
         "empty): the rest is on its screen. None is recommended then, and approve without an option is refused (409). "
         "null: not known to, or from a node older than this field",
     )
+    can_deny: bool | None = Field(
+        default=None,
+        description="false: no key muxtower could send says no to it (deny sends nothing): offer no Deny; one of its "
+        "`options` may be a no, else it is told so in its terminal. null: deny answers it, or not known, or from a "
+        "node older than this field",
+    )
     request_id: str | None = Field(
         default=None,
         description="the id of this request, where it has one (a linked server's own, or one made of a "

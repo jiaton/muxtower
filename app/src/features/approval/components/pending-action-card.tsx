@@ -63,25 +63,27 @@ export function PendingActionCard({
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
   const [word, title] = dialog ? ['Esc', 'Sends Esc to the agent'] : asked ? ['Cancel', 'Leaves it unanswered'] : ['Deny', 'Refuses it']
   const out = { title, disabled: busy, onClick: () => !isUnder() && deny.mutate() }
-  const leave = (
+  const noWayOut = pending.can_deny === false // no key says no to it: one of its choices may, else its terminal
+  const leave = noWayOut ? null : (
     <Button variant="outline" size={size} {...out}>
       <X /> {word}
     </Button>
   )
   /** Under the options, its icon in their numbers' column; `rowSize`: theirs (a question's have none). */
-  const leaveRow = (rowSize: 'sm' | 'md' | null) => (
-    <Button
-      variant="secondary"
-      size={rowSize}
-      className={cn('h-auto justify-start py-2 text-left', !rowSize && 'px-3', size === 'md' ? 'min-h-10' : 'min-h-8')}
-      {...out}
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center">
-        <X />
-      </span>
-      {word}
-    </Button>
-  )
+  const leaveRow = (rowSize: 'sm' | 'md' | null) =>
+    noWayOut ? null : (
+      <Button
+        variant="secondary"
+        size={rowSize}
+        className={cn('h-auto justify-start py-2 text-left', !rowSize && 'px-3', size === 'md' ? 'min-h-10' : 'min-h-8')}
+        {...out}
+      >
+        <span className="flex size-5 shrink-0 items-center justify-center">
+          <X />
+        </span>
+        {word}
+      </Button>
+    )
 
   return (
     <div className="flex flex-col gap-3">
@@ -149,7 +151,7 @@ export function PendingActionCard({
       ) : (
         <div className="flex items-center gap-2">
           <p className={cn(ink.hint, 'min-w-0 flex-1')}>
-            {dialog || pending.more_choices
+            {dialog || pending.more_choices || noWayOut
               ? 'Answer it on the screen, with the keys there.'
               : 'Waiting for the choices to appear on screen…'}
           </p>

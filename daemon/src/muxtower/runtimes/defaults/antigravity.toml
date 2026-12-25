@@ -50,7 +50,7 @@ default = []
 
 # Only a complete dialog with a "choices" group exposes manual arrow/Enter actions.
 # A choice may wrap: it goes on to the next number. Under the owner's message it is read all the same, under a draft never.
-# Login, onboarding and trust stay in the terminal, including cancellation.
+# Login and onboarding stay in the terminal, including cancellation.
 [[rules]]
 name = "sign-in"
 state = "needs_answer"
@@ -58,11 +58,22 @@ login = true
 deny = []
 pattern = '(?m)^Select login method:\n[> ] 1\. Google OAuth\n[> ] 2\. Use a Google Cloud project\n\n  ↑/↓ Navigate · enter Select\Z'
 
+# The owner picks from the app, nobody else. These two choices and no other line between the question and the keys: an
+# arrow would stop at one not known. No key says no: "No, exit" is a choice of its own.
 [[rules]]
 name = "workspace"
 state = "needs_trust"
 deny = []
-pattern = '(?m)^Do you trust the contents of this project\?\n\n?[> ] Yes, I trust this folder\n[> ] No, exit\n\n?  ↑/↓ Navigate · enter Confirm\Z'
+choice_label = '[> ] (?:Yes, I trust this folder|No, exit)'
+pattern = '(?m)^Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?\n\n?(?P<choices>[> ] Yes, I trust this folder\n[> ] No, exit)\n\n? *↑/↓\s+Navigate\s+·\s+enter\s+Confirm\Z'
+
+# The same, not surely read (a choice wrapped or not known, two cursors, half drawn, its top off a low pane): still told as
+# trust, so that no agent answers it, and offered no choices. At the very bottom, no box's edge nor status under it.
+[[rules]]
+name = "workspace-form"
+state = "needs_trust"
+deny = []
+pattern = '(?m)^(?:Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?(?:\n[ \t]*+(?=\n|\Z))*+(?:\n[> ] \S[^\n]*+(?:\n(?!─{8,}|\? for shortcuts| *[Ee]sc\s+to\s|[\u2801-\u28ff])[^\n]*+)*+)?|[> ] Yes,\s+I\s+trust\s+this\s+folder(?:\n(?!─{8,}|\? for shortcuts| *(?:[Ee]sc\s+to\s|↑/↓))[^\n]*+)*+\n *↑/↓\s+Navigate\s+·\s+enter\s+Confirm)\Z'
 
 # Under a retained queue no key is pressed, no choice offered and no agent answers: Enter or Esc could be the composer's.
 # Before the rules that read choices: a low pane can show the queue's own line and not the ">" over it.
