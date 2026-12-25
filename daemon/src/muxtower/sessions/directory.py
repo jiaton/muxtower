@@ -46,7 +46,7 @@ from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.first_message import FirstMessages
 from muxtower.sessions.folder_paths import FolderPaths, FolderSpelling
 from muxtower.sessions.fresh_start import DEFAULT_MESSAGE, UNDER_WAY, with_role, without_playbook
-from muxtower.sessions.held import HeldInput, HeldInputStore, HeldMessage, HeldState, held_mark
+from muxtower.sessions.held import HeldInput, HeldInputStore, HeldMessage, HeldState, Retry, held_mark
 from muxtower.sessions.held_pictures import HeldPictures, PictureMissing, PictureUnreadable, whole
 from muxtower.sessions.held_rows import sent_as
 from muxtower.sessions.images import ImageFile, read_shown
@@ -256,7 +256,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self._kept_held: dict[str, Hashable] = {}  # what each session's last write held (`held_mark`), under its lock
         # A linked pane's held message whose send was tried and failed: said as `Session.unsent` (its Send sends
         # it again, as it was), under `_held_lock`.
-        self._linked_unsent: dict[str, tuple[UnsentInput, HeldMessage]] = {}
+        self._linked_unsent: dict[str, list[Retry]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         # When a change of the list was last told (`EventBus.told_at`), set by the app; until then `told_list` lists
         # anew.
@@ -286,7 +286,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if unsent is None:
             with self._held_lock:
                 failed = self._linked_unsent.get(session.id)
-            unsent = failed[0] if failed else None
+                unsent = failed[0][0] if failed else None
         return (
             session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice, "unsent": unsent})
             if held or notice or unsent
@@ -1043,33 +1043,37 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             return
         if send:
             self._has_terminal(session_id)
-        with self._held_lock:
-            failed = self._linked_unsent.get(session_id)
-        if failed is not None and failed[0].id == unsent_id:  # a linked pane's: sent again (it may have gone)
-            body = whole(failed[1], self.held_pictures) if send else None  # before it is let go of
-            with self._held_lock:
-                if self._linked_unsent.get(session_id, (None,))[0] is not failed[0]:
-                    raise NotFound(GONE)  # answered meanwhile
-                message = self._linked_unsent.pop(session_id)[1]
-            self._keep_held(session_id)
-            self.terminal.monitor.sessions_changed()
-            if body is not None:
-                try:
-                    self.send_or_hold(session_id, body)
-                except BaseException:
-                    with self._held_lock:
-                        again = self._linked_unsent.setdefault(session_id, (failed[0], message))[1] is message
-                    if again:
-                        self._keep_held(session_id)
-                        self.terminal.monitor.sessions_changed()
-                    else:
-                        self.drop_message(message)
-                    raise
-            self.drop_message(message)
-            return
         with self._input_lock(session_id):
+            if self.terminal.submits.unsent(session_id) is None:
+                with self._held_lock:
+                    retries = self._linked_unsent.get(session_id)
+                    visible = retries[0] if retries else None
+                if visible is not None:
+                    if visible[0].id != unsent_id:
+                        raise NotFound(GONE)
+                    self._resolve_linked(session_id, visible, send=send)
+                    return
             self.terminal.submits.resolve(session_id, unsent_id, send=send)
         self.terminal.monitor.wake()
+
+    def _resolve_linked(self, session_id: str, visible: Retry, *, send: bool) -> None:
+        """Under the input lock. A refusal leaves the same retry visible, including across a restart."""
+        if send:
+            body = whole(visible[1], self.held_pictures)
+            if self._linker(session_id) is None:
+                raise Conflict("the link to its agent is down")
+            self._may_go(session_id)
+            self.send_input(session_id, body)
+        with self._held_lock:
+            retries = self._linked_unsent.get(session_id)
+            if not retries or retries[0][0] is not visible[0]:
+                return  # the session was forgotten meanwhile
+            _, message = retries.pop(0)
+            if not retries:
+                del self._linked_unsent[session_id]
+        self._keep_held(session_id)
+        self.drop_message(message)
+        self.terminal.monitor.sessions_changed()
 
     def _has_terminal(self, session_id: str) -> None:
         """Before its pane here is read or typed into (`SessionService.require_pane`)."""
@@ -1178,11 +1182,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         except Exception:  # noqa: BLE001 - its text is not logged
             logger.warning("a held message to %s could not be sent: said as unsent", session_id)
             with self._held_lock:
-                before = self._linked_unsent.get(session_id)
-                self._linked_unsent[session_id] = (UnsentInput(id=uuid4().hex, at=datetime.now(UTC)), item.body)
+                retry = UnsentInput(id=uuid4().hex, at=datetime.now(UTC))
+                self._linked_unsent.setdefault(session_id, []).append((retry, item.body))
             self._keep_held(session_id)
-            if before is not None:
-                self.drop_message(before[1])
             self.terminal.monitor.sessions_changed()
         else:
             self.drop_message(item.body)
@@ -1252,8 +1254,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         """Its session is gone (deleted, or archived: what was held then is counted into its archived view's notice,
         `SessionArchive.keep`)."""
         with self._held_lock:
-            unsent = self._linked_unsent.pop(session_id, None)
-            messages = [item.body for item in self._held.pop(session_id, {}).values()] + ([unsent[1]] if unsent else [])
+            retries = self._linked_unsent.pop(session_id, [])
+            messages = [item.body for item in self._held.pop(session_id, {}).values()] + [body for _, body in retries]
             self._held_login.discard(session_id)
             self._login_dropped.pop(session_id, None)
         self.firsts.forget(session_id)
@@ -1289,7 +1291,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.held_pictures is not None:  # every row was read: a file none names is of no message
             there = self.held_pictures.start(named)
             for state in found.values():
-                for message in [item.body for _, item in state.items] + ([state.unsent[1]] if state.unsent else []):
+                for message in [item.body for _, item in state.items] + [body for _, body in state.retries]:
                     self.held_pictures.name(message.pictures)
                 for _, item in state.items:
                     if there is not None and not there.issuperset(item.body.pictures):
@@ -1302,8 +1304,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     self._held_login.add(session_id)
                 if state.login_notice:
                     self._login_dropped[session_id] = state.login_notice
-                if state.unsent:
-                    self._linked_unsent[session_id] = state.unsent
+                if state.retries:
+                    self._linked_unsent[session_id] = state.retries
                 self._kept_held[session_id] = held_mark(state)
             self.held_store = store
         if found:
@@ -1321,7 +1323,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                     items=[(k, replace(i)) for k, i in self._held.get(session_id, {}).items()],
                     login=session_id in self._held_login,
                     login_notice=self._login_dropped.get(session_id),
-                    unsent=self._linked_unsent.get(session_id),
+                    retries=list(self._linked_unsent.get(session_id, [])),
                 )
             mark = held_mark(state)
             if self._kept_held.get(session_id, held_mark(HeldState())) == mark:
@@ -1331,7 +1333,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             try:
                 self.held_store.save(session_id, state)
             except Exception:  # noqa: BLE001 - never its text
-                self._kept_held.pop(session_id, None)  # unknown now: the next change writes it whole
+                self._kept_held[session_id] = None  # unknown: even an empty state must be written next time
                 logger.exception("session %s: its held input could not be kept", session_id)
                 return
             if self.held_pictures is not None:
@@ -1347,8 +1349,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if self.held_pictures is None:
             return
         with self._held_lock:
-            unsent = self._linked_unsent.get(session_id)
-            messages = [item.body for item in self._held.get(session_id, {}).values()] + ([unsent[1]] if unsent else [])
+            retries = self._linked_unsent.get(session_id, [])
+            messages = [item.body for item in self._held.get(session_id, {}).values()] + [body for _, body in retries]
         for message in messages:
             if not message.copies:
                 continue
@@ -1362,9 +1364,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 for item in self._held.get(session_id, {}).values():
                     if item.body is message:
                         item.body, put = filed, True
-                unsent = self._linked_unsent.get(session_id)
-                if unsent is not None and unsent[1] is message:
-                    self._linked_unsent[session_id], put = (unsent[0], filed), True
+                retries = self._linked_unsent.get(session_id, [])
+                for index, (retry, body) in enumerate(retries):
+                    if body is message:
+                        retries[index], put = (retry, filed), True
             if not put:  # sent or let go meanwhile
                 self.drop_message(filed)
 

@@ -19,8 +19,11 @@ class SqliteHeldInputs:
         found: dict[str, HeldState] = {}
         with self.db.connect() as conn:
             for row in conn.execute("SELECT * FROM held_inputs ORDER BY session_id, position"):
-                body = message_of(SendInput.model_validate_json(row["body"]))
+                body, at = message_of(SendInput.model_validate_json(row["body"]))
                 state = found.setdefault(row["session_id"], HeldState())
+                if at is not None:
+                    state.retries.append((UnsentInput(id=row["id"], at=at), body))
+                    continue
                 first = row["kind"] in (FIRST, FIRST_OWNER)
                 auto = row["kind"] == FIRST if first else bool(row["automatic"])
                 if row["by_itself"] is not None:
@@ -33,34 +36,45 @@ class SqliteHeldInputs:
                 if row["unsent_id"] and row["unsent_body"]:
                     at = datetime.fromisoformat(row["unsent_at"])
                     unsent = UnsentInput(id=row["unsent_id"], at=at)
-                    state.unsent = (unsent, message_of(SendInput.model_validate_json(row["unsent_body"])))
+                    body, _ = message_of(SendInput.model_validate_json(row["unsent_body"]))
+                    state.retries.insert(0, (unsent, body))  # the one visible before the upgrade
         return found
 
     def save(self, session_id: str, state: HeldState) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM held_inputs WHERE session_id = ?", (session_id,))
             conn.execute("DELETE FROM held_input_sessions WHERE session_id = ?", (session_id,))
-            conn.executemany(
-                "INSERT INTO held_inputs (session_id, position, id, body, automatic, kind, by_itself)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [
+            # A pictured first message waits on rollback. Nothing behind it should go ahead of it there.
+            behind_first = False
+            for position, (key, item) in enumerate(state.items):
+                protected = behind_first or bool(item.body.pictures)
+                automatic = item.deliver_after and not protected
+                kind = (FIRST if automatic else FIRST_OWNER) if item.first else None
+                conn.execute(
+                    "INSERT INTO held_inputs (session_id, position, id, body, automatic, kind, by_itself)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         session_id,
                         position,
                         key,
                         row_of(item.body),
-                        # one with pictures waits for the owner there, whatever it does here (`by_itself`)
-                        int(item.deliver_after and not item.first and not item.body.pictures),
-                        (FIRST if item.deliver_after and not item.body.pictures else FIRST_OWNER)
-                        if item.first
-                        else None,
-                        int(item.deliver_after) if item.body.pictures else None,
-                    )
-                    for position, (key, item) in enumerate(state.items)
-                ],
-            )
-            if state.login or state.login_notice or state.unsent:
-                unsent, body = state.unsent or (None, None)
+                        int(automatic and not item.first),
+                        kind,
+                        int(item.deliver_after) if protected else None,
+                    ),
+                )
+                if item.first and protected:
+                    behind_first = True
+            # Only a lone text retry uses the old slot. A rollback can overwrite it with another failure.
+            retries = state.retries
+            legacy = len(retries) == 1 and not (retries[0][1].pictures or retries[0][1].copies)
+            for position, (retry, message) in enumerate(retries[1:] if legacy else retries, len(state.items)):
+                conn.execute(
+                    "INSERT INTO held_inputs (session_id, position, id, body, automatic) VALUES (?, ?, ?, ?, 0)",
+                    (session_id, position, retry.id, row_of(message, retry.at)),
+                )
+            if state.login or state.login_notice or legacy:
+                unsent, original = retries[0] if legacy else (None, None)
                 conn.execute(
                     "INSERT INTO held_input_sessions (session_id, login, login_notice, unsent_id, unsent_at,"
                     " unsent_body) VALUES (?, ?, ?, ?, ?, ?)",
@@ -70,6 +84,6 @@ class SqliteHeldInputs:
                         state.login_notice,
                         unsent.id if unsent else None,
                         unsent.at.isoformat() if unsent else None,
-                        row_of(body) if body else None,
+                        row_of(original) if original else None,
                     ),
                 )

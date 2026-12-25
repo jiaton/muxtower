@@ -317,7 +317,7 @@ def test_an_unsent_one_keeps_its_picture_and_does_not_go_without(
         directory.resolve_unsent(session_id, unsent.id, send=True)
     assert server.posts() == [] and directory.get(session_id).unsent.id == unsent.id
     shutil.copytree(kept, folder, dirs_exist_ok=True)
-    assert directory.held_store.load()[session_id].unsent[1].pictures == (next(folder.iterdir()).name,)
+    assert directory.held_store.load()[session_id].retries[0][1].pictures == (next(folder.iterdir()).name,)
     directory._takes_message = lambda sid: True
     directory._held.pop(session_id)  # nothing before it
     directory.resolve_unsent(session_id, unsent.id, send=True)
@@ -669,3 +669,26 @@ def test_nothing_of_a_message_is_left_out_as_it_is_held() -> None:
     held = {field.name for field in dataclasses.fields(HeldMessage)}
     # its pictures by name; a key is never held; whose word it is to type unseen holds for that moment only
     assert set(SendInput.model_fields) - {"images", "key", "box_unseen_ok"} == held - {"pictures", "copies"}
+
+
+def test_an_upload_id_is_never_read_back_as_a_picture(room: Room) -> None:
+    room.hold("before", ONE)
+    [file] = room.folder.iterdir()
+    ids = [file.name, "12345678,87654321", "a:b", ""]
+    assert room.says("look", TWO, attachments=ids).status_code == 202
+    _, (_, item) = room.app.state.directory.held_store.load()[room.id].items
+    assert item.body.attachments == tuple(ids)
+    assert len(item.body.pictures) == 1 and file.name not in item.body.pictures
+
+
+def test_an_empty_state_after_a_failed_write_removes_the_old_row_and_picture(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room.hold("look", ONE)
+    directory = room.app.state.directory
+    with monkeypatch.context() as patched:
+        patched.setattr(directory.held_store, "save", _full)
+        assert room.act("cancel").status_code == 204
+    assert len(room.rows()) == 1 and room.files() == [ONE]
+    directory.forget_input(room.id)
+    assert room.rows() == [] and room.files() == []

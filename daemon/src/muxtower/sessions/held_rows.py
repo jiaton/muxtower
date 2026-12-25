@@ -1,43 +1,71 @@
-"""A held message as its row has it (`held_repository.py`): the JSON of a `SendInput`, which older versions read."""
+"""A held row remains a SendInput. An older daemon cannot resolve its synthetic attachment, even on manual Send."""
 
 import json
+from datetime import UTC, datetime
+from typing import Self
 
-from muxtower.attachments.store import ID
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from muxtower.errors import Conflict
 from muxtower.sessions.held import HeldMessage
-from muxtower.terminal.models import SendInput
+from muxtower.sessions.held_pictures import NAME
+from muxtower.terminal.models import MAX_IMAGES, SendInput
 
-# A message with pictures names their files in one made-up entry of its body's `attachments`, its own attachments in
-# the same one: "pictures:<name>,<name>,<attachment>". A daemon from before the files knows no such attachment: it
-# refuses to send the message rather than send its words alone, and writes the entry back as it is.
-PICTURES = "pictures:"
+RESERVED = "pictures:"
+PREFIX = RESERVED + "v1:"
 
 
-def message_of(body: SendInput) -> HeldMessage:
-    """`body` as a row has it."""
-    attachments, pictures = body.attachments, []
-    if len(attachments) == 1 and attachments[0].startswith(PICTURES):
-        named = attachments[0].removeprefix(PICTURES).split(",")
-        attachments = [name for name in named if ID.match(name)]
-        pictures = [name for name in named if not ID.match(name)]  # one that names nothing here: said to be missing
+class _Marker(BaseModel):
+    """An uncertain send keeps its time even through an older daemon rewriting the row as an owner-held message."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    pictures: list[str] = Field(max_length=MAX_IMAGES)
+    attachments: list[str] = Field(max_length=MAX_IMAGES)
+    uncertain_at: datetime | None
+
+    @model_validator(mode="after")
+    def valid(self) -> Self:
+        if any(entry.startswith(RESERVED) for entry in self.attachments):
+            raise ValueError("nested held picture marker")
+        if not self.pictures and self.uncertain_at is None:
+            raise ValueError("empty held picture marker")
+        if any(not NAME.fullmatch(name) for name in self.pictures):
+            raise ValueError("invalid held picture name")
+        if self.uncertain_at is not None and self.uncertain_at.utcoffset() != UTC.utcoffset(None):
+            raise ValueError("expected UTC for a held retry")
+        return self
+
+
+def message_of(body: SendInput) -> tuple[HeldMessage, datetime | None]:
+    pictures: tuple[str, ...]
+    attachments, pictures, at = body.attachments, (), None
+    if len(attachments) == 1 and attachments[0].startswith(PREFIX):
+        marker = _Marker.model_validate_json(attachments[0].removeprefix(PREFIX))
+        if marker.pictures and body.images:
+            raise ValueError("a held picture has two representations")
+        attachments, pictures, at = marker.attachments, tuple(marker.pictures), marker.uncertain_at
+    elif any(entry.startswith(RESERVED) for entry in attachments):
+        # Unversioned invalid ids from old clients still fail closed. Never sweep an unknown version's files.
+        if any(entry.startswith(RESERVED + "v") for entry in attachments):
+            raise ValueError("unknown or misplaced held picture marker")
+        pictures = ("",)
     return HeldMessage(
         text=body.text or "", enter=body.enter, dialog_rule=body.dialog_rule, after_error=body.after_error,
-        attachments=tuple(attachments), pictures=tuple(pictures), copies=tuple(body.images),
-    )  # fmt: skip
+        attachments=tuple(attachments), pictures=pictures, copies=tuple(body.images),
+    ), at  # fmt: skip
 
 
 def sent_as(body: SendInput) -> HeldMessage:
-    """`body` as a client sent it, its pictures still copies. Conflict for an attachment that would be read back as
-    something else: only a row names pictures so."""
-    if any(entry.startswith(PICTURES) for entry in body.attachments):
+    if any(entry.startswith(RESERVED) for entry in body.attachments):
         raise Conflict("no such file uploaded for this session")
-    return message_of(body)
+    return message_of(body)[0]
 
 
-def row_of(message: HeldMessage) -> str:
+def row_of(message: HeldMessage, uncertain_at: datetime | None = None) -> str:
     attachments = list(message.attachments)
-    if message.pictures:
-        attachments = [PICTURES + ",".join((*message.pictures, *message.attachments))]
+    if (message.pictures and message.pictures != ("",)) or uncertain_at is not None:
+        marker = _Marker(pictures=list(message.pictures), attachments=attachments, uncertain_at=uncertain_at)
+        attachments = [PREFIX + marker.model_dump_json()]
     return json.dumps({
         "text": message.text, "enter": message.enter, "dialog_rule": message.dialog_rule,
         "after_error": message.after_error, "images": [image.model_dump() for image in message.copies],

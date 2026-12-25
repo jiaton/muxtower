@@ -105,7 +105,7 @@ def test_the_store_keeps_every_part_of_a_sessions_held_input(tmp_path: Path) -> 
         ],
         login=True,
         login_notice="notice",
-        unsent=(UnsentInput(id="u", at=datetime(2026, 1, 2, tzinfo=UTC)), HeldMessage(text="again", enter=True)),
+        retries=[(UnsentInput(id="u", at=datetime(2026, 1, 2, tzinfo=UTC)), HeldMessage(text="again", enter=True))],
     )
     store.save("s1", state)
     store.save("s2", HeldState(items=[("c", HeldInput(HeldMessage(text="other"), True))]))

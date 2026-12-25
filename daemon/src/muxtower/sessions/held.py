@@ -36,6 +36,9 @@ class HeldInput:
     unread_since: float | None = field(default=None, compare=False)  # its pictures could not be read (monotonic)
 
 
+Retry = tuple[UnsentInput, HeldMessage]
+
+
 @dataclass
 class HeldState:
     """One session's held input. Empty: nothing kept for it."""
@@ -43,28 +46,28 @@ class HeldState:
     items: list[tuple[str, HeldInput]] = field(default_factory=list)
     login: bool = False  # held during a login: once it ends it waits for the owner, with a notice (never typed into it)
     login_notice: str | None = None
-    unsent: tuple[UnsentInput, HeldMessage] | None = None  # a linked pane's, its send tried and failed
+    retries: list[Retry] = field(default_factory=list)  # first is the one shown, only it can be answered
 
     @property
     def empty(self) -> bool:
-        return not self.items and not self.login and self.login_notice is None and self.unsent is None
+        return not self.items and not self.login and self.login_notice is None and not self.retries
 
     @property
     def pictures(self) -> set[str]:
         """The files it names."""
-        messages = [item.body for _, item in self.items] + ([self.unsent[1]] if self.unsent else [])
+        messages = [item.body for _, item in self.items] + [body for _, body in self.retries]
         return {name for message in messages for name in message.pictures}
 
 
 def held_mark(state: HeldState) -> Hashable:
     """What tells one kept state from another without comparing the messages themselves: a message keeps its id
     for as long as it is held, its body unchanged but for copies of pictures put into files."""
-    unsent = (state.unsent[0].id, bool(state.unsent[1].copies)) if state.unsent else None
+    retries = tuple((u.id, u.at, body.pictures, bool(body.copies)) for u, body in state.retries)
     return (
         tuple((key, item.deliver_after, item.first, bool(item.body.copies)) for key, item in state.items),
         state.login,
         state.login_notice,
-        unsent,
+        retries,
     )
 
 
