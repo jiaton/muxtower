@@ -1323,7 +1323,7 @@ class Runtime:
                             if menu is None:
                                 continue
                     else:
-                        menu = self.parse_menu(screen, rule.menu_notes, rule.choice_lines)
+                        menu = self.parse_menu(screen, rule.menu_notes, rule.choice_lines, known=True)
                         if menu is None and rule.choice_lines > 1:
                             continue  # its choices, as it says they look, are not all there
                 resets_at = self._resets_at(rule, found.group(), now)
@@ -2033,7 +2033,7 @@ class Runtime:
                 choices[-1] += ("" if _wide(choices[-1][-1:], said[:1]) else " ") + said
         return choices
 
-    def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1) -> Menu | None:
+    def parse_menu(self, screen: str, notes: bool = False, choice_lines: int = 1, known: bool = False) -> Menu | None:
         """The lowest block of 2+ choices around a cursor line, below the conversation's last item; with none on the
         screen, only one that surely begins there (`_is_asked`). A lone cursor line is the prompt input. With
         `notes` (a rule's `menu_notes`: a list of settings), a line without a value is a note, not a choice. With
@@ -2054,26 +2054,36 @@ class Runtime:
                     continue
                 menu = self._menu_at(lines, at, cursor, notes)
                 if menu is not None and (len(menu.options) >= 2 or choice_lines > 1):
-                    if menu.start is None or not self._is_asked(lines, menu, item is not None):
+                    if menu.start is None or not self._is_asked(lines, menu, item is not None, known):
                         return None
                     return _paired(menu, choice_lines) if choice_lines > 1 else menu
                 if self.layout is None:
                     break  # what is above the lowest cursor may be long said, and nothing tells
         return None
 
-    def _is_asked(self, lines: list[str], menu: Menu, below_item: bool) -> bool:
+    def _is_asked(self, lines: list[str], menu: Menu, below_item: bool, known: bool) -> bool:
         """Whether a list is a dialog's own, with its first choice on the screen: under the line the dialog opens with;
         or as the last thing there, below the item it follows or a line of its question. A reply that quotes a list
-        goes on under it; and with the first choices off the screen each would be taken for another."""
+        goes on under it; and with the first choices off the screen each would be taken for another. `known`: a rule
+        told the dialog by its words, so what is under its list may be a footer the runtime does not describe, and a
+        list numbered from 1 is whole without its question."""
         if any(self._is_rule(line) for line in lines[: menu.first]):
             return True
         if not below_item:
             said = any(line.strip() and self._hidden(line) is None for line in lines[: menu.opens])
+            said = said or (known and self._is_numbered(lines[menu.first]))
             if not said or menu.options[0].key != str(menu.start):  # a number of its own, or how many are hidden above
                 return False
-        if self.layout is None or self.layout.ends_in_dialog(lines):
+        if known or self.layout is None or self.layout.ends_in_dialog(lines):
             return True
         return self._unknown_under(lines, menu) is None
+
+    def _is_numbered(self, line: str) -> bool:
+        """A choice with a number of its own, the cursor on it or not."""
+        text = line.strip()
+        for cursor in (self.config.menu.cursor, *self.config.menu.other_cursors):
+            text = text.removeprefix(cursor).strip()
+        return _NUMBERED.match(text) is not None
 
     def _panel_unsure(self, box: int | None | Unfinished) -> bool:
         """Whether a dialog above the input box can be one the conversation quotes: a runtime without a `[layout]` does

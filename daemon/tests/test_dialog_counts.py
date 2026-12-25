@@ -73,6 +73,20 @@ def test_a_list_whose_first_choices_are_off_the_screen_offers_none(app: FastAPI,
     assert pane.sent == []
 
 
+def test_a_dialog_a_rule_tells_keeps_choices_numbered_from_one_without_its_question(tmp_path: Path) -> None:
+    rule = '[[rules]]\nname = "gate"\nstate = "needs_answer"\npattern = "Made-up footer"\n'
+    (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\n' + rule)
+    runtime = load_runtimes(tmp_path)["acme"]
+    for rows, read in (
+        (" ❯ 1. Page 1\n   2. Page 2\n", True),
+        (" ❯ 2. Page 2\n   3. Page 3\n", False),
+        (" ❯ Page 1\n   Page 2\n", False),
+    ):
+        found = runtime.classify(rows + "\nMade-up footer\n")
+        assert found.rule == "gate" and bool(found.options) is read, rows
+        assert runtime.parse_menu(rows) is None  # no rule told this one
+
+
 def test_a_choice_wrapped_off_the_top_of_the_screen_is_no_question() -> None:
     assert CLAUDE.parse_menu("     its last words, wrapped\n ❯ Page 2\n   Page 3\n") is None
 
