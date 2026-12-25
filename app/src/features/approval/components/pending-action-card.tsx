@@ -51,10 +51,10 @@ export function PendingActionCard({
   const approve = useApprove(daemonId, sessionId, pending)
   const answer = useAnswer(daemonId, sessionId, pending)
   const deny = useDeny(daemonId, sessionId, pending)
-  const { under: busy, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
+  const { under: busy, isUnder, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
   const options = pending.options ?? []
   const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
-  const pick = (key: string) => approve.mutate(key)
+  const pick = (key: string) => !isUnder() && approve.mutate(key)
   usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
   if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
@@ -62,7 +62,7 @@ export function PendingActionCard({
   // A question read off the screen has choices only; its state says it is one.
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
   const [word, title] = dialog ? ['Esc', 'Sends Esc to the agent'] : asked ? ['Cancel', 'Leaves it unanswered'] : ['Deny', 'Refuses it']
-  const out = { title, disabled: busy, onClick: () => deny.mutate() }
+  const out = { title, disabled: busy, onClick: () => !isUnder() && deny.mutate() }
   const leave = (
     <Button variant="outline" size={size} {...out}>
       <X /> {word}
@@ -121,7 +121,7 @@ export function PendingActionCard({
           busy={busy}
           leave={needsForm(pending.questions) ? leave : leaveRow(null)}
           byNumber={byNumber}
-          onSubmit={(answers, typed) => answer.mutate({ answers, typed })}
+          onSubmit={(answers, typed) => !isUnder() && answer.mutate({ answers, typed })}
         />
       ) : options.length ? (
         <div className="flex flex-col gap-2">

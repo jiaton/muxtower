@@ -403,6 +403,7 @@ describe('while an answer is on its way, wherever it was pressed', () => {
     await ask()
     fireEvent.click(screen.getByRole('radio', { name: /^Conversation/ }))
     fireEvent.click(yes())
+    fireEvent.click(yes()) // another tap before React Query tells the view
     await wait(50)
     fireEvent.click(screen.getByRole('radio', { name: /^Terminal/ }))
     await wait(50)
