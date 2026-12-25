@@ -194,7 +194,9 @@ def test_a_link_that_drops_does_not_stop_the_update(hub: tuple[FastAPI, str], tm
         _join(hub_app, hub_url, node.app)
         assert fetching.wait(10)
         [linked] = [n for n in hub_app.state.nodes.all().values() if n.link is not None]
-        linked.link.close()
+        dropped = linked.link
+        hub_app.state.nodes.loop.call_soon_threadsafe(dropped.close)  # the hub's own loop: this thread has none
+        assert _until(lambda: linked.link is not dropped)  # while it still fetches
         go_on.set()
         assert node.restarted.wait(10) and node.machine.ran.count("fetch") == 1
     finally:
