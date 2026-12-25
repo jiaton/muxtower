@@ -16,7 +16,8 @@ from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.box import BoxState
-from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt, shown_is_dialog
+from muxtower.runtimes.shown import shown_is_dialog
+from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt
 from muxtower.sessions.images import ImageFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk

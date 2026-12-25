@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from muxtower.config import DEFAULT_FRESH_START_MESSAGE
-from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict, NotFound
+from muxtower.errors import SHOWS_DIALOG, BoxInShell, BoxNotKnown, BoxTaken, Conflict, NotFound
 from muxtower.infra.db import Database
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
@@ -192,9 +192,10 @@ class FreshStarts:
         self._lock = threading.Lock()  # one tick or start at a time; the rows say what is under way
         self._rows: dict[str, Row] = {row.session_id: row for row in repo.list()}  # the table, as last written here
         # Wired by the app: typing into a pane whatever a fresh start lets through (`SessionDirectory.send_input`),
-        # what its input box holds, and the sessions held while started again.
+        # what its input box holds, whether a dialog shows, and the sessions held while started again.
         self.send: Callable[..., None] = lambda _sid, _body, **_: None
         self.box: Callable[[str], BoxState] = lambda _sid: BoxState.EMPTY
+        self.shows_dialog: Callable[[str], bool] = lambda _sid: False
         self.resuming: Callable[[], Iterable[str]] = lambda: ()
 
     # --- what is under way ----------------------------------------------------------------------------------------
@@ -276,6 +277,8 @@ class FreshStarts:
             raise Conflict("it waits on a prompt: answer it first")
         if session.state not in (AgentState.IDLE, AgentState.ERROR):  # its last turn failed: between turns too
             raise Conflict("it is at work: start fresh once it is idle")
+        if self.shows_dialog(session_id):  # up since the session was last looked at
+            raise Conflict(SHOWS_DIALOG)
         box = self.box(session_id)
         if (refusal := box_refusal(box)) is not None and not (box_unseen_ok and box is BoxState.NOT_KNOWN):
             raise refusal

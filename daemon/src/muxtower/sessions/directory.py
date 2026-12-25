@@ -23,6 +23,7 @@ from muxtower.approval.service import ApprovalService, send_steps
 from muxtower.attachments.ports import Upload
 from muxtower.attachments.store import as_pasted
 from muxtower.errors import (
+    SHOWS_DIALOG,
     AgentEnded,
     BoxNotKnown,
     BoxTaken,
@@ -35,6 +36,7 @@ from muxtower.errors import (
 )
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import PANEL, AgentState
+from muxtower.runtimes.shown import PROMPT_STATES, shown_is_dialog
 from muxtower.runtimes.spec import ANSI, Classification, Runtime
 from muxtower.sessions.anchors import ProjectAnchors
 from muxtower.sessions.archive import SessionArchive
@@ -137,11 +139,6 @@ SOURCE_NAMES = {
 logger = logging.getLogger("muxtower.sessions")
 
 
-PROMPT_STATES = frozenset(
-    {AgentState.NEEDS_PERMISSION, AgentState.NEEDS_ANSWER, AgentState.NEEDS_TRUST, AgentState.PLAN_REVIEW}
-)
-
-
 def _is_told(session: Session) -> bool:
     """What the prompt it waits on is, is known: by a rule of its screen, or from its agent (the questions, the tool).
     Not of a bare notice that it asks something (Claude Code's `elicitation_dialog`)."""
@@ -159,11 +156,6 @@ PREVIEW_CHARS = 120  # of a held message, in its notice
 TRUST_PROMPT = "a trust prompt is the owner's to answer"
 SIGN_IN = "a sign-in screen is the owner's to answer"
 UNNAMED = "muxtower can't tell what this dialog is; the owner answers it"
-
-
-def shown_is_dialog(shown: Classification | None) -> bool:
-    """A dialog or the agent's own panel shows: what is typed would land in it (`PANEL`, e.g. a settings search)."""
-    return shown is not None and (shown.state in PROMPT_STATES or shown.kind == PANEL)
 
 
 def _preview(text: str | None) -> str | None:
@@ -951,8 +943,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 raise BoxNotKnown
         return False
 
-    def _input_screen(self, session_id: str, *, required: bool = False) -> Classification | None:
-        """The screen of its pane here, read now. `required`: a Conflict when it cannot be, or its pane is gone."""
+    def _input_screen(self, session_id: str, *, required: bool = False, answers: bool = False) -> Classification | None:
+        """The screen of its pane here, read now. `required`: a Conflict when it cannot be, or its pane is gone.
+        `answers`: what is typed would answer the dialog on it."""
         if self.source_of(session_id) is not None:
             return None
         try:
@@ -974,8 +967,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         if captured is not None:
             # By its words alone: a dialog that only the text cursor tells to be quoted is in a draft whose box does not
             # show, and what is sent would be typed into that. It waits, as at a dialog.
-            text, width, _ = captured
-            shown = runtime.classify(text, width=width)
+            # To answer one, the cursor has to agree: into a draft that quotes a dialog no answer goes.
+            text, width, cursor = captured
+            shown = runtime.classify(text, width=width, cursor=cursor if answers else None)
         if shown_is_dialog(shown):
             assert shown is not None
             if shown.login:
@@ -1400,7 +1394,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             ahead = list(waiting)[: list(waiting).index(input_id)]
             first = waiting[input_id].first
         if self._dialog_shows(session_id):
-            raise Conflict("it shows a dialog: answer that first")
+            raise Conflict(SHOWS_DIALOG)
         if not first:
             self._may_go(session_id)
         item = self._take_item(session_id, input_id)
@@ -1460,7 +1454,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 self._send_held(session_id, input_id, box_unseen_ok)
                 return
             if type_now:
-                shown = self._input_screen(session_id, required=True)
+                shown = self._input_screen(session_id, required=True, answers=True)
                 if not shown_is_dialog(shown):
                     raise Conflict("there is no dialog to type into")
                 session = self.get(session_id)

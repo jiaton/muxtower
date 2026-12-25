@@ -166,6 +166,9 @@ NOT_SEEN = (
 )
 
 
+SHOWS_DIALOG = "it shows a dialog: answer that first"
+
+
 class BoxNotKnown(Conflict):
     """The agent's input box is not seen, so what it holds is not known (`BoxState.NOT_KNOWN`): nothing is typed at
     it unseen. Told across a node's link by its code, as `BoxTaken`."""

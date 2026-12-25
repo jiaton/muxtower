@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken
+from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.spec import ANSI, load_runtimes
 from muxtower.sessions.models import CreateSession
@@ -194,12 +194,17 @@ def test_nothing_is_typed_at_a_dialog_no_rule_knew(
     for sender in (Sender.TEAM, Sender.MUXTOWER, Sender.HELD):  # a command is no answer to it
         with pytest.raises(BoxNotKnown):
             send(sid, SendInput(text="/compact", enter=True), sender, into_dialog=True)
+    anyway = SendInput(text="Hi", enter=True, box_unseen_ok=True)
+    for body, sender in (
+        (SendInput(text="/compact", enter=True), Sender.OWNER),
+        (SendInput(text="no enter"), Sender.TEAM),
+        (anyway, Sender.OWNER),
+    ):
+        with pytest.raises(Conflict, match="it shows a dialog"):
+            send(sid, body, sender)
     assert pane.sent == []
-    send(sid, SendInput(text="/compact", enter=True))
     send(sid, SendInput(text="1", enter=True), Sender.TEAM, into_dialog=True)
-    send(sid, SendInput(text="no enter"), Sender.TEAM)
-    send(sid, SendInput(text="Hi", enter=True, box_unseen_ok=True))  # Send anyway
-    assert typed(pane) == ["/compact", "1", "no enter", "Hi"]
+    assert typed(pane) == ["1"]
 
 
 AGY_DRAFT = f"{RULE}\n> half a draft\n{RULE}\n? for shortcuts"

@@ -468,6 +468,7 @@ def create_app(
     push.fresh_failed = fresh_failed
     fresh_starts.send = partial(directory.send_input, fresh_start=True, sender=Sender.MUXTOWER)
     fresh_starts.box = directory.terminal.box_state
+    fresh_starts.shows_dialog = directory.terminal.shows_dialog
     fresh_starts.resuming = lambda: archive.repo.holds().keys()
     directory.fresh_start_message = lambda: settings.fresh_start.message  # read each time: settings change
 

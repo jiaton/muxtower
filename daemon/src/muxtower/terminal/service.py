@@ -5,9 +5,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from muxtower.attachments.store import AttachmentStore, as_pasted
-from muxtower.errors import NOT_SEEN, AgentEnded, BoxInShell, BoxNotKnown, BoxTaken, Conflict, InputDisabled, NotFound
+from muxtower.errors import (
+    NOT_SEEN,
+    SHOWS_DIALOG,
+    AgentEnded,
+    BoxInShell,
+    BoxNotKnown,
+    BoxTaken,
+    Conflict,
+    InputDisabled,
+    NotFound,
+)
 from muxtower.runtimes.box import BoxState
-from muxtower.runtimes.spec import Runtime
+from muxtower.runtimes.shown import shown_is_dialog
+from muxtower.runtimes.spec import ANSI, Runtime
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -32,6 +43,11 @@ SIGN_IN_ONLY = "this is a sign-in, no agent: only the owner types there"
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
 SHELL_MODE = "the agent's input box is in shell mode, where a message would run as a command: leave that there first"
 logger = logging.getLogger("muxtower.terminal")
+
+
+def _reads_as_dialog(runtime: Runtime, screen: str | None) -> bool:
+    """By its words alone: one that only the text cursor tells to be quoted is in a draft, where nothing goes either."""
+    return screen is not None and runtime.has_dialogs and shown_is_dialog(runtime.classify(ANSI.sub("", screen)))
 
 
 class TerminalService:
@@ -146,9 +162,16 @@ class TerminalService:
         runtime = self.sessions.runtime_of(record)
         if runtime is None or not runtime.reads_box:
             return BoxState.EMPTY
-        state = self._look_at_box(record, runtime, message=False, wait=wait)
+        state, _ = self._look_at_box(record, runtime, message=False, wait=wait)
         self._note_box(session_id, state)
         return state
+
+    def shows_dialog(self, session_id: str) -> bool:
+        """Blocking. Whether its screen now reads as a dialog by its words, as `_check_box` will take it."""
+        record = self.sessions.record(session_id)
+        runtime = self.sessions.runtime_of(record)
+        captured = self.sessions.tmux.capture_box(record.pane) if runtime is not None else None
+        return runtime is not None and captured is not None and _reads_as_dialog(runtime, captured[0])
 
     def _check_box(self, record: SessionRecord, body: SendInput, sender: Sender, into_dialog: bool) -> None:
         """A message is typed only into an input box seen to be empty, as the runtime reads it (`SubmitConfig`), on
@@ -162,7 +185,8 @@ class TerminalService:
         - it is not seen (`BoxState.NOT_KNOWN`): whose words they are decides. The owner's go all the same once they say
           so (`SendInput.box_unseen_ok`); anyone else's wait, a slash command too: its Enter could answer a dialog that
           no rule knows. Not asked of a slash command the owner sends now, of words put there without an Enter, or of an
-          answer to a dialog (which nobody else's slash command is)."""
+          answer to a dialog (which nobody else's slash command is). But none of these, an answer apart, goes to a
+          screen that reads as a dialog by its words: one that came up since the session was last looked at."""
         runtime = self.sessions.runtime_of(record)
         if runtime is None or not runtime.reads_box:
             return
@@ -175,9 +199,9 @@ class TerminalService:
         message = sender is Sender.TEAM and not command
         # One already said not to be seen is not waited for again at each round of what is held for it.
         wait = sender is Sender.OWNER or (sender is Sender.TEAM and record.id not in self._unseen)
-        state = self._look_at_box(record, runtime, message=message, wait=wait and not unseen_ok)
+        state, screen = self._look_at_box(record, runtime, message=message, wait=wait and not unseen_ok)
         if state is BoxState.TAKEN and sender is Sender.TEAM and self.submits.push(record, runtime):
-            state = self._look_at_box(record, runtime, message=message, wait=not unseen_ok)
+            state, screen = self._look_at_box(record, runtime, message=message, wait=not unseen_ok)
         if state is BoxState.TAKEN:
             raise BoxTaken(BOX_TAKEN)
         if state is BoxState.SHELL:
@@ -185,13 +209,17 @@ class TerminalService:
         if state is BoxState.DISABLED:
             raise InputDisabled
         if state is BoxState.NOT_KNOWN and unseen_ok:
+            if not into_dialog and _reads_as_dialog(runtime, screen):
+                raise Conflict(SHOWS_DIALOG)
             return
         self._note_box(record.id, state)
         if state is BoxState.NOT_KNOWN:
             raise BoxNotKnown
 
-    def _look_at_box(self, record: SessionRecord, runtime: Runtime, *, message: bool, wait: bool) -> BoxState:
-        """The state on the last capture taken, never on an earlier one."""
+    def _look_at_box(
+        self, record: SessionRecord, runtime: Runtime, *, message: bool, wait: bool
+    ) -> tuple[BoxState, str | None]:
+        """The state on the last capture taken, never on an earlier one; and that screen (None: no capture)."""
         started = (datetime.now(UTC) - record.created_at).total_seconds()
         seconds = STARTING_SECONDS if started < STARTED_SECONDS else UNSEEN_SECONDS
         looks = round(seconds / LOOK_SECONDS) if wait else 0
@@ -200,7 +228,7 @@ class TerminalService:
             self.note_cursor(record.id, runtime, captured)
             state = runtime.box_state(captured, message=message)
             if state is not BoxState.NOT_KNOWN or looks <= 0:
-                return state
+                return state, captured[0] if captured is not None else None
             looks -= 1
             self.sleep(LOOK_SECONDS)
 
