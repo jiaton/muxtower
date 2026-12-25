@@ -40,10 +40,10 @@ it('sends the request it showed, so another that came up meanwhile is not answer
     http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])),
   )
   const { id } = addDaemon()
-  const approve = renderHook(() => useApprove(id, 's1', 'per_1'), { wrapper: wrapper() })
+  const approve = renderHook(() => useApprove(id, 's1', { request_id: 'per_1' }), { wrapper: wrapper() })
   await act(() => approve.result.current.mutateAsync('always'))
   expect(bodies.approve).toEqual({ option: 'always', expected: 'per_1' })
-  const deny = renderHook(() => useDeny(id, 's1', 'per_2'), { wrapper: wrapper() })
+  const deny = renderHook(() => useDeny(id, 's1', { request_id: 'per_2' }), { wrapper: wrapper() })
   await act(() => deny.result.current.mutateAsync())
   expect(bodies.deny).toEqual({ expected: 'per_2' })
 })

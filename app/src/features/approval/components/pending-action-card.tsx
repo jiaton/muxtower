@@ -9,7 +9,7 @@ import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
 import type { PendingAction } from '@/lib/api/types'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
-import { useAnswer, useApprove, useDeny, useRetry } from '../api/use-approval'
+import { useAnswer, useAnswerState, useApprove, useDeny, useRetry } from '../api/use-approval'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
 import { needsForm, QuestionForm } from './question-form'
 
@@ -27,8 +27,7 @@ import { ink, look } from '@/components/ui/intents'
  *  its options from the page (it is the prompt in front). Each option is numbered either way. `drawn`: the terminal
  *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
  *  terminal is short with the choices up). `folder`: the session's, said for a trust prompt that names none, as what
- *  muxtower knows and not the prompt. `onAnswering`: told as an option or the way out is pressed, and false if it was
- *  refused: nothing else may answer the prompt meanwhile. */
+ *  muxtower knows and not the prompt. */
 export function PendingActionCard({
   daemonId,
   sessionId,
@@ -38,7 +37,6 @@ export function PendingActionCard({
   byNumber = false,
   drawn = false,
   folder,
-  onAnswering,
 }: {
   daemonId: string
   sessionId: string
@@ -48,21 +46,15 @@ export function PendingActionCard({
   byNumber?: boolean
   drawn?: boolean
   folder?: string | null
-  onAnswering?: (under: boolean) => void
 }) {
   const size = useControlSize()
-  const approve = useApprove(daemonId, sessionId, pending.request_id)
-  const answer = useAnswer(daemonId, sessionId, pending.request_id)
-  const deny = useDeny(daemonId, sessionId, pending.request_id)
-  const busy = approve.isPending || answer.isPending || deny.isPending
-  const error = approve.error ?? answer.error ?? deny.error
+  const approve = useApprove(daemonId, sessionId, pending)
+  const answer = useAnswer(daemonId, sessionId, pending)
+  const deny = useDeny(daemonId, sessionId, pending)
+  const { under: busy, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
   const options = pending.options ?? []
   const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
-  const refused = { onError: () => onAnswering?.(false) }
-  const pick = (key: string) => {
-    onAnswering?.(true)
-    approve.mutate(key, refused)
-  }
+  const pick = (key: string) => approve.mutate(key)
   usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
   if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
@@ -70,11 +62,7 @@ export function PendingActionCard({
   // A question read off the screen has choices only; its state says it is one.
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
   const [word, title] = dialog ? ['Esc', 'Sends Esc to the agent'] : asked ? ['Cancel', 'Leaves it unanswered'] : ['Deny', 'Refuses it']
-  const goAway = () => {
-    onAnswering?.(true)
-    deny.mutate(undefined, refused)
-  }
-  const out = { title, disabled: busy, onClick: goAway }
+  const out = { title, disabled: busy, onClick: () => deny.mutate() }
   const leave = (
     <Button variant="outline" size={size} {...out}>
       <X /> {word}

@@ -54,7 +54,7 @@ export const keepsComposer = (pending: PendingAction) => !!pending.takes_text ||
  * put aside in one line (`AsideLine`); none where nothing can be written. A prompt that wants typed text
  * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply. `overTerminal`: a
  * bar under the terminal that draws the prompt: its options and way out only, the message box under it, and no digit
- * picking from the page (one typed there is the box's or the terminal's). `folder`, `onAnswering`: as `PendingActionCard`'s.
+ * picking from the page (one typed there is the box's or the terminal's). `folder`: as `PendingActionCard`'s.
  */
 export function DockedPrompt({
   daemonId,
@@ -64,7 +64,6 @@ export function DockedPrompt({
   onReply,
   overTerminal = false,
   folder,
-  onAnswering,
   ref,
 }: {
   daemonId: string
@@ -74,7 +73,6 @@ export function DockedPrompt({
   onReply?: () => void
   overTerminal?: boolean
   folder?: string | null
-  onAnswering?: (under: boolean) => void
   ref?: Ref<HTMLElement>
 }) {
   const size = useControlSize()
@@ -110,7 +108,6 @@ export function DockedPrompt({
           byNumber={!overTerminal}
           drawn={overTerminal}
           folder={folder}
-          onAnswering={onAnswering}
         />
       </PromptSheetBody>
     </PromptSheet>

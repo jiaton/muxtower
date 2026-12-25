@@ -1,17 +1,17 @@
 import { Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { PendingAction } from '@/lib/api/types'
-import { useApprove, useDeny } from '../api/use-approval'
+import { useAnswerState, useApprove, useDeny } from '../api/use-approval'
 import { ink } from '@/components/ui/intents'
 
 /** For a list row: approve with the usual choice, or deny, without opening the session. Only when there
  *  is a usual choice (permission prompts); a question needs the session open. */
 export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: string; sessionId: string; pending: PendingAction }) {
-  const approve = useApprove(daemonId, sessionId, pending.request_id)
-  const deny = useDeny(daemonId, sessionId, pending.request_id)
+  const approve = useApprove(daemonId, sessionId, pending)
+  const deny = useDeny(daemonId, sessionId, pending)
+  const { under: busy } = useAnswerState(daemonId, sessionId, pending)
   const choice = pending.options?.find((o) => o.key === pending.recommended)
   if (!choice || pending.more_choices) return null // never picked for the owner from a part of the list
-  const busy = approve.isPending || deny.isPending
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button size="sm" variant="approve" disabled={busy} onClick={() => approve.mutate(choice.key)} className="max-w-full">

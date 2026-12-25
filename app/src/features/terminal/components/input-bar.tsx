@@ -135,6 +135,7 @@ function Composer({
   promptPad,
   promptDigits,
   promptBar,
+  answering,
 }: {
   daemonId: string
   sessionId: string
@@ -172,6 +173,9 @@ function Composer({
    *  is shut as each comes: its Enter from the empty box would take the agent's highlighted choice. The owner can
    *  open it again. */
   promptBar?: string | null
+  /** Whether an answer to the agent's prompt is on its way at this moment: until it has ended no digit goes, and the
+   *  pad sends Escape alone, as any other key would land on what the agent shows next. */
+  answering?: () => boolean
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -245,6 +249,9 @@ function Composer({
   const size = useControlSize()
   const choices = attachChoices({ touch, images: images && !textDialog })
   const guarded = useGuardedKeys(guard ?? (() => null), (key) => send.mutate({ key }))
+  const sendPad = (key: string) => {
+    if (key === 'Escape' || !answering?.()) guarded.press(key)
+  }
   const guardedKeys = guard ? PAD_KEYS.filter((k) => guard(k)) : []
   const picker = useRef<HTMLInputElement>(null) // any file (also ⌘K's)
   const photoPicker = useRef<HTMLInputElement>(null) // the photo library
@@ -383,7 +390,7 @@ function Composer({
   const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
   const [held, setHeld] = useState<string | null>(null)
   const digitKey = (e: KeyboardEvent<HTMLTextAreaElement>) =>
-    !!promptDigits && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
+    !!promptDigits && !answering?.() && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
   const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
     if (!open && !digitKey(e)) return undefined
@@ -397,7 +404,7 @@ function Composer({
       e.preventDefault()
       e.stopPropagation() // Escape is the agent's here: no panel or overlay closes on it
       setHeld(pad)
-      if (!e.repeat || (REPEATS.has(pad) && !guardedKeys.includes(pad))) guarded.press(pad)
+      if (!e.repeat || (REPEATS.has(pad) && !guardedKeys.includes(pad))) sendPad(pad)
       return
     }
     if (mentions.onKeyDown(e)) return // the mention menu's: Up/Down, Enter/Tab to insert, Esc
@@ -498,7 +505,7 @@ function Composer({
                 {guarded.hint}
               </Banner>
             ) : null}
-            <KeyPad keys={keys} guarded={guardedKeys} onKey={guarded.press} held={held} />
+            <KeyPad keys={keys} guarded={guardedKeys} onKey={sendPad} held={held} only={answering?.() ? 'Escape' : undefined} />
             {textDialog ? null : <PanelAttach refs={pickers} camera={choices.camera} />}
           </div>
         </Fold>

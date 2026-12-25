@@ -90,9 +90,9 @@ function open(name: string, { bare = false, side = false, terminal = false } = {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  const ask = (pending: PendingAction = permission, rule: string | null = null) =>
+  const ask = (pending: PendingAction | null = permission, rule: string | null = null) =>
     act(async () => {
-      now = { ...idle, state: pending.state, needs_attention: true, needs_you: true, pending, matched_rule: rule }
+      now = pending ? { ...idle, state: pending.state, needs_attention: true, needs_you: true, pending, matched_rule: rule } : idle
       client.setQueryData(daemonKey(daemon.id, 'sessions'), [now])
       await new Promise((done) => setTimeout(done)) // its watchers are told a tick later
     })
@@ -378,6 +378,125 @@ describe('the terminal in front, with a conversation', () => {
     digit()
     await vi.waitFor(() => expect(typed).toHaveBeenCalledTimes(2))
   })
+})
+
+describe('while an answer is on its way, wherever it was pressed', () => {
+  const wait = (ms = 250) => act(() => new Promise((done) => setTimeout(done, ms)))
+  const yes = () => screen.getByRole('button', { name: /Yes$/ })
+  const key = (name: string) => (promptArmed(), fireEvent.keyDown(box(), { key: name }))
+  /** The session's terminal in front, its answers waiting for `answer`. */
+  async function slow(id: string) {
+    const page = open(id, { terminal: true })
+    let done: (response: Response) => void = () => {}
+    const picks = vi.fn()
+    const waits = () => (picks(), new Promise<Response>((resolve) => (done = resolve)))
+    server.use(http.post(`${DAEMON_URL}/v1/sessions/${id}/approve`, waits as never))
+    await ready()
+    const sent = () => page.typed.mock.calls.map(([body]) => body.key)
+    const taken = () => act(async () => done(HttpResponse.json({})))
+    const refused = () => act(async () => done(HttpResponse.json({ detail: 'made-up refusal' }, { status: 409 })))
+    return { ...page, picks, sent, taken, refused }
+  }
+
+  it('pressed in the conversation view: no digit goes in the terminal view', async () => {
+    const { ask, picks, sent, refused } = await slow('answer-other-view')
+    await ask()
+    fireEvent.click(screen.getByRole('radio', { name: /^Conversation/ }))
+    fireEvent.click(yes())
+    await wait(50)
+    fireEvent.click(screen.getByRole('radio', { name: /^Terminal/ }))
+    await wait(50)
+    key('2')
+    expect(yes()).toBeDisabled()
+    await wait()
+    expect(picks).toHaveBeenCalledTimes(1)
+    expect(sent()).toEqual([])
+    await refused()
+    expect(await screen.findByText(/made-up refusal/)).toBeInTheDocument()
+    fireEvent.change(box(), { target: { value: '' } })
+    key('2')
+    await vi.waitFor(() => expect(sent()).toEqual(['2']))
+  })
+
+  it("the prompt gets its id meanwhile: no digit, no second pick; taken, it is that prompt's still", async () => {
+    const { ask, picks, sent, taken } = await slow('answer-new-id')
+    await ask({ ...permission, request_id: null })
+    fireEvent.click(yes())
+    await wait(50)
+    await ask({ ...permission, request_id: 'r9' })
+    expect(yes()).toBeDisabled()
+    fireEvent.click(yes())
+    key('2')
+    await wait()
+    await taken()
+    await wait(50)
+    key('2')
+    await wait()
+    expect(picks).toHaveBeenCalledTimes(1)
+    expect(sent()).toEqual([])
+    await ask({ ...permission, request_id: 'r10' }) // another one: its digits are its own
+    await wait(50)
+    fireEvent.change(box(), { target: { value: '' } })
+    key('2')
+    await vi.waitFor(() => expect(sent()).toEqual(['2']))
+  })
+
+  it('its options gone and back meanwhile: no second pick; refused while they were gone, it is said and the digits are back', async () => {
+    const { ask, picks, sent, refused } = await slow('answer-options-gone')
+    await ask()
+    fireEvent.click(yes())
+    await wait(50)
+    await ask({ ...permission, options: [] })
+    await ask()
+    expect(yes()).toBeDisabled()
+    await ask({ ...permission, options: [] })
+    await refused()
+    await wait(50)
+    await ask()
+    expect(screen.getByText(/made-up refusal/)).toBeInTheDocument()
+    expect(yes()).toBeEnabled()
+    key('2')
+    await vi.waitFor(() => expect(sent()).toEqual(['2']))
+    expect(picks).toHaveBeenCalledTimes(1)
+  })
+
+  it('the same words asked again after one was taken are another prompt', async () => {
+    const { ask, sent, taken } = await slow('answer-same-words')
+    await ask({ ...permission, request_id: null })
+    fireEvent.click(yes())
+    await wait(50)
+    await ask(null)
+    await taken()
+    await wait(50)
+    await ask({ ...permission, request_id: null })
+    key('2')
+    await vi.waitFor(() => expect(sent()).toEqual(['2']))
+  })
+
+  it.each(['taken', 'refused'] as const)(
+    'the pad opened meanwhile sends Escape only, tapped or typed; %s, all its keys again',
+    async (end) => {
+      const { ask, sent, ...page } = await slow(`answer-pad-${end}`)
+      await ask()
+      fireEvent.click(yes())
+      fireEvent.click(screen.getByRole('button', { name: /^Show keys/ }))
+      const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+      key('Enter') // at once, before the page has drawn it
+      await wait(50)
+      for (const name of ['ArrowDown', 'Enter']) key(name)
+      for (const name of ['Down', 'Enter', 'Control C']) expect(screen.getByRole('button', { name })).toBeDisabled()
+      tap('Enter')
+      await wait()
+      expect(sent()).toEqual([])
+      key('Escape')
+      tap('Escape')
+      await vi.waitFor(() => expect(sent()).toEqual(['Escape', 'Escape']))
+      await page[end]()
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Enter' })).toBeEnabled())
+      key('ArrowDown')
+      await vi.waitFor(() => expect(sent()).toEqual(['Escape', 'Escape', 'Down']))
+    },
+  )
 })
 
 it.each([

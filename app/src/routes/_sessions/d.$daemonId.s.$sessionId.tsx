@@ -26,6 +26,8 @@ import {
   promptTitle,
 } from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
+import { useAnswerState } from '@/features/approval/api/use-approval'
+import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
@@ -294,7 +296,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // no single option answers (a form), or whose options are not known, is answered in the terminal: a line over it says
   // so, and the key pad opens. "Reply" puts a docked one aside for the message box, until the next prompt.
   const prompt = session.needs_attention && session.pending ? session.pending : null
-  const promptId = prompt ? (prompt.request_id ?? `${prompt.kind ?? ''}:${prompt.tool_name ?? ''}:${prompt.detail ?? ''}`) : null
+  const promptId = prompt ? promptIdOf(prompt) : null
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
   const barred = inTerminal && barAnswers(prompt)
@@ -310,14 +312,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   }, [awaitsOptions, promptId])
   const byKeys = inTerminal && !barred && !awaitsOptions
   // The digits go to the terminal from the empty box where its agent picks by number. Never for trust (a stray one would
-  // trust a folder), nor while the bar's answer is under way or went: it would land on what the agent shows next.
-  const [answeringFor, setAnsweringFor] = useState<string | null>(null)
+  // trust a folder), nor once an answer went, or while one is under way (as the pad's keys then): it would land on what the agent shows next.
+  const answer = useAnswerState(daemonId, session.id, prompt)
   const digitsPick =
-    inTerminal &&
-    !!session.capabilities.digits_pick &&
-    prompt.state !== 'needs_trust' &&
-    answeringFor !== promptId &&
-    (hasConversation || !barred)
+    inTerminal && !!session.capabilities.digits_pick && prompt.state !== 'needs_trust' && !answer.went && (hasConversation || !barred)
   const [asideFor, setAsideFor] = useState<string | null>(null)
   // Never over a message box in use: a prompt that comes while it holds a draft or takes Live's words starts aside
   // (its line over the box). One that comes while the box only has the focus opens whole, the box kept under it: the
@@ -330,7 +328,6 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   if (promptId !== promptSeen) {
     setPromptSeen(promptId)
     setLateFor(null)
-    setAnsweringFor(null)
     if (promptId && !keepsComposer(prompt!) && writable) {
       if (draftHeld || liveOn) setAsideFor(promptId)
       else if (composerFocused) setBoxKeptFor(promptId)
@@ -567,7 +564,6 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           folder={folderPath(session)}
           overTerminal
           ref={bar}
-          onAnswering={(under) => setAnsweringFor(under ? promptId : null)}
         />
       ) : null}
       {aside ? <AsideLine session={session} pending={prompt} agent={runtimeLabel(session)} onBack={() => setAsideFor(null)} /> : null}
@@ -652,6 +648,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               promptPad={byKeys ? promptId : null}
               promptDigits={digitsPick ? promptId : null}
               promptBar={barred ? promptId : null}
+              answering={answer.isUnder}
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />

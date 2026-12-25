@@ -40,6 +40,7 @@ export function KeyPad({
   onKey,
   guarded = [],
   held,
+  only,
   className,
 }: {
   keys: string[]
@@ -47,6 +48,8 @@ export function KeyPad({
   guarded?: string[]
   /** The key a computer's keyboard holds down for it (`InputBar`): shown pressed. */
   held?: string | null
+  /** The one key it sends for now, the others greyed. */
+  only?: string
   className?: string
 }) {
   const fire = (key: string) => {
@@ -75,6 +78,7 @@ export function KeyPad({
             name={k.name}
             className={cn(!sparse && k.at, sparse && 'px-3')}
             held={held === k.key}
+            disabled={only !== undefined && only !== k.key}
             fire={() => fire(k.key)}
             repeat={Boolean(k.repeat) && !guarded.includes(k.key)}
           >
@@ -90,6 +94,7 @@ export function KeyPad({
 function PadKey({
   name,
   held,
+  disabled,
   className,
   fire,
   repeat,
@@ -97,6 +102,7 @@ function PadKey({
 }: {
   name: string
   held?: boolean
+  disabled?: boolean
   className?: string
   fire: () => void
   repeat: boolean
@@ -110,6 +116,7 @@ function PadKey({
       aria-label={name}
       title={name}
       data-held={held || undefined}
+      disabled={disabled}
       className={cn('touch-manipulation', className)}
       {...press}
     >
