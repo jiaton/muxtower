@@ -86,13 +86,12 @@ describe('timeMarks', () => {
   })
 })
 
-it('marks no day or pause at a thought, which can stand after a run that ended later', () => {
+it('marks no day or pause at a thought: what is said or done after it gets the mark', () => {
   const now = local(2026, 12, 2, 12)
   const items = [
     item('tool', local(2026, 12, 1, 23, 50)),
-    item('thinking', local(2026, 12, 1, 23, 55)),
-    item('tool', local(2026, 12, 2, 0, 1)),
-    item('reply', local(2026, 12, 2, 0, 2)),
+    item('thinking', local(2026, 12, 2, 0, 5)),
+    item('reply', local(2026, 12, 2, 0, 6)),
   ]
-  expect(labels(items, now)).toEqual(['day Yesterday · 23:50', undefined, undefined])
+  expect(labels(items, now)).toEqual(['day Yesterday · 23:50', undefined, 'day Today · 00:06'])
 })

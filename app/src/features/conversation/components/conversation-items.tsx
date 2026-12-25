@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn'
 import { canSendAgain, lostOf, type ShownOutgoing } from '@/lib/outbox'
 import { useObjectUrl } from '@/lib/use-object-url'
 import { itemMedia, mediaAt, rowMedia } from '../model/gallery'
-import { toolName, toolRunSummary } from '../model/rows'
+import { plural, toolName, toolRunSummary, type ToolsRow } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
 import { SharedFileItem } from './shared-file'
 import { Thought } from './thought'
@@ -33,9 +33,10 @@ const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
   a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && sameSource(a.source, b.source)
-const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource; followingReply?: ConversationItem }, b: typeof a) =>
-  a.tools.length === b.tools.length &&
-  a.tools.every((t, i) => t === b.tools[i]) &&
+const sameRun = (a: RunProps, b: RunProps) =>
+  a.run.steps.length === b.run.steps.length &&
+  a.run.steps.every((step, i) => step === b.run.steps[i]) &&
+  a.live === b.live &&
   sameSource(a.source, b.source) &&
   a.followingReply === b.followingReply
 
@@ -44,6 +45,16 @@ const sameRun = (a: { tools: ConversationItem[]; source?: ConversationSource; fo
 export interface Opened {
   opened?: boolean
   onToggle?: (open: boolean) => void
+}
+
+interface RunProps {
+  run: ToolsRow
+  source?: ConversationSource
+  followingReply?: ConversationItem
+  /** The agent is at this run now: its latest thought stands under its line. */
+  live?: boolean
+  /** Which of its thoughts the reader opened. */
+  thoughtOpened?: (item: ConversationItem) => Opened
 }
 
 function Images({
@@ -61,17 +72,37 @@ function Images({
   return source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={media} sent={sent} /> : null
 }
 
-/** A run of tool calls as one line ("Ran 4 commands (2 failed)", or a single call's own description)
- *  that opens to the calls themselves, so the prose stays readable. */
+function ToolCall({ tool }: { tool: ConversationItem }) {
+  return (
+    <>
+      <p className={`${ink.meta} flex items-center gap-1.5`}>
+        {tool.status === 'running' ? <Spinner className="size-3.5" label="Running" /> : null}
+        {tool.status === 'error' ? <CircleX className={`${ink.danger} size-3.5`} aria-label="Failed" /> : null}
+        <span className={ink.strong}>{toolName(tool)}</span>
+        {tool.description ? <span className="min-w-0 truncate">{tool.description}</span> : null}
+      </p>
+      {tool.text ? (
+        <pre className={`${look.output} max-h-40 overflow-auto px-2 py-1 break-all whitespace-pre-wrap`}>{tool.text}</pre>
+      ) : null}
+    </>
+  )
+}
+
+/** A run of tool calls as one line ("Ran 4 commands (2 failed) · 3 thoughts", or a single call's own description)
+ *  that opens to the calls and the thoughts among them, so the prose stays readable. */
 export const ToolRun = memo(function ToolRun({
-  tools,
+  run,
   source,
   followingReply,
+  live = false,
+  thoughtOpened,
   opened = false,
   onToggle,
-}: { tools: ConversationItem[]; source?: ConversationSource; followingReply?: ConversationItem } & Opened) {
+}: RunProps & Opened) {
   const [open, setOpen] = useState(opened)
-  const summary = toolRunSummary(tools)
+  const summary = toolRunSummary(run.items)
+  const thoughts = run.steps.length - run.items.length
+  const latest = live && !open ? run.steps.findLast((step) => step.kind === 'thinking') : undefined
   return (
     <div>
       <Button
@@ -81,34 +112,30 @@ export const ToolRun = memo(function ToolRun({
           setOpen(!open)
           onToggle?.(!open)
         }}
-        className={`${ink.quietAction} flex max-w-full items-start gap-1.5 text-left`}
+        className={`${ink.quietAction} flex max-w-full flex-col items-start text-left`}
       >
-        {summary.running ? <Spinner className="mt-0.5" /> : null}
-        <span className="min-w-0">
-          {summary.text}
-          {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
+        <span className="flex max-w-full items-start gap-1.5">
+          {summary.running ? <Spinner className="mt-0.5" /> : null}
+          <span className="min-w-0">
+            {summary.text}
+            {summary.failed ? <span className={ink.danger}> ({summary.failed} failed)</span> : null}
+            {thoughts ? ` · ${plural(thoughts, 'thought')}` : null}
+          </span>
+          <Chevron open={open} className="mt-0.5 size-4" />
         </span>
-        <Chevron open={open} className="mt-0.5 size-4" />
+        {latest ? <span className="max-w-full truncate">{latest.text}</span> : null}
       </Button>
       {open ? (
         <ul className={`${look.rule.left} mt-2 flex flex-col gap-2 pl-3`}>
-          {tools.map((tool) => (
-            <li key={tool.seq} className="flex flex-col gap-1">
-              <p className={`${ink.meta} flex items-center gap-1.5`}>
-                {tool.status === 'running' ? <Spinner className="size-3.5" label="Running" /> : null}
-                {tool.status === 'error' ? <CircleX className={`${ink.danger} size-3.5`} aria-label="Failed" /> : null}
-                <span className={ink.strong}>{toolName(tool)}</span>
-                {tool.description ? <span className="min-w-0 truncate">{tool.description}</span> : null}
-              </p>
-              {tool.text ? (
-                <pre className={`${look.output} max-h-40 overflow-auto px-2 py-1 break-all whitespace-pre-wrap`}>{tool.text}</pre>
-              ) : null}
+          {run.steps.map((step) => (
+            <li key={step.seq} className="flex flex-col gap-1">
+              {step.kind === 'thinking' ? <Thought item={step} source={source} {...thoughtOpened?.(step)} /> : <ToolCall tool={step} />}
             </li>
           ))}
         </ul>
       ) : null}
       <div className="mt-2 empty:hidden">
-        <Images source={source} items={tools} followingReply={followingReply} />
+        <Images source={source} items={run.items} followingReply={followingReply} />
       </div>
     </div>
   )

@@ -28,7 +28,7 @@ export function fullTime(at: string) {
 }
 
 /** When a row starts and ends: an item's time, or a run's (of tools, of team traffic) first and last. A thought's
- *  counts for nothing: it can stand after a run that ended later. */
+ *  counts for nothing: what is said or done after it gets the mark. */
 function span(row: Row): [Date, Date] | undefined {
   if (row.kind === 'item' && row.item.kind === 'thinking') return undefined
   if (row.kind === 'team') return row.group.from && row.group.to && [row.group.from, row.group.to]

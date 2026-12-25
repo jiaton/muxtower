@@ -1,24 +1,39 @@
 import type { ConversationItem } from '@/lib/api/types'
 import { teamGroup, teamSenders, type TeamGroup } from './team'
 
+/** A run of tool calls: `items` its calls alone, `steps` its calls and the thoughts among them, in their order. */
+export interface ToolsRow {
+  kind: 'tools'
+  items: ConversationItem[]
+  steps: ConversationItem[]
+}
+
 /** What the conversation shows: items, runs of tool calls folded into one line, runs of team traffic
  *  folded into one row (`team.ts`), and the next step the agent offers (Claude desktop's box: replies to
  *  pick), last, while nobody has answered it. */
 export type Row =
-  | { kind: 'item'; item: ConversationItem }
-  | { kind: 'tools'; items: ConversationItem[] }
-  | { kind: 'next'; item: ConversationItem }
-  | { kind: 'team'; group: TeamGroup }
+  { kind: 'item'; item: ConversationItem } | ToolsRow | { kind: 'next'; item: ConversationItem } | { kind: 'team'; group: TeamGroup }
 
 /** Whether a row is a thought of the agent's: one quiet line, that parts nothing. */
 export const isThought = (row: Row | undefined) => row?.kind === 'item' && row.item.kind === 'thinking'
 
-/** An item as a row of its own, or a tool call in the run before it: thoughts between calls do not break a run (they
- *  come after it). */
+/** Puts the thoughts at the end of `out` into the run of tool calls right before them, and returns that run; without
+ *  one they stay as they are. */
+function foldThoughts(out: Row[]): ToolsRow | undefined {
+  const at = out.findLastIndex((row) => !isThought(row))
+  const run = out[at]
+  if (run?.kind !== 'tools') return undefined
+  for (const row of out.splice(at + 1)) if (row.kind === 'item') run.steps.push(row.item)
+  return run
+}
+
+/** An item as a row of its own, or a tool call in the run before it, with the thoughts between them. */
 function addItem(out: Row[], item: ConversationItem) {
-  const last = item.kind === 'tool' ? out.findLast((row) => !isThought(row)) : undefined
-  if (last?.kind === 'tools') last.items.push(item)
-  else out.push(item.kind === 'tool' ? { kind: 'tools', items: [item] } : { kind: 'item', item })
+  const run = item.kind === 'tool' ? foldThoughts(out) : undefined
+  if (run) {
+    run.items.push(item)
+    run.steps.push(item)
+  } else out.push(item.kind === 'tool' ? { kind: 'tools', items: [item], steps: [item] } : { kind: 'item', item })
 }
 
 /** Prompts, replies and tool runs as rows, tool calls in a row folded together. */
@@ -51,8 +66,20 @@ export function conversationRows(items: ConversationItem[]): Row[] {
     }
   }
   flush(true)
+  // Nothing after the last thoughts yet: they are the run's, which the next call goes on with.
+  if (items.findLast((i) => i.kind !== 'next_step')?.kind !== 'result') {
+    const end = out.at(-1)
+    foldThoughts(end?.kind === 'team' ? end.group.rows : out)
+  }
   if (next?.status === 'pending' && next.actions?.length) out.push({ kind: 'next', item: next })
   return out
+}
+
+/** The run of tool calls at the very end, which an agent at work is still at: a team group's too. */
+export function lastRun(rows: Row[]): ToolsRow | undefined {
+  const end = rows.findLast((row) => row.kind !== 'next')
+  const last = end?.kind === 'team' ? end.group.rows.at(-1) : end
+  return last?.kind === 'tools' ? last : undefined
 }
 
 /** A tool's name for people: MCP tools (`mcp__<server>__<tool>`) by their own name. */
@@ -69,7 +96,7 @@ interface Activity {
   one: (tool: ConversationItem) => string
   many: (n: number) => string
 }
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const ACTIVITIES: Record<string, Activity> = {
   command: { one: (t) => `Ran ${firstLine(t.text)}`, many: (n) => `ran ${plural(n, 'command')}` },
   read: { one: (t) => `Read ${baseName(t.text)}`, many: (n) => `read ${plural(n, 'file')}` },

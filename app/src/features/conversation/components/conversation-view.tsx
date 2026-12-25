@@ -5,8 +5,8 @@ import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia, nextReply } from '../model/gallery'
-import { conversationEntries, entryKey, estimateEntry, type Entry } from '../model/entries'
-import { conversationRows, type Row } from '../model/rows'
+import { conversationEntries, entryKey, estimateEntry, rowKey, type Entry } from '../model/entries'
+import { conversationRows, lastRun, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
 import { NextStepCard } from './next-step-card'
@@ -141,6 +141,25 @@ export function ConversationView({
   const opened = useRef(new Set<string>())
   const toggle = useCallback((key: string, open: boolean) => void (open ? opened.current.add(key) : opened.current.delete(key)), [])
 
+  // A run or a thought opened stays where it was tapped, at the conversation's end too. The entries as last drawn: a row
+  // not drawn again (`memo`) holds an older callback, and its place in the list may have changed since.
+  const drawn = useRef(entries)
+  useLayoutEffect(() => {
+    drawn.current = entries
+  }, [entries])
+  const openInPlace = (rowOf: string, key: string, open: boolean) => {
+    toggle(key, open)
+    const el = scroller.current
+    const at = drawn.current.findIndex((entry) => entryKey(entry) === rowOf)
+    const row = el?.querySelector(`[data-index="${at}"]`)
+    if (open && el && row) list.current?.scrollToIndex(at, { top: row.getBoundingClientRect().top - el.getBoundingClientRect().top })
+  }
+  // A thought in a run, by the key it has as a row of its own: it stays open when it changes places.
+  const thoughtIn = (run: string) => (item: ConversationItem) => {
+    const key = rowKey({ kind: 'item', item })
+    return { opened: opened.current.has(key), onToggle: (open: boolean) => openInPlace(run, key, open) }
+  }
+
   useLayoutEffect(() => {
     if (focus === undefined && list.current && !list.current.followEnd(release)) setBehind(true)
   }, [items, pending.length, focus, release])
@@ -248,11 +267,13 @@ export function ConversationView({
           />
         ) : row.kind === 'tools' ? (
           <ToolRun
-            tools={row.items}
+            run={row}
+            live={working && !earlier && row === lastRun(shown)}
+            thoughtOpened={thoughtIn(key)}
             source={source}
             followingReply={followingReply(i, entry)}
             opened={opened.current.has(key)}
-            onToggle={(open) => toggle(key, open)}
+            onToggle={(open) => openInPlace(key, key, open)}
           />
         ) : row.kind === 'next' ? (
           <NextStepCard item={row.item} onReply={onReply} />
@@ -277,7 +298,7 @@ export function ConversationView({
                 source={source}
                 focused={row.item.seq === focused}
                 opened={opened.current.has(key)}
-                onToggle={(open) => toggle(key, open)}
+                onToggle={(open) => (row.item.kind === 'thinking' ? openInPlace(key, key, open) : toggle(key, open))}
               />
             )}
           </div>

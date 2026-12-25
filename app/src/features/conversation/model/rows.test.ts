@@ -25,11 +25,36 @@ describe('thoughts', () => {
   const drawn = (items: ConversationItem[]) =>
     conversationRows(items).map((r) => (r.kind === 'tools' || r.kind === 'team' ? r.kind : r.item.text))
 
-  it('are rows of their own that do not break a run of tool calls', () => {
-    const items = [thought('first'), tool('Bash', 'ls'), thought('second'), tool('Read', '/x'), reply('done')]
-    expect(drawn(items)).toEqual(['first', 'tools', 'second', 'done'])
+  /** A run's calls and thoughts as they are listed when it is open; any other row by its text. */
+  const steps = (items: ConversationItem[]) =>
+    conversationRows(items).map((r) => (r.kind === 'tools' ? r.steps.map((i) => i.text) : r.kind === 'team' ? r.kind : r.item.text))
+
+  it('between the calls of one run fold into it, in their order; one before it or after it keeps its own line', () => {
+    const items = [
+      thought('first'),
+      tool('Bash', 'ls'),
+      thought('second'),
+      thought('third'),
+      tool('Read', '/x'),
+      thought('last'),
+      reply('done'),
+    ]
+    expect(steps(items)).toEqual(['first', ['ls', 'second', 'third', '/x'], 'last', 'done'])
     const run = conversationRows(items).find((r) => r.kind === 'tools')
-    expect(run?.kind === 'tools' && run.items.length).toBe(2)
+    expect(run?.kind === 'tools' && run.items.map((i) => i.text)).toEqual(['ls', '/x']) // the calls alone
+  })
+
+  it('next to a reply never fold, whichever side of it they are on', () => {
+    const items = [tool('Bash', 'ls'), thought('before'), reply('one'), thought('after'), tool('Read', '/x'), reply('two')]
+    expect(steps(items)).toEqual([['ls'], 'before', 'one', 'after', ['/x'], 'two'])
+  })
+
+  it('after the last call fold into its run while nothing has come after them', () => {
+    const run = [tool('Bash', 'ls'), thought('so'), thought('then')]
+    expect(steps(run)).toEqual([['ls', 'so', 'then']])
+    expect(steps([...run, tool('Read', '/x')])).toEqual([['ls', 'so', 'then', '/x']])
+    expect(steps([...run, { seq: ++seq, kind: 'result' }])).toEqual([['ls'], 'so', 'then'])
+    expect(steps([reply('hello'), thought('alone')])).toEqual(['hello', 'alone'])
   })
 
   it('leave prose between two runs parting them', () => {
@@ -47,6 +72,13 @@ describe('thoughts', () => {
     expect(drawn(turn)).toEqual(['team', 'done'])
     const asked: ConversationItem = { seq: ++seq, kind: 'approval', text: 'rm', status: 'allowed' }
     expect(drawn([...turn, asked, thought('so'), reply('ok')])).toEqual(['team', 'done', 'rm', 'so', 'ok'])
+    const inside = (items: ConversationItem[]) => {
+      const [row] = conversationRows(items)
+      return row?.kind === 'team' && row.group.rows.map((r) => (r.kind === 'tools' ? r.steps.length : 'item' in r && r.item.text))
+    }
+    const going = [task, tool('Bash', 'ls'), thought('a'), tool('Bash', 'pwd'), thought('b')]
+    expect(inside(going)).toEqual(['x', 4]) // still going on
+    expect(inside([...going, reply('done')])).toEqual(['x', 3, 'b'])
   })
 })
 

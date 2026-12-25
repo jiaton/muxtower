@@ -230,6 +230,7 @@ export function VirtualRows({
       const row = virtualizer.getVirtualItems().find((item) => item.index === index)
       if (!row) return
       stopFollowing()
+      if ('top' in align) return virtualizer.scrollToOffset(row.start - align.top)
       virtualizer.scrollToOffset(row.end - align.bottom)
       align.onLand?.()
     },
@@ -282,9 +283,13 @@ export function VirtualRows({
   // Landed: its scroll is reported before the next frame; then only the rows around the view stay drawn.
   useEffect(() => {
     if (!jump?.landed) return
-    const frame = requestAnimationFrame(() => setJump(null))
+    const frame = requestAnimationFrame(() => {
+      // Opened in place: following goes on if the end is still in view.
+      if (typeof jump.align !== 'string' && 'top' in jump.align && scroller.current) stay(scroller.current)
+      setJump(null)
+    })
     return () => cancelAnimationFrame(frame)
-  }, [jump])
+  }, [jump, scroller, stay])
 
   useImperativeHandle(
     handle,
@@ -333,8 +338,9 @@ export function VirtualRows({
 const LIST = 'relative w-full shrink-0 select-none'
 const ROW = 'absolute top-0 left-0 w-full select-text'
 
-// A fold targets the bottom of the replacement row at the old bottom's viewport position.
-type Align = 'start' | 'center' | 'end' | { bottom: number; onLand?: () => void }
+// A fold targets the bottom of the replacement row at the old bottom's viewport position; a row opened in place keeps
+// its top where it was, also at the list's end, which would else be kept in view instead.
+type Align = 'start' | 'center' | 'end' | { bottom: number; onLand?: () => void } | { top: number }
 interface Jump {
   /** Which jump (a new one restarts the wait). */
   id: number
