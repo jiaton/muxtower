@@ -39,7 +39,7 @@ from muxtower.sessions.models import (
     UpdateSession,
 )
 from muxtower.sessions.names import NameSeen
-from muxtower.sessions.ports import PaneInputSource, SessionSource
+from muxtower.sessions.ports import NotSent, PaneInputSource, SessionSource
 from muxtower.sessions.thoughts import Thinking
 from muxtower.terminal.models import ImageInput, Resize, Screen, Sender, SendInput
 from muxtower.tokens.models import SessionUsage
@@ -58,6 +58,23 @@ NO_SIDE_CHAT = {"side_chat": None, "side_chat_cost_note": None}
 
 def hub_id(node: str, session: Session) -> str:
     return session.id if session.source == SessionSource.REMOTE_CONTROL else f"{node}{SEPARATOR}{session.id}"
+
+
+MAX_NOTICE = 64  # characters of a notice's id: 32 as nodes make them
+
+
+def _not_sent(session_id: str, answer: Any) -> NotSent | None:
+    """A node's answer to `archive`. None: it said nothing (an older one), or nothing that makes sense: the session is
+    archived there by now, so that never fails its archive here."""
+    if answer is None:
+        return None
+    if isinstance(answer, dict) and "login_input_notice_id" in answer:
+        count, notice = answer.get("held_not_sent"), answer["login_input_notice_id"]
+        known = notice is None or (isinstance(notice, str) and 0 < len(notice) <= MAX_NOTICE)
+        if type(count) is int and count >= 0 and known:
+            return NotSent(count, notice)
+    logger.warning("session %s: its node did not say rightly how many held messages were not sent", session_id)
+    return None
 
 
 class NodeOutdated(Conflict):
@@ -438,12 +455,12 @@ class NodeSource(PaneInputSource):
     def terminate(self, session_id: str) -> None:
         self._call(session_id, "terminate")
 
-    def archive(self, session_id: str) -> None:
-        self._call(session_id, "archive", timeout=CREATE_SECONDS)
+    def archive(self, session_id: str) -> NotSent | None:
+        return _not_sent(session_id, self._call(session_id, "archive", timeout=CREATE_SECONDS))
 
-    def archive_for_agent(self, session_id: str) -> None:
+    def archive_for_agent(self, session_id: str) -> NotSent | None:
         """The node looks at the process itself; one too old to know `by_agent` has no such session to refuse."""
-        self._call(session_id, "archive", {"by_agent": True}, timeout=CREATE_SECONDS)
+        return _not_sent(session_id, self._call(session_id, "archive", {"by_agent": True}, timeout=CREATE_SECONDS))
 
     def mark_read(self, session_id: str) -> None:
         """Best effort: read here already (the marks), and on its node when it is connected."""

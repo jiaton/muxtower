@@ -12,7 +12,7 @@ from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.finding import LINKED, LOOKED
 from muxtower.sessions.left_running import OWNER_ARCHIVES
 from muxtower.sessions.models import ConversationItem, Session
-from muxtower.sessions.ports import SessionRecord, SparingSource
+from muxtower.sessions.ports import NotSent, SessionRecord, SparingSource
 from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.terminal.ports import TERMINAL_SERVER
 
@@ -71,18 +71,22 @@ class Archiver:
         # Control to do it.
         # An agent's: its node first, which alone sees whether the agent outlived its terminal and may refuse.
         sparing = own if by_agent and isinstance(own, SparingSource) else None
+        not_sent: NotSent | None = None  # by its own node alone, which counted as it ended it
         if sparing is not None:
-            sparing.archive_for_agent(session.id)
+            not_sent = sparing.archive_for_agent(session.id)
         its_own = None if own is None or sparing is not None else session.id
         for remote_id in dict.fromkeys(filter(None, (session.remote_id, its_own))):
             if remote := directory.source_of(remote_id):
                 try:
-                    remote.archive(remote_id)
+                    said = remote.archive(remote_id)
                 except Exception as exc:
                     if sparing is None:
                         raise
                     # Ended on its node already: kept here all the same, its bridge left to `EndedBridges`.
                     logger.warning("session %s: ended, not archived on Remote Control: %s", session.id, exc)
+                else:
+                    if remote_id == its_own:
+                        not_sent = said
         relaunch = None
         if own is None:
             key = directory.local.transcript_key(session.runtime)
@@ -94,7 +98,7 @@ class Archiver:
         # Kept first, then ended (archive = end + keep: nothing ends without its history); a pane that will
         # not close leaves it as it was, not archived.
         if own is not None:
-            self.archive_store.keep(session, transcript, items, relaunch)
+            self.archive_store.keep(session, transcript, items, relaunch, not_sent)
         else:
             self._keep_and_close(session, transcript, items, relaunch, by_agent)
         if self.archived is not None:

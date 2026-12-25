@@ -191,7 +191,12 @@ class NodeApi:
             case "terminate":
                 d.terminate(sid)
             case "archive":
-                self.archiver.archive(sid, by_agent=params.get("by_agent") is True)
+                if not self.archiver.archive(sid, by_agent=params.get("by_agent") is True):
+                    return None  # only hidden here: it has no entry
+                kept = self.archiver.archive_store.not_sent(sid)
+                if kept is None:
+                    return None
+                return {"held_not_sent": kept.count, "login_input_notice_id": kept.login_notice}  # an older hub: unread
             case "recover":
                 if self.recover is None:
                     raise Invalid("this node cannot start sessions again")

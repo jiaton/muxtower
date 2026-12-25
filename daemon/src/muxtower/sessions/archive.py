@@ -31,7 +31,7 @@ from muxtower.sessions.models import (
     Session,
     StateSource,
 )
-from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository
+from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository, NotSent
 from muxtower.sessions.transcripts import Transcripts
 
 logger = logging.getLogger("muxtower.archive")
@@ -180,6 +180,14 @@ class SessionArchive:
         with self._lock:
             return self._records.get(session_id)
 
+    def not_sent(self, session_id: str) -> NotSent | None:
+        """What its archived entry says it held and did not send; None: it has no entry."""
+        record = self.record(session_id)
+        if record is None:
+            return None
+        view = Session.model_validate_json(record.session)
+        return NotSent(view.held_not_sent, view.login_input_notice_id)
+
     def records(self) -> list[ArchiveRecord]:
         """Every archived session's record, listed or not."""
         with self._lock:
@@ -220,12 +228,16 @@ class SessionArchive:
 
     def keep(
         self, session: Session, transcript: str | None, items: list[ConversationItem] | None,
-        relaunch: str | None = None,
+        relaunch: str | None = None, not_sent: NotSent | None = None,
     ) -> None:  # fmt: skip
         """Keeps an ended session: its view, and its transcript or else its conversation items; `relaunch`,
-        what starts it again (`recovery/`)."""
+        what starts it again (`recovery/`). `not_sent`: what its node says it held as it ended, taken as it is;
+        None: counted from `session`."""
         # Its held messages are not kept: an archived session takes no input, and one resumed runs a new turn of its
         # agent, where text meant for a dialog of the old one would be sent blindly. The owner is told how many.
+        if not_sent is not None:  # `session` is as old as its node's last report: nothing of it is counted
+            said = {"held_not_sent": not_sent.count, "login_input_notice_id": not_sent.login_notice}
+            session = session.model_copy(update={**said, "held_inputs": []})
         if session.held_inputs:
             login = bool(session.pending and session.pending.login)
             counted = [held for held in session.held_inputs if not login or held.kind == HeldInputKind.FIRST]
