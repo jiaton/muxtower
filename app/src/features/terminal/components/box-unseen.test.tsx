@@ -130,3 +130,15 @@ it('a fresh start says why not, and starts once the owner goes ahead', async () 
   fireEvent.click(go)
   await waitFor(() => expect(posted).toEqual(['true']))
 })
+
+it('picture trouble takes precedence over the input box and distinguishes a retry from a lost picture', () => {
+  const held: HeldInput[] = [
+    { ...first, delivery: 'owner', picture_trouble: 'missing' },
+    { ...first, id: 'h2', kind: 'dialog', picture_trouble: 'unreadable' },
+  ]
+  const session = wholeSession({ ...plan, state: 'idle', held_inputs: held })
+  render(<HeldInputControls daemonId={addDaemon().id} session={session} />, { wrapper: wrapper() })
+  expect(screen.getByText(/First message not sent .* gone or damaged: cancel it and send it again/)).toBeInTheDocument()
+  expect(screen.getByText(/Message 2 not sent .* cannot be read on its machine now: tried again/)).toBeInTheDocument()
+  expect(screen.queryByText(/waits until the agent’s input box shows/)).toBeNull()
+})

@@ -57,6 +57,7 @@ class HeldPictures:
         self._named: Counter[str] = Counter()  # by messages in memory, one for each time a message names it
         self._rows: dict[str, frozenset[str]] = {}  # by each session's rows, as last written
         self._sizes: dict[str, int] = {}
+        self._counted = True
 
     def start(self, rows: Mapping[str, Collection[str]]) -> set[str] | None:
         """What the rows name, every one of them read: any other file here goes. Those there; None: not known."""
@@ -64,26 +65,52 @@ class HeldPictures:
             self._rows = {session_id: frozenset(names) for session_id, names in rows.items() if names}
             wanted = frozenset().union(*self._rows.values())
             try:
-                for entry in list(os.scandir(self.directory)):
-                    if PART.fullmatch(entry.name) or (NAME.fullmatch(entry.name) and entry.name not in wanted):
-                        os.unlink(entry.path)
-                    elif entry.name in wanted and entry.is_file(follow_symlinks=False):
-                        self._sizes[entry.name] = entry.stat(follow_symlinks=False).st_size
+                entries = os.scandir(self.directory)
             except FileNotFoundError:
                 return set()
             except OSError as exc:
-                logger.warning("the held pictures could not be looked through: %s", exc.strerror)
+                self._unknown(exc)
                 return None
-            return set(self._sizes)
+            try:
+                with entries:
+                    for entry in entries:
+                        try:
+                            if PART.fullmatch(entry.name) or (NAME.fullmatch(entry.name) and entry.name not in wanted):
+                                os.unlink(entry.path)
+                            elif entry.name in wanted:
+                                info = entry.stat(follow_symlinks=False)
+                                if stat.S_ISREG(info.st_mode):
+                                    self._sizes[entry.name] = info.st_size
+                        except FileNotFoundError:
+                            continue  # this one disappeared, still count the others
+                        except OSError as exc:
+                            self._unknown(exc)
+            except OSError as exc:
+                self._unknown(exc)
+            return set(self._sizes) if self._counted else None
+
+    def _unknown(self, exc: OSError) -> None:
+        if self._counted:
+            logger.warning("held picture space cannot be counted: %s", exc.strerror)
+        self._counted = False
 
     def keep(self, images: Sequence[ImageInput], *, new: bool = True) -> tuple[str, ...]:
         """Written here, each named once more until `let_go`. TooLarge past `MAX_BYTES`, for a `new` message only;
         Unavailable when they cannot be written. Nothing of them is kept then."""
-        data = {_name(content := decoded(image), image.media_type): content for image in images}
-        names = tuple(_name(decoded(image), image.media_type) for image in images)
+        data: dict[str, bytes] = {}
+        ordered = []
+        for image in images:
+            content = decoded(image)
+            name = _name(content, image.media_type)
+            data[name] = content
+            ordered.append(name)
+        names = tuple(ordered)
         with self._lock:
-            more = {name: len(content) for name, content in data.items() if name not in self._sizes}
-            if new and more and sum(self._sizes.values()) + sum(more.values()) > MAX_BYTES:
+            more = {name: len(content) for name, content in data.items() if len(content) > self._sizes.get(name, -1)}
+            growth = sum(size - self._sizes.get(name, 0) for name, size in more.items())
+            if new and more and not self._counted:
+                raise Unavailable("held picture space cannot be counted on this machine: nothing was sent")
+            if new and growth and sum(self._sizes.values()) + growth > MAX_BYTES:
                 raise TooLarge(
                     f"the pictures of held messages would take over {MAX_BYTES // (1024 * 1024)} MB on their machine: "
                     "send or cancel one of those first"
@@ -141,12 +168,13 @@ class HeldPictures:
             if self._named[name] > 0 or any(name in row for row in self._rows.values()):
                 continue
             del self._named[name]
-            self._sizes.pop(name, None)
             if NAME.fullmatch(name):
                 try:
                     (self.directory / name).unlink(missing_ok=True)
                 except OSError as exc:  # deleted at the next start
                     logger.warning("a held picture could not be deleted: %s", exc.strerror)
+                    continue  # keep its size charged until the next scan
+            self._sizes.pop(name, None)
 
     def read(self, names: Iterable[str]) -> list[ImageInput]:
         """Each whole and as it was; PictureMissing or PictureUnreadable."""
@@ -177,6 +205,8 @@ def _name(content: bytes, media_type: str) -> str:
 
 def whole(message: HeldMessage, pictures: HeldPictures | None) -> SendInput:
     """The one way from a held message to what is sent: with its pictures, read now, or not at all."""
+    if message.unresolved:
+        raise PictureMissing
     images = list(message.copies)
     if message.pictures:
         if pictures is None:

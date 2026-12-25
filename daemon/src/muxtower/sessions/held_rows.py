@@ -1,18 +1,19 @@
 """A held row remains a SendInput. An older daemon cannot resolve its synthetic attachment, even on manual Send."""
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from muxtower.errors import Conflict
-from muxtower.sessions.held import HeldMessage
+from muxtower.sessions.held import RESERVED, HeldMessage
 from muxtower.sessions.held_pictures import NAME
 from muxtower.terminal.models import MAX_IMAGES, SendInput
 
-RESERVED = "pictures:"
-PREFIX = RESERVED + "v1:"
+VERSION = "v1:"
+ROW_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class _Marker(BaseModel):
@@ -25,8 +26,6 @@ class _Marker(BaseModel):
 
     @model_validator(mode="after")
     def valid(self) -> Self:
-        if any(entry.startswith(RESERVED) for entry in self.attachments):
-            raise ValueError("nested held picture marker")
         if not self.pictures and self.uncertain_at is None:
             raise ValueError("empty held picture marker")
         if any(not NAME.fullmatch(name) for name in self.pictures):
@@ -36,19 +35,20 @@ class _Marker(BaseModel):
         return self
 
 
-def message_of(body: SendInput) -> tuple[HeldMessage, datetime | None]:
-    pictures: tuple[str, ...]
-    attachments, pictures, at = body.attachments, (), None
-    if len(attachments) == 1 and attachments[0].startswith(PREFIX):
-        marker = _Marker.model_validate_json(attachments[0].removeprefix(PREFIX))
+def message_of(body: SendInput, key: str | None = None) -> tuple[HeldMessage, datetime | None]:
+    # Only the daemon knew this id when it wrote the row. An old arbitrary attachment id, even marker-shaped,
+    # stays an attachment. An older daemon rewrites both the id and the body unchanged.
+    prefix = f"{RESERVED}{key}:"
+    bound = [entry for entry in body.attachments if entry.startswith(prefix)]
+    pictures: tuple[str, ...] = ()
+    attachments, at = body.attachments, None
+    if key and ROW_ID.fullmatch(key) and bound:
+        if len(attachments) != 1 or not bound[0].startswith(prefix + VERSION):
+            raise ValueError("unknown or misplaced held picture marker")
+        marker = _Marker.model_validate_json(bound[0].removeprefix(prefix + VERSION))
         if marker.pictures and body.images:
             raise ValueError("a held picture has two representations")
         attachments, pictures, at = marker.attachments, tuple(marker.pictures), marker.uncertain_at
-    elif any(entry.startswith(RESERVED) for entry in attachments):
-        # Unversioned invalid ids from old clients still fail closed. Never sweep an unknown version's files.
-        if any(entry.startswith(RESERVED + "v") for entry in attachments):
-            raise ValueError("unknown or misplaced held picture marker")
-        pictures = ("",)
     return HeldMessage(
         text=body.text or "", enter=body.enter, dialog_rule=body.dialog_rule, after_error=body.after_error,
         attachments=tuple(attachments), pictures=pictures, copies=tuple(body.images),
@@ -61,11 +61,11 @@ def sent_as(body: SendInput) -> HeldMessage:
     return message_of(body)[0]
 
 
-def row_of(message: HeldMessage, uncertain_at: datetime | None = None) -> str:
+def row_of(message: HeldMessage, key: str, uncertain_at: datetime | None = None) -> str:
     attachments = list(message.attachments)
-    if (message.pictures and message.pictures != ("",)) or uncertain_at is not None:
+    if message.pictures or uncertain_at is not None:
         marker = _Marker(pictures=list(message.pictures), attachments=attachments, uncertain_at=uncertain_at)
-        attachments = [PREFIX + marker.model_dump_json()]
+        attachments = [f"{RESERVED}{key}:{VERSION}{marker.model_dump_json()}"]
     return json.dumps({
         "text": message.text, "enter": message.enter, "dialog_rule": message.dialog_rule,
         "after_error": message.after_error, "images": [image.model_dump() for image in message.copies],

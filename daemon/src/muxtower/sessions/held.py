@@ -9,6 +9,8 @@ from typing import Protocol
 from muxtower.sessions.models import HeldPictureTrouble, UnsentInput
 from muxtower.terminal.models import ImageInput
 
+RESERVED = "pictures:"
+
 
 @dataclass(frozen=True)
 class HeldMessage:
@@ -25,6 +27,11 @@ class HeldMessage:
     pictures: tuple[str, ...] = ()  # its files' names (`HeldPictures`)
     copies: tuple[ImageInput, ...] = field(default=(), repr=False)  # the pictures themselves: in a row from before
     # the files, until it is next written
+
+    @property
+    def unresolved(self) -> bool:
+        """An older client could give an arbitrary string instead of an upload id, even a marker lookalike."""
+        return any(entry.startswith(RESERVED) for entry in self.attachments)
 
 
 @dataclass
