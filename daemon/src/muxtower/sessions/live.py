@@ -268,9 +268,11 @@ def stays_up(previous: ScreenState | None, screen: ScreenState, hook: HookState 
 def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
     """Whether a session that just came to need the owner (`entered`) is news to them; keeps what they were told of.
     What a hook asks always is. A dialog on screen is, unless the owner was told of that very one: by the screen, before
-    a hook's "working" hid it, or by the hook that asked for it. In doubt it is news: told twice, never not at all."""
+    a hook's "working" hid it, or by the hook that asked for it. In doubt it is news: told twice, never not at all.
+    So is another one in its place, with nothing seen between: only one known to be up, not words quoted in output."""
     screen, hook, rang = live.screen, live.hook, live.told_by_hook
     shown = screen.classification if screen and screen.classification.state in APPROVABLE_STATES else None
+    another = live.told is not None and shown is not None and not same_dialog(live.told, shown)
     if live.told is not None:
         if shown is None or not same_dialog(live.told, shown) or _asked_since(hook, live.told_at, live.told, shown):
             live.told = None
@@ -286,6 +288,8 @@ def news(live: LiveSession, effective: Effective, entered: bool) -> bool:
         live.told, rang = shown, None
     if entered and shown is not None and effective.source == StateSource.SCREEN:
         entered, live.told = live.told is None, live.told or shown
+    elif another and shown is not None and live.told is None and rang is None and effective.state in APPROVABLE_STATES:
+        entered, live.told = is_live(shown), shown
     if live.told is not None and screen is not None:
         live.told_at = _read_at(screen)
     live.told_by_hook = rang

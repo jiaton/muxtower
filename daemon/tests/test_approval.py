@@ -204,7 +204,7 @@ def test_a_permission_no_hook_told_of_rings_after_one_a_hook_did(
     assert session.look(5) == "needs_permission" and session.raised == 2
 
 
-def test_a_dialog_that_took_the_place_of_another_unsaid_rings_when_it_comes_back(
+def test_a_dialog_that_took_the_place_of_another_unsaid_rings_at_once_and_only_then(
     app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = Clocked(app, tmux, monkeypatch)
@@ -212,7 +212,7 @@ def test_a_dialog_that_took_the_place_of_another_unsaid_rings_when_it_comes_back
     session.look(1)
     session.pane.screen = OTHER  # answered and the next one drawn between two looks: no change of state
     session.look(1)
-    assert session.raised == 1
+    assert session.raised == 2
     session.hook("PostToolUse")  # the first's, late
     session.look(0.5)
     assert session.look(5) == "needs_permission" and session.raised == 2

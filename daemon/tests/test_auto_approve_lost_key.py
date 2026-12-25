@@ -286,7 +286,6 @@ async def test_the_next_dialog_right_after_is_approved_too(world: World) -> None
     agent.draw(FIRST)
     assert await world.run(lambda: world.audit(agent) == ["approve", "approve"], after=0.2)
     assert (agent.enters, agent.taken) == (2, 2)
-    assert world.attention == [agent.sid]  # nothing told of the second
 
 
 async def test_many_edits_in_a_row_are_each_approved(world: World) -> None:

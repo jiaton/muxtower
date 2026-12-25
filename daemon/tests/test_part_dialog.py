@@ -216,3 +216,57 @@ def test_one_edit_rings_once_with_its_cursor_moved_and_output_above_it(
         session.look(0.5)
         assert session.look(4.5) == "needs_permission"
     assert session.raised == 1
+
+
+SECONDS = {
+    "a command": (permission("make one"), permission("make two")),
+    "an edit": (GENERIC, GENERIC.replace("notes.md", "other.md")),
+}
+
+
+@pytest.mark.parametrize("kind", list(SECONDS))
+def test_another_dialog_with_nothing_seen_between_rings_once(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    for told, shown in enumerate(SECONDS[kind], 1):
+        session.pane.screen = shown
+        for held in (shown, "● Read(made-up.txt)\n" + shown, "✻ Working… (4s)\n" + shown, shown):
+            session.pane.screen = held
+            assert session.look(1) == "needs_permission"
+            assert session.raised == told
+
+
+def test_one_dialog_held_never_rings_again_however_much_of_it_shows(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    for shown in (A, bottom(A, SHORT), A, A.replace(" ❯ 1. Yes\n   2.", "   1. Yes\n ❯ 2."), A) * 2:
+        session.pane.screen = shown
+        assert session.look(1) == "needs_permission"
+    assert session.raised == 1
+
+
+def test_a_second_one_its_hook_told_of_rings_once(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    session.pane.screen = SECONDS["a command"][0]
+    session.look(1)
+    session.hook("PostToolUse")
+    session.hook("PermissionRequest", "make two", "")
+    assert session.raised == 2
+    session.pane.screen = SECONDS["a command"][1]
+    for _ in range(3):
+        assert session.look(1) == "needs_permission"
+    assert session.raised == 2
+
+
+def test_choices_quoted_in_output_as_it_is_written_ring_no_more_than_once(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = Clocked(app, tmux, monkeypatch)
+    for command in ("make one", "make two", "make three"):
+        session.pane.screen = permission(command) + "\n" + screens.IDLE_BOX
+        session.look(1)
+    assert session.raised <= 1
