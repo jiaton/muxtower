@@ -782,7 +782,7 @@ Web Push with a per-daemon VAPID key. A browser registration holds one subscript
 
 Two kinds of notification, both one per session (a newer one replaces the older, so a handled approval gives way to "Done"):
 
-- **attention** — a session entered a state that needs the owner. Stays on screen until dismissed or settled.
+- **attention** — a session entered a state that needs the owner, or another prompt took the place of the one they were told of (`sessions/live.py`, `news`). Stays on screen until dismissed or settled. Two known limits where one prompt follows another directly, with no hook or other state between. Spaces do not count, as lines wrap with the pane's width: a second command that differs from the first only in where its spaces are (`rm -rf /home/x`, `rm -rf / home/x`) is taken for the first and not announced. And when the pane's width changed in between, neither is a second prompt that asks about the same thing with only another question. Either still waits, shown as it is, and is approved only by the owner or by auto-approve, like any other.
 
 - **done** — a session finished a turn: `sessions/turns.py` sees it busy for at least 5 s, then idle for 6 s (a screen read can flicker; a pause to ask is covered by the attention alert, and sessions seen at startup are only learned). Not sent for the assistant, whose replies are the conversation itself.
 
