@@ -12,6 +12,7 @@ from muxtower.approval.service import ApprovalService
 from muxtower.errors import Conflict
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
+from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions.live import same_dialog
@@ -20,13 +21,12 @@ logger = logging.getLogger("muxtower.auto_approve")
 RETRY_SECONDS = 0.5
 RETRY_FOR_SECONDS = 6.0
 SETTLE_SECONDS = 0.3  # how long a dialog is up, at least, before it is pressed
-CHECK_SECONDS = 1.0  # when a pressed one is looked at again
-PRESSES = 3  # on one dialog that stays; then it is the owner's
+CHECK_SECONDS = 1.0  # when a pressed one is looked at again; it is never pressed twice
 
 
 def _same(a: Classification, b: Classification) -> bool:
     """`same_dialog`, and the same question: edits of two files, one right after the other, differ in nothing else."""
-    return same_dialog(a, b) and (a.part or b.part or a.asks == b.asks)
+    return same_dialog(a, b) and (a.asks is None or b.asks is None or a.asks[1] == b.asks[1])
 
 
 class AutoApprover:
@@ -89,26 +89,37 @@ class AutoApprover:
                 return
 
     async def _answered(self, session_id: str, dialog: Classification, state: AgentState) -> bool:
-        """Whether the dialog, pressed once, is gone: only then is it recorded as approved. One that stays is pressed
-        again, PRESSES times in all."""
-        presses = 1
-        while True:
-            await asyncio.sleep(CHECK_SECONDS)
-            now = await asyncio.to_thread(self._dialog, session_id)
-            if now is None or not _same(dialog, now):
-                self.audit.record("auto-approve", "approve", session_id, f"state={state}")
-                return True
-            if not await asyncio.to_thread(self._eligible, session_id):
-                return False  # turned off meanwhile
-            if presses == PRESSES:
-                logger.warning(
-                    "auto-approve: %s keeps its dialog after %d presses: left to the owner", session_id, presses
-                )
-                self.audit.record("auto-approve", "approve-gave-up", session_id, f"state={state}")
-                self._again.discard(session_id)  # what it was told meanwhile was of this very dialog
-                return False
-            await asyncio.to_thread(self._press, session_id)
-            presses += 1
+        """Whether the dialog, pressed once, was then seen gone: only that is recorded as approved. One that stays is
+        never pressed again: an agent that reads no keys for a while would take each of them later, for whatever it
+        shows then."""
+        await asyncio.sleep(CHECK_SECONDS)
+        stays = await asyncio.to_thread(self._stays, session_id, dialog)
+        if stays is False:
+            self.audit.record("auto-approve", "approve", session_id, f"state={state}")
+            return True
+        self._again.discard(session_id)  # what it was told meanwhile was of this very dialog
+        if stays is None:
+            logger.warning("auto-approve: %s could not be looked at after the press: not known to be taken", session_id)
+        else:
+            logger.warning("auto-approve: %s keeps its dialog after the press: left to the owner", session_id)
+            self.audit.record("auto-approve", "approve-not-taken", session_id, f"state={state}")
+        return False
+
+    def _stays(self, session_id: str, dialog: Classification) -> bool | None:
+        """Whether that dialog is still on the screen; None when the screen cannot be read: no pane, no session."""
+        sessions = self.approvals.sessions
+        record = sessions.repo.get(session_id)
+        runtime = sessions.runtime_of(record) if record else None
+        if record is None or runtime is None:
+            return None
+        try:
+            sessions.require_pane(record)
+            captured = sessions.tmux.capture_sized(record.pane)
+        except (Conflict, TmuxError):
+            return None
+        if captured is None or not captured[0].strip():
+            return None
+        return _same(dialog, runtime.classify(captured[0], width=captured[1]))
 
     async def _run(self, session_id: str) -> None:
         try:

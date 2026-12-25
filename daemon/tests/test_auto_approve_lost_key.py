@@ -1,9 +1,10 @@
-"""An agent that ignores keys just after it draws a dialog: auto-approve waits, and looks again after its press."""
+"""An agent that ignores keys just after it draws a dialog: auto-approve waits, and presses once."""
 
 import asyncio
 import hashlib
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from muxtower.approval import auto as auto_module
 from muxtower.approval.auto import AutoApprover
 from muxtower.hooks.events import HookEvent
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.models import UpdateSession
 from muxtower.terminal.ports import PaneRef
 from tests import screens
@@ -33,6 +35,7 @@ class Agent:
         self.pane.screen = screens.IDLE_BOX
         self.drawn = 0.0
         self.enters = self.taken = 0
+        self.frozen, self.unread = False, 0  # reads no keys now; those it has yet to read
         self.on_enter: Callable[[], None] = lambda: None
         app.state.monitor.tick()
         self.sid = next(r.id for r in app.state.sessions.repo.list() if r.pane.pane_id == self.pane.info.pane_id)
@@ -45,10 +48,18 @@ class Agent:
         if key != "Enter":
             return
         self.enters += 1
-        if self.enters > self.lost and time.monotonic() - self.drawn >= self.deaf:
+        if self.frozen:
+            self.unread += 1
+        elif self.enters > self.lost and time.monotonic() - self.drawn >= self.deaf:
             self.taken += 1
             self.draw(self.then.pop(0) if self.then else WORKING)
         self.on_enter()
+
+    def wake(self) -> None:
+        self.frozen = False
+        for _ in range(self.unread):
+            self.taken += 1
+            self.draw(self.then.pop(0) if self.then else WORKING)
 
 
 class World:
@@ -114,24 +125,70 @@ async def test_a_dialog_is_pressed_once_it_takes_keys(world: World) -> None:
     assert (agent.enters, agent.taken) == (1, 1)
 
 
-@pytest.mark.parametrize("lost", [1, 2])
-async def test_a_lost_press_is_made_again(world: World, lost: int) -> None:
-    agent = world.agent("work", lost=lost)
+async def test_nothing_is_said_to_be_approved_before_the_dialog_is_gone(world: World) -> None:
+    agent = world.agent("work")
     agent.draw(FIRST)
     before: list[list[str]] = []
     agent.on_enter = lambda: before.append(world.audit(agent))
-    assert await world.run(lambda: agent.taken == 1 and world.audit(agent) == ["approve"], after=0.3)
-    assert agent.enters == lost + 1
-    assert before == [[]] * (lost + 1)  # nothing is said to be approved while the dialog is up
+    assert await world.run(lambda: world.audit(agent) == ["approve"])
+    assert before == [[]]
 
 
-async def test_a_dialog_that_stays_is_left_to_the_owner(world: World, caplog: pytest.LogCaptureFixture) -> None:
-    agent = world.agent("work", lost=99)
+async def test_a_lost_press_is_not_made_again(world: World, caplog: pytest.LogCaptureFixture) -> None:
+    agent = world.agent("work", lost=1)
     agent.draw(FIRST)
     agent.on_enter = lambda: world.bus.publish(f"attention:{agent.sid}", None)  # told of the same one meanwhile
     assert await world.run(lambda: world.audit(agent) != [], after=0.6)
-    assert (agent.enters, world.audit(agent)) == (3, ["approve-gave-up"])
-    assert "left to the owner" in caplog.text
+    assert (agent.enters, agent.taken, world.audit(agent)) == (1, 0, ["approve-not-taken"])
+    assert agent.pane.screen == FIRST and "left to the owner" in caplog.text
+    assert world.app.state.sessions.live[agent.sid].effective.state == "needs_permission"  # the owner's to answer
+
+
+async def test_an_agent_that_reads_nothing_for_a_while_then_gets_one_enter(world: World) -> None:
+    """It takes all it was sent as it wakes: a second Enter would answer the question that comes next."""
+    agent = world.agent("work", QUESTION)
+    agent.draw(FIRST)
+    agent.frozen = True
+    asyncio.get_running_loop().call_later(3 * (auto_module.SETTLE_SECONDS + auto_module.CHECK_SECONDS), agent.wake)
+    assert await world.run(lambda: agent.taken > 0, after=0.4)
+    assert (agent.enters, agent.taken, agent.pane.screen) == (1, 1, QUESTION)
+    assert world.audit(agent) == ["approve-not-taken"]
+
+
+@pytest.mark.parametrize("how", ["no pane", "a dead pane", "tmux says nothing", "a blank screen"])
+async def test_a_screen_that_cannot_be_read_is_no_approval(world: World, how: str) -> None:
+    agent = world.agent("work", lost=99)
+    agent.draw(FIRST)
+    ref = PaneRef("default", agent.pane.info.pane_id)
+    pressed: list[bool] = []
+
+    def lose() -> None:
+        pressed.append(True)
+        if how == "no pane":
+            del world.tmux.panes[(ref.socket, ref.pane_id)]
+        elif how == "a dead pane":
+            world.tmux.die_untold(ref)
+        elif how == "a blank screen":
+            agent.pane.screen = "\n\n"
+        else:
+            world.tmux.capture_sized = lambda pane: None  # type: ignore[method-assign]
+
+    agent.on_enter = lose
+    await world.run(lambda: bool(pressed), after=0.4)
+    assert (agent.enters, world.audit(agent)) == (1, [])
+
+
+def test_a_session_that_is_gone_is_no_approval(world: World) -> None:
+    dialog = load_runtimes(None)["claude-code"].classify(FIRST, width=70)
+    assert world.approver._stays("no-such-session", dialog) is None
+
+
+def test_a_dialog_whose_other_words_change_is_not_another() -> None:
+    dialog = load_runtimes(None)["claude-code"].classify(FIRST, width=70)
+    assert dialog.asks is not None
+    body, question = dialog.asks
+    assert auto_module._same(dialog, replace(dialog, asks=(body + "3s", question)))
+    assert not auto_module._same(dialog, replace(dialog, asks=(body, question + "x")))
 
 
 async def test_the_next_dialog_right_after_is_approved_too(world: World) -> None:
@@ -174,39 +231,30 @@ async def test_another_dialog_while_it_waits_is_not_pressed_early(world: World) 
     assert (agent.enters, agent.taken) == (1, 1)
 
 
-@pytest.mark.parametrize("when", ["before the first press", "after a lost one"])
-async def test_turned_off_it_presses_no_more(world: World, when: str) -> None:
-    agent = world.agent("work", lost=99)
+async def test_turned_off_while_it_waits_it_is_not_pressed(world: World) -> None:
+    agent = world.agent("work")
     agent.draw(FIRST)
+    real, off = world.approver._dialog, list[bool]()
 
-    off: list[bool] = []
-
-    def turn_off() -> None:
+    def dialog(session_id: str) -> object:
         off.append(True)
         world.app.state.directory.local.update(agent.sid, UpdateSession(auto_approve=False))
+        return real(session_id)
 
-    if when == "after a lost one":
-        agent.on_enter = turn_off
-        expected = 1
-    else:
-        real = world.approver._dialog
-
-        def dialog(session_id: str) -> object:
-            turn_off()
-            return real(session_id)
-
-        world.approver._dialog = dialog  # type: ignore[method-assign, assignment]
-        expected = 0
-    await world.run(lambda: bool(off), after=0.4)
-    assert (agent.enters, world.audit(agent)) == (expected, [])
+    world.approver._dialog = dialog  # type: ignore[method-assign, assignment]
+    assert await world.run(lambda: bool(off), after=0.4)
+    assert (agent.enters, world.audit(agent)) == (0, [])
 
 
 async def test_one_that_stays_holds_up_no_other_session(world: World) -> None:
     stuck, other = world.agent("stuck", lost=99), world.agent("other")
     stuck.draw(FIRST)
     other.draw(SECOND)
-    assert await world.run(lambda: world.audit(other) == ["approve"])
-    assert world.audit(stuck) == []
+    settled: list[list[str]] = []
+    other.on_enter = lambda: settled.append(world.audit(stuck))
+    assert await world.run(lambda: world.audit(other) == ["approve"] and world.audit(stuck) != [])
+    assert (stuck.enters, settled) == (1, [[]])  # pressed while the other's answer is still awaited
+    assert world.audit(stuck) == ["approve-not-taken"]
 
 
 async def test_a_hook_that_tells_before_it_is_drawn(world: World) -> None:
@@ -238,7 +286,7 @@ async def test_a_session_told_of_many_times_has_one_watcher(world: World) -> Non
 
     assert await world.run(told)
     assert max(seen) == 1
-    assert agent.enters == 3
+    assert agent.enters == 1
 
 
 async def test_watchers_stop_with_the_daemon(world: World) -> None:
