@@ -140,6 +140,19 @@ def test_enter_starts_it_from_the_terminal(monkeypatch: pytest.MonkeyPatch, caps
     assert "python" not in out.lower()  # allowing Python in the Mac's settings does not help
 
 
+def test_from_a_session_s_own_shell_nothing_of_that_session_goes_along(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tmux server it may start would keep them: a pane there would pass for that session, and hold its tokens."""
+    terminal = Terminal(monkeypatch, "")
+    of_it = {f"MUXTOWER_{name}" for name in ("SESSION_ID", "MCP_TOKEN", "HOOK_TOKEN", "EVENT_DIR", "AGY_HOOK_URL")}
+    for name in of_it:
+        monkeypatch.setenv(name, "made-up")
+    monkeypatch.setenv("MUXTOWER_CONFIG", "/made-up/config.toml")  # the owner's own: kept
+    with pytest.raises(SystemExit):
+        run(Daemon())
+    assert not terminal.env.keys() & {*of_it, "TMUX"}
+    assert (terminal.env["MUXTOWER_CONFIG"], terminal.env["HOME"]) == ("/made-up/config.toml", HOME)
+
+
 def test_a_runtime_s_name_starts_its_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     terminal = Terminal(monkeypatch, "")
     with pytest.raises(SystemExit):

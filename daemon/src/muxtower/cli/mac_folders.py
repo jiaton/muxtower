@@ -12,7 +12,7 @@ from typing import Any
 from muxtower import __version__
 from muxtower.cli.client import DaemonError, LocalDaemon
 from muxtower.errors import ConflictCode
-from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE, TmuxCli, TmuxError, literal, plain
+from muxtower.infra.tmux import OF_A_SESSION, STARTED_INSIDE_CLAUDE, TmuxCli, TmuxError, literal, matches, plain
 from muxtower.terminal.ports import TERMINAL_SERVER
 
 DEFAULT_SERVER = "default"
@@ -103,6 +103,7 @@ def offer(command: list[str], adopted: bool) -> str:
 
 
 def start_in_terminal(command: list[str]) -> None:
-    """In place of this process, on the default tmux server, from inside another tmux too."""
-    env = {key: value for key, value in os.environ.items() if key != "TMUX"}
+    """In place of this process, on the default tmux server, from inside another tmux too. Nothing of a muxtower
+    session this runs in goes along: a server it starts would keep it (`OF_A_SESSION`)."""
+    env = {key: value for key, value in os.environ.items() if not matches(key, ("TMUX", *OF_A_SESSION))}
     os.execve(shutil.which("tmux") or "tmux", command, env)  # noqa: S606 - no shell
