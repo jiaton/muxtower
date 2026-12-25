@@ -37,11 +37,12 @@ async def receive_hook(name: str, request: Request) -> Response:
         if (record := app.sessions.repo.get(session_id)) is None:
             return False
         cwd = getattr(event, "cwd", None) or record.cwd  # where its tools run, for a relative path
-        counted: bool = app.writes.record(session_id, event.tool_name, event.tool_input, str(cwd))
-        return counted
+        others: bool = app.writes.record(session_id, event.tool_name, event.tool_input, str(cwd))
+        return others
 
     async def after() -> None:
-        """Once the agent has its answer: a folder that does not answer never holds it."""
+        """Once the agent has its answer: a folder that does not answer never holds it. The lists were told already;
+        they are told again only of what this adds to them: that another session writes there too."""
         if await asyncio.to_thread(note_write):
             app.bus.publish("sessions", None)
 

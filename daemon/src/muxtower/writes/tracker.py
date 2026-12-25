@@ -61,15 +61,17 @@ class WriteTracker:
         self._lock = threading.Lock()
         self._unread: dict[str, float] = {}  # a folder that did not answer: until when it is not asked
         self._writes: dict[str, dict[str, dict[str, float]]] = {}  # session → worktree → file → when
+        self.joined = 0  # writes counted where another session writes too
 
     def record(self, session_id: str, tool_name: str | None, tool_input: Any, cwd: str) -> bool:
-        """Blocking (git, cached per folder), some seconds at most; whether a write was counted. Writes in a folder
-        that does not answer are left out, as are those in it for RETRY_SECONDS after."""
+        """Blocking (git, cached per folder), some seconds at most; whether another session writes in a worktree it
+        wrote in, which the lists then say. Writes in a folder that does not answer are left out, as are those in it
+        for RETRY_SECONDS after."""
         paths = written_paths(tool_name, tool_input, cwd)
         with self._lock:
             now = time.monotonic()
             paths = [p for p in paths if now >= self._unread.get(os.path.dirname(p), 0.0)]
-        counted = False
+        roots: set[str] = set()
         try:
             for real, folder in where(paths) if paths else ():
                 found = self.checkouts.get(folder)
@@ -77,14 +79,30 @@ class WriteTracker:
                     raise Unread
                 if not found.root:
                     continue  # outside git: /tmp, a scratchpad, ~/.claude
-                counted = True
+                roots.add(found.root)
                 with self._lock:
                     files = self._writes.setdefault(session_id, {}).setdefault(found.root, {})
                     files[os.path.relpath(real, found.root)] = time.time()
         except Unread:
             with self._lock:
                 self._unread |= {os.path.dirname(p): time.monotonic() + RETRY_SECONDS for p in paths}
-        return counted
+        return self._others_write(session_id, roots)
+
+    def _others_write(self, session_id: str, roots: set[str]) -> bool:
+        since = self._since()
+        with self._lock:
+            others = any(
+                at >= since
+                for sid, trees in self._writes.items()
+                if sid != session_id
+                for root in roots & trees.keys()
+                for at in trees[root].values()
+            )
+            self.joined += others
+        return others
+
+    def _since(self) -> float:
+        return time.time() - self.window_minutes() * 60
 
     def writers(self) -> list[str]:
         with self._lock:
@@ -96,7 +114,7 @@ class WriteTracker:
 
     def conflicts(self, running: set[str]) -> dict[str, list[Conflict]]:
         """Per session among `running`: each worktree another running session also wrote in, in the window."""
-        since = time.time() - self.window_minutes() * 60
+        since = self._since()
         with self._lock:
             recent = {
                 sid: {root: {f for f, at in files.items() if at >= since} for root, files in trees.items()}
@@ -120,19 +138,22 @@ class WriteTracker:
 
 
 class Writing:
-    """What a listing asks per session (`also_writing`), worked out at most once a second for all of them."""
+    """What a listing asks per session (`also_writing`), worked out at most once a second for all of them, or once a
+    write joined another session's: the lists are told then, and a second-old answer would not say it."""
 
     def __init__(self, tracker: WriteTracker, name_of: Callable[[str], str | None]) -> None:
         self.tracker = tracker
         self.name_of = name_of
-        self._at = 0.0
+        self._at, self._joined = 0.0, 0
         self._found: dict[str, list[Conflict]] = {}
 
     def of(self, session_id: str) -> list[Any]:
         from muxtower.sessions.models import AlsoWriting
 
-        if time.monotonic() - self._at > 1.0:
+        joined = self.tracker.joined  # before the look: one that joins meanwhile is looked for again
+        if time.monotonic() - self._at > 1.0 or joined != self._joined:
             self._found, self._at = self.tracker.conflicts(set(self.tracker.writers())), time.monotonic()
+            self._joined = joined
         return [
             AlsoWriting(worktree=c.worktree, session_id=other, name=self.name_of(other) or other, files=list(c.files))
             for c in self._found.get(session_id, [])
