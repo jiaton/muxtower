@@ -33,8 +33,8 @@ class LayoutConfig(BaseModel):
     draft: str = r"[ \t]|$"  # with `closing`: the lines between the box's first and its edge
     composer: str  # matched at the block's start: it is the input box
     not_composer: str | None = None  # searched in the block: a dialog drawn like one (a cursor on a choice, its keys)
-    # What is typed in that block, group 1, matched at its start: read whatever it says, a dialog's words too. Without
-    # it, `SubmitConfig.box` finds it.
+    # What is typed in that block, group 1, matched at its start: read whatever it says, a dialog's words too. It also
+    # tells a draft from a dialog. Without it, `SubmitConfig.box` does both.
     typed: str | None = None
     # The box has an edge at the left of each line (what `bottom` matches) and one under it (`closing`) as wide as the
     # box: `typed` is matched on what is between them, so neither the edges nor what a wide pane draws beside the box is
@@ -269,11 +269,29 @@ class Layout:
         ruled = at > 0 and self.above is not None and _fits(self.above, lines[at - 1])
         return at - 1 if ruled or (at and self._opens_scrolled(lines[at - 1])) else at, edge
 
+    def opens_box(self, line: str) -> bool:
+        """Whether `line` can be the input box's first, whatever the lines under it say."""
+        return _fits(self.composer, line)
+
+    @property
+    def out_of_time(self) -> bool:
+        """A pattern that finds the box, a draft in it or a dialog ran out of time: "no box" or "no dialog" is not known
+        then (`box`)."""
+        finders = (self.bottom, self.under, self.draft, self.composer, self.not_composer, self.typed, self.shell)
+        edges = (self.closing, self.above, self.named_edge, self.more_above, self.more_below)
+        others = (self.item, self.dialog, self.dialog_end)
+        return any(p.resting for p in (*finders, *edges, *others) if p is not None)
+
+    def said_above(self, lines: list[str], box: int) -> int | None:
+        """The line the last message of the owner's drawn above the box opens with: the box's own sign."""
+        return next((at for at in range(box - 1, -1, -1) if _fits(self.bottom, lines[at])), None)
+
     def is_open(self, lines: list[str], is_choice: Callable[[str], bool]) -> bool:
         """Whether an input box opens with nothing below it but its draft, its lower edge not drawn yet: a draft's other
         lines are indented, and so is all it quotes."""
         if self.above is None or self.framed:
             return False
+        lines = self._without_broken_edge(lines)
         for at in range(len(lines) - 1, 0, -1):
             if not lines[at].strip() or lines[at][0].isspace():
                 continue
@@ -281,6 +299,35 @@ class Layout:
                 return True
             return _fits(self.bottom, lines[at]) and not is_choice(lines[at]) and _fits(self.above, lines[at - 1])
         return False
+
+    def _without_broken_edge(self, lines: list[str]) -> list[str]:
+        """`lines` down to the lower edge of a box whose draft scrolls, where a pane made narrower broke that edge into
+        several lines: no longer one, it closes nothing. From the last line drawn from the pane's left edge up: what is
+        left of its rule, its words, and the rule before them. Put together again, they are that edge."""
+        if self.more_below is None:
+            return lines
+        end = next((at for at in range(len(lines) - 1, -1, -1) if lines[at].strip() and not lines[at][0].isspace()), 0)
+        if not end:
+            return lines
+        if end + 1 < len(lines) and lines[end + 1].rstrip().endswith(lines[end][0]):
+            end += 1  # broken at a space, which the line under it then starts with
+        rule = {lines[end].rstrip()[-1]}
+        at = end
+        while at and set(lines[at].strip()) == rule:
+            at -= 1
+        left = "".join(line.strip() for line in lines[at + 1 : end + 1])
+        words = [lines[at].strip()]
+        while at and lines[at].strip() and lines[at][0] not in rule:
+            at -= 1
+            words.append(lines[at].strip())
+        words.reverse()
+        # Broken within a word, or at a space, which is not drawn then.
+        whole = [f"{by.join(words)}{gap}{left}" for by in ("", " ") for gap in ("", " ")]
+        if not all(words) or not any(_fits(self.more_below, edge) for edge in whole):
+            return lines
+        while at and set(lines[at - 1].strip()) == rule:
+            at -= 1
+        return lines[:at]
 
     def inside(self, lines: list[str], at: int) -> str | None:
         """What `typed` is matched on: the box that starts on line `at`. `framed`: what is between its edges, line for
@@ -356,9 +403,10 @@ class Layout:
     def _framed(self, lines: list[str], closing: ScreenPattern) -> tuple[int, int] | None:
         """From the last edge up to the line the box opens with, over edges in the status bar: that line, the edge."""
         edge: int | None = None
+        seen = 0  # from this line down to the edge all are a draft's: looked at once, however many lines `bottom` fits
         for at in range(len(lines) - 1, -1, -1):
             if self._is_edge(lines[at]):
-                edge = at
+                edge = seen = at
             elif edge is None:
                 if not _fits(self.under, lines[at]):
                     return None
@@ -368,8 +416,9 @@ class Layout:
                 held = (_fits(self.draft, first) or _fits(self.bottom, first)) and at + 1 < edge
                 return (at + 1, edge) if held and all(_fits(self.draft, line) for line in rest) else None
             elif _fits(self.bottom, lines[at]) and not (at and self._opens_scrolled(lines[at - 1])):
-                if not all(_fits(self.draft, line) for line in lines[at + 1 : edge]):
+                if not all(_fits(self.draft, line) for line in lines[at + 1 : seen]):
                     return None
+                seen = at + 1
                 if self.above is None or (at > 0 and _fits(self.above, lines[at - 1])):
                     return at, edge
                 if at > 0 and self._long_named(lines[at - 1], lines[edge], closing):

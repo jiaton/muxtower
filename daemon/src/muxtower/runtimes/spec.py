@@ -325,14 +325,14 @@ class SuggestionConfig(BaseModel):
 
 class SendQueuedConfig(BaseModel):
     """Messages typed while the agent works wait in its queue; the keys that make it take them in at once, for
-    an agent that has such keys. `shown` says a message waits: searched in what is above the input box, its
-    last `last_lines` (blank lines dropped). `box_empty` matches the input box only while nothing is typed
-    in it: the keys send a half-written draft too."""
+    an agent that has such keys. `shown` says a message waits: searched from the last message drawn above the input
+    box down to the box (blank lines dropped). `box_empty` matches the input box only while nothing is typed
+    in it: the keys send a half-written draft too. For a runtime with a `[layout]`, which says what a message
+    opens with."""
 
     shown: str
     box_empty: str
     keys: Annotated[list[Step], ATOMIC]
-    last_lines: int = Field(default=30, ge=1)
 
     @field_validator("shown", "box_empty")
     @classmethod
@@ -354,9 +354,9 @@ class SubmitConfig(BaseModel):
     a box that shows a paste as a token never holds it exactly, so no Enter is pressed for it again. Nor for words
     the terminal draws as others (Codex in tmux, an emoji joined of several)."""
 
-    # The input box at the bottom of the screen, group 1 what is typed in it (searched in the last `last_lines`).
-    box: str
-    last_lines: int = Field(default=40, ge=4)
+    # The input box, down to the bottom of the screen, group 1 what is typed in it: only for a runtime whose layout does
+    # not say it (`LayoutConfig.typed`), and needed there. Two such boxes on one screen: which one shows is not known.
+    box: str | None = None
     # A picture pasted in shows in the box as this (Claude Code: "[Image #2]"); without it a message with
     # pictures is not checked.
     image: str | None = None
@@ -1040,7 +1040,8 @@ class Runtime:
         self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
         self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
         submit = config.submit
-        self.submit_box = one("submit.box", submit.box, MULTILINE) if submit else None
+        self.submit_box = maybe("submit.box", submit.box, MULTILINE) if submit else None
+        self._two_boxes_logged = False
         self.submit_image = maybe("submit.image", submit.image) if submit else None
         self.submit_pasted = maybe("submit.pasted", submit.pasted) if submit else None
         self.submit_placeholder = maybe("submit.placeholder", submit.placeholder) if submit else None
@@ -1169,25 +1170,29 @@ class Runtime:
 
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
         lines = self._plain_box(self._without_name(lines, width))
-        if self.submit_box is None:
+        if not self.reads_box:
             return lines
+        where = self._undrafted(lines)
+        return None if self.layout is not None and self.layout.out_of_time else where
+
+    def _undrafted(self, lines: list[str]) -> list[str] | None:
+        """`lines`, or the end of them, where a dialog can be: none of it is a draft. None: nowhere, or not known."""
         if self._choice_row(lines) is not Row.BOX:
             return lines
-        draft = self._submit_match(lines)
-        if draft is TIMED_OUT:
+        message = self._draft_at(lines)
+        if message is TIMED_OUT:
             return None
         if self.layout is not None and self.layout.is_open(lines, self._is_choice):
             return None
         if self.layout is not None and self.layout.ends_in_dialog(lines):
             return lines
-        if draft is not None:
-            message = len(lines) - 1 - draft.string.count("\n", draft.start(1))
+        if isinstance(message, int):
             top = self._under_said(lines, message)
             return None if top is None else lines[top:]
         if self.prompt is None:
             return lines
-        # A quoted cursor can break the submit grammar, or the opener can be above
-        # its window. Look for prompt evidence throughout the visible capture.
+        # A quoted cursor can break the box's grammar, or the opener can be off the screen.
+        # Look for prompt evidence throughout the visible capture.
         prompt = self.prompt.search("\n".join(lines))
         if prompt is None:
             return lines
@@ -1213,6 +1218,24 @@ class Runtime:
             tail = lines[i + 2 :]
             return tail if self.prompt.search("\n".join(tail)) is None else None
         return None
+
+    def _draft_at(self, lines: list[str]) -> int | None | Unfinished:
+        """The line the draft in the input box starts on, whatever it says, a dialog's words too."""
+        if self.layout is not None and self.layout.typed is not None and self.layout.is_scrolled(lines):
+            return self.layout.block(lines)  # no dialog has its rules
+        found, offset = self._box_match(lines)
+        if found is TIMED_OUT:
+            return TIMED_OUT
+        typed = self._typed_of(found, offset)
+        if typed is None:
+            return None
+        if self.draws_below and self.layout is not None:
+            # Its box stays drawn over a dialog: an empty one hides none of it, nor is a cursor on a choice one, or a
+            # message with what is drawn from the pane's left edge under it.
+            flush = any(line.strip() and not line[0].isspace() for line in typed[0].split("\n")[1:])
+            if flush or not typed[0].strip() or not self.layout.opens_box(lines[typed[1]]):
+                return None
+        return typed[1]
 
     def _under_said(self, lines: list[str], message: int) -> int | None:
         """The line a dialog opens with, below what the agent said after the message on line `message`: that is no draft
@@ -1798,7 +1821,7 @@ class Runtime:
                 continue
             text = found.group(1).strip()
             if "faint" in style.groupdict():
-                if self.submit_box is not None:
+                if self.reads_box:
                     matched = self._typed_match(plain_lines)
                     if matched is None or matched[1] != i or matched[0].strip() != text:
                         return None
@@ -1810,13 +1833,16 @@ class Runtime:
     def queue_of(self, screen: str) -> Queue:
         """Whether a message waits in the agent's queue, and whether it can be sent in now (`SendQueuedConfig`)."""
         said = self.config.send_queued
-        if said is None or self.queued_shown is None or self.queued_box_empty is None:
+        if said is None or self.layout is None or self.queued_shown is None or self.queued_box_empty is None:
             return Queue.NONE
         lines = self.chat_of(screen)[0].rstrip().splitlines()
         box = self.box_at(lines)
         if not isinstance(box, int):
             return Queue.NONE
-        above = [line for line in lines[:box] if line.strip()][-said.last_lines :]
+        message = self.layout.said_above(lines, box)
+        if message is None:
+            return Queue.NONE
+        above = [line for line in lines[message:box] if line.strip()]
         if not self.queued_shown.search("\n".join(above)):
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
@@ -1831,16 +1857,35 @@ class Runtime:
         span = style.group("faint")
         return span is None or is_faint(span)
 
-    def _submit_match(self, lines: list[str]) -> Found:
-        if self.config.submit is None or self.submit_box is None:
-            return None
+    def _submit_match(self, lines: list[str]) -> tuple[Found, int]:
+        """The input box by `SubmitConfig.box`, and the line it was matched from: from the first line `prompt` finds
+        one on, else on the whole screen. TIMED_OUT too when there are two: which one shows is not known."""
+        if self.submit_box is None:
+            return None, 0
         lines = self._plain_box(lines)
-        found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
-        if found is None or found is TIMED_OUT or not self._guards_footer(lines):
-            return found
-        if self._choice_row(lines) is not Row.BOX:
-            return None
-        return None if self._footer_under_box(self._under(found)) else found
+        prompt = self.prompt.search("\n".join(lines)) if self.prompt is not None else None
+        if prompt is TIMED_OUT:
+            return TIMED_OUT, 0
+        offset = prompt.string.count("\n", 0, prompt.start()) if prompt is not None else 0
+        found = self.submit_box.search("\n".join(lines[offset:]))
+        if found is None or found is TIMED_OUT:
+            return found, offset
+        # What starts further down than its text does is another one; not the same one from a line of its own frame.
+        typed = self._typed_of(found, offset)
+        other = self.submit_box.search("\n".join(lines[typed[1] + 1 :])) if typed is not None else None
+        if other is not None:
+            if other is not TIMED_OUT and not self._two_boxes_logged:
+                self._two_boxes_logged = True
+                logger.warning(
+                    "%s: [submit] box finds two input boxes on a screen, so nothing is typed or approved there: say "
+                    "where its box is with a [layout] that has `typed`", self.name,
+                )  # fmt: skip
+            return TIMED_OUT, offset
+        if not self._guards_footer(lines):
+            return found, offset
+        if self._choice_row(lines) is not Row.BOX or self._footer_under_box(self._under(found)):
+            return None, offset
+        return found, offset
 
     @staticmethod
     def _under(box: re.Match[str]) -> list[str]:
@@ -1848,17 +1893,15 @@ class Runtime:
         return box.string[box.end(1) :].split("\n")[2:] if box.re.groups else []
 
     def _typed_match(self, lines: list[str]) -> tuple[str, int] | None:
-        """What is typed in the input box (`SubmitConfig.box`, group 1) and the index of its first line in `lines`;
+        """What is typed in the input box (`_box_match`, group 1) and the index of its first line in `lines`;
         None when the box does not show, or that is not known."""
         return self._typed_of(*self._box_match(lines))
 
     def _box_match(self, lines: list[str]) -> tuple[Found, int]:
         """The input box, group 1 what is typed in it, and the line it was matched from: where the layout says the box
-        is, else in the last lines."""
+        is, else by `[submit] box`."""
         if self.layout is None or self.layout.typed is None:
-            if self.config.submit is None:
-                return None, 0
-            return self._submit_match(lines), max(0, len(lines) - self.config.submit.last_lines)
+            return self._submit_match(lines)
         if self.layout.is_scrolled(lines):
             return None, 0  # only a part of what is typed shows
         at, lines = self.layout.block(lines), self.layout.plain(lines)
@@ -1875,7 +1918,7 @@ class Runtime:
     @property
     def reads_box(self) -> bool:
         """Whether it says how to read its input box (`box_state`): its layout does, or its `[submit]`."""
-        return self.config.submit is not None or (self.layout is not None and self.layout.typed is not None)
+        return self.submit_box is not None or (self.layout is not None and self.layout.typed is not None)
 
     @property
     def asks_cursor(self) -> bool:
@@ -1974,7 +2017,7 @@ class Runtime:
         return found.group(1) or "", at
 
     def typed_in(self, screen: str) -> str | None:
-        """What is typed in the input box at the bottom (`SubmitConfig.box`, group 1); None when the box does not
+        """What is typed in the input box at the bottom (`_box_match`, group 1); None when the box does not
         show, or that is not known."""
         matched = self._typed_match(self.chat_of(screen)[0].rstrip().splitlines())
         return None if matched is None else matched[0]
@@ -2495,7 +2538,8 @@ def without_bad_ghost(submit: dict[str, Any], file: str, shipped: object = None)
 def check_submit(table: object) -> None:
     """ValueError unless `[submit]` can be used, its patterns compiled."""
     said = SubmitConfig.model_validate(table)
-    ScreenPattern("submit.box", said.box, MULTILINE)
+    if said.box:
+        ScreenPattern("submit.box", said.box, MULTILINE)
     for field_name, extra in (("image", said.image), ("placeholder", said.placeholder)):
         if extra:
             ScreenPattern(f"submit.{field_name}", extra)
@@ -2512,12 +2556,19 @@ def without_needs_trust(data: dict[str, Any], file: str) -> None:
         data["auto_approve_states"] = [s for s in states if s != AgentState.NEEDS_TRUST]
 
 
-# Settings that once said in how many lines to look: a dialog is read where it is now (`[layout]`).
-DROPPED_COUNTS = (("panel_lines",), ("menu", "search_last_lines"), ("context", "last_lines"), ("context", "tool_lines"))
+# Settings that once said in how many lines to look: everything is read where it is now (`[layout]`).
+DROPPED_COUNTS = (
+    ("panel_lines",),
+    ("menu", "search_last_lines"),
+    ("context", "last_lines"),
+    ("context", "tool_lines"),
+    ("submit", "last_lines"),
+    ("send_queued", "last_lines"),
+)
 
 
 def without_counts(data: dict[str, Any], file: str) -> None:
-    """An owner's file from when dialogs were read by a number of lines: those settings are ignored, told once."""
+    """An owner's file from when screens were read by a number of lines: those settings are ignored, told once."""
     found = []
     for *tables, key in DROPPED_COUNTS:
         table: object = data
@@ -2528,7 +2579,8 @@ def without_counts(data: dict[str, Any], file: str) -> None:
             found.append(".".join([*tables, key]))
     if found:
         logger.warning(
-            "ignoring %s in runtime file %s: a dialog is read whole, wherever it is, not in a number of lines",
+            "ignoring %s in runtime file %s: dialogs, the input box and what is queued are read whole, "
+            "wherever they are",
             ", ".join(found), file,
         )  # fmt: skip
 
@@ -2596,7 +2648,8 @@ def replaced_runtime(
             data["concierge"] = pinned_concierge(data["concierge"], data.get("hooks"), default.config, file)
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
-    config = _checked_launch(_checked_choice_lines(RuntimeConfig.model_validate(data), file), file)
+    config = checked_box(RuntimeConfig.model_validate(data), file)
+    config = _checked_launch(_checked_choice_lines(config, file), file)
     if (
         default is None
         and source == "user"
@@ -2687,6 +2740,31 @@ def _load_dir(
 def merge_path(path: str) -> list[str]:
     """The keys of an `mcp_env_merge` path ("mcp", "a.b")."""
     return [part for part in path.split(".") if part]
+
+
+def checked_box(config: RuntimeConfig, file: str) -> RuntimeConfig:
+    """`config` with one way to read its input box (`[layout] typed`, else `[submit] box`), and with no queue it cannot
+    read; what goes is logged."""
+    submit, typed = config.submit, config.layout is not None and config.layout.typed is not None
+    changed: dict[str, Any] = {}
+    if submit is not None and submit.box is not None and typed:
+        logger.warning(
+            "ignoring submit.box in runtime file %s: its input box, and what is typed in it, is read by [layout]", file
+        )
+        changed["submit"] = submit.model_copy(update={"box": None})
+    elif submit is not None and submit.box is None and not typed:
+        logger.error(
+            "ignoring [submit] in runtime file %s: typed messages are not checked, as nothing says how to read its "
+            "input box: add `typed` to its [layout], or `box` to its [submit]", file,
+        )  # fmt: skip
+        changed["submit"] = None
+    if config.send_queued is not None and config.layout is None:
+        logger.warning(
+            "ignoring [send_queued] in runtime file %s: what a message opens with is said by a [layout], and it has "
+            "none", file,
+        )  # fmt: skip
+        changed["send_queued"] = None
+    return config.model_copy(update=changed) if changed else config
 
 
 def _checked_choice_lines(config: RuntimeConfig, file: str) -> RuntimeConfig:

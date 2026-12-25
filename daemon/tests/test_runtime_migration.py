@@ -104,7 +104,7 @@ STALE = {
     "D3": _sub('auto_approve_states = ["needs_permission"]', "auto_approve_states = []"),
     "D4": _sub('name = "rate-limit-model"', 'name = "rate-limit-old"'),
     "D5": _bad_pattern("error"),
-    "D6": lambda text: re.sub(r"^box = .*$", "box = '(unclosed'", text, count=1, flags=re.M),
+    "D6": lambda text: re.sub(r"^image = .*$", "image = '(unclosed'", text, count=1, flags=re.M),
     "D7": _sub('label = "Codex"', f'label = "{"x" * 41}"'),
     "D8": _reorder_and_drop,
     "D10": _sub("enter_delay = 0.15", 'enter_delay = "x"'),

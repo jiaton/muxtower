@@ -81,7 +81,8 @@ under = '[ \t]|$|─{8,}[ \t]*$'
 composer = '[›»](?![ \t]*\d+\.)'
 # A dialog right under a message echoed above it: a cursor on a numbered choice, or its footer of keys.
 not_composer = '^[ \t]*[›>][ \t]*\d+\.|(?i:enter\s+(?:to\s+)?(?:submit|confirm|continue)|esc\s+(?:to\s+)?cancel)'
-# The draft's lines, then its footer: no later "›" or ">" line, indented or not (a dialog's).
+# The draft's lines, then its footer: no later "›" or ">" line, indented or not (a past message above a question's
+# choices, or a dialog's, is no box).
 typed = '[›»](?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:\n(?![ \t]*[›>])[^\n]*)*\Z'
 # Shell mode: "!" in the place of "›", alone or before the command, over the composer's own rule (0.177.3).
 shell = '!(?![^ \t\u00a0\n])[^\n]*(?:\n(?:[ \t]+[^\n]*)?)*\n─{8,}[ \t]*$'
@@ -345,13 +346,8 @@ id = "persistent"
 label = "Persistent"
 
 [submit]
-# `box`: only for the dialog rules, which tell a draft from a dialog by it; what is typed is read by `layout.typed`.
-# Its composer: "› " and what is typed, continued lines indented two spaces, then at most its footer: no later "›"
-# or ">" line, indented or not (a past message above a question's choices, or a dialog's, is no box; a "› 1." is a
-# choice). Typed text and an Enter right behind it can be taken for a paste and a new line (`enter_delay`): a
+# Typed text and an Enter right behind it can be taken for a paste and a new line (`enter_delay`): a
 # message still there is sent with Enter once more. Codex shows a burst of characters a moment late: given longer.
-# The first Enter and its retry can each leave a blank line immediately above the footer rule.
-box = '^›(?![ \t]*\d+\.)[ \t\u00a0]?([^\n]*(?:\n[ \t]{2}[ \t]*[^\s›][^\n]*)*)(?:(?:\n[ \t]*){1,2}(?=\n─{8,}))?(?:\n(?![ \t]*[›>])[^\n]*){0,5}\Z'
 image = '\[Image #\d+\]'
 # A paste past 1000 characters, collapsed: its characters counted; the same size again in one draft gets " #2".
 pasted = '\[Pasted Content (?P<chars>\d+) chars\](?: #\d+)?'

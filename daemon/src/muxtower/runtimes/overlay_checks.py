@@ -19,6 +19,7 @@ from muxtower.runtimes.spec import (
     _checked_choice_lines,
     _checked_launch,
     check_submit,
+    checked_box,
     without_bad_ghost,
 )
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
@@ -163,7 +164,8 @@ def compiled(
     """The merged runtime with its patterns compiled; a pattern of the owner's that does not compile is dropped,
     the shipped value kept (D10: it failed the whole file before)."""
     for _ in range(100):
-        config = _checked_launch(_checked_choice_lines(validated(merged, shipped_data, user, m), m.file), m.file)
+        config = checked_box(validated(merged, shipped_data, user, m), m.file)
+        config = _checked_launch(_checked_choice_lines(config, m.file), m.file)
         try:
             runtime = Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
             runtime.shipped = shipped.config

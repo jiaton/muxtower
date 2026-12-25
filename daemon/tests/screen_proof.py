@@ -304,6 +304,7 @@ def read(cases: list[Case]) -> list[Case]:
             "trust": [o.key for o in c.options if trusting and trusting.search(o.label)],
             "whole_repository": bool(repository), "queue": str(runtime.queue_of(case["text"])),
             "suggestion": runtime.suggestion_line_of(case["text"]), "typed": runtime.typed_in(case["text"]),
+            "holds": str(runtime.box_state((case["text"], None))),
             "menu": [menu.cursor, *([o.key, o.label] for o in menu.options)] if menu else None,
             "in_colour": [runtime.suggestion_of(ansi), runtime.typed_text(ansi, tuple(at) if at else None)]
             if ansi is not None else None,

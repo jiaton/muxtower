@@ -270,7 +270,12 @@ def test_every_shipped_detail_reads_a_very_tall_and_a_very_wide_dialog_in_time()
 # --- owners' files --------------------------------------------------------------------------------------------
 
 COUNTS = "panel_lines = 3\n[menu]\nsearch_last_lines = 3\n[context]\nlast_lines = 3\ntool_lines = 1\n"
+TABLES = (  # as a file that is no overlay has them, whole
+    "[submit]\nbox = '^>(.*)'\n",
+    "[send_queued]\nshown = 'to send now'\nbox_empty = '>'\nkeys = [{ key = \"C-s\" }]\n",
+)
 NAMED = ("panel_lines", "menu.search_last_lines", "context.last_lines", "context.tool_lines")
+NAMED += ("submit.last_lines", "send_queued.last_lines")
 
 
 @pytest.mark.parametrize(
@@ -285,9 +290,12 @@ NAMED = ("panel_lines", "menu.search_last_lines", "context.last_lines", "context
 def test_a_count_in_an_owners_file_is_ignored_and_told_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str, head: str
 ) -> None:
-    (tmp_path / f"{name}.toml").write_text(f'name = "{name}"\n{head}')
+    tables = TABLES if head else ("[submit]\n", "[send_queued]\n")
+    (tmp_path / f"{name}.toml").write_text(f'name = "{name}"\n{head}{"".join(tables)}')
     without = load_runtimes(tmp_path)[name].config
-    (tmp_path / f"{name}.toml").write_text(f'name = "{name}"\n{head}{COUNTS}')
+    (tmp_path / f"{name}.toml").write_text(
+        f'name = "{name}"\n{head}{COUNTS}' + "".join(f"{table}last_lines = 5\n" for table in tables)
+    )
     with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
         assert load_runtimes(tmp_path)[name].config == without
     [said] = [r.getMessage() for r in caplog.records if "panel_lines" in r.getMessage()]

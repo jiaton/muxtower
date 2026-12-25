@@ -121,8 +121,9 @@ def test_a_prompt_gone_between_a_resize_and_the_redraw_is_told() -> None:
         ("suggestion_line_of", "suggestion", screens.QUEUED_DRAFT, None),
         ("typed_in", "typed", screens.QUEUED_DRAFT, "wait"),
         ("parse_menu", "menu", screens.PERMISSION, None),
+        ("box_state", "holds", screens.QUEUED_DRAFT, "empty"),
     ],
-    ids=["queue", "suggestion", "draft", "menu"],
+    ids=["queue", "suggestion", "draft", "menu", "box"],
 )
 def test_what_decides_what_is_typed_is_compared(
     reader: str, field: str, screen: str, wrong: str | None, monkeypatch: pytest.MonkeyPatch

@@ -487,8 +487,6 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # Characters that reach it in one read take it for a paste past about 64 (CJK or not), and an Enter in that read
 # becomes a new line: the message stays in the box (2.1.341; it happens when it reads late, a busy moment). So a
 # typed message is sent when its UserPromptSubmit hook comes, or the box no longer holds it; else Enter once more.
-# The box: its text from "❯" to the rule under it (continued lines indented), then only lines that are no rule.
-box = '^─{8,}[^\n]*\n❯[ \t\u00a0]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}[^\n]*(?:\n(?!─{8,})[^\n]*)*\Z'
 image = '\[Image #\d+\]'
 # A paste past 800 characters or a few lines, collapsed: its new lines counted, none said for one line (2.1.353).
 pasted = '\[Pasted text #\d+(?: \+(?P<lines>\d+) lines?)?\]'

@@ -97,7 +97,7 @@ def test_uncertain_composer_blocks_approval(app: FastAPI, tmux: FakeTmux, monkey
     sid, pane, auto = setup_auto(app, tmux)
     pane.screen = screens.CODEX_COMMAND
     runtime = app.state.sessions.runtimes["codex"]
-    monkeypatch.setattr(runtime.submit_box, "search", lambda _: TIMED_OUT)
+    monkeypatch.setattr(runtime.layout.typed, "match", lambda _: TIMED_OUT)
     with pytest.raises(Conflict):
         auto.approvals.approve(sid, None, strict=True)
     assert not pane.sent

@@ -451,7 +451,7 @@ def test_choice_lines_is_refused_where_the_menu_names_checkboxes(
     ("text", "said"),
     [
         ("prompt = '^>'\n", "sets prompt, which only the dialog rules"),
-        ("[submit]\nbox = '^>(.*)'\n", "sets submit.box, which only the dialog rules"),
+        ("[submit]\nbox = '^>(.*)'\n", "ignoring submit.box in runtime file codex.toml"),
         ("prompt = '^>'\n[layout]\nbottom = '>'\n", None),
         ("busy_stale_seconds = 5\n", None),
     ],

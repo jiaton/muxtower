@@ -38,7 +38,7 @@ PLACE = re.compile(r"^(?:i|j|n|at|index|row|line|first|last|top|start|end|box)$"
 NEWLINE = 10
 # A count a runtime file leaves at its default still counts: (table, the key that puts it to use, the count).
 DEFAULTS = (
-    ("", "prompt", "prompt_last_lines"), ("submit", "box", "last_lines"), ("send_queued", "shown", "last_lines"),
+    ("", "prompt", "prompt_last_lines"),
 )  # fmt: skip
 # Lines that are no agent's screen, or one shown and not judged: nothing about a session's state is told from them.
 # Each held to how often it does so today: one more there is looked at.
@@ -442,7 +442,6 @@ def self_test() -> None:
         ("resets = '[\\s\\S]{0,300}x'", ("rules:a.resets", "run")),
         ("scope_repository = '.{0,400}x'", ("rules:a.scope_repository", "run")),
         ("rows = 3", ("rules:a.rows", "count")),
-        ("[submit]\nbox = 'x'", ("submit.last_lines", "default")),
     ):
         assert list(in_runtime_file(clean + line + "\n")) == [new], line
     assert list(in_runtime_file("prompt_last_lines = 4\n" + clean)) == [
