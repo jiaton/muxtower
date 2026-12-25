@@ -4,6 +4,7 @@ between a hub that runs and a node's own client. The owner gets a push, the team
 import asyncio
 import json
 import logging
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
@@ -181,6 +182,18 @@ async def test_a_node_off_for_two_hours_mid_way_still_tells_who_asked_and_how_lo
         await asked_while_linked(world, port)
         world.pass_time(31)
         await asyncio.to_thread(world.starts.settle)  # as it starts again
+        world.pass_time(7200)
+        async with world.linked(port):
+            assert "(2 h ago)" in await told_once(world)
+
+
+@pytest.mark.parametrize("step", [1, 15])
+async def test_a_node_whose_clock_was_put_forward_meanwhile_still_tells_who_asked(world: World, step: int) -> None:
+    async with world.serving() as port:
+        await asked_while_linked(world, port)
+        world.pass_time(31)
+        await asyncio.to_thread(world.starts.settle)
+        world.clock.advance(step)  # its own alone: set right between the typing and the telling
         world.pass_time(7200)
         async with world.linked(port):
             assert "(2 h ago)" in await told_once(world)
@@ -439,6 +452,48 @@ async def test_what_is_kept_for_one_hub_goes_to_no_other(world: World) -> None:
             assert world.kept() == 0, forget
             world.hub.state.sessions.fresh_starts.repo.remember_sender(world.listed, None, world.hub_clock())
         assert world.pushes == [] and world.tasks() == []
+
+
+@pytest.mark.parametrize("path", ["left", "revoked", "joined another"])
+async def test_a_failure_to_forget_what_was_kept_never_breaks_the_link(
+    world: World, path: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = world.node.state.hub
+
+    def locked() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    client.hub_changed = locked
+    async with world.serving() as port:
+        url = f"http://127.0.0.1:{port}"
+        if path == "revoked":
+            client.store.save(Joined(url=url, name=world.name, token="made-up"))
+            loop = asyncio.create_task(client.run_loop())
+            try:
+                await until(lambda: client.store.load() is None, "revoked")
+                await asyncio.sleep(0.2)
+                assert not loop.done()
+                client.store.save(Joined(url=url, name=world.name, token=world.token))
+                client._poke()
+                await until(lambda: client.connected, "linked again by the same loop")
+            finally:
+                loop.cancel()
+                await asyncio.gather(loop, return_exceptions=True)
+        elif path == "left":
+            async with world.linked(port):
+                await asyncio.to_thread(client.leave)
+                await until(lambda: not client.connected, "no longer linked to the hub it left")
+        else:
+            world.hub.state.tokens.create("a phone")
+            code = world.hub.state.pairing.create_code("a phone").code
+            loop = asyncio.create_task(client.run_loop())
+            try:
+                await asyncio.to_thread(client.join, url, code)
+                await until(lambda: client.connected, "linked to the hub it joined")
+            finally:
+                loop.cancel()
+                await asyncio.gather(loop, return_exceptions=True)
+    assert "database is locked" in caplog.text
 
 
 def test_a_daemon_of_no_hub_keeps_none(world: World) -> None:
