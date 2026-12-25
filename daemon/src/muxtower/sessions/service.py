@@ -34,6 +34,7 @@ from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_SERVER, MCP_TOKEN_ENV, Hook
 from muxtower.hooks.relay import sweep_private, write_private
 from muxtower.infra import mac_folders
 from muxtower.infra.requirements import tmux_missing
+from muxtower.infra.secret_env import folder_refused
 from muxtower.infra.tmux import NoTerminalServer
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
 from muxtower.runtimes.mcp_env import mcp_env
@@ -581,6 +582,8 @@ class SessionService:
                     self.repo.upsert(again)
                 else:
                     self.repo.delete(session_id)
+                if why := folder_refused(said, cwd):  # nothing was started
+                    raise Conflict(why)
                 if binding is not None:
                     raise Conflict(f"{runtime.config.binary} exited while starting account {binding.label}")
                 raise Conflict(f"{runtime.config.binary} exited as it started:\n{said}")

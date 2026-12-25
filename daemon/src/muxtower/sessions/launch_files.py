@@ -25,10 +25,10 @@ WRAPPER = "secret_env.py"  # `infra/secret_env.py`, run by path ahead of the age
 
 def unwrapped(words: list[str]) -> list[str]:
     """A pane's start command without the launch wrapper ahead of the agent's own (`python … secret_env.py
-    <file> -- <argv>`): what the agent was started with."""
+    <file> <folder> -- <argv>`; before 0.1.387 without the folder): what the agent was started with."""
     for i, word in enumerate(words[:-2]):
-        if os.path.basename(word) == WRAPPER and words[i + 2] == "--":
-            return words[i + 3 :]
+        if os.path.basename(word) == WRAPPER and "--" in words[i + 2 : i + 4]:
+            return words[words.index("--", i + 2) + 1 :]
     return words
 
 

@@ -1,7 +1,11 @@
 """A folder that does not answer (a drive that is gone, a window macOS waits on) holds up neither the Archived list, nor
 a start from it, nor an agent's hook: `CheckoutCache.gone`, `infra/where.py`, `writes/tracker.py`."""
 
+import asyncio
+import json
 import os
+import subprocess
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -10,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.errors import Conflict, Invalid
+from muxtower.hooks.events import SESSION_HEADER
 from muxtower.infra import bounded
 from muxtower.infra import where as where_module
 from muxtower.infra.where import where
@@ -111,8 +116,11 @@ def test_where_follows_links_and_finds_the_nearest_folder(tmp_path: Path) -> Non
     (tmp_path / "shop").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "shop")
     real = tmp_path.resolve() / "shop"
-    assert where(str(tmp_path / "link" / "a.py")) == (str(real / "a.py"), str(real))
-    assert where(str(tmp_path / "link" / "new" / "er" / "a.py")) == (str(real / "new" / "er" / "a.py"), str(real))
+    link = tmp_path / "link"
+    assert where([str(link / "a.py"), str(link / "new" / "er" / "a.py")]) == [
+        (str(real / "a.py"), str(real)),
+        (str(real / "new" / "er" / "a.py"), str(real)),
+    ]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root is let in everywhere")
@@ -121,7 +129,7 @@ def test_where_is_not_told_of_a_folder_it_is_not_let_into(tmp_path: Path) -> Non
     (tmp_path / "shut").chmod(0)
     try:
         with pytest.raises(bounded.Unread):
-            where(str(tmp_path / "shut" / "in" / "a.py"))
+            where([str(tmp_path / "shut" / "in" / "a.py")])
     finally:
         (tmp_path / "shut").chmod(0o755)
 
@@ -143,3 +151,68 @@ def test_a_hook_waits_once_for_a_folder_that_hangs(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(module.time, "monotonic", lambda: later)
     writes.record("s", "Edit", {"file_path": "/srv/shop/a.py"}, "/srv/shop")
     assert writes.writers() == ["s"]  # asked again after a while
+
+
+def test_the_agent_has_its_answer_before_its_write_is_looked_up(app: FastAPI, tmp_path: Path) -> None:
+    order: list[str] = []
+    app.state.writes.record = lambda *_: order.append("looked up") or True
+    made = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="a"))
+    token = next(iter(app.state.sessions.tmux.panes.values())).env["MUXTOWER_HOOK_TOKEN"]
+    body = {"hook_event_name": "PostToolUse", "session_id": "x", "cwd": str(tmp_path),
+            "tool_name": "Edit", "tool_input": {"file_path": "a.py"}}  # fmt: skip
+    headers = [(b"authorization", f"Bearer {token}".encode()), (SESSION_HEADER.lower().encode(), made.id.encode()),
+               (b"content-type", b"application/json"), (b"host", b"127.0.0.1")]  # fmt: skip
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+             "path": "/v1/hooks/claude-code", "raw_path": b"/v1/hooks/claude-code", "query_string": b"",
+             "headers": headers, "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80)}  # fmt: skip
+    given = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+
+    async def receive() -> dict[str, object]:
+        return given.pop() if given else await asyncio.sleep(10, {"type": "http.disconnect"})
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "http.response.start":
+            assert message["status"] == 200
+        elif not message.get("more_body"):
+            order.append("answered")
+
+    asyncio.run(app(scope, receive, send))
+    assert order == ["answered", "looked up"]
+
+
+def test_hundreds_of_folders_are_read_by_a_few_threads() -> None:
+    release, readers = threading.Event(), set[int]()
+
+    def read(_: str) -> Checkout:
+        readers.add(threading.get_ident())
+        release.wait(20)
+        return SHOP
+
+    cache = CheckoutCache(read)
+    before = threading.active_count()
+    asked = threading.Thread(target=cache.get, args=("/srv/399",))  # somebody waits for this one: it is next
+    try:
+        with cache.listing():
+            for i in range(400):
+                cache.listed(f"/srv/{i}")
+        assert threading.active_count() <= before + module.AT_ONCE
+        _until(lambda: len(readers) == module.AT_ONCE)
+        asked.start()
+        _until(lambda: cache._queue[0] == "/srv/399")
+    finally:
+        release.set()
+    asked.join(10)
+    _until(lambda: not cache._reading and cache._readers == 0)
+    assert len(cache._known) == 400
+
+
+def test_two_that_do_not_end_in_one_folder_are_both_waited_for() -> None:
+    first, second = (subprocess.Popen(["sleep", "30"], stdout=subprocess.PIPE) for _ in range(2))  # noqa: S603, S607
+    bounded._stuck["/srv/shop"] = [first, second]
+    try:
+        for process, left in ((first, True), (second, False)):
+            process.kill()
+            bounded._reap("/srv/shop", process)
+            assert ("/srv/shop" in bounded._stuck) is left
+    finally:
+        bounded._stuck.pop("/srv/shop", None)

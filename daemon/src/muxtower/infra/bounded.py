@@ -14,7 +14,7 @@ SECONDS = 3.0
 KILL_SECONDS = 0.5  # for one that was killed to be gone
 LONGEST = SECONDS + KILL_SECONDS
 
-_stuck: dict[str, subprocess.Popen[str]] = {}  # by folder: what a kill did not end
+_stuck: dict[str, list[subprocess.Popen[str]]] = {}  # by folder: what a kill did not end
 _lock = threading.Lock()
 
 
@@ -60,11 +60,13 @@ def _end(folder: str, process: subprocess.Popen[str]) -> None:
     except subprocess.TimeoutExpired:
         logger.warning("what looks at %s does not end: nothing is asked there until it does", folder)
         with _lock:
-            _stuck[folder] = process
+            _stuck.setdefault(folder, []).append(process)
         threading.Thread(target=_reap, args=(folder, process), name="reaper", daemon=True).start()
 
 
 def _reap(folder: str, process: subprocess.Popen[str]) -> None:
     process.wait()
     with _lock:
-        _stuck.pop(folder, None)
+        left = [p for p in _stuck.pop(folder, []) if p is not process]
+        if left:
+            _stuck[folder] = left

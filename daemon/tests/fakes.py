@@ -82,7 +82,7 @@ class FakeTmux:
             raise NoTerminalServer("no server running")
         pane = self.add_pane(socket, name, argv[0], cwd)
         pane.argv, pane.tmux_env, pane.env = argv, dict(env), dict(env)
-        pane.command = ["python", "secret_env.py", str(launch_file), "--", *argv] if launch_file else list(argv)
+        pane.command = ["python", "secret_env.py", str(launch_file), cwd, "--", *argv] if launch_file else list(argv)
         if launch_file is not None and self.wrapper_runs:  # what `infra/secret_env.py` does, then execs argv
             pane.launch_file_mode = stat.S_IMODE(launch_file.stat().st_mode)
             pane.env.update(json.loads(launch_file.read_text()))

@@ -140,8 +140,9 @@ def test_a_runtime_is_known_by_the_agents_binary_not_the_wrappers_python() -> No
 
     runtimes = {name: SimpleNamespace(config=SimpleNamespace(binary=binary)) for name, binary in
                 (("scripts", "python3"), ("claude-code", "claude"))}  # fmt: skip
-    command = "/usr/bin/python3 -I -S /opt/muxtower/infra/secret_env.py /state/launch/a.json -- env -u X claude --x"
-    assert runtime_started(command, runtimes) is runtimes["claude-code"]  # type: ignore[arg-type]
+    for folder in ("", "/srv/shop ", "'/srv/my shop' "):  # none: started before 0.1.387
+        command = f"/usr/bin/python3 -I -S /opt/infra/secret_env.py /state/launch/a.json {folder}-- env -u X claude --x"
+        assert runtime_started(command, runtimes) is runtimes["claude-code"]  # type: ignore[arg-type]
 
 
 # --- the wrapper itself, run as the pane runs it ---------------------------------------------------
@@ -149,7 +150,7 @@ def test_a_runtime_is_known_by_the_agents_binary_not_the_wrappers_python() -> No
 
 def _wrap(file: Path, *argv: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv
-        [sys.executable, "-I", "-S", secret_env.__file__, str(file), "--", *argv],
+        [sys.executable, "-I", "-S", secret_env.__file__, str(file), str(file.parent), "--", *argv],
         capture_output=True, text=True, timeout=20, env={"PATH": os.environ.get("PATH", "")},
     )  # fmt: skip
 
@@ -283,3 +284,27 @@ def test_unfinished_concierge_file_writes_are_swept_too(make_app: Callable[..., 
         os.utime(path, (past, past))
     app.state.sessions.sweep_leftovers()
     assert not left.exists() and own.exists()
+
+
+def test_the_wrapper_starts_the_agent_in_its_folder_or_not_at_all(tmp_path: Path) -> None:
+    def run(folder: Path) -> subprocess.CompletedProcess[str]:
+        file = LaunchFiles(tmp_path / "launch").write("0a1b2c3d4e5f", {})
+        argv = [str(file), str(folder), "--", sys.executable, "-c", "import os; print(os.getcwd(), os.environ['PWD'])"]
+        command = [sys.executable, "-I", "-S", secret_env.__file__, *argv]
+        return subprocess.run(command, capture_output=True, text=True, timeout=20, cwd="/", env={})  # noqa: S603
+
+    shop, link, file, shut = tmp_path / "shop", tmp_path / "link", tmp_path / "file", tmp_path / "shut"
+    shop.mkdir()
+    link.symlink_to(shop)
+    file.touch()
+    assert run(link).stdout.split() == [str(shop.resolve()), str(link)]
+    for folder in (tmp_path / "gone", file):
+        done = run(folder)
+        assert (done.returncode, done.stdout) == (127, "")
+        wrapped = done.stderr[:40] + "\n" + done.stderr[40:]  # as a narrow terminal shows it
+        assert secret_env.folder_refused(wrapped, str(folder)) == f"its folder {folder} is gone: pick another"
+    if os.geteuid() != 0:
+        shut.mkdir(mode=0)
+        assert "permission denied" in str(secret_env.folder_refused(run(shut).stderr, str(shut)))
+        shut.chmod(0o755)
+    assert secret_env.folder_refused("Error: its folder is gone", "/x") is None

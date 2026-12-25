@@ -100,7 +100,7 @@ def _unkillable(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     monkeypatch.setattr(subprocess.Popen, "kill", lambda _: None)
 
     def end() -> None:
-        for process in list(bounded._stuck.values()):
+        for process in [p for stuck in list(bounded._stuck.values()) for p in stuck]:
             kill(process)
         _until(lambda: not bounded._stuck)
 
@@ -203,7 +203,7 @@ def test_a_list_waits_a_second_in_all_and_only_once() -> None:
     assert module.LIST_SECONDS <= took < 2 * module.LIST_SECONDS and known == {False}
     took, known = one_list()
     assert took < module.LIST_SECONDS / 2 and known == {False}  # none is waited for again
-    assert len(reads.begun) == module.AT_ONCE
+    _until(lambda: len(reads.begun) == module.AT_ONCE)  # the first list only just asked for the others
     assert not told.is_set()
     reads.release.set()
     assert told.wait(10)  # what was listed without its answer is listed anew

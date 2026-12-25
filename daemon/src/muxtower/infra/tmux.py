@@ -253,10 +253,11 @@ class TmuxCli:
         names = {line.lstrip("-").split("=", 1)[0] for line in shown.splitlines()} | set(os.environ)
         # Several command arguments make tmux exec them directly, without a shell. Its pane stays when what
         # runs in it ends, till `started` has seen it start (or read why not). The secrets come through the
-        # wrapper, which execs the rest: never on this command line.
+        # wrapper, which execs the rest in `cwd`: never on this command line, and never elsewhere (`-c` alone starts
+        # it in the home folder when `cwd` is gone).
         command = without_inside_claude(argv, names, env)
         if launch_file is not None:
-            command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), "--", *command]
+            command = [sys.executable, "-I", "-S", str(SECRET_ENV), str(launch_file), cwd, "--", *command]
         command = [literal(arg) for arg in command]
         new = [
             "new-session", "-d", "-s", plain(name), "-c", plain(cwd), "-x", str(cols), "-y", str(rows),

@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -119,8 +120,8 @@ class _Reading:
 
 
 class CheckoutCache:
-    """`checkout` per folder, read again after a while (a branch changes): every listing asks. Each read is on a thread
-    of its own, one per folder and AT_ONCE in all; whoever asks waits for it only so long. A folder git did not answer
+    """`checkout` per folder, read again after a while (a branch changes): every listing asks. Read by
+    threads of its own, one read per folder and AT_ONCE in all; who asks waits only so long. A folder git did not answer
     for keeps its last answer, is asked again later and later, and is waited for by nobody."""
 
     def __init__(self, read: Callable[[str], Checkout] = checkout, seconds: float = CACHE_SECONDS) -> None:
@@ -130,14 +131,15 @@ class CheckoutCache:
         self._lock = threading.Lock()
         self._known: dict[str, _Kept] = {}
         self._reading: dict[str, _Reading] = {}
-        self._turns = threading.BoundedSemaphore(AT_ONCE)
+        self._queue: deque[str] = deque()  # to be read
+        self._readers = 0  # threads that read them: AT_ONCE at most, none when there is nothing to read
         self._told, self._untold = -math.inf, False  # when `changed` was last called; whether it has yet to be
         self._listing = threading.local()  # `until`: how long this thread's listing may wait
 
     def get(self, cwd: str, fresh: bool = False) -> Checkout:
         """Blocking (git, when not known or old, or `fresh`), WAIT_SECONDS at most; the last answer when there is no
         newer."""
-        kept, reading = self._ask(cwd, fresh)
+        kept, reading = self._ask(cwd, fresh, first=True)
         if reading is None or (kept is not None and kept.failures):
             return self._answer(cwd, None)
         reading.done.wait(WAIT_SECONDS)
@@ -167,19 +169,32 @@ class CheckoutCache:
         """Whether there is no such folder, as `listed`, or as it is `now`. Not known: no."""
         return not os.path.isabs(cwd) or (self.get(cwd, fresh=True) if now else self.listed(cwd)).gone
 
-    def _ask(self, cwd: str, fresh: bool = False) -> tuple[_Kept | None, _Reading | None]:
-        """What is kept, and the read that is under way (begun now when one is due), if any."""
+    def _ask(self, cwd: str, fresh: bool = False, first: bool = False) -> tuple[_Kept | None, _Reading | None]:
+        """What is kept, and the read that is under way (asked for now when one is due), if any. `first`: before
+        those the lists asked for."""
         with self._lock:
             kept, reading = self._known.get(cwd), self._reading.get(cwd)
             again = fresh and kept is not None and not kept.failures
+            if reading is not None and first and cwd in self._queue:
+                self._queue.remove(cwd)
+                self._queue.appendleft(cwd)
             if reading is not None or (kept is not None and not again and time.monotonic() < kept.due):
+                self._start_reader()
                 return kept, reading
             reading = self._reading[cwd] = _Reading()
-        try:
-            threading.Thread(target=self._read, args=(cwd, reading), name="git-read", daemon=True).start()
-        except RuntimeError:  # no thread to spare
-            self._keep(cwd, reading, replace(project_of(None, None, cwd), known=False))
+            (self._queue.appendleft if first else self._queue.append)(cwd)
+            self._start_reader()
         return kept, reading
+
+    def _start_reader(self) -> None:
+        """Under the lock."""
+        if self._readers >= AT_ONCE or not self._queue:
+            return
+        try:
+            threading.Thread(target=self._read_queue, name="git-read", daemon=True).start()
+            self._readers += 1
+        except RuntimeError:  # no thread to spare: another reader takes it, or the next to ask starts one
+            logger.warning("no thread to read git with")
 
     def _answer(self, cwd: str, waited: _Reading | None) -> Checkout:
         with self._lock:
@@ -189,14 +204,19 @@ class CheckoutCache:
                 waited.missed = True
         return replace(project_of(None, None, cwd), known=False)
 
-    def _read(self, cwd: str, reading: _Reading) -> None:
-        found = replace(project_of(None, None, cwd), known=False)
-        try:
-            with self._turns:
+    def _read_queue(self) -> None:
+        while True:
+            with self._lock:
+                if not self._queue:
+                    self._readers -= 1
+                    return
+                cwd = self._queue.popleft()
+                reading = self._reading[cwd]
+            found = replace(project_of(None, None, cwd), known=False)
+            try:
                 found = self.read(cwd)
-        except Exception:
-            logger.exception("could not read git in a session's folder")
-        finally:
+            except Exception:
+                logger.exception("could not read git in a session's folder")
             self._keep(cwd, reading, found)
 
     def _keep(self, cwd: str, reading: _Reading, found: Checkout) -> None:
@@ -214,4 +234,7 @@ class CheckoutCache:
                 self._told, self._untold = time.monotonic(), False
         reading.done.set()
         if tell:
-            self.changed()
+            try:
+                self.changed()
+            except Exception:  # what is told never ends the reader
+                logger.exception("telling of a folder read anew failed")

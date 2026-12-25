@@ -1,6 +1,7 @@
 import asyncio
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from starlette.background import BackgroundTask
 
 from muxtower.hooks.events import SESSION_HEADER, HookResult
 from muxtower.hooks.harnesses import harness
@@ -30,12 +31,19 @@ async def receive_hook(name: str, request: Request) -> Response:
 
     def apply() -> HookResult | None:  # the database (and its lock): never on the event loop
         result: HookResult | None = app.sessions.apply_hook(session_id, token, event)
-        if result is None or result is HookResult.GUARD_CHANGED:
-            return result
-        if event.hook_event_name == "PostToolUse" and (record := app.sessions.repo.get(session_id)):
-            cwd = getattr(event, "cwd", None) or record.cwd  # where its tools run, for a relative path
-            app.writes.record(session_id, event.tool_name, event.tool_input, str(cwd))
         return result
+
+    def note_write() -> bool:
+        if (record := app.sessions.repo.get(session_id)) is None:
+            return False
+        cwd = getattr(event, "cwd", None) or record.cwd  # where its tools run, for a relative path
+        counted: bool = app.writes.record(session_id, event.tool_name, event.tool_input, str(cwd))
+        return counted
+
+    async def after() -> None:
+        """Once the agent has its answer: a folder that does not answer never holds it."""
+        if await asyncio.to_thread(note_write):
+            app.bus.publish("sessions", None)
 
     result = await asyncio.to_thread(apply)
     if result is None:
@@ -44,4 +52,5 @@ async def receive_hook(name: str, request: Request) -> Response:
         app.bus.publish(f"attention:{session_id}", None)
     app.bus.publish("sessions", None)
     app.monitor.wake()  # its state changed: its screen most likely too
-    return Response(status_code=200)
+    wrote = event.hook_event_name == "PostToolUse" and result is not HookResult.GUARD_CHANGED
+    return Response(status_code=200, background=BackgroundTask(after) if wrote else None)
