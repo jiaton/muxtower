@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
@@ -91,6 +92,49 @@ def test_a_message_waits_and_is_not_typed_into_it(
         directory.send_held(auto.sid, held, box_unseen_ok=bool(unseen_ok))
     assert list(directory._held[auto.sid]) == [held]
     assert auto.pane.sent == []
+
+
+def type_now(app: FastAPI, auto: Auto, enter: bool) -> tuple[int, str]:
+    """What a device is told that has a message held there, and types it into the dialog."""
+    _, token = app.state.tokens.create("a phone")
+    client, auth = TestClient(app), {"Authorization": f"Bearer {token}"}
+    url = f"/v1/sessions/{auto.sid}"
+    assert client.post(f"{url}/input", json={"text": "hello", "enter": enter}, headers=auth).status_code == 202
+    [held] = app.state.directory._held[auto.sid]
+    said = client.post(f"{url}/held-inputs/{held}/type-now", params={"box_unseen_ok": True}, headers=auth)
+    assert list(app.state.directory._held.get(auto.sid, {})) == ([] if said.status_code == 204 else [held])
+    return said.status_code, said.json()["detail"] if said.content else ""
+
+
+@pytest.mark.parametrize("enter", [True, False], ids=["enter", "no enter"])
+@pytest.mark.parametrize("name", RESIZED)
+def test_a_held_message_is_not_typed_into_it_as_into_a_dialog(
+    app: FastAPI, tmux: FakeTmux, name: str, enter: bool
+) -> None:
+    auto = shown(app, tmux, RESIZED[name], width_of(name), True)
+    assert type_now(app, auto, enter) == (409, "there is no dialog to type into")
+    assert auto.pane.sent == []
+
+
+@pytest.mark.parametrize("cursor", [False, None], ids=["hidden", "not known"])
+@pytest.mark.parametrize("name", RESIZED)
+def test_with_no_cursor_shown_it_is_typed_as_into_a_dialog(
+    app: FastAPI, tmux: FakeTmux, name: str, cursor: bool | None
+) -> None:
+    auto = shown(app, tmux, RESIZED[name], width_of(name), cursor)
+    assert type_now(app, auto, True)[0] == 204
+    assert auto.pane.sent == [("text", "hello"), ("key", "Enter")]
+
+
+@pytest.mark.parametrize("name", DIALOGS)
+def test_and_into_a_real_dialog(app: FastAPI, tmux: FakeTmux, name: str) -> None:
+    auto = shown(app, tmux, DIALOGS[name], 45 if "45X" in name else 100, name in TYPED)
+    status, said = type_now(app, auto, True)
+    if name == "CODEX_FIRST_SIGN_IN":
+        assert (status, said) == (409, "a message held during a login waits until that is over")
+        assert auto.pane.sent == []
+    else:
+        assert status == 204 and auto.pane.sent == [("text", "hello"), ("key", "Enter")]
 
 
 def test_a_hook_that_waits_brings_the_quoted_choices_back_neither(
