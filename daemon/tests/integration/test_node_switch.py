@@ -4,6 +4,7 @@ does only by bad luck (a late word, no answer)."""
 
 import asyncio
 import contextlib
+import errno
 import json
 import socket
 import sqlite3
@@ -12,6 +13,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import uvicorn
@@ -316,3 +318,93 @@ def test_the_stored_hub_is_only_cleared_while_it_is_still_that_one(tmp_path: Pat
     store.save(b)
     assert not store.clear_if(a) and store.load() == b
     assert store.clear_if(b) and store.load() is None
+
+
+# --- its hub's file, unreadable for a moment ----------------------------------------------------------------------
+
+
+class Unreadable:
+    """While `on`, that file cannot be read, as with no file descriptor left; it is there all the same."""
+
+    def __init__(self, path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.on, self.hits, real = False, 0, Path.read_text
+
+        def read_text(this: Path, *args: Any, **kwargs: Any) -> str:
+            if self.on and this == path:
+                self.hits += 1
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real(this, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", read_text)
+
+
+def test_a_file_unreadable_as_the_link_ends_is_not_a_hub_left(
+    old: Old, node: Node, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forgot: list[str] = []
+    node.hub.hub_changed = lambda: forgot.append("kept")
+    file = Unreadable(node.hub.store.path, monkeypatch)
+    _link_to(node, old)
+    file.on = True
+    old.close(1011)
+    _until(lambda: file.hits)
+    time.sleep(0.3)
+    file.on = False
+    _until(lambda: len(old.links) == 2 and node.hub.connected, 4)
+    assert forgot == []
+
+
+def test_a_file_unreadable_for_a_moment_loses_no_request(old: Old, node: Node, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+    node.hub.api.handle = lambda method, params: asked.append(method)  # type: ignore[method-assign,assignment]
+    file = Unreadable(node.hub.store.path, monkeypatch)
+    _link_to(node, old)
+    file.on = True
+    old.say(protocol.request(1, "names", {}))
+    _until(lambda: asked == ["names"], 3)
+    assert node.hub.status().url == old.joined.url
+
+
+def test_a_file_unreadable_at_the_start_is_read_again(old: Old, node: Node, monkeypatch: pytest.MonkeyPatch) -> None:
+    forgot: list[str] = []
+    node.hub.hub_changed = lambda: forgot.append("kept")
+    node.hub.store.save(old.joined)
+    node.hub.store = HubStore(node.hub.store.path)  # a new process: it has not read it yet
+    file = Unreadable(node.hub.store.path, monkeypatch)
+    file.on = True
+    node.run()
+    _until(lambda: file.hits)
+    time.sleep(0.3)
+    file.on = False
+    _until(lambda: node.hub.connected, 4)
+    assert forgot == []  # the hub it had: nothing changed
+
+
+def test_only_a_missing_file_means_no_hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "hub.json"
+    a, file = Joined("http://a", "mac", "1"), Unreadable(path, monkeypatch)
+    store = HubStore(path)
+    assert store.load() is None
+    store.save(a)
+    file.on = True
+    assert store.load() == a
+    file.on = False
+    path.write_text("{ half")
+    assert store.load() == a
+    store.clear()
+    file.on = True  # gone, and known to be
+    assert store.load() is None
+    file.on = False
+    store.save(a)
+    path.unlink()  # by hand
+    assert store.load() is None
+
+
+def test_joining_answers_nothing_the_old_hub_said(new: tuple[FastAPI, str], old: Old, node: Node) -> None:
+    old.version = "99.0"
+    _link_to(node, old)
+    go = node.held()  # the loop has not got to it yet
+    said = node.hub.join(new[1], new[0].state.pairing.create_code(CLI_TOKEN_NAME).code)
+    assert (said.url, said.connected, said.hub_version, said.update) == (new[1], False, None, None)
+    go()
+    _until(lambda: node.linked(new[1]))
