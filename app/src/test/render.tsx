@@ -14,18 +14,21 @@ export function wrapper(client = testClient()) {
  *  test's own: under load a `waitFor` gives up after its second, most of which a file's first role query takes
  *  (jsdom reads its default stylesheet for it). */
 export async function answered(client: QueryClient): Promise<void> {
-  await act(
-    () =>
-      new Promise<void>((resolve) => {
-        const look = () => {
-          if (client.isFetching()) return
-          stop()
-          notifyManager.schedule(resolve) // after the components, which are told in that queue
-        }
-        const stop = client.getQueryCache().subscribe(look)
-        look()
-      }),
-  )
+  do {
+    await act(
+      () =>
+        new Promise<void>((resolve) => {
+          const look = () => {
+            if (client.isFetching()) return
+            stop()
+            notifyManager.schedule(resolve) // after the components, which are told in that queue
+          }
+          const stop = client.getQueryCache().subscribe(look)
+          look()
+        }),
+    )
+    // Rendered only as `act` ends: a query that starts from another's answer is asked then.
+  } while (client.isFetching())
 }
 
 export function addDaemon(token: string | null = 'good') {
