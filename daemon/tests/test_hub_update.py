@@ -937,3 +937,25 @@ def test_uv_s_settings_that_send_an_install_elsewhere_are_found(
         writable=lambda _p: True, find=lambda _n: "/bin/uv", work=work,
     ).cannot  # fmt: skip
     assert (said is not None and str(tmp_path / file) in said) if found else said is None
+
+
+def test_a_reason_not_to_that_was_mended_counts_without_a_restart(db: Database, tmp_path: Path) -> None:
+    fakes, clock = Fakes(), Clock()
+    hub = _installer(db, tmp_path, fakes, clock)
+    why: list[str | None] = ["uv's settings send it elsewhere: take that out"]
+    hub._eligibility = lambda: Eligibility(None if why[0] else "/bin/pipx", why[0])
+    assert hub.available().cannot_install == why[0]  # type: ignore[union-attr]
+    with pytest.raises(Conflict, match="take that out"):
+        hub.start(NEW, "phone")
+    why[0] = None
+    assert hub.available().cannot_install  # type: ignore[union-attr] - not asked at each look
+    clock.now += timedelta(seconds=61)
+    assert hub.available().can_install  # type: ignore[union-attr]
+    why[0] = "broken again"
+    clock.now += timedelta(days=1)
+    assert hub.available().can_install  # type: ignore[union-attr] - a yes is kept
+    with pytest.raises(Conflict, match="broken again"):  # but looked at again before it starts
+        hub.start(NEW, "phone")
+    why[0] = None
+    hub.start(NEW, "phone")
+    assert fakes.restarts == 1

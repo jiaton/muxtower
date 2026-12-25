@@ -3,6 +3,7 @@ environments are folders in tmp_path with made-up versions; processes that write
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -62,6 +63,8 @@ class Cut:
         putback.changing(self.work)
         self.mark(daemon={"pid": 2**22 + 5, "start": "0"})
         self.execs: list[list[str]] = []
+        self.slept: list[tuple[float, str]] = []  # before it gives up, and what was said by then
+        self.said: Callable[[], str] = lambda: ""
 
     def mark(self, **over: Any) -> None:
         marker = putback.read(self.work)
@@ -74,7 +77,7 @@ class Cut:
     def start(self, wait: float = 5.0) -> None:
         putback.at_start(
             ["muxtower", "serve", "--port", "1"], prefix=str(self.env), exec_=lambda argv: self.execs.append(argv),
-            wait=wait, grace=1.0,
+            wait=wait, grace=1.0, sleep=lambda seconds: self.slept.append((seconds, self.said())),
         )  # fmt: skip
 
     def version(self) -> str:
@@ -189,6 +192,82 @@ def test_a_second_daemon_never_touches_an_update_under_way(cut: Cut, capsys: pyt
         other.wait()
 
 
+def _enough_apart(cut: Cut) -> None:
+    """Our own systemd unit gives up for good after StartLimitBurst starts in StartLimitIntervalSec."""
+    unit = (SRC / "muxtower" / "cli" / "setup" / "units.py").read_text()
+    limit = {
+        k: int(v) for k, v in re.findall(r"^(StartLimitIntervalSec|StartLimitBurst|RestartSec)=(\d+)$", unit, re.M)
+    }
+    [(seconds, _)] = cut.slept
+    assert (limit["StartLimitBurst"] - 1) * (seconds + limit["RestartSec"]) >= limit["StartLimitIntervalSec"]
+
+
+def test_when_it_cannot_put_it_back_it_says_so_and_waits_so_that_its_service_goes_on_trying(
+    cut: Cut, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: Any) -> None:
+        raise OSError("no space left on device")
+
+    cut.said = lambda: capsys.readouterr().err
+    monkeypatch.setattr(putback, "restore", full)
+    with pytest.raises(SystemExit):
+        cut.start()
+    _enough_apart(cut)
+    assert "no space left" in cut.slept[0][1] and recovery(cut.env, cut.work) in cut.slept[0][1]
+
+
+def test_beside_a_daemon_that_updates_it_waits_the_same(cut: Cut, capsys: pytest.CaptureFixture[str]) -> None:
+    cut.said = lambda: capsys.readouterr().err
+    other = subprocess.Popen(["sleep", "30"])  # noqa: S603, S607
+    try:
+        cut.mark(daemon=putback.identity(other.pid))
+        with pytest.raises(SystemExit):
+            cut.start()
+    finally:
+        other.kill()
+        other.wait()
+    _enough_apart(cut)
+    assert "being updated" in cut.slept[0][1]
+
+
+def test_with_its_marker_unreadable_it_does_not_start_on_the_half_changed_files(
+    cut: Cut, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (cut.work / "marker.json").write_text("{ half")
+    with pytest.raises(SystemExit):
+        cut.start()
+    said = capsys.readouterr().err
+    assert recovery(cut.env, cut.work) in said and "no copy" not in said
+    assert cut.version() == "half new" and cut.execs == [] and (cut.env / putback.POINTER).exists()
+
+
+def _disk_full_for_the_note(monkeypatch: pytest.MonkeyPatch) -> None:
+    def full(_work: Path) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(putback, "rolled_back", full)
+
+
+def test_back_at_start_but_not_noted_it_starts_all_the_same(cut: Cut, monkeypatch: pytest.MonkeyPatch) -> None:
+    _disk_full_for_the_note(monkeypatch)
+    cut.start()
+    assert cut.version() == OLD and len(cut.execs) == 1
+
+
+def test_back_in_the_run_but_not_noted_it_is_said_to_be_back(
+    db: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = Machine(tmp_path)
+    m.fail["install"] = (1, "ERROR: made up")
+    hub = _installer(db, tmp_path, Fakes(), Clock())
+    hub.install, hub.runner = m.install, m.runner()
+    _disk_full_for_the_note(monkeypatch)
+    hub.start(NEW, "phone")
+    run = hub.run()
+    assert m.version() == OLD and run and run.rolled_back
+    assert run.error and "made up" in run.error and "unexpected" not in run.error
+
+
 def test_with_no_copy_left_it_starts_as_it_is(cut: Cut) -> None:
     shutil.rmtree(cut.work / "snapshot")
     cut.start()
@@ -242,6 +321,15 @@ def test_a_copy_cut_off_is_never_taken_for_a_whole_one(tmp_path: Path, monkeypat
     execs: list[list[str]] = []
     putback.at_start(["muxtower", "serve"], prefix=str(m.prefix), exec_=execs.append)
     assert m.version() == OLD and execs == []
+
+
+def test_the_pointer_is_a_whole_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "work").mkdir()
+    (tmp_path / "env").mkdir()
+    monkeypatch.chdir(tmp_path)
+    putback.begin(Path("work"), tmp_path / "env", OLD, NEW)
+    putback.changing(Path("work"))
+    assert putback.pointed(tmp_path / "env") == tmp_path / "work"
 
 
 def test_the_pointer_is_there_while_the_environment_changes_and_only_then(tmp_path: Path) -> None:
@@ -450,6 +538,11 @@ def test_the_only_whole_copy_is_kept_until_the_environment_is_whole_again(
     hub.prune()
     assert copy.read_text() == OLD
     monkeypatch.undo()
+    link = tmp_path / "by another path"
+    link.symlink_to(tmp_path / "update")  # the same folder, said another way
+    (m.prefix / putback.POINTER).write_text(str(link / run.id))
+    hub.prune()
+    assert copy.read_text() == OLD
     marker = putback.read(copy.parents[2]) or {}
     putback.write(copy.parents[2], {**marker, "daemon": None})
     putback.at_start(["muxtower", "serve"], prefix=str(m.prefix), exec_=lambda _argv: None)
