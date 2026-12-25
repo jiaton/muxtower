@@ -41,6 +41,7 @@ logger = logging.getLogger("muxtower.updates")
 DONE_SHOWN = timedelta(minutes=10)
 FAILED_KEPT = timedelta(days=1)
 RETRY_AFTER = timedelta(seconds=60)
+CANNOT_KEPT = timedelta(seconds=60)
 PRUNE_SECONDS = 3600.0
 STOP_SECONDS = 15.0  # launchd kills a job 20 s after it asked it to stop
 UNCHANGED_SECONDS = 2.0
@@ -73,13 +74,21 @@ class HubInstaller:
         self._stopping = False
         self._over = threading.Event()  # no run is changing anything
         self._over.set()
-        self._eligible: Eligibility | None = None
+        self._eligible: tuple[Eligibility, datetime] | None = None  # and when it was read
 
     def eligible(self) -> Eligibility:
-        """Read once (it may ask `pipx --version`), when first needed."""
-        if self._eligible is None:
-            self._eligible = self._eligibility()
-        return self._eligible
+        """What the app is shown, at each look: a yes is kept (reading it may ask `pipx --version`), a no is read again
+        after a while, as its reason may have been mended. `start` reads it afresh."""
+        if self._eligible is not None:
+            found, read = self._eligible
+            if found.cannot is None or self.clock() - read < CANNOT_KEPT:
+                return found
+        return self._read_eligible()
+
+    def _read_eligible(self) -> Eligibility:
+        found = self._eligibility()
+        self._eligible = found, self.clock()
+        return found
 
     # --- what the app reads ----------------------------------------------------------------------
 
@@ -111,6 +120,7 @@ class HubInstaller:
             raise Conflict("this daemon runs from a source checkout: update it with git")
         if self.is_node():
             raise Conflict("a joined computer follows its hub's version")
+        cannot = self._read_eligible().cannot
         with self._lock:
             last = self.store.load()
             if self._stopping:
@@ -124,7 +134,6 @@ class HubInstaller:
                 raise Conflict(f"nothing to update: {self.installed} is the newest release known")
             if version != latest:
                 raise Conflict(f"{latest} is the newest release now, not {version}")
-            cannot = self.eligible().cannot
             if cannot is not None:
                 raise Conflict(cannot)
             now = self.clock()
@@ -229,7 +238,7 @@ class HubInstaller:
             return
         last, needed = self.store.load(), putback.pointed(Path(self.install.prefix))
         for folder in self.work_root.iterdir():
-            if folder.name == keep or folder == needed:
+            if folder.name == keep or (needed is not None and folder.name == needed.name):
                 continue
             if last is not None and folder.name == last.id:
                 if self._running:

@@ -25,7 +25,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 MARKER = "marker.json"
 POINTER = ".muxtower-update"
@@ -33,6 +33,9 @@ RUN_ENV = "MUXTOWER_UPDATE_RUN"  # in the environment of each step, and of all i
 RESTARTED_ENV = "MUXTOWER_RESTARTED"  # set for the new process: it waits for its port to be free
 WAIT_SECONDS = 60.0
 GRACE_SECONDS = 5.0
+# Before it gives up: a service manager starts it again, and systemd stops doing so after a few quick failures (our own
+# unit: 5 starts in 120 s, 5 s apart).
+PAUSE_SECONDS = 30.0
 STAGED, ASIDE = ".update-restore", ".update-failed"  # beside the environment, on another file system than the copy
 
 # How far a run is. The environment is untouched before INSTALLING, whole and checked from INSTALLED on.
@@ -90,7 +93,7 @@ def changing(work: Path) -> None:
     marker = read(work)
     if marker is None:
         raise OSError("the update's marker cannot be read")
-    _save(Path(marker["prefix"]) / POINTER, str(work))
+    _save(Path(marker["prefix"]) / POINTER, os.path.abspath(work))
 
 
 def installed(work: Path) -> None:
@@ -334,17 +337,28 @@ def _exec(argv: list[str]) -> None:
 
 def at_start(
     argv: list[str], prefix: str = sys.prefix, exec_: Callable[[list[str]], None] = _exec,
-    wait: float = WAIT_SECONDS, grace: float = GRACE_SECONDS,
+    wait: float = WAIT_SECONDS, grace: float = GRACE_SECONDS, sleep: Callable[[float], None] = time.sleep,
 ) -> None:  # fmt: skip
     """First of all in `muxtower serve`: an environment left half changed is put back, and this process starts again
-    on it, once (the pointer went with the changed files). Exits when it must not run on what is there."""
+    on it, once (the pointer went with the changed files). Exits when it must not run on what is there: says why, then
+    waits, so that its service manager goes on starting it."""
+
+    def give_up(why: str) -> NoReturn:
+        _say(f"{why}: not starting")
+        sleep(PAUSE_SECONDS)
+        raise SystemExit(1)
+
     env = Path(prefix)
     pointer = env / POINTER
     if argv[1:2] != ["serve"] or not pointer.is_file():
         return
     work = Path(pointer.read_text().strip())
     marker = read(work)
-    if marker is None or not (work / "snapshot").is_dir() or marker.get("state") == INSTALLED:
+    by_hand = f"by hand, once nothing installs there: {recovery(env, work)}"
+    whole = (work / "snapshot").is_dir()
+    if marker is None and whole:  # not known what still writes there, nor whether it was checked
+        give_up(f"the last update was cut off, and its {work / MARKER} cannot be read; {by_hand}")
+    if marker is None or not whole or marker.get("state") == INSTALLED:
         if marker is None or marker.get("state") != INSTALLED:
             _say("the last update was cut off, and there is no copy of the old version left: starting as it is")
         pointer.unlink(missing_ok=True)
@@ -353,17 +367,16 @@ def at_start(
         return  # a copy of that environment, made by hand: not the one it is about
     daemon = marker.get("daemon")
     if daemon and daemon["pid"] != os.getpid() and marker.get("boot") == boot() and _same(daemon):
-        _say("this muxtower is being updated by a daemon that runs: not starting on files that change")
-        raise SystemExit(1)
-    by_hand = f"by hand, once nothing installs there: {recovery(env, work)}"
+        give_up("this muxtower is being updated by a daemon that runs, and its files change")
     if not _ended(marker, wait, grace):
-        _say(f"the install the last update started is still running, and could not be stopped: not starting; {by_hand}")
-        raise SystemExit(1)
+        give_up(f"the install the last update started is still running, and could not be stopped; {by_hand}")
     try:
         restore(env, work)
     except OSError as exc:
-        _say(f"the last update was cut off, and putting the old version back failed ({exc}): not starting; {by_hand}")
-        raise SystemExit(1) from None
-    rolled_back(work)
+        give_up(f"the last update was cut off, and putting the old version back failed ({exc}); {by_hand}")
+    try:
+        rolled_back(work)
+    except OSError as exc:  # a full disk, say: the files are back all the same, which `settle` sees by itself
+        _say(f"could not note in {work} that the old version is back: {exc}")
     _say(f"the update to {marker['version']} was cut off: {marker['from']} is back, starting again on it")
     exec_(self_command(argv))

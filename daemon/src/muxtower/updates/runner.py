@@ -258,6 +258,9 @@ class Runner:
         except OSError as exc:
             logger.error("update: putting the old version back failed: %s", redact(str(exc)))
             return False
-        putback.rolled_back(work)
+        try:
+            putback.rolled_back(work)
+        except OSError as exc:  # a full disk, say: the files are back all the same
+            logger.warning("update: could not note that the old version is back: %s", redact(str(exc)))
         logger.warning("update: the old version was put back")
         return True
