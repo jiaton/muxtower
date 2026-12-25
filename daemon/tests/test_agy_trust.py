@@ -69,11 +69,14 @@ NOT_SURE = {
     "a line under each": TRUST.replace("folder\n", "folder\n  It can run what is in it\n").replace(
         "exit\n", "exit\n  Closes the agent\n"
     ),
+    "longer yes": TRUST.replace("this folder", "this folder and its parent"),
+    "longer no": TRUST.replace("No, exit", "No, exit and remember"),
     "two cursors": TRUST.replace("  No", "> No"),
     "none": TRUST.replace("> Yes", "  Yes"),
     "one choice so far": f"{QUESTION}\n\n> Yes, I trust this folder\n\n{FOOTER}",
     "no footer yet": TRUST.removesuffix("\n\n" + FOOTER),
     "its first choice only": f"{QUESTION}\n\n> Yes, I trust this folder",
+    "only the last choice and footer": TRUST.split("folder\n")[1],
     "its top off a low pane": TRUST.removeprefix(QUESTION + "\n\n"),
 }
 
@@ -150,7 +153,10 @@ def test_deny_is_not_offered_where_no_key_says_no(app: FastAPI, tmux: FakeTmux) 
         assert session.pending and session.pending.can_deny is False, screen
         app.state.directory.deny(session.id)
     assert pane.sent == [] and declined == []
-    for screen in (screens.AGY_EDIT, screens.AGY_QUOTA_DIALOG):  # Esc says no to these ("esc Close")
+    # Even when choices are unreadable the quota dialog explicitly offers "esc Close".
+    partial = screens.AGY_QUOTA_DIALOG.replace("  Continue with another available model (/model)\n", "")
+    assert AGY.classify(partial).rule == "quota-form"
+    for screen in (screens.AGY_EDIT, screens.AGY_QUOTA_DIALOG, partial):
         pane.sent.clear()
         pane.screen = screen
         app.state.monitor.tick()
