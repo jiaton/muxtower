@@ -102,10 +102,10 @@ it('a node: its folder and its update; removed only after a confirm that can be 
 
 it('a node to update: the command its hub gives for how it was installed, or what to do where none fits', () => {
   const line = () => screen.getByText(/Runs 0\.1\.66; update it to 0\.1\.67/).textContent
-  m.how = { command: 'uv tool install --force muxtower==0.1.67', note: 'then restart muxtower' }
+  m.how = { command: 'uv pip install --python /x/bin/python muxtower==0.1.67', note: 'then restart muxtower' }
   const { unmount } = render(<MachinePage daemonId="h1" machine="mac" />)
-  expect(screen.getByText('uv tool install --force muxtower==0.1.67').tagName).toBe('CODE')
-  expect(line()).toBe('Runs 0.1.66; update it to 0.1.67: uv tool install --force muxtower==0.1.67, then restart muxtower')
+  expect(screen.getByText('uv pip install --python /x/bin/python muxtower==0.1.67').tagName).toBe('CODE')
+  expect(line()).toBe('Runs 0.1.66; update it to 0.1.67: uv pip install --python /x/bin/python muxtower==0.1.67, then restart muxtower')
   unmount()
   m.how = { command: null, note: 'use the tool that installed it there (`acme update`), then restart' }
   const container = render(<MachinePage daemonId="h1" machine="mac" />)

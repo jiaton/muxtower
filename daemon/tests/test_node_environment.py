@@ -161,9 +161,28 @@ def test_a_node_uv_installed_that_finds_no_uv_says_the_command_and_waits_to_try_
 ) -> None:
     _uv(node, kind)
     node.patch.setattr(update, "find_tool", lambda name: None)
+    node.patch.setattr(update, "has_pip", lambda: False)
     updater = node.updater("always")
     updater.heard({"version": HUB})
     with caplog.at_level(logging.WARNING, logger="muxtower.update"):
         updater.install(HUB)
     assert node.ran == [] and node.restarts == 0 and updater.heard() is None
     assert "uv is not found" in caplog.text and updater.how is not None and f"`{updater.how.command}`" in caplog.text
+
+
+def test_a_venv_uv_installed_into_that_has_pip_updates_with_it_when_uv_is_not_found(node: Node) -> None:
+    """Made by `python -m venv`, muxtower put in by `uv pip`: it has pip, and always updated itself with it."""
+    _uv(node, "uv pip")
+    node.patch.setattr(update, "find_tool", lambda name: None)
+    node.patch.setattr(update, "has_pip", lambda: True)
+    updater = node.updater("always")
+    updater.heard({"version": HUB})
+    updater.install(HUB)
+    assert node.ran == [[sys.executable, "-m", "pip", "install", "--no-cache-dir", f"muxtower=={HUB}"]]
+    assert node.restarts == 1
+
+
+def test_whether_there_is_a_pip_is_read_from_this_environment(node: Node) -> None:
+    asked: list[str] = []
+    node.patch.setattr("importlib.util.find_spec", lambda name: asked.append(name))
+    assert update.has_pip() is False and asked == ["pip"]

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest'
 import type { ConversationItem, ServerFrame, Session } from '@/lib/api/types'
 import { groupEntries } from '@/features/sessions/model/query'
 import { scenes } from './scenes'
@@ -308,6 +308,16 @@ describe('the demo daemon over HTTP', () => {
 })
 
 describe('what shipped since 0.1.113, faked', () => {
+  it('has a node to update under ?look=update, with how to update it, as its hub says it', async () => {
+    const { w } = world()
+    const laptop = async () => (await (await call(w, 'GET', '/v1/nodes')).json())[0]
+    expect((await laptop()).update).toBeNull()
+    history.replaceState(null, '', '?look=update')
+    onTestFinished(() => history.replaceState(null, '', location.pathname))
+    const { update, update_how } = await laptop()
+    expect(update_how).toEqual({ command: `pipx install --force muxtower==${update}`, note: 'then restart muxtower' })
+  })
+
   it('finds natural words in the conversations, with the node a hit is on', async () => {
     const { w } = world()
     for (const q of ['chart', 'deploy', 'invoice']) {

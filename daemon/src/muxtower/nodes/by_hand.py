@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 from muxtower.updates.eligible import Where
-from muxtower.updates.install import BREW_COMMAND
+from muxtower.updates.install import BREW_COMMAND, PACKAGE
 from muxtower.updates.models import InstallKind
 
 
@@ -26,8 +26,9 @@ class InstallFacts(BaseModel):
     @field_validator("python")
     @classmethod
     def _one_plain_line(cls, value: str) -> str:
-        if not value.isprintable():  # it goes in a command the owner pastes
-            raise ValueError("not a path that can be shown as it is")
+        # It goes in a command the owner pastes, in whatever folder: one plain line, and a whole path, never an option.
+        if not value.startswith("/") or not value.isprintable():
+            raise ValueError("not a whole path that can be shown as it is")
         return value
 
 
@@ -41,13 +42,21 @@ class UpdateByHand(BaseModel):
         return f"run `{self.command}` here, {self.note}" if self.command else self.note
 
 
+def uv_install(uv: str, python: str, requirement: str) -> list[str]:
+    """uv installing into the environment muxtower runs from, a uv tool's too: what a node runs to update itself, and
+    what the owner is shown. Never `uv tool install muxtower==X`: it pins X in uv's record, and a later `uv tool
+    upgrade` goes back to it. `--refresh-package`: uv's cached page of the index may predate the release."""
+    return [uv, "pip", "install", "--python", python, "--refresh-package", PACKAGE, requirement]
+
+
 def by_hand(install: InstallFacts | None, version: str, place: Literal["here", "there"] = "here") -> UpdateByHand:
     """What to do to run `version`. `install` None: a node too old to say how it was installed."""
     pinned = f"muxtower=={version}"
-    pipx, uv_tool = f"pipx install --force {pinned}", f"uv tool install --force {pinned}"
+    pipx = f"pipx install --force {pinned}"
     restart = "then restart muxtower"
     if install is None:
-        note = f"use the tool that installed it {place} (`{pipx}`, `{uv_tool}` or `{BREW_COMMAND}`), {restart}"
+        ways = f"`{pipx}`, `uv tool upgrade {PACKAGE}` or `{BREW_COMMAND}`"
+        note = f"use the tool that installed it {place} ({ways}), {restart}"
         return UpdateByHand(command=None, note=note)
     if install.source:
         note = f"muxtower runs from a source checkout {place}: update the checkout, {restart}"
@@ -58,12 +67,12 @@ def by_hand(install: InstallFacts | None, version: str, place: Literal["here", "
             "in the image), then restart the container from it"
         )
         return UpdateByHand(command=None, note=note)
-    python = shlex.quote(install.python)
+    python, uv = shlex.quote(install.python), shlex.join(uv_install("uv", install.python, pinned))
     commands = {
         InstallKind.BREW: BREW_COMMAND,
         InstallKind.PIPX: pipx,
-        InstallKind.UV_TOOL: uv_tool,
-        InstallKind.UV_PIP: f"uv pip install --python {python} {pinned}",
+        InstallKind.UV_TOOL: uv,
+        InstallKind.UV_PIP: uv,
         InstallKind.PIP: f"{python} -m pip install {'--user ' if install.user else ''}{pinned}",
     }
     command = commands.get(install.kind)

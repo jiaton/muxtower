@@ -14,6 +14,7 @@ after it is published; `not_on_index`) is tried again sooner: after NOT_YET_SECO
 every RETRY_SECONDS."""
 
 import importlib.metadata
+import importlib.util
 import json
 import logging
 import os
@@ -28,7 +29,7 @@ from typing import Any, Literal
 
 import muxtower
 from muxtower import __version__
-from muxtower.nodes.by_hand import InstallFacts, UpdateByHand, by_hand
+from muxtower.nodes.by_hand import InstallFacts, UpdateByHand, by_hand, uv_install
 from muxtower.updates.eligible import find_tool, not_its_own
 from muxtower.updates.install import PACKAGE, Install, detect
 from muxtower.updates.models import InstallKind
@@ -84,17 +85,22 @@ def installer(install: Install, requirement: str) -> list[str] | None:
     """The command that installs it here; None when the tool it needs is not found."""
     if install.kind in (InstallKind.UV_TOOL, InstallKind.UV_PIP):  # uv puts no pip in the environments it makes
         uv = find_tool("uv")
-        if uv is None:
+        if uv is not None:
+            return uv_install(uv, install.python, requirement)
+        # A venv `python -m venv` made has a pip of its own, though uv installed muxtower into it.
+        if install.kind == InstallKind.UV_TOOL or not has_pip():
             return None
-        # As the hub updates itself (`updates/steps.py`): `uv tool install` would pin the version in uv's record.
-        # Its cached page of the index may predate the release.
-        return [uv, "pip", "install", "--python", install.python, "--refresh-package", PACKAGE, requirement]
     if os.path.basename(os.path.dirname(sys.prefix)) == "venvs":  # pipx keeps each app in <home>/venvs/<app>
         candidates = [p for p in map(os.path.expanduser, PIPX) if os.access(p, os.X_OK)]
         found = shutil.which("pipx") or next(iter(candidates), None)
         if found:  # pip's cache of the index can lag a release by minutes
             return [found, "install", "--force", requirement, "--pip-args=--no-cache-dir"]
     return [sys.executable, "-m", "pip", "install", "--no-cache-dir", requirement]
+
+
+def has_pip() -> bool:
+    """Whether the environment this muxtower runs from has pip."""
+    return importlib.util.find_spec("pip") is not None
 
 
 def user_install() -> bool:

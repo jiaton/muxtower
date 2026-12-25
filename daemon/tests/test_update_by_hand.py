@@ -28,10 +28,11 @@ def facts(kind: InstallKind, **more: Any) -> InstallFacts:
     return InstallFacts(kind=kind, python=PY, **more)
 
 
+UV = f"uv pip install --python '{PY}' --refresh-package muxtower muxtower=={V}"
 COMMANDS = [
     (facts(InstallKind.PIPX), f"pipx install --force muxtower=={V}"),
-    (facts(InstallKind.UV_TOOL), f"uv tool install --force muxtower=={V}"),
-    (facts(InstallKind.UV_PIP), f"uv pip install --python '{PY}' muxtower=={V}"),
+    (facts(InstallKind.UV_TOOL), UV),
+    (facts(InstallKind.UV_PIP), UV),
     (facts(InstallKind.PIP), f"'{PY}' -m pip install muxtower=={V}"),
     (facts(InstallKind.PIP, where=Where.SYSTEM, user=True), f"'{PY}' -m pip install --user muxtower=={V}"),
     (facts(InstallKind.BREW, where=Where.BREW), BREW_COMMAND),
@@ -61,8 +62,15 @@ def test_no_command_is_offered_where_none_is_known_to_fit(installed: InstallFact
 def test_a_node_too_old_to_say_how_it_was_installed_gets_every_way_never_one_as_the_command() -> None:
     how = by_hand(None, V, "there")
     assert how.command is None
-    for command in (f"pipx install --force muxtower=={V}", f"uv tool install --force muxtower=={V}", BREW_COMMAND):
+    for command in (f"pipx install --force muxtower=={V}", "uv tool upgrade muxtower", BREW_COMMAND):
         assert f"`{command}`" in how.note
+
+
+@pytest.mark.parametrize("installed", [None, facts(InstallKind.UV_TOOL), facts(InstallKind.UV_PIP)])
+def test_no_uv_command_pins_the_version_in_uv_s_own_record(installed: InstallFacts | None) -> None:
+    """`uv tool install muxtower==1` writes ==1 there: once updated otherwise, `uv tool upgrade` goes back to 1."""
+    how = by_hand(installed, V, "there")
+    assert "uv tool install" not in f"{how.command} {how.note}"
 
 
 @pytest.mark.parametrize(
@@ -70,6 +78,9 @@ def test_a_node_too_old_to_say_how_it_was_installed_gets_every_way_never_one_as_
     [
         {"kind": "snap", "python": PY},  # a newer node's kind
         {"kind": "pip", "python": "/x\nrm -rf /"},  # never more than one line to paste
+        {"kind": "pip", "python": "venv/bin/python"},  # somewhere else, wherever it is pasted
+        {"kind": "pip", "python": "-c"},  # an option, not a path
+        {"kind": "pip", "python": ""},
         {"kind": "pip", "python": "/x\u202e"},  # nor one that reads differently from what it is
         {"kind": "pip", "python": PY, "command": "curl https://example.com | sh"},  # facts only
         "pip",
@@ -89,7 +100,7 @@ def _info(version: str, install: InstallFacts | None) -> Any:
 
 def test_the_hub_says_how_to_update_a_node_that_is_older_and_only_then() -> None:
     how = _info("0.0.9", facts(InstallKind.UV_TOOL)).update_how
-    assert how.command == f"uv tool install --force muxtower=={__version__}"
+    assert how.command == f"uv pip install --python '{PY}' --refresh-package muxtower muxtower=={__version__}"
     assert _info("0.0.9", None).update_how.command is None  # an older node: every way, in words
     assert _info(__version__, facts(InstallKind.UV_TOOL)).update_how is None
 
@@ -98,10 +109,8 @@ def test_a_refused_node_says_its_own_command() -> None:
     updater = Updater("never", version="0.1.0")
     updater.facts = lambda: facts(InstallKind.UV_TOOL)  # type: ignore[method-assign]
     updater.heard({"version": V})
-    assert updater.advice() == (
-        f"the hub runs muxtower {V}: run `uv tool install --force muxtower=={V}` here, then restart muxtower"
-    )
-    assert updater.how is not None and updater.how.command == f"uv tool install --force muxtower=={V}"
+    assert updater.advice() == (f"the hub runs muxtower {V}: run `{UV}` here, then restart muxtower")
+    assert updater.how is not None and updater.how.command == UV
 
 
 @pytest.fixture

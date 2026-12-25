@@ -472,7 +472,9 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
         ...n,
         label: world.machineLabel(n.name),
         ...countsOf(world.sessions().filter((s) => s.node === n.name)),
-        ...(update ? { update: '9.9.9' } : {}),
+        ...(update
+          ? { update: '9.9.9', update_how: { command: 'pipx install --force muxtower==9.9.9', note: 'then restart muxtower' } }
+          : {}),
       })),
     )
   },
