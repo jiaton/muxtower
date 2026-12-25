@@ -118,13 +118,6 @@ state = "idle"
 status_bar = true
 pattern = 'ctrl\+p|\besc[ \t]+exit[ \t]+she'
 
-[context]
-# What its permission box asks about: the command ("$ ls"), else its heading ("# Shell command").
-detail = [
-  '(?m)^[ \t]*┃[ \t]+(\$[ \t][^\n]+)',
-  '(?m)^[ \t]*┃[ \t]+#[ \t]+([^\n]+)',
-]
-
 [mcp_env]
 OPENCODE_CONFIG_CONTENT = """
 {

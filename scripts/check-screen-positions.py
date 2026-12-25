@@ -38,9 +38,7 @@ PLACE = re.compile(r"^(?:i|j|n|at|index|row|line|first|last|top|start|end|box)$"
 NEWLINE = 10
 # A count a runtime file leaves at its default still counts: (table, the key that puts it to use, the count).
 DEFAULTS = (
-    ("", "prompt", "prompt_last_lines"), ("", "panel_rule", "panel_lines"), ("menu", "cursor", "search_last_lines"),
-    ("context", "detail", "last_lines"), ("context", "tool", "tool_lines"), ("submit", "box", "last_lines"),
-    ("send_queued", "shown", "last_lines"),
+    ("", "prompt", "prompt_last_lines"), ("submit", "box", "last_lines"), ("send_queued", "shown", "last_lines"),
 )  # fmt: skip
 # Lines that are no agent's screen, or one shown and not judged: nothing about a session's state is told from them.
 # Each held to how often it does so today: one more there is looked at.
@@ -465,9 +463,9 @@ def self_test() -> None:
                    "[l for l in lines if l][-n:]", "seen[-rule.many :]", "screen.rstrip().splitlines()[-8:-1]"):  # fmt: skip
         assert list(in_code(code.replace("X", slice_))) == [("R.read", "slice")], slice_
     for form, found in (
-        ("box + self.config.panel_lines", "distance"), ("max(len(lines) - s.last_lines, 0)", "distance"),
+        ("box + self.config.box_lines", "distance"), ("max(len(lines) - s.last_lines, 0)", "distance"),
         ("len(x) > c.bottom_lines", "distance"), ("near(lines, c.bottom_rows)", "distance"),
-        ("(n := self.config.panel_lines)", "distance"), ("lines[: c.tool_lines]", "distance"),
+        ("(n := self.config.box_lines)", "distance"), ("lines[: c.top_lines]", "distance"),
         ("lines[box : box + 6]", "number"), ("lines[top - 3 : top]", "number"), ("raw[len(raw) - 5 :]", "number"),
         ("lines[-3]", "number"), ("raw[-3]", "number"), ("lines[i + 2]", "number"), ("lines[:5]", "number"),
         ("range(box - 25, box)", "number"), ("i - box < 6", "number"), ("len(lines) - i <= 4", "number"),

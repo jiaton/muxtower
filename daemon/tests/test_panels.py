@@ -117,6 +117,7 @@ def test_a_search_field_is_no_choice() -> None:
 
 def test_a_note_among_settings_is_no_choice_where_a_rule_reads_settings() -> None:
     screen = (
+        "  Settings\n\n"
         "  ❯ Auto-compact                  on\n"
         "    Show tips                     on\n"
         "    Thinking mode                 on\n"

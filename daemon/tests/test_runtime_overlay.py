@@ -94,8 +94,8 @@ def test_an_atomic_list_is_replaced_whole(tmp_path: Path) -> None:
 
 
 def test_a_table_merges_key_by_key(tmp_path: Path) -> None:
-    runtime = load(tmp_path, "codex", 'name = "codex"\n[menu]\nsearch_last_lines = 12\n')
-    assert runtime.config.menu.search_last_lines == 12
+    runtime = load(tmp_path, "codex", 'name = "codex"\n[menu]\nrule_only = true\n')
+    assert runtime.config.menu.rule_only
     assert runtime.config.menu.cursor == "›" and runtime.config.menu.other_cursors == [">"]  # shipped
 
 
@@ -249,13 +249,13 @@ def test_replace_rules_keeps_only_the_files_rules_and_merges_the_rest(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     text = (
-        'replace = ["rules", "nope", "rules.working.pattern"]\nname = "codex"\n[menu]\nsearch_last_lines = 9\n'
+        'replace = ["rules", "nope", "rules.working.pattern"]\nname = "codex"\n[menu]\nrule_only = true\n'
         '[[rules]]\nname = "x"\nstate = "busy"\npattern = "X"\nafter = "working"\n'
         '[[rules]]\nname = "working"\nstate = "busy"\npattern = "W"\n'
     )
     runtime = load(tmp_path, "codex", text, caplog)
     assert rule_names(runtime) == ["x", "working"] and runtime.origins == {"x": "user", "working": "user"}
-    assert runtime.config.menu.search_last_lines == 9 and runtime.config.menu.cursor == "›"
+    assert runtime.config.menu.rule_only and runtime.config.menu.cursor == "›"
     errors = logged(caplog, logging.ERROR)
     assert "ignoring replace path 'nope' in runtime file codex.toml: no such field" in errors
     assert any("'rules.working.pattern'" in m and "below one entry" in m for m in errors)

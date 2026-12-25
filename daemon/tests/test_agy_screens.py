@@ -132,8 +132,7 @@ GARDEN = "Which parts of the example garden\nshould the plan cover?"
         (FORM.replace("space Toggle · enter Submit", "enter Submit All"), GARDEN),
         (FORM.replace("esc to cancel", "esc to cancel          Example · high"), GARDEN),
         (FORM.replace("  2. [ ] The pond", "\n".join(f"  2. [ ] The pond {i}" for i in range(30))), GARDEN),
-        # Past the lines a detail is looked for in: still asked.
-        (FORM.replace("  2. [ ] The pond", "\n".join(f"  2. [ ] The pond {i}" for i in range(60))), None),
+        (FORM.replace("  2. [ ] The pond", "\n".join(f"  2. [ ] The pond {i}" for i in range(60))), GARDEN),
         (FORM[FORM.index("  2.") :], None),  # a low pane shows only its end
         (screens.AGY_QUESTION + "\n" + FORM, GARDEN),
         (FORM + "\n" + screens.AGY_QUESTION, "Pick a build"),

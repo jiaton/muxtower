@@ -4,25 +4,14 @@
 # how often, and why, tab-separated. Nothing is added for a new rule: say what its lines look like.
 # scripts/check-screen-positions.py.
 runtimes/defaults/antigravity.toml	errors.text:quota.pattern	run	1	words of one sentence, which may wrap: no distance from anything
-runtimes/defaults/antigravity.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/antigravity.toml	rules:quota-limit.choice_lines	count	1	a label on one line, its description on one: wrapped in a narrow pane they are not read; moves with the dialogs (L13)
-runtimes/defaults/claude-code.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	context.tool_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/claude-code.toml	panel_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	send_queued.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/claude-code.toml	submit.last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/codex.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/codex.toml	menu.search_last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/defaults/codex.toml	submit.box	run	2	the box as the dialog rules tell a draft from a dialog: goes with them; what is typed is layout.typed
 runtimes/defaults/codex.toml	submit.last_lines	default	1	a count by default, from before this check: goes with its setting
-runtimes/defaults/opencode.toml	context.last_lines	default	1	a count by default, from before this check: goes with its setting
 runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
 runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
 runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
-runtimes/spec.py	ContextConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	ContextConfig.tool_lines	count	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	MenuConfig.search_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	RuleConfig.choice_lines	count	1	what the setting above is read by: goes with it
 runtimes/spec.py	RuleConfig.dialog_flags	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	RuleConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
@@ -31,14 +20,9 @@ runtimes/spec.py	Runtime._box_span	distance	1	what a setting above is read by: g
 runtimes/spec.py	Runtime._classified	distance	2	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._menu_at	number	2	cells across a row: how wide a choice is, not where it is
-runtimes/spec.py	Runtime._panel_top	distance	1	what a setting above is read by: goes with it
 runtimes/spec.py	Runtime._submit_match	slice	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._unframed_dialog	number	2	past a line and the blank one under it, both just looked at
-runtimes/spec.py	Runtime.context_of	distance	1	what a setting above is read by: goes with it
-runtimes/spec.py	Runtime.context_of	slice	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	Runtime.parse_menu	slice	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime.queue_of	slice	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	RuntimeConfig.panel_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	RuntimeConfig.prompt_last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	SendQueuedConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	SubmitConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
