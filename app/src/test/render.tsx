@@ -1,11 +1,31 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { DAEMON_URL } from './server'
 
-export function wrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+export const testClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+
+export function wrapper(client = testClient()) {
   return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+}
+
+/** Once every query of `client` has its answer (or its error) and what follows is rendered. No time limit but the
+ *  test's own: under load a `waitFor` gives up after its second, most of which a file's first role query takes
+ *  (jsdom reads its default stylesheet for it). */
+export async function answered(client: QueryClient): Promise<void> {
+  await act(
+    () =>
+      new Promise<void>((resolve) => {
+        const look = () => {
+          if (client.isFetching()) return
+          stop()
+          notifyManager.schedule(resolve) // after the components, which are told in that queue
+        }
+        const stop = client.getQueryCache().subscribe(look)
+        look()
+      }),
+  )
 }
 
 export function addDaemon(token: string | null = 'good') {

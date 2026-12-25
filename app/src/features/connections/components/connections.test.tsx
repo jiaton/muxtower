@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it } from 'vitest'
 import { cloudflarePath, funnelPath, LAN_EVERYWHERE, lanPath, proxyPath, tailscalePath, TAILNET_URL } from '@/fixtures/connection'
@@ -6,7 +6,7 @@ import type { ConnectionPath, Offers } from '@/lib/api/types'
 import { useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
-import { wrapper } from '@/test/render'
+import { answered, testClient, wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { Connections } from './connections'
 
@@ -15,12 +15,15 @@ const answers = (url: string, path: ConnectionPath) => http.get(`${url}/v1/conne
 const LAN = 'http://192.168.1.20:8731'
 const CF = 'https://mux.acme.example'
 
-const show = (...daemons: Daemon[]) => {
+/** Shown, and every daemon asked has answered. */
+const show = async (...daemons: Daemon[]) => {
   useDaemonsStore.setState({ daemons })
-  return render(<Connections failures={() => <p>17 failed sign-ins</p>} />, { wrapper: wrapper() })
+  const client = testClient()
+  render(<Connections failures={() => <p>17 failed sign-ins</p>} />, { wrapper: wrapper(client) })
+  await answered(client)
 }
 const row = (name: string) => screen.getAllByRole('listitem').find((li) => li.dataset.connection === name)!
-const verdict = (name: string, is: string) => waitFor(() => expect(row(name).dataset.verdict).toBe(is))
+const verdict = (name: string, is: string) => expect(row(name).dataset.verdict).toBe(is)
 
 beforeEach(() => {
   useFallback.setState({ down: {} })
@@ -29,10 +32,10 @@ beforeEach(() => {
 
 it('gives every daemon its badge; only a public one opens by itself', async () => {
   server.use(answers(LAN, lanPath()), answers(CF, cloudflarePath()), answers('https://p.acme.example', proxyPath()))
-  show(daemon('desk-mini', LAN), daemon('acme-vps', CF), daemon('acme-proxy', 'https://p.acme.example'))
-  await verdict('desk-mini', 'unencrypted')
-  await verdict('acme-vps', 'public')
-  await verdict('acme-proxy', 'unknown')
+  await show(daemon('desk-mini', LAN), daemon('acme-vps', CF), daemon('acme-proxy', 'https://p.acme.example'))
+  verdict('desk-mini', 'unencrypted')
+  verdict('acme-vps', 'public')
+  verdict('acme-proxy', 'unknown')
   const [mini, vps, proxy] = ['desk-mini', 'acme-vps', 'acme-proxy'].map((n) => within(row(n)).getAllByRole('button')[0])
   expect(mini).toHaveAttribute('aria-expanded', 'false')
   expect(proxy).toHaveAttribute('aria-expanded', 'false')
@@ -45,7 +48,7 @@ it('gives every daemon its badge; only a public one opens by itself', async () =
 
 it('offers steps, never a button that closes it, for a path muxtower does not run', async () => {
   server.use(answers(CF, cloudflarePath()))
-  show(daemon('acme-vps', CF))
+  await show(daemon('acme-vps', CF))
   fireEvent.click(await screen.findByRole('button', { name: 'How to turn it off' }))
   expect(screen.getByText('In Cloudflare, remove the public hostname that points at muxtower.')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Turn public exposure off' })).toBeNull()
@@ -54,9 +57,9 @@ it('offers steps, never a button that closes it, for a path muxtower does not ru
 it('says which networks LAN mode serves, whichever way this device came, and the command that limits it', async () => {
   const limited = { mode: 'approved', detail: 'LAN: only approved networks.', steps: [] } as const
   server.use(answers(CF, cloudflarePath({ lan: LAN_EVERYWHERE })), answers(LAN, lanPath({ lan: { ...limited, steps: [] } })))
-  show(daemon('acme-vps', CF), daemon('desk-mini', LAN))
-  await verdict('acme-vps', 'public')
-  await verdict('desk-mini', 'unencrypted')
+  await show(daemon('acme-vps', CF), daemon('desk-mini', LAN))
+  verdict('acme-vps', 'public')
+  verdict('desk-mini', 'unencrypted')
   expect(within(row('acme-vps')).getByText(LAN_EVERYWHERE.detail)).toBeInTheDocument()
   expect(within(row('acme-vps')).getByText('muxtower expose lan --this-network')).toBeInTheDocument()
   fireEvent.click(within(row('desk-mini')).getAllByRole('button')[0])
@@ -69,13 +72,13 @@ it('says why a daemon has no badge: older, unreachable, not paired, removed', as
     http.get('https://old.acme.example/v1/connection', () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })),
     http.get('https://off.acme.example/v1/connection', () => HttpResponse.error()),
   )
-  show(
+  await show(
     daemon('old-box', 'https://old.acme.example'),
     daemon('spare-box', 'https://off.acme.example'),
     daemon('new-box', 'https://new.acme.example', { token: null }),
     daemon('gone-box', 'https://gone.acme.example', { rejected: true }),
   )
-  await verdict('old-box', 'unknown')
+  verdict('old-box', 'unknown')
   fireEvent.click(within(row('old-box')).getByRole('button'))
   expect(screen.getByText('Update muxtower on old-box to see this.')).toBeInTheDocument()
   expect(await within(row('spare-box')).findByText('Unreachable')).toBeInTheDocument()
@@ -111,9 +114,9 @@ it('puts a joined computer behind its public hub without making it public, and a
     nodes(laptop()),
   )
   const direct = daemon('laptop', 'https://laptop.acme.example', { id: 'acme-vps~laptop', via: 'acme-vps', node: 'laptop' })
-  show(daemon('acme-vps', CF), direct)
+  await show(daemon('acme-vps', CF), direct)
   await screen.findByText('Reached via acme-vps')
-  await verdict('acme-vps', 'public')
+  verdict('acme-vps', 'public')
   expect(row('laptop').dataset.verdict).toBeUndefined() // no badge of the hub's, and no Private for the lack of one
   expect(within(row('laptop')).queryByText(/reported by the proxy/)).toBeNull()
   fireEvent.click(within(row('laptop')).getByRole('button'))
@@ -138,10 +141,10 @@ it('puts a joined computer behind its public hub without making it public, and a
 it('makes a joined computer public only by a public route of its own', async () => {
   const funnel = { kind: 'funnel', url: LAPTOP_TAILNET, reach: 'public' }
   server.use(answers(LAN, lanPath()), nodes(laptop({ offers: { items: [funnel], tailscale_read: true } })))
-  show(daemon('desk-mini', LAN))
-  await verdict('laptop', 'public')
+  await show(daemon('desk-mini', LAN))
+  verdict('laptop', 'public')
   expect(within(row('laptop')).getByText('Reached via desk-mini · public by itself too')).toBeInTheDocument()
-  await verdict('desk-mini', 'unencrypted')
+  verdict('desk-mini', 'unencrypted')
 })
 
 it('says what is not known of a joined computer, never that it has no public route', async () => {
@@ -150,7 +153,7 @@ it('says what is not known of a joined computer, never that it has no public rou
     answers(LAN, lanPath()),
     nodes(laptop({ offers: null }), laptop({ name: 'studio', offers: unread, direct_url: 'https://studio.acme.example' })),
   )
-  show(daemon('desk-mini', LAN))
+  await show(daemon('desk-mini', LAN))
   await screen.findAllByText('Reached via desk-mini')
   for (const name of ['laptop', 'studio']) expect(row(name).dataset.verdict).toBeUndefined()
   fireEvent.click(within(row('laptop')).getByRole('button'))
@@ -172,8 +175,8 @@ it('says who reaches a listener only as far as its address tells', async () => {
     tailscale_read: true,
   }
   server.use(answers(LAN, lanPath({ offers: listeners })))
-  show(daemon('desk-mini', LAN))
-  await verdict('desk-mini', 'unencrypted')
+  await show(daemon('desk-mini', LAN))
+  verdict('desk-mini', 'unencrypted')
   fireEvent.click(within(row('desk-mini')).getAllByRole('button')[0])
   const ways = within(screen.getByRole('list', { name: 'Other ways to desk-mini' })).getAllByRole('listitem')
   expect(ways.map((w) => w.textContent)).toEqual([
@@ -185,8 +188,8 @@ it('says who reaches a listener only as far as its address tells', async () => {
 
 it('lists every other way a daemon answers, the one this device uses marked', async () => {
   server.use(answers(TAILNET_URL, tailscalePath()))
-  show(daemon('acme-vps', TAILNET_URL))
-  await verdict('acme-vps', 'private')
+  await show(daemon('acme-vps', TAILNET_URL))
+  verdict('acme-vps', 'private')
   fireEvent.click(within(row('acme-vps')).getAllByRole('button')[0])
   const ways = within(screen.getByRole('list', { name: 'Other ways to acme-vps' })).getAllByRole('listitem')
   expect(ways.map((w) => w.textContent)).toEqual([
@@ -202,8 +205,8 @@ it('asks a joined computer itself while its hub is down', async () => {
     answers('https://laptop.acme.example', proxyPath()),
   )
   const direct = daemon('laptop', 'https://laptop.acme.example', { id: 'acme-vps~laptop', via: 'acme-vps', node: 'laptop' })
-  show(daemon('acme-vps', CF), direct)
-  await verdict('laptop', 'unknown')
+  await show(daemon('acme-vps', CF), direct)
+  verdict('laptop', 'unknown')
   expect(within(row('laptop')).getByText(/direct, while acme-vps is down/)).toBeInTheDocument()
   // Now the route is this device to the computer itself, judged by its own answer.
   fireEvent.click(within(row('laptop')).getAllByRole('button')[0])
@@ -213,7 +216,7 @@ it('asks a joined computer itself while its hub is down', async () => {
 })
 
 /** acme-vps on Funnel, answering `after` once it was asked to turn it off. */
-function onFunnel(after: () => Response, status = 202) {
+async function onFunnel(after: () => Response, status = 202) {
   let asked = false
   server.use(
     http.get(`${TAILNET_URL}/v1/connection`, () => (asked ? after() : HttpResponse.json(funnelPath()))),
@@ -222,7 +225,7 @@ function onFunnel(after: () => Response, status = 202) {
       return status === 202 ? new HttpResponse(null, { status }) : HttpResponse.json({ detail: 'look again' }, { status })
     }),
   )
-  show(daemon('acme-vps', TAILNET_URL))
+  await show(daemon('acme-vps', TAILNET_URL))
 }
 async function turnOff() {
   fireEvent.click(await screen.findByRole('button', { name: 'Turn public exposure off' }))
@@ -232,7 +235,7 @@ async function turnOff() {
 }
 
 it('confirms with what is lost and the address to keep, then says Off once Tailscale says so', async () => {
-  onFunnel(() => HttpResponse.json(tailscalePath()))
+  await onFunnel(() => HttpResponse.json(tailscalePath()))
   const dialog = await turnOff()
   expect(dialog).toHaveTextContent('This device loses acme-vps unless it is on your tailnet. So does every other device outside it.')
   expect(dialog).toHaveTextContent('this address keeps working on your tailnet')
@@ -243,7 +246,7 @@ it('confirms with what is lost and the address to keep, then says Off once Tails
 })
 
 it('never says Off when no answer comes after: this device may have lost the path', async () => {
-  onFunnel(() => HttpResponse.error())
+  await onFunnel(() => HttpResponse.error())
   await turnOff()
   expect(await screen.findByText(/No answer: this device may have lost this path/)).toBeInTheDocument()
   expect(screen.queryByText(/^Off:/)).toBeNull()
@@ -251,7 +254,7 @@ it('never says Off when no answer comes after: this device may have lost the pat
 
 it('says what went wrong, and offers it again', async () => {
   const message = 'Tailscale did not turn it off. It is still public.'
-  onFunnel(() => HttpResponse.json(funnelPath({ turn_off: { state: 'failed', error: 'still_on', message } })))
+  await onFunnel(() => HttpResponse.json(funnelPath({ turn_off: { state: 'failed', error: 'still_on', message } })))
   await turnOff()
   expect(await screen.findByText(message)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Turn public exposure off' })).toBeEnabled()
@@ -259,14 +262,14 @@ it('says what went wrong, and offers it again', async () => {
 })
 
 it('shows a refusal in the dialog', async () => {
-  onFunnel(() => HttpResponse.error(), 409)
+  await onFunnel(() => HttpResponse.error(), 409)
   const dialog = await turnOff()
   expect(await within(dialog).findByText('look again')).toBeInTheDocument()
 })
 
 it('tells of Funnel on when this device comes another way, and names who loses it', async () => {
   server.use(answers(LAN, funnelPath({ kind: 'lan', reach: 'network', steps: [] })))
-  show(daemon('acme-vps', LAN))
+  await show(daemon('acme-vps', LAN))
   expect(await screen.findByText(/the internet reaches this daemon too/)).toBeInTheDocument()
   expect(row('acme-vps').dataset.verdict).toBe('unencrypted')
   fireEvent.click(screen.getByRole('button', { name: 'Turn public exposure off' }))
@@ -275,7 +278,7 @@ it('tells of Funnel on when this device comes another way, and names who loses i
 
 it('gives the steps where the daemon cannot close Funnel itself', async () => {
   server.use(answers(TAILNET_URL, funnelPath({ funnel_url: null })))
-  show(daemon('acme-vps', TAILNET_URL))
+  await show(daemon('acme-vps', TAILNET_URL))
   fireEvent.click(await screen.findByRole('button', { name: 'How to turn it off' }))
   expect(screen.getByText('tailscale funnel --https=443 off')).toBeInTheDocument()
 })
