@@ -175,24 +175,28 @@ class Runner:
             self._going_on()
             if (why := unwanted()) is not None:
                 raise StepFailed(why)
+            change = None
+            if plan.pipx_record is not None and plan.install_env.get("UV_OFFLINE") == "1":
+                change = pipx_cache.prepare(plan.pipx_record, __version__, work / "snapshot")
             logger.warning(
                 "update: if muxtower does not come back, put the old version back: %s", putback.recovery(prefix, work)
             )
             putback.changing(work)
+            if change is not None:
+                try:
+                    change.apply()
+                except OSError:
+                    # The atomic replace never happened. Restoring a stale copy would undo someone else's edit.
+                    putback.unchanged(prefix, work)
+                    raise
         except StepFailed as exc:
             return Outcome(STOPPED if self._stopping else str(exc), failure=exc.failure)
         except OSError as exc:
             return Outcome(redact(f"before installing: {exc}"), failure=Failure.NOTHING_CHANGED)
         try:
-            record = plan.pipx_record
-            suppressed = (
-                record is not None
-                and plan.install_env.get("UV_OFFLINE") == "1"
-                and pipx_cache.suppress(record, __version__, work / "snapshot")
-            )
             self._step(plan.install, plan.install_env, INSTALL_SECONDS, work, "installing")
-            if record is not None and suppressed:
-                pipx_cache.restore(record, version)
+            if change is not None:
+                pipx_cache.restore(change.path, version)
             phase(RunState.VERIFYING)
             self._verify(plan, install, version, work, before)
             with self._lock:  # stopped in the last check: what it said is not to be trusted

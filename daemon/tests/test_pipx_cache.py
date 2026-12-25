@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from muxtower.updates import pipx_cache, putback
+from muxtower.updates.models import Failure
 from muxtower.updates.runner import Runner
+from muxtower.updates.steps import plan
 from tests.test_hub_update import NEW, OLD, Machine
 
 
@@ -40,27 +42,63 @@ def test_other_records_stay_as_they_are(tmp_path: Path, fields: dict[str, object
     path = tmp_path / "pipx_metadata.json"
     before = _record(**fields)
     path.write_bytes(before)
-    assert not pipx_cache.suppress(path, OLD, tmp_path / "snapshot")
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    (snapshot / path.name).write_bytes(before)
+    assert pipx_cache.prepare(path, OLD, snapshot) is None
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("change", ["symlink", "hardlink", "different"])
-def test_unsafe_or_changed_record_is_not_replaced(tmp_path: Path, change: str) -> None:
-    path = tmp_path / "pipx_metadata.json"
-    snapshot = tmp_path / "snapshot"
-    snapshot.mkdir()
-    saved = snapshot / path.name
-    saved.write_bytes(_record())
+@pytest.mark.parametrize("change", ["symlink", "hardlink", "readonly", "pinned", "args", "after marker"])
+def test_unsafe_or_changed_record_leaves_the_environment_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    machine = Machine(tmp_path)
+    monkeypatch.setattr("muxtower.updates.runner.__version__", OLD)
+    path = machine.prefix / "pipx_metadata.json"
+    outside = tmp_path / "outside"
+    outside.write_bytes(_record())
+    path.unlink()
     if change == "symlink":
-        path.symlink_to(saved)
+        path.symlink_to(outside)
     elif change == "hardlink":
-        path.hardlink_to(saved)
+        path.hardlink_to(outside)
     else:
-        path.write_bytes(_record(extra="private"))
-    before = path.read_bytes()
-    with pytest.raises(OSError, match="cannot safely"):
-        pipx_cache.suppress(path, OLD, snapshot)
-    assert path.read_bytes() == before and saved.read_bytes() == _record()
+        path.write_bytes(_record())
+    if change == "readonly":
+        path.chmod(0o444)
+    inode = path.lstat().st_ino
+    expected = _record()
+    if change == "after marker":
+        changing = putback.changing
+
+        def changed(work: Path) -> None:
+            nonlocal expected
+            changing(work)
+            expected = _record(extra="private")
+            path.write_bytes(expected)
+
+        monkeypatch.setattr(putback, "changing", changed)
+
+    def unwanted() -> None:
+        nonlocal expected
+        if change in ("pinned", "args"):
+            expected = _record(pinned=True) if change == "pinned" else _record(pip_args=["private"])
+            path.write_bytes(expected)
+
+    commands = []
+
+    def run(argv: list[str], extra: Mapping[str, str], timeout: float, cwd: Path) -> tuple[int, str]:
+        commands.append(argv)
+        return 0, ""
+
+    steps = plan(machine.install, "/bin/pipx", NEW, machine.work, environ={})
+    outcome = Runner(run=run).perform(machine.install, steps, NEW, machine.work, lambda _: None, unwanted=unwanted)
+    assert outcome.failure == Failure.NOTHING_CHANGED and not outcome.rolled_back
+    assert outcome.error and "private" not in outcome.error
+    assert steps.install not in commands and putback.pointed(machine.prefix) is None
+    assert path.lstat().st_ino == inode and path.read_bytes() == expected
+    assert outside.read_bytes() == _record()
 
 
 @pytest.mark.parametrize("cut", ["crash", "stop", "unexpected record"])

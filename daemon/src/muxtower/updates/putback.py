@@ -96,6 +96,13 @@ def changing(work: Path) -> None:
     _save(Path(marker["prefix"]) / POINTER, os.path.abspath(work))
 
 
+def unchanged(prefix: Path, work: Path) -> None:
+    """Disarm recovery when the first atomic change failed before it replaced anything."""
+    if pointed(prefix) == work.absolute():
+        (prefix / POINTER).unlink()
+    _set(work, state=FETCHING)
+
+
 def installed(work: Path) -> None:
     """The new version is in and checked: it stays, whatever happens now."""
     marker = read(work)
