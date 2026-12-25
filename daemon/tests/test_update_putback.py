@@ -266,12 +266,12 @@ def test_the_pointer_is_there_while_the_environment_changes_and_only_then(tmp_pa
 WRITER = "import os,sys,time\nfor n in range({n}):\n open({path!r}, 'w').write('still written'); time.sleep(0.1)\n"
 
 
-def _orphan(cut: Cut, seconds: float, leader_stays: bool = True) -> dict[str, Any]:
+def _orphan(cut: Cut, seconds: float) -> dict[str, Any]:
     """An install whose daemon is killed: a tool that starts its own pip, with no descriptor passed on."""
     pip = WRITER.format(n=int(seconds * 10), path=str(cut.env / "version"))
     tool = (
         f"import subprocess,sys\np = subprocess.Popen([sys.executable, '-c', {pip!r}], close_fds=True, "
-        f"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n{'p.wait()' if leader_stays else ''}\n"
+        f"stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\np.wait()\n"
     )
     daemon = textwrap.dedent(f"""
         import sys
@@ -284,7 +284,7 @@ def _orphan(cut: Cut, seconds: float, leader_stays: bool = True) -> dict[str, An
     script.write_text(daemon)
     process = subprocess.Popen([sys.executable, str(script)], env={**os.environ, "PYTHONPATH": str(SRC)})  # noqa: S603
     until(lambda: cut.version() == "still written", "pip writes")
-    step = (putback.read(cut.work) or {})["step"] if leader_stays else None
+    step = (putback.read(cut.work) or {})["step"]
     process.send_signal(signal.SIGKILL)
     process.wait()
     return step or {}
@@ -303,6 +303,31 @@ def test_one_that_never_ends_is_stopped_when_it_is_surely_ours(cut: Cut) -> None
     step = _orphan(cut, 60)
     cut.start(wait=0.3)
     assert cut.version() == OLD and not putback.group_alive(step["pid"]) and len(cut.execs) == 1
+
+
+@pytest.mark.skipif(not Path("/proc/self/environ").exists(), reason="only Linux shows a process's environment")
+@pytest.mark.parametrize("ours", [True, False])
+def test_with_its_leader_gone_it_is_known_by_the_run_s_name(cut: Cut, ours: bool) -> None:
+    """pipx is gone, the pip it started writes on."""
+    pip = WRITER.format(n=600, path=str(cut.env / "version"))
+    script = f"import subprocess,sys; subprocess.Popen([sys.executable, '-c', {pip!r}])"
+    env = {**os.environ, putback.RUN_ENV: "abc" if ours else "another"}
+    leader = subprocess.Popen([sys.executable, "-c", script], env=env, start_new_session=True)  # noqa: S603
+    step = putback.identity(leader.pid)
+    leader.wait()
+    try:
+        until(lambda: cut.version() == "still written", "pip writes")
+        cut.mark(step=step)
+        if ours:
+            cut.start(wait=0.3)
+            assert cut.version() == OLD and not putback.group_alive(step["pid"]) and len(cut.execs) == 1
+        else:
+            with pytest.raises(SystemExit):
+                cut.start(wait=0.3)
+            assert putback.group_alive(step["pid"]) and cut.execs == [] and (cut.work / "snapshot").is_dir()
+    finally:
+        if putback.group_alive(step["pid"]):
+            os.killpg(step["pid"], signal.SIGKILL)
 
 
 def test_one_not_surely_ours_is_left_alone_and_nothing_is_put_back(
