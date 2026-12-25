@@ -93,6 +93,7 @@ from muxtower.nodes.api import NodeApi
 from muxtower.nodes.client import HubClient
 from muxtower.nodes.direct import DirectAccess, app_origins, tailscale_url, usable
 from muxtower.nodes.directory import HubDirectory
+from muxtower.nodes.failures import FailuresTaken
 from muxtower.nodes.hub import Nodes
 from muxtower.nodes.labels import MachineLabels
 from muxtower.nodes.processes import NodeProcesses
@@ -125,6 +126,7 @@ from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
+from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
 from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.launch_prefs import LaunchPrefsStore
@@ -456,16 +458,22 @@ def create_app(
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens
     directory.token_context, directory.token_detail = token_usage.service.context, token_usage.detail
     fresh_starts = sessions.fresh_starts = FreshStarts(FreshStartRepository(db), sessions, bus.publish)
-    directory.fresh_sender = lambda sid, sender: fresh_starts.repo.remember_sender(sid, sender, fresh_starts.clock())
+    directory.fresh_sender = fresh_starts.repo.remember_sender
+    directory.fresh_clock = push.fresh_clock = lambda: fresh_starts.clock()
+    fresh_starts.is_node = lambda: hub_store.load() is not None
+    hub.hub_changed = fresh_starts.failures.clear
     directory.older_fresh_start = lambda name: bool(
         (node := nodes.all().get(name)) and not newer(node.record.version, LAST_SHORT_HANDOVER)
     )
 
-    def fresh_failed(sid: str, why: str) -> None:
-        if sender := fresh_starts.repo.take_sender(sid, fresh_starts.clock()):
-            team_tasks.bounce(sender, f"Fresh start of {sid} failed: {why}")
+    def fresh_failed(sid: str, failed: Failed) -> None:
+        now = fresh_starts.clock()
+        with db.transaction():  # who asked is forgotten only with their task written
+            if sender := fresh_starts.repo.take_sender(sid, now, failed.started):
+                team_tasks.bounce(sender, f"Fresh start of {sid} failed: {failed.text(now)}")
 
     push.fresh_failed = fresh_failed
+    fresh_failures = FailuresTaken(nodes.listed_here, fresh_failed, bus.publish, lambda: fresh_starts.clock())
     fresh_starts.send = partial(directory.send_input, fresh_start=True, sender=Sender.MUXTOWER)
     fresh_starts.box = directory.terminal.box_state
     fresh_starts.shows_dialog = directory.terminal.shows_dialog
@@ -858,6 +866,7 @@ def create_app(
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service,
+        fresh_failures=fresh_failures,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,

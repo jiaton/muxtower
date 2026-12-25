@@ -11,6 +11,7 @@ from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.fresh_start import FreshArgs
 from muxtower.nodes.protocol import METHOD_SINCE, PROTOCOL
 from muxtower.runtimes.box import BoxState
+from muxtower.sessions.fresh_failures import Failed
 from tests import screens, shell_captures
 from tests.test_fresh_start import Clock, _failures, _hook, _launch, _node_session, _texts
 from tests.test_interrupt import _link
@@ -112,7 +113,7 @@ def test_failure(team: Any) -> None:
     why = next(body for topic, body in seen if topic == f"fresh_start_failed:{sid}")
     app.state.push.notify_fresh_start_failed(sid, why)
     [task] = app.state.team_tasks.repo.held()
-    assert task.to_id == me and sid in task.text and why in task.text
+    assert task.to_id == me and sid in task.text and why.why in task.text
 
 
 def test_node(make_app: Any, tmux: Any, tmp_path: Path) -> None:
@@ -212,7 +213,7 @@ def test_lost_node_reply_replaces_sender_but_refusal_keeps_it(
         [target] = directory.list()
         sid = target.id
         source = directory.source_of(sid)
-        directory.fresh_sender(sid, "earlier")
+        directory.fresh_sender(sid, "earlier", clock())
 
         def lost(*args: Any) -> None:
             raise Unavailable("reply lost")
@@ -226,7 +227,7 @@ def test_lost_node_reply_replaces_sender_but_refusal_keeps_it(
         monkeypatch.setattr(source, "fresh_start", refused)
         with pytest.raises(Conflict):
             directory.fresh_start(sid, False, sender="later")
-        hub.state.push.notify_fresh_start_failed(sid, "no signal")
+        hub.state.push.notify_fresh_start_failed(sid, Failed("no signal"))
         [task] = hub.state.team_tasks.repo.held()
         assert task.to_id == "worker"
 
@@ -237,7 +238,7 @@ def test_old_sender_expires(team: Any) -> None:
     app, clock, me, sid, _, _ = team
     _call(app, me, sid)
     clock.advance(301)
-    app.state.push.notify_fresh_start_failed(sid, "no signal")
+    app.state.push.notify_fresh_start_failed(sid, Failed("no signal"))
     assert not app.state.team_tasks.repo.held()
 
 

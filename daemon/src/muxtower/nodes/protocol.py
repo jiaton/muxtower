@@ -107,10 +107,12 @@ def supports(version: int, method: str) -> bool:
 # triggers: their list and `muxtower trigger` (`triggers/`); inbox: the owner's Inbox (`inbox/`);
 # slash_commands: the slash commands the owner sent, to suggest again (`slash/`); team_trust: a session's team
 # folders, that it trusted one, and the owner's per-project switch (`teamtrust/routes.py`). A hub from before
-# answers "unknown method": the node then trusts nothing for the owner, who answers.
+# answers "unknown method": the node then trusts nothing for the owner, who answers. fresh_start_failed: take a
+# failed fresh start of one of its sessions (`failures.py`), asked again until it is answered; a hub from before is
+# sent the event of that name, which nothing answers.
 HUB_METHODS = frozenset({
     "team_tool", "chip_groups", "project_order", "project_colours", "playbook", "triggers", "inbox", "slash_commands",
-    "team_trust",
+    "team_trust", "fresh_start_failed",
 })  # fmt: skip
 TEAM_TOOLS = frozenset({"my_team", "set_role", "set_project", "fresh_start", "send_task", "read_playbook", "add_todo"})
 # An agent's own triggers (`triggers/tools.py`), kept on the hub.

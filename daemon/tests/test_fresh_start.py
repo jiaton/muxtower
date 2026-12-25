@@ -268,7 +268,7 @@ def test_never_ready_for_its_handover_drops_it_after_the_bound(
     clock.advance(2)
     starts.tick()
     assert starts.phase(sid) is None and _texts(pane) == ["/clear"]  # no handover into a turn
-    assert any(t == f"fresh_start_failed:{sid}" and "cleared" in p for t, p in seen)
+    assert any(t == f"fresh_start_failed:{sid}" and "cleared" in p.why for t, p in seen)
 
 
 def test_a_restart_after_its_new_conversation_sends_the_handover(
@@ -303,8 +303,8 @@ def test_a_restart_that_cannot_tell_drops_it_and_says_it_may_have_cleared(
     clock.advance(60)
     later.settle()
     assert later.phase(sid) is None and later.repo.list() == [] and _texts(pane) == ["/clear"]
-    assert (f"fresh_start_failed:{sid}", "it did not show a new conversation in time: it may have been cleared; "
-                                         "nothing was sent") in told  # fmt: skip
+    [failed] = [payload for topic, payload in told if topic == f"fresh_start_failed:{sid}"]
+    assert failed.why == "it did not show a new conversation in time: it may have been cleared; nothing was sent"
 
 
 def test_a_session_gone_mid_way_drops_it(

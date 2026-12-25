@@ -88,6 +88,7 @@ class HubClient:
         # Which choice of a plan Approve picks (`approval/plans.py`), as the hub last said; None: it never said.
         self.plan_approval: PlanPick | None = None
         self.plan_approval_told: list[Callable[[], None]] = []
+        self.hub_changed: Callable[[], None] = lambda: None  # its hub is another now, or none: what waited for it goes
         self.started = time.monotonic()
         self._connected_at: float | None = None
         self.down_since: datetime | None = datetime.now().astimezone()  # since when it has had no link
@@ -126,6 +127,7 @@ class HubClient:
         except ValueError as exc:  # pydantic's ValidationError is one too
             raise Unavailable("the hub's answer was not a node token; is a gate in front of it?") from exc
         self.store.save(Joined(url=url, name=claimed.name, token=claimed.token))
+        self.hub_changed()
         self.error = None
         self._poke()
         return self.status()
@@ -134,6 +136,7 @@ class HubClient:
         if self.store.load() is None:
             raise Conflict("this daemon has not joined a hub")
         self.store.clear()
+        self.hub_changed()
         self.plan_usage = None  # its own setting again
         self.plan_approval = None
         for told in (*self.plan_usage_told, *self.plan_approval_told):
@@ -178,6 +181,7 @@ class HubClient:
                     logger.warning("the hub %s no longer knows this node; join it again", joined.url)
                     self.error = "the hub removed this node: join it again"
                     self.store.clear()
+                    await asyncio.to_thread(self.hub_changed)
                     backoff = 1.0
                     last_logged_error = None
                     continue

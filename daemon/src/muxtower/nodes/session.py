@@ -13,6 +13,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.nodes import protocol
 from muxtower.nodes.api import CHANGES_LIST, NodeApi
 from muxtower.nodes.link import NodeLink, parse
+from muxtower.sessions.fresh_failures import Kept
 from muxtower.sessions.models import ConversationNews
 from muxtower.sessions.monitor import Monitor
 
@@ -24,6 +25,8 @@ PLANS_SECONDS = 2.0  # how often it looks whether its plans were read again (mem
 OFFERS_SECONDS = 15.0  # how often its routes are looked at (Tailscale itself is read at most every 60 s)
 USAGE_SECONDS = 10.0  # how often its Claude Code processes are looked at (files, no network)
 DEBOUNCE_SECONDS = 0.3
+HUB_SAYS_SECONDS = 10.0  # how long a new link's hub is waited for to say what it speaks
+FAILURE_SECONDS = 20.0  # how long it may take to answer that it took a failed fresh start
 
 
 class LinkSession:
@@ -42,6 +45,10 @@ class LinkSession:
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         self.asks = NodeLink("the hub", ws.send, lambda code: ws.close(code=code))  # this node's requests
         self.dirty = asyncio.Event()
+        self.hub_protocol: int | None = None  # what this hub speaks, once it has said (first on every link)
+        self.hub_said = asyncio.Event()
+        self.failed: list[Kept] = []  # failed fresh starts, each kept since before the last report was read
+        self.reported = asyncio.Event()  # that report is sent
         self.screens: dict[str, list[int]] = {}
 
     async def run(self) -> None:
@@ -50,12 +57,11 @@ class LinkSession:
         await self.ws.send(protocol.event("hello", hello.model_dump(mode="json")))
         bus.subscribe("sessions", self.queue)
         bus.subscribe("conversation:*", self.queue)
-        bus.subscribe("fresh_start_failed:*", self.queue)
         bus.subscribe("box_unseen:*", self.queue)
         self.dirty.set()
         loops = (
             self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans(), self.security(),
-            self.offers(),
+            self.offers(), self.fresh_failures(),
         )  # fmt: skip
         tasks = [asyncio.create_task(t) for t in loops]
         try:
@@ -80,8 +86,13 @@ class LinkSession:
             except TimeoutError:
                 pass
             self.dirty.clear()
+            starts = self.api.directory.local.fresh_starts
+            failed = await asyncio.to_thread(starts.failures.waiting, starts.clock()) if starts is not None else []
             sessions = await asyncio.to_thread(self.api.sessions)
             await self.ws.send(protocol.event("sessions", sessions))
+            if failed:
+                self.failed = failed
+                self.reported.set()
             accounts = await asyncio.to_thread(self.api.directory.local.account_infos)
             if accounts != sent_accounts:
                 await self.ws.send(protocol.event("accounts", [item.model_dump() for item in accounts]))
@@ -146,6 +157,43 @@ class LinkSession:
                 sent = offers
             await asyncio.sleep(OFFERS_SECONDS)
 
+    async def fresh_failures(self) -> None:
+        """The failed fresh starts kept here (`sessions/fresh_failures.py`), after a report of the sessions that was
+        read later than they were written: the oldest first, each until the hub answers. What it did not take is
+        asked again after the next report."""
+        while True:
+            await self.reported.wait()
+            self.reported.clear()
+            if self.hub_protocol is None:
+                try:
+                    await asyncio.wait_for(self.hub_said.wait(), HUB_SAYS_SECONDS)
+                except TimeoutError:
+                    pass  # one from before it said: it answers no requests either
+            for kept in self.failed:
+                try:
+                    await self.tell_failure(kept)
+                except ConnectionClosed:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - kept: one that is not taken holds up no other
+                    logger.warning("the hub did not take the failed fresh start of %s yet: %s", kept.session_id, exc)
+
+    async def tell_failure(self, kept: Kept) -> None:
+        starts = self.api.directory.local.fresh_starts
+        if starts is None or not await asyncio.to_thread(starts.failures.has, kept.id):
+            return  # taken meanwhile, or this node left that hub
+        answers = (self.hub_protocol or 1) >= 2
+        if answers:
+            try:
+                await self.asks.call("fresh_start_failed", kept.request(starts.clock()), FAILURE_SECONDS)
+            except Invalid as exc:
+                if "unknown method" not in str(exc):
+                    raise
+                answers = False
+        if not answers:  # a hub from before: told as it always was, with nothing to say it arrived
+            told = {"session_id": kept.session_id, "why": kept.why}
+            await self.ws.send(protocol.event("fresh_start_failed", told))
+        await asyncio.to_thread(starts.failures.delete, kept.id)
+
     async def pump(self) -> None:
         while True:
             topic, payload = await self.queue.get()
@@ -158,9 +206,6 @@ class LinkSession:
                 if news.thoughts:  # apart: an older hub, which knows no such items, does not read them
                     told["thoughts"] = [i.model_dump(mode="json") for i in news.thoughts]
                 await self.ws.send(protocol.event("conversation", told))  # an older hub reads no `thread`
-            elif topic.startswith("fresh_start_failed:"):  # the hub tells the owner (an older hub: nobody)
-                told = {"session_id": topic.split(":", 1)[1], "why": str(payload or "")}
-                await self.ws.send(protocol.event("fresh_start_failed", told))
             elif topic.startswith("box_unseen:"):  # the hub tells the owner (an older hub: nobody)
                 await self.ws.send(protocol.event("box_unseen", {"session_id": topic.split(":", 1)[1]}))
             elif topic.startswith("screen:"):
@@ -175,6 +220,9 @@ class LinkSession:
             elif frame is not None and "id" in frame:  # the hub answers this node's request
                 self.asks.answered(frame)
             elif frame is not None and isinstance(frame.get("event"), str):
+                if frame["event"] == "hub" and isinstance(said := frame.get("data"), dict):
+                    self.hub_protocol = said["protocol"] if isinstance(said.get("protocol"), int) else 1
+                    self.hub_said.set()
                 self.told(frame["event"], frame.get("data"))
 
     async def answer(self, frame: dict[str, Any]) -> None:

@@ -18,6 +18,7 @@ from muxtower.inbox.service import InboxService
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.service import McpTools
 from muxtower.nodes import protocol
+from muxtower.nodes.failures import FailuresTaken
 from muxtower.nodes.source import SEPARATOR
 from muxtower.playbook import routes as playbook_routes
 from muxtower.playbook.service import PlaybookStore
@@ -100,6 +101,7 @@ async def answer(
     order: ProjectOrderStore | None = None, colours: ProjectColourStore | None = None,
     inbox: InboxService | None = None, slash: SlashMemory | None = None,
     team_trust: tuple[TeamMarks, Callable[[str, Any], None]] | None = None,
+    fresh_failures: FailuresTaken | None = None,
 ) -> str:  # fmt: skip
     """The reply frame to a node's request."""
     method, params = frame.get("method"), frame.get("params") or {}
@@ -116,6 +118,10 @@ async def answer(
             marks, publish = team_trust or (None, lambda topic, payload: None)
             found = await asyncio.to_thread(team_trust_routes.answer, marks, publish, params, node)
             return protocol.answer(frame["id"], found)
+        if method == "fresh_start_failed":
+            if fresh_failures is None:
+                raise Invalid("unknown method fresh_start_failed")
+            return protocol.answer(frame["id"], await asyncio.to_thread(fresh_failures.take, node, params))
         if method == "slash_commands":
             return protocol.answer(frame["id"], await asyncio.to_thread(slash_routes.answer, slash, params))
         if method == "chip_groups":

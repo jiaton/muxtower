@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from itertools import count
 from typing import Any, Literal, cast, get_args
 
@@ -15,6 +16,7 @@ from muxtower.notify.text import attention_text, done_text, interrupted_text, lo
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import episode
+from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import NotifyLevel, Session, SessionRole
 
 logger = logging.getLogger("muxtower.push")
@@ -77,7 +79,8 @@ class PushService:
         self.repo = repo
         self.sender = sender
         self.sessions = sessions
-        self.fresh_failed: Callable[[str, str], None] = lambda _sid, _why: None
+        self.fresh_failed: Callable[[str, Failed], None] = lambda _sid, _failed: None  # tells whoever asked
+        self.fresh_clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.daemon_name = daemon_name
         self.paired = paired  # whether a device is still paired: a revoked one's subscriptions stop
         # Per subscription: the sessions its device was last shown a notification of, not said settled since.
@@ -229,16 +232,18 @@ class PushService:
                 self._sent({sub_id: [] for sub_id in told}, kind, checked_at)
         return len(told)
 
-    def notify_fresh_start_failed(self, session_id: str, why: str) -> int:
+    def notify_fresh_start_failed(self, session_id: str, failed: Failed) -> int:
         """A fresh start of a session did not get as far as its handover (`sessions/fresh_start.py`): to every
         device, opening that session; one per session (`notices.fresh_start`)."""
         try:
-            self.fresh_failed(session_id, why)
+            if not failed.requester_told:
+                self.fresh_failed(session_id, failed)
         except Exception:
             logger.exception("could not tell the caller of a failed fresh start")
         view = self.sessions.find(session_id)
-        name = view.name if view else session_id
-        return self._to_all("fresh_start", f"Fresh start: {name}"[:80], why[:300], session_id=session_id)
+        name = view.name if view else failed.about or session_id
+        body = failed.text(self.fresh_clock())
+        return self._to_all("fresh_start", f"Fresh start: {name}"[:80], body, session_id=session_id)
 
     def notify_ended(self, session_id: str, title: str, body: str) -> int:
         """A session ended on its own for a reason the owner would not see (`notify/ended.py`): to every
@@ -462,7 +467,7 @@ class PushService:
                 continue
             if kind == "fresh_start_failed":
                 try:
-                    await asyncio.to_thread(self.notify_fresh_start_failed, session_id, str(payload or ""))
+                    await asyncio.to_thread(self.notify_fresh_start_failed, session_id, payload)
                 except Exception:
                     logger.exception("push dispatch failed")
                 continue

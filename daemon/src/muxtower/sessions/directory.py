@@ -228,7 +228,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
         self.older_fresh_start: Callable[[str], bool] = lambda _: False
-        self.fresh_sender: Callable[[str, str | None], None] = lambda _sid, _sender: None
+        self.fresh_sender: Callable[[str, str | None, datetime], None] = lambda _sid, _sender, _asked: None
+        self.fresh_clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.fresh_start_message: Callable[[], str] = lambda: DEFAULT_MESSAGE  # set by the app: the owner's setting
         # The owner said no to a session's prompt, given as it was then (`notify/ended.py`); set by the app.
         self.declined: Callable[[Session], None] = lambda _: None
@@ -1641,6 +1642,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 message = without_playbook(message)
             if prompt:
                 message += "\n" + prompt
+        asked = self.fresh_clock()  # before a node is: its answer can be long in coming, its start typed meanwhile
         source = self.source_of(session_id)
         if source is not None:
             if not isinstance(source, FreshStarting):
@@ -1650,15 +1652,15 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             except Unavailable as exc:
                 # The node may have typed the command before its reply was lost.
                 if not check_only and not isinstance(exc, NotSent):
-                    self.fresh_sender(session_id, sender)
+                    self.fresh_sender(session_id, sender, asked)
                 raise
         elif (starts := self.local.fresh_starts) is None:
             raise Conflict("this session cannot start fresh from muxtower")
         else:
             go = starts.preview if check_only else starts.start
             said = go(session_id, message, box_unseen_ok)
-        if not check_only:
-            self.fresh_sender(session_id, sender)
+        if not check_only:  # only now: a refused request leaves the requester of the one under way
+            self.fresh_sender(session_id, sender, asked)
         return FreshStartMessage(session_id=session_id, message=said)
 
     def interrupt(self, session_id: str) -> AgentState:

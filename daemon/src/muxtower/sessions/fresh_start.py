@@ -14,7 +14,8 @@ kept in the row: never the hook's previous one, unknown after a restart). A comp
 goes on the same conversation, and is never one. The row moves to `handing_over` once (compare-and-set), so a
 repeated hook sends nothing twice. Then, within IDLE_SECONDS, once it is idle at an empty box, the handover is typed
 and the row deleted. No signal within SIGNAL_SECONDS, or never ready: the row is deleted, nothing more is sent, and
-the owner is told (`fresh_start_failed:<id>` on the bus: a push). The hub also sends the requester a task back.
+the owner is told (`fresh_start_failed:<id>` on the bus: a push). The hub also sends the requester a task back. On a
+node the failure is kept, too, until its hub has taken it, whatever the link does meanwhile (`fresh_failures.py`).
 
 A restart mid-way: each row is settled when the daemon starts (`settle`). The agent id changed meanwhile (or the
 row was handing over): the handover goes as above, its wait counted from now. Unchanged past the signal's time: a
@@ -37,6 +38,7 @@ from muxtower.errors import SHOWS_DIALOG, BoxInShell, BoxNotKnown, BoxTaken, Con
 from muxtower.infra.db import Database
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.fresh_failures import Failed, FreshFailures
 from muxtower.sessions.left_running import STILL_RUNS
 from muxtower.sessions.models import FreshStartPhase
 from muxtower.sessions.transcript_formats import agent_id_of
@@ -49,7 +51,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("muxtower.fresh_start")
 
-SENDER_TTL = timedelta(minutes=5)  # covers both waits and time for a node to report the failure
+SENDER_TTL = timedelta(minutes=5)  # for an older node's failure, which does not say when its start was typed
+ASKED_BEFORE = timedelta(minutes=1)  # at most this long before the clear was typed it was asked for (a node's: a call)
 SIGNAL_SECONDS = 30.0  # from typing the command to its SessionStart
 IDLE_SECONDS = 120.0  # from the new conversation to idle at an empty box, for the handover
 UNDER_WAY = "a fresh start of this session is under way: wait for its handover"
@@ -110,22 +113,29 @@ class FreshStartRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def remember_sender(self, sid: str, sender: str | None, now: datetime) -> None:
-        """The latest accepted or unconfirmed start per target on the hub. An owner's start supersedes a teammate's."""
+    def remember_sender(self, sid: str, sender: str | None, asked: datetime) -> None:
+        """The latest accepted or unconfirmed start per target on the hub, and when it was asked for: before its node
+        was. An owner's start supersedes a teammate's."""
         with self.db.transaction() as conn:
             conn.execute("DELETE FROM fresh_senders WHERE target = ?", (sid,))
             if sender:
                 conn.execute(
                     "INSERT INTO fresh_senders(target, sender, requested_at) VALUES (?, ?, ?)",
-                    (sid, sender, now.isoformat()),
+                    (sid, sender, asked.isoformat()),
                 )
 
-    def take_sender(self, sid: str, now: datetime) -> str | None:
+    def take_sender(self, sid: str, now: datetime, started: datetime | None = None) -> str | None:
+        """Who asked for the start whose clear was typed at `started`, once. Someone who asked for a later one, or for
+        one long before it, is left as they are. `started` None: not known, so whoever asked lately."""
         with self.db.transaction() as conn:
-            row = conn.execute(
-                "DELETE FROM fresh_senders WHERE target = ? RETURNING sender, requested_at", (sid,)
-            ).fetchone()
-            return str(row[0]) if row and now - datetime.fromisoformat(row[1]) <= SENDER_TTL else None
+            row = conn.execute("SELECT sender, requested_at FROM fresh_senders WHERE target = ?", (sid,)).fetchone()
+            if row is None:
+                return None
+            asked = datetime.fromisoformat(row[1])
+            if started is not None and not timedelta(0) <= started - asked <= ASKED_BEFORE:
+                return None
+            conn.execute("DELETE FROM fresh_senders WHERE target = ?", (sid,))
+            return str(row[0]) if started is not None or now - asked <= SENDER_TTL else None
 
     def list(self) -> list[Row]:
         with self.db.connect() as conn:
@@ -189,6 +199,8 @@ class FreshStarts:
         self.sessions = sessions
         self.publish = publish
         self.clock = clock
+        self.failures = FreshFailures(repo.db)
+        self.is_node: Callable[[], bool] = lambda: False  # whether a hub is to be told of a failure
         self._lock = threading.Lock()  # one tick or start at a time; the rows say what is under way
         self._rows: dict[str, Row] = {row.session_id: row for row in repo.list()}  # the table, as last written here
         # Wired by the app: typing into a pane whatever a fresh start lets through (`SessionDirectory.send_input`),
@@ -363,9 +375,14 @@ class FreshStarts:
         logger.info("session %s: started fresh, handover sent", row.session_id)
 
     def _fail(self, row: Row, why: str) -> None:
+        now = self.clock()
+        with self.repo.db.transaction():  # kept for the hub before its next report goes there (`_drop` asks for one)
+            if self.is_node():
+                self.failures.add(row.session_id, why, row.typed_at, now)
+            self.repo.delete(row.session_id)
         self._drop(row.session_id)
         logger.warning("session %s: fresh start failed: %s", row.session_id, why)
-        self.publish(f"fresh_start_failed:{row.session_id}", why)
+        self.publish(f"fresh_start_failed:{row.session_id}", Failed(why, row.typed_at, now))
 
     def _drop(self, session_id: str) -> None:
         self.repo.delete(session_id)
