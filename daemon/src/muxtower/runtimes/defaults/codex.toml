@@ -59,6 +59,8 @@ agent_slash_commands = ["clear", "compact", "new", "status", "usage"]
 # /new's SessionStart carries a new session_id and that source, with the intended values:
 #   clear_command = "/new"
 #   cleared_sources = ["clear"]
+# Before turning it on: fresh start must look for a dialog by the words too (a draft that quotes one reads as idle by
+# the text cursor).
 # What stops its turn (POST /interrupt): Escape, as in its terminal.
 interrupt = [{ key = "Escape" }]
 option_values = [

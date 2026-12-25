@@ -75,13 +75,21 @@ def test_auto_approve_presses_nothing(app: FastAPI, tmux: FakeTmux, name: str, h
     assert auto.look(RESIZED[name]) == []
 
 
+@pytest.mark.parametrize("enter", [True, False], ids=["enter", "no enter"])
+@pytest.mark.parametrize("unseen_ok", [None, True], ids=["", "sent anyway"])
 @pytest.mark.parametrize("name", RESIZED)
-def test_a_message_waits_and_is_not_typed_into_it(app: FastAPI, tmux: FakeTmux, name: str) -> None:
-    auto = shown(app, tmux, RESIZED[name], width_of(name), True)
-    message = SendInput(text="a made-up message")
-    assert app.state.directory.send_if_no_dialog(auto.sid, message) is False
-    assert app.state.directory.send_or_hold(auto.sid, message) is True
+def test_a_message_waits_and_is_not_typed_into_it(
+    app: FastAPI, tmux: FakeTmux, name: str, unseen_ok: bool | None, enter: bool
+) -> None:
+    auto, directory = shown(app, tmux, RESIZED[name], width_of(name), True), app.state.directory
+    message = SendInput(text="a made-up message", enter=enter, box_unseen_ok=unseen_ok)
+    assert directory.send_if_no_dialog(auto.sid, message) is False
+    assert directory.send_or_hold(auto.sid, message) is True
     app.state.monitor.tick()
+    [held] = directory._held[auto.sid]
+    with pytest.raises(Conflict, match="it shows a dialog"):
+        directory.send_held(auto.sid, held, box_unseen_ok=bool(unseen_ok))
+    assert list(directory._held[auto.sid]) == [held]
     assert auto.pane.sent == []
 
 
