@@ -19,7 +19,8 @@ DEFAULT_SERVER = "default"
 
 BLOCKED = """\
 macOS may block an agent muxtower's background service starts here.
-Start it from this terminal instead, with the terminal's own access:
+A project elsewhere in your home folder, such as ~/projects, normally needs no permission.
+Start the agent from this terminal instead, with the terminal's own access:
 
   {command}
 """

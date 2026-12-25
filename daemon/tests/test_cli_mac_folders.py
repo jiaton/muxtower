@@ -137,6 +137,7 @@ def test_enter_starts_it_from_the_terminal(monkeypatch: pytest.MonkeyPatch, caps
     out = capsys.readouterr().out
     assert f"\n  {shlex.join(terminal.ran)}\n" in out  # what is shown is what runs
     assert "without hooks" in out
+    assert "elsewhere in your home folder, such as ~/projects, normally needs no permission" in out
     assert "python" not in out.lower()  # allowing Python in the Mac's settings does not help
 
 

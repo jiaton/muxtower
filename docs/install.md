@@ -46,9 +46,10 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 
 ### Folders macOS may block
 
-On a Mac, macOS may block an agent muxtower's background service starts in Documents, Desktop, Downloads or iCloud Drive. So there `muxtower run`, in a terminal, starts the agent in a tmux server that terminal started (`muxtower-term`), with its hooks and muxtower's tools as anywhere. It needs tmux 3.2 or later. Where that cannot work, it offers to start the agent in your own tmux instead.
+On a Mac, macOS may block an agent muxtower's background service starts in Documents, Desktop, Downloads or iCloud Drive. So there `muxtower run`, in a terminal, starts the agent in a tmux server that terminal started (`muxtower-term`), with its hooks and muxtower's tools as anywhere. It needs tmux 3.2 or later. Where that cannot work, it offers to start the agent in your own tmux instead. A project elsewhere in your home folder, such as ~/projects, normally needs no permission.
 
 - The first terminal app that starts that server decides what it may read. It closes with its last session, or when you log out or restart.
+- The access may also end when that terminal app quits. Then end the sessions left in that server, so that it closes, and start the agent from a terminal again (`muxtower run`).
 - A session started again after that runs in the background service's tmux server; the app then says that macOS may block it there.
 - muxtower's own reads in that folder (git, files) are still the background service's.
 - With another `TMUX_TMPDIR` in the terminal than muxtower's, muxtower does not see that server, and says so.
