@@ -1,6 +1,7 @@
 """The hub archives a node's session: how many held messages were not sent is the node's word, which counts them as it
 lets them go, never the hub's copy of the session, which is as old as the node's last report. Over a real link."""
 
+import base64
 import logging
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -183,3 +184,15 @@ def test_an_answer_that_makes_no_sense_never_fails_the_archive(
         linked.archive()
     assert linked.not_sent() == (2, False)
     assert "how many held messages" in caplog.text
+
+
+def test_a_picture_is_held_on_the_node_and_goes_as_the_hub_archives_it(linked: Linked, tmp_path: Path) -> None:
+    content = b"\x89PNG\r\n\x1a\na made-up picture"
+    picture = {"media_type": "image/png", "data": base64.b64encode(content).decode()}
+    body = {"text": "look", "enter": True, "images": [picture]}
+    assert linked.phone.post(f"/v1/sessions/{linked.id}/input", json=body).status_code == 202
+    assert [p.read_bytes() for p in (tmp_path / "mac" / "held").iterdir()] == [content]
+    assert not (tmp_path / "nas" / "held").exists()  # the hub keeps none
+    linked.archive()
+    assert linked.not_sent() == (1, False)
+    assert list((tmp_path / "mac" / "held").iterdir()) == []

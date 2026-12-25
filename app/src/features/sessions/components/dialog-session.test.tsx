@@ -162,6 +162,24 @@ it('shows held inputs, types one into the dialog, and cancels the other', async 
   expect(screen.getByText('2 held messages were not sent: the session was archived first')).toBeInTheDocument()
 })
 
+it('one whose picture is gone or cannot be read says so, and never that it only waits', () => {
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  const view = (kind: 'dialog' | 'first', picture_trouble: 'missing' | 'unreadable') => (
+    <Wrapper>
+      <HeldInputControls
+        daemonId={id}
+        session={{ ...session, held_inputs: [{ id: 'm1', delivery: 'owner', kind, late: false, box_unseen: false, picture_trouble }] }}
+      />
+    </Wrapper>
+  )
+  const { rerender } = render(view('dialog', 'missing'))
+  expect(screen.getByText('Message not sent · a picture of it is gone or damaged: cancel it and send it again')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+  rerender(view('first', 'unreadable'))
+  expect(screen.getByText('First message not sent · a picture of it cannot be read on its machine now: tried again')).toBeInTheDocument()
+})
+
 it('a first message held for its agent says so, is sent as any message, and its cancel says what goes', async () => {
   const { id, url } = addDaemon()
   server.use(
