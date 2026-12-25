@@ -5,7 +5,7 @@ muxtower's own does not start. Made-up labels; every service call faked."""
 import os
 import plistlib
 import signal
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -252,10 +252,29 @@ def test_one_written_under_muxtowers_own_name_is_replaced_and_put_back_too(
     assert off.exists() is starts
 
 
-def ctrl_c(*_: object) -> None:
+@pytest.fixture
+def sigint_interrupts() -> Iterator[None]:
+    """SIGINT raises KeyboardInterrupt, as in a terminal: a script's `pytest &` starts with it ignored."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    yield
+    signal.signal(signal.SIGINT, before)
+
+
+def ctrl_c() -> None:
     signal.raise_signal(signal.SIGINT)
 
 
+def ctrl_c_while_waiting(machine: Machine) -> Callable[[float], None]:
+    """A `sleep` in which Ctrl-C is pressed. The time still passes: where the signal does nothing, the wait ends."""
+
+    def sleep(seconds: float) -> None:
+        machine.sleep(seconds)
+        ctrl_c()
+
+    return sleep
+
+
+@pytest.mark.usefixtures("sigint_interrupts")
 @pytest.mark.parametrize("kind", ["broken", "hung"])
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_ctrl_c_while_replacing_puts_the_other_one_back(tmp_path: Path, platform: str, kind: str) -> None:
@@ -264,11 +283,12 @@ def test_ctrl_c_while_replacing_puts_the_other_one_back(tmp_path: Path, platform
     setattr(services, kind, {LABEL, UNIT})
     before = path.read_bytes()
     with pytest.raises(KeyboardInterrupt):
-        run_step(machine.context(sleep=ctrl_c), service.SERVICE)
+        run_step(machine.context(sleep=ctrl_c_while_waiting(machine)), service.SERVICE)
     assert path.read_bytes() == before and not own(machine).exists() and services.running == {name}
     assert services.loaded == {name} and "put back" in machine.text()
 
 
+@pytest.mark.usefixtures("sigint_interrupts")
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 @pytest.mark.parametrize("interrupted", [True, False], ids=["after-ctrl-c", "after-a-failure"])
 def test_a_ctrl_c_while_putting_back_changes_nothing(tmp_path: Path, platform: str, interrupted: bool) -> None:
@@ -284,7 +304,7 @@ def test_a_ctrl_c_while_putting_back_changes_nothing(tmp_path: Path, platform: s
         return run(argv)
 
     machine.system.run = again  # type: ignore[method-assign]
-    context = machine.context(sleep=ctrl_c) if interrupted else machine.context()
+    context = machine.context(sleep=ctrl_c_while_waiting(machine)) if interrupted else machine.context()
     if interrupted:
         with pytest.raises(KeyboardInterrupt):
             run_step(context, service.SERVICE)
