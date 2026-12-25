@@ -24,7 +24,7 @@ Homepage = "https://muxtower.dev"
 Source = "https://github.com/jiaton/muxtower"
 
 [project.scripts]
-muxtower = "muxtower.cli.main:main"
+muxtower = "muxtower.__main__:main"
 
 [tool.poetry]
 packages = [{ include = "muxtower", from = "src" }]

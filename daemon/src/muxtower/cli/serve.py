@@ -175,6 +175,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     server = LanServer(config)  # LAN mode adds and removes listeners on it as the network changes (`lan/`)
     restarter = app.state.restarter
     restarter.bind(lambda: setattr(server, "should_exit", True))
+    server.before_stop = app.state.hub_installer.stop
     fixed_warnings: list[str] = []
     try:
         if settings.extra_hosts:

@@ -14,16 +14,19 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 from muxtower.updates.install import Install
 from muxtower.updates.models import InstallKind
 from muxtower.updates.steps import pipx_backend
 
 PIPX_OLDEST = (1, 4)
+UV_ELSEWHERE = ("target", "prefix")  # uv's own settings, under [pip], that send an install to another folder
 # Off a service's PATH: where pipx and uv are usually installed.
 PLACES = ("~/.local/bin", "~/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin")
 CONTAINER_MARKS = ("/.dockerenv", "/run/.containerenv")
@@ -85,6 +88,43 @@ def find_tool(name: str, path: str | None = None) -> str | None:
     return None
 
 
+def uv_elsewhere(start: Path, environ: Mapping[str, str] = os.environ) -> Path | None:
+    """The uv settings file that sends what uv installs outside the environment it is told, if one does. Turning uv's
+    settings off instead would lose the owner's index, without which uv finds nothing in its cache. `start`: the folder
+    uv runs in, as it reads the nearest `uv.toml` (or `pyproject.toml` with `[tool.uv]`) from there up."""
+    if environ.get("UV_NO_CONFIG", "").lower() in ("1", "true", "yes", "on"):
+        return None
+    if named := environ.get("UV_CONFIG_FILE"):
+        return Path(named) if _elsewhere(_toml(Path(named))) else None
+    for folder in (start, *start.parents):
+        if own := _toml(folder / "uv.toml"):
+            found, at = own, folder / "uv.toml"
+        else:
+            found, at = _toml(folder / "pyproject.toml").get("tool", {}).get("uv"), folder / "pyproject.toml"
+        if found:
+            if _elsewhere(found):
+                return at
+            break
+    home = environ.get("XDG_CONFIG_HOME") or os.path.join(environ.get("HOME") or os.path.expanduser("~"), ".config")
+    shared = [d for d in (environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(os.pathsep) if d]
+    for file in (Path(home) / "uv/uv.toml", *(Path(d) / "uv/uv.toml" for d in shared), Path("/etc/uv/uv.toml")):
+        if _elsewhere(_toml(file)):
+            return file
+    return None
+
+
+def _toml(path: Path) -> dict[str, Any]:
+    try:
+        return tomllib.loads(path.read_text())
+    except (OSError, ValueError):  # none, or one uv cannot read either: then its download fails, nothing changed
+        return {}
+
+
+def _elsewhere(settings: dict[str, Any]) -> bool:
+    pip = settings.get("pip")
+    return isinstance(pip, dict) and any(pip.get(name) for name in UV_ELSEWHERE)
+
+
 def _version(text: str) -> tuple[int, ...] | None:
     found = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text)
     return tuple(int(n) for n in found.groups() if n is not None) if found else None
@@ -132,7 +172,9 @@ def eligibility(
     pipx_at: Callable[[str], tuple[int, ...] | None] = pipx_version,
     pipx_uv: Callable[[str], str | None] = bundled_uv,
     system: str = os.name,
+    work: Path = Path("/"),
 ) -> Eligibility:
+    """`work`: the folder the update runs in."""
     if system == "nt":  # an exec there is a new process: a service manager would take the old one for ended
         return Eligibility(None, "updating from the app is not supported on Windows: run the command")
     if install.kind == InstallKind.UNKNOWN:
@@ -141,6 +183,10 @@ def eligibility(
     if other is not None:
         return Eligibility(None, other.why)
     command = install.commands[0]
+    if install.kind in (InstallKind.UV_TOOL, InstallKind.UV_PIP) or pipx_backend(Path(install.prefix)) == "uv":
+        if (file := uv_elsewhere(work, environ)) is not None:
+            why = f"uv's settings in {file} send what it installs to another folder ([pip] target or prefix)"
+            return Eligibility(None, f"{why}: take that out, or run `{command}`")
     if install.kind == InstallKind.PIPX:
         pipx = find("pipx")
         if pipx is None:

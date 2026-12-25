@@ -54,7 +54,8 @@ def wire_hub_installer(
     releases = ReleaseClient()
     installer = HubInstaller(
         check, install, SqliteRunStore(db), settings.state_dir / "update", restart, audit,
-        lambda: eligibility(install, base_prefix=sys.base_prefix), lambda: hub_store.load() is not None,
+        lambda: eligibility(install, base_prefix=sys.base_prefix, work=settings.state_dir / "update"),
+        lambda: hub_store.load() is not None,
         from_source(), Runner(digests=lambda version: wheel_digests(releases.release(version))),
     )  # fmt: skip
     installer.settle()

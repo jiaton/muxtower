@@ -12,6 +12,7 @@ list after the lifespan starts. Nothing is added before uvicorn has started or o
 import asyncio
 import logging
 import socket
+from collections.abc import Callable
 from typing import Any
 
 import uvicorn
@@ -30,6 +31,7 @@ class LanServer(uvicorn.Server):
         super().__init__(config)
         self._bound: dict[str, tuple[asyncio.base_events.Server, int]] = {}
         self._closed = False
+        self.before_stop: Callable[[], None] | None = None  # blocking: what cannot wait for the connections to end
 
     @property
     def ready(self) -> bool:
@@ -103,5 +105,7 @@ class LanServer(uvicorn.Server):
             server.close()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if self.before_stop is not None:
+            await asyncio.to_thread(self.before_stop)
         self.close_all()  # before uvicorn's graceful wait, which a reconnecting phone would otherwise fill
         await super().shutdown(sockets=sockets)

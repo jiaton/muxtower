@@ -93,7 +93,9 @@ def plan(
         )
     wheels = work / "wheels"
     fetch = [py, "-m", "pip", "download", *PIP_FLAGS, "--no-cache-dir", "-d", str(wheels), requirement]
-    offline = {"PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(wheels)}
+    # The install takes none of the owner's pip settings (`run_command` drops their variables with the config file): a
+    # `target`, `prefix`, `root` or `user` there sends it outside the environment. The fetch does: their index, proxy.
+    offline = {"PIP_CONFIG_FILE": os.devnull, "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(wheels)}
     check = [py, "-m", "pip", "check", "--disable-pip-version-check"]
     if install.kind == InstallKind.PIPX:
         assert tool is not None  # noqa: S101 - eligibility found it
