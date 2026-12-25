@@ -146,7 +146,7 @@ def test_an_error_quoted_in_the_draft_is_none(codex: Runtime) -> None:
 OWN = {"codex": "CODEX_", "antigravity": "AGY_", "opencode": "OPENCODE_"}
 ECHO = {"codex": "› ", "antigravity": "> ", "opencode": "  ┃  ", "claude-code": "❯ "}
 # No dialog in the box's place: a draft that quotes one; a panel right above a box that stays.
-WITH_BOX = {"CODEX_QUOTED_CHOICES", "AUTO_MODE_TIP", "TALL_TIP"}
+WITH_BOX = {"CODEX_QUOTED_CHOICES", "AUTO_MODE_TIP", "TALL_TIP", "TALL_UNKNOWN_TIP"}
 
 
 def dialogs_of(runtime: str) -> dict[str, str]:

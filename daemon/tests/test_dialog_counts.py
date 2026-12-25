@@ -162,6 +162,22 @@ def test_a_tall_panel_is_approved_and_denied(
     assert pane.sent == [("key", "Escape")]
 
 
+def test_a_tip_of_no_known_name_is_shown_with_no_choices(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux
+) -> None:
+    """A reply can quote a whole dialog there; read as idle, a message typed would answer the tip."""
+    for screen in (screens.TALL_UNKNOWN_TIP, screens.TALL_UNKNOWN_TIP.replace(LONG_BODY, "")):
+        found = CLAUDE.classify(screen, width=drawn_width(screen))
+        assert found.state == AgentState.NEEDS_ANSWER and CLAUDE.cannot_name(found.rule)
+        assert found.options == [] and found.cut and CLAUDE.parse_menu(screen) is None
+    sid, pane = _adopt(app, client, auth, tmux)
+    pane.screen = screens.TALL_UNKNOWN_TIP
+    assert client.post(f"/v1/sessions/{sid}/approve", json={"option": "1"}, headers=auth).status_code == 409
+    assert pane.sent == []
+    assert client.post(f"/v1/sessions/{sid}/deny", headers=auth).status_code == 200
+    assert pane.sent == [("key", "Escape")]
+
+
 def test_a_panel_taller_than_the_pane_is_not_told_from_a_reply() -> None:
     """A known limit (`docs/design.md`): with its opening line off the screen it looks like a long reply's end."""
     panel, reply = (

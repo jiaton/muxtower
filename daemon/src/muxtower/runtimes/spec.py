@@ -1258,7 +1258,9 @@ class Runtime:
         )
         rule = next((r for r in self.config.rules if r.name == classification.rule), None)
         under_box = rule is not None and rule.below_prompt
-        unsure = self._row_unsure(lines) or (not under_box and self._panel_unsure(self.box_at(lines)))
+        unsure = self._row_unsure(lines)
+        if not under_box and isinstance(box := self.box_at(lines), int):
+            unsure = unsure or self._panel_unsure(box) or self.cannot_name(classification.rule)
         if classification.state in APPROVABLE_STATES and unsure:
             classification.menu, classification.cut = None, True
         classification.live_choices = self._choices_live(lines, classification, width)
@@ -2119,8 +2121,8 @@ class Runtime:
             return None
         shown = self.chat_of(screen)[0].rstrip().splitlines()
         box = self.box_at(shown)
-        if self._panel_unsure(box) or self._row_unsure(shown):
-            return None
+        if self._panel_unsure(box) or self._row_unsure(shown) or (isinstance(box, int) and not known):
+            return None  # above the box only a rule that knows the dialog by name tells it from one quoted there
         where = self.dialog_lines(shown, box, with_frame=True) or []
         item = next((at for at in range(len(where) - 1, -1, -1) if self._starts_item(where, at)), None)
         lines = left_of_preview(where if item is None else where[item + 1 :])

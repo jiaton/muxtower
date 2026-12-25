@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from muxtower.approval.auto import AutoApprover
 from muxtower.hooks.events import HookEvent
@@ -278,19 +279,74 @@ def test_a_footer_goes_on_after_a_dot_whatever_room_there_was(wrapped: str) -> N
         assert len(CLAUDE.classify(screen, width=drawn_width(screen)).options) == 4
 
 
+def above_the_box(quoted: str, width: int, said: str = "") -> str:
+    rule = "─" * width
+    return f"● It asks like this:\n\n{quoted}{said}\n{rule}\n❯ \n{rule}\n  ctrl+x x to close\n"
+
+
 @pytest.mark.parametrize("foot", NEW_HINTS)
-@pytest.mark.parametrize("indent", ["", "  "])
-def test_a_permission_quoted_with_a_new_hint_above_the_box_is_idle(
-    app: FastAPI, tmux: FakeTmux, indent: str, foot: str
-) -> None:
-    whole = captures.BASH.replace(FOOTER, NEW_HINTS[foot])
-    quoted = "".join(f"{indent}{line}".rstrip() + "\n" for line in whole[whole.index("─" * 99) :].splitlines())
-    rule = "─" * drawn_width(captures.BASH)
+def test_a_permission_quoted_with_a_new_hint_above_the_box_is_idle(app: FastAPI, tmux: FakeTmux, foot: str) -> None:
+    whole, width = captures.BASH.replace(FOOTER, NEW_HINTS[foot]), drawn_width(captures.BASH)
+    quoted = "".join(f"  {line}".rstrip() + "\n" for line in whole[whole.index("─" * 99) :].splitlines())
     for said in ("\n● Say yes to that one.\n", ""):
-        screen = f"● It asks like this:\n\n{quoted}{said}\n{rule}\n❯ \n{rule}\n  ctrl+x x to close\n"
-        found = CLAUDE.classify(screen, width=len(rule))
+        screen = above_the_box(quoted, width, said)
+        found = CLAUDE.classify(screen, width=width)
         assert (found.state, found.options) == (AgentState.IDLE, [])
     assert pressed(app, tmux, screen, [])[0].sent == []
+
+
+def framed(kind: str, height: int) -> str:
+    """A dialog from the line it opens with, `height` lines high."""
+    asks = {
+        "permission": [" Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", " Esc to cancel · Tab to amend"],
+        "new hint": [" Do you want to proceed?", " ❯ 1. Yes", "   2. No", "", NEW_HINTS["one key"]],
+        "plan": [" Would you like to proceed?", "", " ❯ 1. Yes, and use auto mode", "   2. No, keep planning"],
+        "question": ["Which one?", "", "❯ 1. The first", "  2. The second", "", OWN_KEYS],
+        "trust": [
+            " Quick safety check: is this yours?",
+            "",
+            " ❯ 1. Yes, I trust this folder",
+            "   2. No, exit",
+            "",
+            CONFIRM,
+        ],
+        "server": [" New MCP server found here", "", " ❯ 1. Use it", "   2. Go on without it", "", CONFIRM],
+    }[kind]
+    body = [f"  word {n}" for n in range(height - len(asks) - 2)]
+    return "\n".join(["─" * 100, *body, "", *asks]) + "\n"
+
+
+OWN_KEYS = "Enter to select · ↑/↓ to navigate · Esc to cancel"
+CONFIRM = " Enter to confirm · Esc to cancel"
+
+
+@pytest.mark.parametrize("kind", ["permission", "new hint", "plan", "question", "trust", "server"])
+@pytest.mark.parametrize("height", [12, 24, 28, 60])
+def test_a_dialog_copied_whole_above_the_box_offers_nothing(
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, height: int, kind: str
+) -> None:
+    """Line for line what a dialog framed there would be: it is told, and no key answers it."""
+    dialog = framed(kind, height)
+    assert len(dialog.splitlines()) == height
+    live = CLAUDE.classify(dialog, width=100)  # with no box: the dialog itself
+    assert len(live.options) == 2 and not CLAUDE.cannot_name(live.rule)
+    screen = above_the_box(dialog, 100)
+    found = CLAUDE.classify(screen, width=100)
+    assert found.state == AgentState.NEEDS_ANSWER and CLAUDE.cannot_name(found.rule)
+    assert found.options == [] and found.cut and CLAUDE.parse_menu(screen) is None
+    hook = [HookEvent(hook_event_name="PermissionRequest", tool_name="Bash")]
+    pane, _ = pressed(app, tmux, screen, hook)
+    [record] = app.state.sessions.repo.list()
+    assert client.post(f"/v1/sessions/{record.id}/approve", json={"option": "1"}, headers=auth).status_code == 409
+    assert pane.sent == []
+
+
+@pytest.mark.parametrize("foot", NEW_HINTS)
+def test_a_captured_permission_copied_whole_above_the_box_offers_nothing(foot: str) -> None:
+    whole, width = captures.BASH.replace(FOOTER, NEW_HINTS[foot]), drawn_width(captures.BASH)
+    found = CLAUDE.classify(above_the_box(whole[whole.index("─" * 99) :], width), width=width)
+    assert found.state == AgentState.NEEDS_ANSWER and CLAUDE.cannot_name(found.rule)
+    assert found.options == [] and found.cut
 
 
 @pytest.mark.parametrize("quoting", [plan, question])

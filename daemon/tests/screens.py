@@ -1700,6 +1700,10 @@ TALL_LIST_NO_NUMBERS = (
 TALL_TIP = AUTO_MODE_TIP.replace(
     "environment?\n", "environment?\n\n" + "".join(f"  Step {n} of the demo tour\n" for n in range(1, 51)) + "\n"
 )
+# The same tip, of a name no rule knows.
+TALL_UNKNOWN_TIP = TALL_TIP.replace(
+    "Teach auto mode about your environment?", "Take the demo tour of this made-up tip?"
+)
 # A permission's words in a reply, under a line across the pane, near and far: no panel, as an item starts between them.
 QUOTED_UNDER_AN_ITEM = f"{_across}\n● It asked:\n Bash command\n\n   ls demo\n\n{_asks}\n{_empty_box}"
 TALL_QUOTED_UNDER_AN_ITEM = f"{_across}\n● It asked:\n Bash command\n\n{_long_command}\n{_asks}\n{_empty_box}"
