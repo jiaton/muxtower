@@ -339,6 +339,9 @@ async def test_turned_off_while_it_waits_it_is_not_pressed(world: World) -> None
 
 async def test_one_that_stays_holds_up_no_other_session(world: World) -> None:
     stuck, other = world.agent("stuck", lost=99), world.agent("other")
+    lock = world.app.state.directory.input_lock
+    while lock(other.sid) is lock(stuck.sid):  # one lock serves several sessions: a press then waits for the other's
+        other = world.agent("other")
     stuck.draw(FIRST)
     other.draw(SECOND)
     settled: list[list[str]] = []
