@@ -74,7 +74,14 @@ def _enter(folder: str) -> str | None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 5 or argv[3] != "--":
+    folder: str | None = None
+    if len(argv) >= 4 and argv[2] == "--":
+        # Without the folder, as daemons before 0.1.387 start it: one still running when an update by hand replaced
+        # this file does so until it is restarted. Can go once nobody updates from those any more.
+        command = argv[3:]
+    elif len(argv) >= 5 and argv[3] == "--":
+        folder, command = argv[2], argv[4:]
+    else:
         sys.stderr.write("usage: secret_env.py <launch file> <folder> -- <command…>\n")
         return REFUSED
     try:
@@ -82,14 +89,14 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError):
         sys.stderr.write(UNREADABLE + "\n")
         return REFUSED
-    if (why := _enter(argv[2])) is not None:
+    if folder is not None and (why := _enter(folder)) is not None:
         sys.stderr.write(why + "\n")
         return REFUSED
     os.environ.update(values)
     try:
-        os.execvp(argv[4], argv[4:])  # noqa: S606 - the agent's own argv, as the daemon built it
+        os.execvp(command[0], command)  # noqa: S606 - the agent's own argv, as the daemon built it
     except OSError as exc:
-        sys.stderr.write(f"muxtower: cannot start {argv[4]}: {exc.strerror}\n")
+        sys.stderr.write(f"muxtower: cannot start {command[0]}: {exc.strerror}\n")
     return REFUSED
 
 

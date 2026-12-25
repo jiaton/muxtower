@@ -308,3 +308,18 @@ def test_the_wrapper_starts_the_agent_in_its_folder_or_not_at_all(tmp_path: Path
         assert "permission denied" in str(secret_env.folder_refused(run(shut).stderr, str(shut)))
         shut.chmod(0o755)
     assert secret_env.folder_refused("Error: its folder is gone", "/x") is None
+
+
+def test_the_wrapper_still_starts_an_agent_for_a_daemon_from_before_it_got_the_folder(tmp_path: Path) -> None:
+    """The package was updated under a daemon that still runs: its command line names no folder."""
+    file = LaunchFiles(tmp_path / "launch").write("0a1b2c3d4e5f", {"MUXTOWER_HOOK_TOKEN": "tok-123"})
+    agent = [
+        sys.executable,
+        "-c",
+        "import os, sys; print(os.environ['MUXTOWER_HOOK_TOKEN'], os.getcwd(), sys.argv[1:])",
+    ]
+    command = [sys.executable, "-I", "-S", secret_env.__file__, str(file), "--", *agent, "--", "hello"]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=20, cwd=tmp_path, env={})  # noqa: S603
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout == f"tok-123 {tmp_path.resolve()} ['--', 'hello']\n"
+    assert not file.exists()
