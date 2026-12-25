@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.errors import BoxTaken
-from muxtower.runtimes.models import APPROVABLE_STATES
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.runtimes.patterns import ScreenPattern
 from muxtower.runtimes.spec import BoxState, load_runtimes
 from muxtower.terminal.models import SendInput
@@ -29,12 +29,16 @@ DIALOGS = {
 }
 
 
-def quoted(dialog: str) -> str:
-    """What is typed: the draft's first line, then the dialog without the conversation above it, indented."""
+def own(dialog: str) -> list[str]:
+    """The dialog's lines, without the conversation above it."""
     lines = dialog.strip("\n").split("\n")
     said = [at for at, line in enumerate(lines) if line[:1] in ("›", "•", "■") and not line[1:].lstrip()[:1].isdigit()]
-    own = lines[said[-1] + 1 :] if said else lines
-    return "› look at this\n" + "\n".join(f"  {line}" if line.strip() else "" for line in own)
+    return "\n".join(lines[said[-1] + 1 :] if said else lines).strip("\n").split("\n")
+
+
+def quoted(dialog: str) -> str:
+    """What is typed: the draft's first line, then the dialog, indented."""
+    return "› look at this\n" + "\n".join(f"  {line}" if line.strip() else "" for line in own(dialog))
 
 
 DRAFTS = {
@@ -78,10 +82,27 @@ def test_in_shell_mode_it_says_so() -> None:
     assert CODEX.box_state((screen, None)) is BoxState.SHELL
 
 
-@pytest.mark.parametrize("above", ["", "• Done.\n\n", "› look at this\n\n• It asks:\n\n"])
+ABOVE = {
+    "alone": "",
+    "a reply": "• Done.\n\n",
+    "a message and a reply": "› look at this\n\n• It asks:\n\n",
+    # The owner's, with nothing said by the agent between: only the dialog's own shape tells it from a draft.
+    "a message": "› look at this\n\n",
+    "a message of two lines": "› look at this\n  and tell me what it says\n\n",
+}
+# Read as idle right under a message, by the dialog rules themselves, so the box is taken by them: a sign-in, which is
+# up before there is any message, and a question taller than its pane, which leaves no room for one.
+READ_AS_A_DRAFT = ("tests.screens.CODEX_FIRST_SIGN_IN", "tests.codex_captures.LONG_QUESTION_45X13")
+
+
+@pytest.mark.parametrize("above", ABOVE)
 @pytest.mark.parametrize("name", DIALOGS)
 def test_a_real_dialog_is_no_draft(name: str, above: str) -> None:
-    assert CODEX.box_state((above + DIALOGS[name], None)) is BoxState.NOT_KNOWN
+    lost = name in READ_AS_A_DRAFT and above.startswith("a message") and "reply" not in above
+    for dialog in (DIALOGS[name], "\n".join(own(DIALOGS[name]))):
+        screen = ABOVE[above] + dialog
+        assert CODEX.box_state((screen, None)) is (BoxState.TAKEN if lost else BoxState.NOT_KNOWN)
+        assert not lost or CODEX.classify(screen).state == AgentState.IDLE
 
 
 @pytest.mark.parametrize("name", ["DRAFT_100X45", "DRAFT_45X13"])
