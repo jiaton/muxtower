@@ -42,6 +42,8 @@ def _choices(runtime: Runtime, screen: ScreenState) -> Menu | None:
     """The choices of the dialog on screen. One read where it is, or by its interaction area, has only its own: any
     other list may be an older one, and keys picked from it would answer the dialog wrongly."""
     c = screen.classification
+    if c.quoted:
+        return None
     if c.menu is None and c.asks is None and c.rule != INTERACTION_RULE:
         return runtime.parse_menu(screen.text)
     return c.menu
@@ -59,9 +61,9 @@ class ApprovalService:
         captured = self.sessions.tmux.capture_sized(record.pane)
         if captured is None:
             raise Conflict("pane is gone")
-        text, width = captured
+        text, width, cursor = captured
         now = time.monotonic()
-        screen = ScreenState(runtime.classify(text, width=width), text, since=now)
+        screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now)
         live = self.sessions.live_of(record.id)
         c = runtime.config
         stale = c.busy_stale_seconds, c.busy_stale_hidden
@@ -93,7 +95,7 @@ class ApprovalService:
             hook = self.sessions.live[record.id].hook
             settled = hook is not None and time.monotonic() - hook.at >= HOOK_ONLY_SETTLE_SECONDS
             unrecognised = screen.classification.rule is None
-            readable = runtime.parse_menu(screen.text) is not None
+            readable = _choices(runtime, screen) is not None
             if strict or source != StateSource.HOOK or not (settled and unrecognised and readable):
                 raise Conflict("the dialog is not on screen yet")
         return state, screen

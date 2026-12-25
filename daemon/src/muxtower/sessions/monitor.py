@@ -258,7 +258,7 @@ class Monitor(Reconciler):
             captured = svc.tmux.capture_sized(record.pane)
             if captured is None:
                 continue  # gone; the next reconcile drops it
-            text, width = captured
+            text, width, cursor = captured
             live = svc.live_of(record.id)
             offset = live.event_offset
             prior_hint = live.hook_transcript
@@ -270,7 +270,9 @@ class Monitor(Reconciler):
                 offset, events = read_events(svc.hook_files / f"{record.id}.events", offset, metadata=metadata)
                 events = [e for e in events if not svc.helper_transcript(record, e.transcript_path)]
             classification = (
-                runtime.classify(text, width=width) if runtime else Classification(AgentState.UNKNOWN, None)
+                runtime.classify(text, width=width, cursor=cursor)
+                if runtime
+                else Classification(AgentState.UNKNOWN, None)
             )
             if classification.slowest and (slowest is None or classification.slowest[1] > slowest[2]):
                 slowest = (record.id, classification.slowest[0], classification.slowest[1])

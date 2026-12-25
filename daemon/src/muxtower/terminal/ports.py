@@ -134,9 +134,10 @@ class TmuxPort(Protocol):
         ...
 
     def capture(self, pane: PaneRef, ansi: bool = False, history: int = 0) -> str | None: ...
-    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None] | None:
-        """What `capture` reads and, read in the same tmux call, how many cells wide the pane is: two calls could
-        put one size's text with another's width (None when tmux does not say). None when the pane is gone."""
+    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None, bool | None] | None:
+        """What `capture` reads and, read in the same tmux call, how many cells wide the pane is and whether its program
+        shows the text cursor: two calls could put one screen's text with another's (each None when tmux does not say).
+        None when the pane is gone."""
         ...
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:

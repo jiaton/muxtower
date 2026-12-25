@@ -970,7 +970,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         captured = self.local.tmux.capture_sized(record.pane)
         if captured is None and required:
             raise Conflict("the terminal screen could not be checked")
-        shown = runtime.classify(captured[0], width=captured[1]) if captured is not None else None
+        shown = None
+        if captured is not None:
+            # By its words alone: a dialog that only the text cursor tells to be quoted is in a draft whose box does not
+            # show, and what is sent would be typed into that. It waits, as at a dialog.
+            text, width, _ = captured
+            shown = runtime.classify(text, width=width)
         if shown_is_dialog(shown):
             assert shown is not None
             if shown.login:

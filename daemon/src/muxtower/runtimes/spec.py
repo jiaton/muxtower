@@ -855,6 +855,9 @@ class Classification:
     # What it shows of what it asks about, and its question (without spaces, frames and the cursor): only to tell it
     # from another (`sessions/live.py`), never shown, and never taken for its detail.
     asks: tuple[str, str] | None = field(default=None, repr=False)
+    # The text cursor shows and nothing that takes typing is up (`LayoutConfig.dialogs_hide_cursor`): what reads like a
+    # dialog is in the owner's draft, and nothing on this screen is one to answer.
+    quoted: bool = False
 
     @property
     def options(self) -> list[Option]:
@@ -1288,12 +1291,17 @@ class Runtime:
         cursors = (self.config.menu.cursor, *self.config.menu.other_cursors)
         return self._is_message(lines, at) if line.startswith(cursors) else True
 
-    def classify(self, screen: str, now: datetime | None = None, width: int | None = None) -> Classification:
+    def classify(
+        self, screen: str, now: datetime | None = None, width: int | None = None, cursor: bool | None = None
+    ) -> Classification:
         """What the screen shows; `now` (aware; None: the clock) places a reset time the screen gives; `width`: how
-        many cells wide its pane was as it was read (None: not known, and then neither is where a dialog opens)."""
+        many cells wide its pane was as it was read (None: not known, and then neither is where a dialog opens);
+        `cursor`: whether the text cursor showed in it (None: not known)."""
         screen, width = self.chat_of(screen, width)
         lines = self._plain_box(screen.rstrip().splitlines())
-        classification = self._classified(screen, lines, now, width)
+        quoted = cursor is True and self.layout is not None and self.layout.only_typed(lines)
+        classification = self._classified(screen, lines, now, width, quoted)
+        classification.quoted = quoted and not classification.takes_text
         classification.box_shown = (
             None if self.prompt is None and self.layout is None else not classification.box_missing
         )
@@ -1314,8 +1322,11 @@ class Runtime:
         live = self._live_menu(left_of_preview(dialog)) if dialog else None
         return live is not None and live.options == found.menu.options
 
-    def _classified(self, screen: str, lines: list[str], now: datetime | None, width: int | None) -> Classification:
-        """`lines`: the screen's, its input box as `Layout.plain` draws it."""
+    def _classified(
+        self, screen: str, lines: list[str], now: datetime | None, width: int | None, quoted: bool = False
+    ) -> Classification:
+        """`lines`: the screen's, its input box as `Layout.plain` draws it. `quoted`: it shows no dialog, whatever its
+        words, but one that takes a typed answer (`Classification.quoted`)."""
         span = self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
@@ -1327,7 +1338,13 @@ class Runtime:
         place = self._place(with_frame, width) if with_frame else None
         slowest: tuple[str, float] | None = None
         for index, (rule, pattern) in enumerate(self.rules):
-            if index == self.interaction_at and (live := self._interaction(screen, framed_dialog, missing)):
+            if quoted and rule.state in APPROVABLE_STATES and not rule.takes_text:
+                continue
+            if (
+                index == self.interaction_at
+                and not quoted
+                and (live := self._interaction(screen, framed_dialog, missing))
+            ):
                 return live
             if rule.replaces_prompt and box is not None:
                 continue
@@ -1445,7 +1462,8 @@ class Runtime:
                     box_missing=missing,
                     resets_at=resets_at,
                 )
-        if self.interaction_at >= len(self.rules) and (live := self._interaction(screen, framed_dialog, missing)):
+        last = self.interaction_at >= len(self.rules) and not quoted
+        if last and (live := self._interaction(screen, framed_dialog, missing)):
             return live
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
 

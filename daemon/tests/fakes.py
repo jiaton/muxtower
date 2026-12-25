@@ -36,6 +36,7 @@ class FakePane:
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
     width: int | None = None  # how wide the pane is; None: as wide as the frames drawn in it
     cursor: tuple[int, int] | None = None  # tmux's cursor (x, y), when a test gives one
+    cursor_shown: bool | None = None  # whether its program shows the text cursor; None: tmux does not say
     sent: list[tuple[str, str]] = field(default_factory=list)  # ("text"|"key", value)
     exits_with: str | None = None  # what it says as it exits at once (`FakeTmux.exits_with`)
 
@@ -149,11 +150,12 @@ class FakeTmux:
             return None
         return found.ansi if ansi and found.ansi is not None else found.screen
 
-    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None] | None:
+    def capture_sized(self, pane: PaneRef) -> tuple[str, int | None, bool | None] | None:
         text = self.capture(pane)
         if text is None:
             return None
-        return text, self.pane(pane).width or drawn_width(text)
+        found = self.pane(pane)
+        return text, found.width or drawn_width(text), found.cursor_shown
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         """A pane whose test drew nothing: its agent waits at its empty input box, so what is sent goes in."""

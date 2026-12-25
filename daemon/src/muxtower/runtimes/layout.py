@@ -67,6 +67,12 @@ class LayoutConfig(BaseModel):
     # It is also the input box's top rule with such a name, in place of `above`: only when as wide as the box's edge.
     named_edge: str | None = None
 
+    # The agent shows the terminal's text cursor only where something is typed, never in a dialog of choices: while it
+    # shows, words that read like one are in the owner's draft. `typed_dialog`: a dialog that takes typing and has
+    # choices too, by its end: searched in the whole screen, anchored there (a draft has the status line under it).
+    dialogs_hide_cursor: bool = False
+    typed_dialog: str | None = None
+
     @field_validator(
         "bottom",
         "under",
@@ -88,6 +94,7 @@ class LayoutConfig(BaseModel):
         "dialog_end",
         "named_end",
         "named_edge",
+        "typed_dialog",
     )
     @classmethod
     def not_empty(cls, pattern: str | None) -> str | None:
@@ -136,6 +143,8 @@ class Layout:
         self.dialog_end = one("dialog_end", config.dialog_end) if config.dialog_end else None
         self.named_end = one("named_end", config.named_end) if config.named_end else None
         self.named_edge = one("named_edge", config.named_edge) if config.named_edge else None
+        self.dialogs_hide_cursor = config.dialogs_hide_cursor
+        self.typed_dialog = one("typed_dialog", config.typed_dialog) if config.typed_dialog else None
 
     def patterns(self) -> list[ScreenPattern]:
         found = [
@@ -150,7 +159,7 @@ class Layout:
             self.aside,
         ]
         found += [self.closing, self.above, self.draft, self.dialog, self.dialog_end, self.named_end, self.named_edge]
-        found += [self.more_above, self.more_below]
+        found += [self.more_above, self.more_below, self.typed_dialog]
         return [p for p in found if p is not None]
 
     def _is_edge(self, line: str) -> bool:
@@ -218,6 +227,13 @@ class Layout:
     def ends_in_dialog(self, lines: list[str]) -> bool:
         found = self.dialog_end.search("\n".join(lines).rstrip()) if self.dialog_end is not None else None
         return found is not None and found is not TIMED_OUT
+
+    def only_typed(self, lines: list[str]) -> bool:
+        """Whether a screen whose text cursor shows has no dialog of choices (`LayoutConfig.dialogs_hide_cursor`)."""
+        if not self.dialogs_hide_cursor:
+            return False
+        found = self.typed_dialog.search("\n".join(lines).rstrip()) if self.typed_dialog is not None else None
+        return found is None or found is TIMED_OUT
 
     def is_item(self, line: str) -> bool:
         return _fits(self.item, line)

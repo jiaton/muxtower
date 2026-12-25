@@ -59,8 +59,8 @@ class AutoApprover:
         captured = sessions.tmux.capture_sized(record.pane) if record else None
         if runtime is None or captured is None:
             return None
-        text, width = captured
-        found = runtime.classify(text, width=width)
+        text, width, cursor = captured
+        found = runtime.classify(text, width=width, cursor=cursor)
         return found if found.state in runtime.config.auto_approve_states else None
 
     def _press(self, session_id: str, dialog: Classification) -> AgentState | None:
@@ -139,7 +139,8 @@ class AutoApprover:
             return None
         if captured is None or not captured[0].strip():
             return None
-        return _may_be(dialog, runtime.classify(captured[0], width=captured[1]))
+        text, width, cursor = captured
+        return _may_be(dialog, runtime.classify(text, width=width, cursor=cursor))
 
     async def _run(self, session_id: str) -> None:
         try:

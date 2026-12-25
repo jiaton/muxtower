@@ -195,7 +195,7 @@ def test_no_key_follows_once_its_pane_goes_while_its_dialog_is_read(
     app.state.monitor.tick()
     read = tmux.capture_sized
 
-    def then_gone(ref: PaneRef) -> tuple[str, int | None] | None:
+    def then_gone(ref: PaneRef) -> tuple[str, int | None, bool | None] | None:
         shown = read(ref)
         _lose(tmux, pane, "number taken")
         return shown
