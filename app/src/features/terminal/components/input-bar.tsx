@@ -174,8 +174,8 @@ function Composer({
    *  open it again. */
   promptBar?: string | null
   /** Whether an answer to the agent's prompt is on its way at this moment: until it has ended no digit goes, and the
-   *  pad sends Escape alone, as any other key would land on what the agent shows next. */
-  answering?: () => boolean
+   *  pad sends Escape alone. For a digit, check for an accepted answer too, even before the next render. */
+  answering?: (digit?: boolean) => boolean
 }) {
   const send = useSendInput(daemonId, sessionId)
   // A message the conversation shows on its way (`track`): its failure is said there, not in a banner.
@@ -390,7 +390,7 @@ function Composer({
   const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
   const [held, setHeld] = useState<string | null>(null)
   const digitKey = (e: KeyboardEvent<HTMLTextAreaElement>) =>
-    !!promptDigits && !answering?.() && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
+    !!promptDigits && !answering?.(true) && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
   const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
     if (!open && !digitKey(e)) return undefined

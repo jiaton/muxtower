@@ -1,6 +1,6 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
@@ -11,6 +11,9 @@ import { daemonKey } from '@/lib/query'
 import { promptArmed } from '@/test/prompt-armed'
 import { addDaemon, preloadRoute } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
+import { QuickApproval } from '@/features/approval/components/quick-approval'
+import { SIDEBAR_QUERY, SPLIT_QUERY } from '@/lib/use-media-query'
+import { Route as Layout } from '../_sessions'
 import { Route } from './d.$daemonId.s.$sessionId'
 
 // The agent's prompt docks in the message box's place, but never over a box in use: one that comes while it
@@ -22,6 +25,7 @@ vi.mock('@/features/terminal/components/terminal-view', () => ({ TerminalView: (
 beforeAll(() => preloadRoute(Route), 60_000)
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   useLive.setState({ phase: 'off' })
 })
 
@@ -39,7 +43,7 @@ const permission: PendingAction = {
 }
 
 /** The session's conversation open, idle; `ask` then brings it the prompt, as the hub's stream would. */
-function open(name: string, { bare = false, side = false, terminal = false } = {}) {
+function open(name: string, { bare = false, side = false, terminal = false, list = false } = {}) {
   const id = name.replace(/\W+/g, '-') // as it stands in its URLs
   const base = wholeSession({ id, name: 'Tidy the tests', cwd: '/work', state: 'idle' })
   // `bare`: an agent just started, with no conversation yet: only its terminal.
@@ -78,7 +82,7 @@ function open(name: string, { bare = false, side = false, terminal = false } = {
   const daemon = addDaemon()
   useSessionViews.getState().setView(`${daemon.id}/${id}`, terminal ? 'terminal' : 'conversation')
   const root = createRootRoute()
-  const layout = createRoute({ getParentRoute: () => root, id: '_sessions' })
+  const layout = createRoute({ getParentRoute: () => root, id: '_sessions', component: list ? Layout.options.component : undefined })
   const page = createRoute({ getParentRoute: () => layout, path: 'd/$daemonId/s/$sessionId', component: Route.options.component })
   const router = createRouter({
     routeTree: root.addChildren([layout.addChildren([page])]),
@@ -96,7 +100,13 @@ function open(name: string, { bare = false, side = false, terminal = false } = {
       client.setQueryData(daemonKey(daemon.id, 'sessions'), [now])
       await new Promise((done) => setTimeout(done)) // its watchers are told a tick later
     })
-  return { ask, approve, typed }
+  const laggingRow = (pending: PendingAction) =>
+    render(
+      <QueryClientProvider client={client}>
+        <QuickApproval daemonId={daemon.id} sessionId={id} pending={pending} />
+      </QueryClientProvider>,
+    )
+  return { ask, approve, typed, laggingRow, client }
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
@@ -397,6 +407,89 @@ describe('while an answer is on its way, wherever it was pressed', () => {
     const refused = () => act(async () => done(HttpResponse.json({ detail: 'made-up refusal' }, { status: 409 })))
     return { ...page, picks, sent, taken, refused }
   }
+
+  it.each(['taken', 'refused'] as const)('a lagging reader cannot clear the active answer: %s', async (end) => {
+    const page = await slow('lagging-' + end)
+    await page.ask({ ...permission, request_id: 'b' })
+    fireEvent.click(yes())
+    await vi.waitFor(() => expect(page.picks).toHaveBeenCalledOnce())
+    await page[end]()
+    await wait(50)
+    page.laggingRow({ ...permission, recommended: '1' })
+    await wait(50)
+    if (end === 'refused') expect(docked()).toHaveTextContent('made-up refusal')
+    else {
+      key('2')
+      await wait()
+      expect(page.sent()).toEqual([])
+    }
+  })
+
+  for (const transition of ['new id', 'asked again'])
+    it.each(['taken', 'refused'] as const)('while pending: ' + transition + ', then %s', async (end) => {
+      const page = await slow(transition.replace(' ', '-') + end)
+      const first = { ...permission, request_id: null }
+      await page.ask(first)
+      fireEvent.click(yes())
+      await vi.waitFor(() => expect(page.picks).toHaveBeenCalledOnce())
+      await page.ask(transition === 'new id' ? { ...permission, request_id: 'r9' } : null)
+      await page.ask(transition === 'new id' ? { ...permission, request_id: 'r10' } : first)
+      expect(yes()).toBeDisabled()
+      await page[end]()
+      await vi.waitFor(() => expect(yes()).toBeEnabled())
+      expect(screen.queryByText(/made-up refusal/)).toBeNull()
+      key('2')
+      await vi.waitFor(() => expect(page.sent()).toEqual(['2']))
+    })
+
+  it('holds the digit even in the success notification before a redraw', async () => {
+    const page = await slow('before-draw')
+    await page.ask()
+    fireEvent.click(yes())
+    await vi.waitFor(() => expect(page.picks).toHaveBeenCalledOnce())
+    const digit = vi.fn(() => key('2'))
+    const stop = page.client.getMutationCache().subscribe((e) => {
+      if (e.type === 'updated' && e.action.type === 'success' && e.mutation.options.mutationKey?.includes('answer')) digit()
+    })
+    await page.taken()
+    await wait()
+    stop()
+    expect(digit).toHaveBeenCalledOnce()
+    expect(page.sent()).toEqual([])
+  })
+
+  it('the list and page share the current refusal and clear it after another answer or request', async () => {
+    await preloadRoute(Layout)
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: [SPLIT_QUERY, SIDEBAR_QUERY].includes(query),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    server.use(
+      http.get(DAEMON_URL + '/v1/project-order', () => HttpResponse.json({ projects: [] })),
+      http.get(DAEMON_URL + '/v1/chip-groups', () => HttpResponse.json({ groups: [] })),
+      http.get(DAEMON_URL + '/v1/usage', () => HttpResponse.json([])),
+    )
+    const page = open('list-page', { terminal: true, list: true })
+    server.use(
+      http.post(DAEMON_URL + '/v1/sessions/list-page/approve', () => HttpResponse.json({ detail: 'made-up refusal' }, { status: 409 })),
+      http.post(DAEMON_URL + '/v1/sessions/list-page/deny', () => HttpResponse.json({})),
+    )
+    await ready()
+    const pending = { ...permission, recommended: '1' }
+    await page.ask(pending)
+    const row = within(document.querySelector<HTMLElement>('[data-component="session list"]')!)
+    fireEvent.click(within(docked()!).getByRole('button', { name: /Yes$/ }))
+    await vi.waitFor(() => expect(screen.getAllByText(/made-up refusal/)).toHaveLength(2))
+    fireEvent.click(row.getByRole('button', { name: 'Deny' }))
+    await vi.waitFor(() => expect(screen.queryAllByText(/made-up refusal/)).toHaveLength(0))
+    await vi.waitFor(() => expect(row.getByRole('button', { name: 'Yes' })).toBeEnabled())
+    fireEvent.click(row.getByRole('button', { name: 'Yes' }))
+    await vi.waitFor(() => expect(screen.getAllByText(/made-up refusal/)).toHaveLength(2))
+    await page.ask({ ...pending, request_id: 'r2' })
+    expect(screen.queryAllByText(/made-up refusal/)).toHaveLength(0)
+  })
 
   it('pressed in the conversation view: no digit goes in the terminal view', async () => {
     const { ask, picks, sent, refused } = await slow('answer-other-view')

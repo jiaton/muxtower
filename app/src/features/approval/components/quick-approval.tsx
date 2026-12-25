@@ -9,7 +9,7 @@ import { ink } from '@/components/ui/intents'
 export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: string; sessionId: string; pending: PendingAction }) {
   const approve = useApprove(daemonId, sessionId, pending)
   const deny = useDeny(daemonId, sessionId, pending)
-  const { under: busy, isUnder } = useAnswerState(daemonId, sessionId, pending)
+  const { under: busy, isUnder, error } = useAnswerState(daemonId, sessionId, pending)
   const choice = pending.options?.find((o) => o.key === pending.recommended)
   if (!choice || pending.more_choices) return null // never picked for the owner from a part of the list
   return (
@@ -20,7 +20,7 @@ export function QuickApproval({ daemonId, sessionId, pending }: { daemonId: stri
       <Button size="sm" variant="outline" disabled={busy} onClick={() => !isUnder() && deny.mutate()}>
         <X /> Deny
       </Button>
-      {(approve.error ?? deny.error) ? <span className={ink.noteDanger}>{(approve.error ?? deny.error)!.message}</span> : null}
+      {error ? <span className={ink.noteDanger}>{error.message}</span> : null}
     </div>
   )
 }

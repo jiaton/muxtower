@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
+import type { Session } from '@/lib/api/types'
+import { hashKey, type QueryClient, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '@/lib/api/client'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
@@ -9,36 +9,67 @@ import { samePrompt, type Asked } from '../model/prompt-id'
  *  pressed: what is under way, and how the last one ended, are read from there (`useAnswerState`), so a view switched, a
  *  prompt drawn anew or its options gone for a moment never lose it. Its context is the prompt it answers. */
 const answerKey = (daemonId: string, sessionId: string) => [...daemonKey(daemonId, 'answer'), sessionId]
-const answering = (daemonId: string, sessionId: string, prompt?: Asked | null) => ({
+/** Only the session feed can say when a prompt ends. A row or card can lag behind it, or disappear
+ *  altogether. Follow the attempt from dispatch until its prompt ends or the mutation leaves the cache.
+ *  An id may arrive after the options. Remember it even through later updates without one. */
+type CurrentPrompt = () => Asked | null
+
+function followPrompt(client: QueryClient, daemonId: string, sessionId: string, prompt: Asked): CurrentPrompt {
+  const sessions = client.getQueryCache()
+  const key = hashKey(daemonKey(daemonId, 'sessions'))
+  let current: Asked | null = prompt
+  const read = () => current
+  const stop = () => {
+    current = null
+    stopSessions()
+    stopMutation()
+  }
+  const update = (data: Session[] | undefined) => {
+    const session = data?.find((s) => s.id === sessionId)
+    const next = session?.needs_attention && session.pending
+    if (!next || !samePrompt(current, next)) stop()
+    else if (next.request_id) current = next
+  }
+  const stopSessions = sessions.subscribe((event) => {
+    if (event.query.queryHash !== key) return
+    if (event.type === 'removed') stop()
+    else if (event.type === 'updated' && event.action.type === 'success') update(event.query.state.data as Session[])
+  })
+  const stopMutation = client.getMutationCache().subscribe((event) => {
+    if (event.type === 'removed' && event.mutation.state.context === read) stop()
+  })
+  const initial = client.getQueryData<Session[]>(daemonKey(daemonId, 'sessions'))
+  if (initial) update(initial)
+  return read
+}
+
+const answering = (client: QueryClient, daemonId: string, sessionId: string, prompt?: Asked | null) => ({
   mutationKey: answerKey(daemonId, sessionId),
-  onMutate: () => prompt ?? null,
+  onMutate: () => (prompt ? followPrompt(client, daemonId, sessionId, prompt) : null),
 })
 
-/** Where the answer to `prompt`, the session's now, stands. `under`: one is on its way to the session, whatever it
- *  answers; `isUnder` says it at this very moment, before the page has drawn it. `went`: this prompt's was taken.
- *  `error`: why this prompt's last one was refused. Forgotten with the prompt: the same words asked again are another. */
+/** Pending locks the session even if the prompt changes. Only the current prompt inherits the result.
+ *  Key and tap handlers also read the cache synchronously, before React has drawn a change. */
 export function useAnswerState(daemonId: string, sessionId: string, prompt: Asked | null) {
   const queryClient = useQueryClient()
   const mutationKey = answerKey(daemonId, sessionId)
   const all = useMutationState({
     filters: { mutationKey },
-    select: (m) => ({ status: m.state.status, error: m.state.error, asked: m.state.context as Asked | null | undefined }),
+    select: (m) => ({ status: m.state.status, error: m.state.error, context: m.state.context }),
   })
-  const shown = useRef(prompt)
-  useEffect(() => {
-    // Another prompt than the one before it, though it may say the same as one answered before that one had its id.
-    const another = !samePrompt(shown.current, prompt)
-    shown.current = prompt
-    const cache = queryClient.getMutationCache()
-    for (const m of cache.findAll({ mutationKey: answerKey(daemonId, sessionId) }))
-      if (m.state.status !== 'pending' && (another || !samePrompt(m.state.context as Asked | null, prompt))) cache.remove(m)
-  }, [queryClient, daemonId, sessionId, prompt, all])
-  const last = all.filter((m) => samePrompt(m.asked, prompt)).at(-1)
+  const matches = (context: unknown) => samePrompt((context as CurrentPrompt | null | undefined)?.(), prompt)
+  const last = all.at(-1)
+  const active = matches(last?.context)
   return {
     under: all.some((m) => m.status === 'pending'),
-    isUnder: () => queryClient.isMutating({ mutationKey }) > 0,
-    went: last?.status === 'success',
-    error: last?.status === 'error' ? last.error : null,
+    isUnder: (digit = false) => {
+      if (queryClient.isMutating({ mutationKey })) return true
+      if (!digit) return false
+      const latest = queryClient.getMutationCache().findAll({ mutationKey }).at(-1)?.state
+      return latest?.status === 'success' && matches(latest.context)
+    },
+    went: active && last?.status === 'success',
+    error: active && last?.status === 'error' ? last.error : null,
   }
 }
 
@@ -47,7 +78,7 @@ export function useApprove(daemonId: string, sessionId: string, prompt?: Asked |
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt),
     mutationFn: async (option?: string) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
@@ -71,7 +102,7 @@ export function useAnswer(daemonId: string, sessionId: string, prompt?: Asked | 
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt),
     mutationFn: async ({ answers, typed }: Answer) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
@@ -87,7 +118,7 @@ export function useDeny(daemonId: string, sessionId: string, prompt?: Asked | nu
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt),
     mutationFn: async () =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/deny', {
