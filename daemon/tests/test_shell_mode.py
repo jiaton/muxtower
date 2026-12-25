@@ -9,9 +9,8 @@ from fastapi.testclient import TestClient
 
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime, load_runtimes
-from muxtower.sessions.held import HeldInput
+from muxtower.sessions.held import HeldInput, HeldMessage
 from muxtower.sessions.models import CreateSession
-from muxtower.terminal.models import SendInput
 from tests import screens, shell_captures
 from tests.fakes import FakeTmux
 from tests.test_teams import _tool
@@ -146,7 +145,7 @@ def test_nothing_is_typed_into_it(
             [task] = client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()
             assert (task["status"], task["held_reason"]) in (("held", "input_box_shell"), ("delivered", None))
             return bool(task["status"] == "delivered")
-        text = SendInput(text="Tidy up the notes", enter=True)
+        text = HeldMessage(text="Tidy up the notes", enter=True)
         app.state.directory._held[worker.id] = {"one": HeldInput(text, True)}
         app.state.directory.deliver_held()
         return bool(app.state.directory.held(worker.id) == 0)

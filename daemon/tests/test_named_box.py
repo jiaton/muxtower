@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import load_runtimes
-from muxtower.sessions.held import HeldInput
-from muxtower.terminal.models import SendInput
+from muxtower.sessions.held import HeldInput, HeldMessage
 from tests import named_captures, screens
 from tests.fakes import FakeTmux
 from tests.test_task_box import team, typed
@@ -158,7 +157,7 @@ def test_nothing_joins_a_draft(
         [task] = client.get(f"/v1/sessions/{worker.id}/tasks", headers=auth).json()
         assert (task["status"], task["held_reason"]) == (("held", "input_box") if draft else ("delivered", None))
     else:
-        app.state.directory._held[worker.id] = {"one": HeldInput(SendInput(text="Hi", enter=True), True)}
+        app.state.directory._held[worker.id] = {"one": HeldInput(HeldMessage(text="Hi", enter=True), True)}
         app.state.directory.deliver_held()
         assert app.state.directory.held(worker.id) == (1 if draft else 0)
     assert len(typed(pane)) == (0 if draft else 1) and all(text.endswith("Hi") for text in typed(pane))

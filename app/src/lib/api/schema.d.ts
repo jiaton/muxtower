@@ -4048,12 +4048,19 @@ export interface components {
              * @default false
              */
             late: boolean;
+            /** @description why it cannot go: `missing`: a picture of it is no longer on its machine, or is damaged (cancel it and send it again); `unreadable`: one cannot be read now, for a minute already (tried again by itself). It never goes without its pictures */
+            picture_trouble?: components["schemas"]["HeldPictureTrouble"] | null;
             /**
              * Text
              * @description its first line, cut short; null: no words in it (pictures), held through a login (it may be a code), or from a node older than this field
              */
             text?: string | null;
         };
+        /**
+         * HeldPictureTrouble
+         * @enum {string}
+         */
+        HeldPictureTrouble: "missing" | "unreadable";
         /**
          * HeldReason
          * @description Why a held task waits.

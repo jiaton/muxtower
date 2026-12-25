@@ -19,21 +19,30 @@ const dialogUp = ({ state, pending }: Session) => DIALOG_STATES.has(state) || (!
  *  draft taller than its screen. */
 const UNSEEN = 'waits until the agent’s input box shows: look at its terminal'
 
-const dialogWords = ({ delivery, box_unseen }: HeldInput, number: number | null, gone: boolean) => {
+/** Its pictures, when it cannot go because of them: it never goes without. */
+const TROUBLE = {
+  missing: 'a picture of it is gone or damaged: cancel it and send it again',
+  unreadable: 'a picture of it cannot be read on its machine now: tried again',
+}
+
+const dialogWords = ({ delivery, box_unseen, picture_trouble }: HeldInput, number: number | null, gone: boolean) => {
   const which = number ? `Message ${number}` : 'Message'
+  if (picture_trouble) return `${which} not sent · ${TROUBLE[picture_trouble]}`
   if (box_unseen) return `${which} ${UNSEEN}`
   return `${which} held for a dialog${gone ? ' that is gone' : ''}${delivery === 'owner' ? ' · waiting for you' : ''}`
 }
 
 /** A session's first message with pictures, held until its agent has an input box to take it. */
-const firstWords = ({ delivery, late, box_unseen }: HeldInput) =>
-  delivery === 'owner'
-    ? 'First message not sent · waiting for you'
-    : late && box_unseen
-      ? `First message ${UNSEEN}`
-      : late
-        ? 'First message still waits: the agent is not ready yet'
-        : 'First message waits until the agent is ready'
+const firstWords = ({ delivery, late, box_unseen, picture_trouble }: HeldInput) =>
+  picture_trouble
+    ? `First message not sent · ${TROUBLE[picture_trouble]}`
+    : delivery === 'owner'
+      ? 'First message not sent · waiting for you'
+      : late && box_unseen
+        ? `First message ${UNSEEN}`
+        : late
+          ? 'First message still waits: the agent is not ready yet'
+          : 'First message waits until the agent is ready'
 
 export function HeldInputControls({ daemonId, session }: { daemonId: string; session: Session }) {
   const client = useDaemonClient(daemonId)

@@ -17,8 +17,8 @@ from muxtower.nodes.api import NodeApi
 from muxtower.nodes.hub import NodeLink
 from muxtower.nodes.protocol import Hello
 from muxtower.sessions.directory import PREVIEW_CHARS
-from muxtower.sessions.held import HeldInput
-from muxtower.terminal.models import ImageInput, SendInput
+from muxtower.sessions.held import HeldInput, HeldMessage
+from muxtower.terminal.models import ImageInput
 from tests import screens
 from tests.fakes import FakePane, FakeTmux
 from tests.test_first_message import EMPTY_BOX
@@ -178,7 +178,7 @@ def test_its_notice_shows_its_first_line_only(app: FastAPI, tmux: FakeTmux) -> N
     s.hold("\n  Fix it.  \nThen say so.")
     s.hold("x" * 500)
     picture = ImageInput(media_type="image/png", data="aGk=")
-    app.state.directory._held[s.id]["p"] = HeldInput(SendInput(text="", enter=True, images=[picture]), False)
+    app.state.directory._held[s.id]["p"] = HeldInput(HeldMessage(text="", enter=True, copies=(picture,)), False)
     texts = [h["text"] for h in s.held()]
     assert texts[:2] == ["also do X", "Fix it."] and texts[3] is None
     assert len(texts[2]) == PREVIEW_CHARS and texts[2].endswith("x…")

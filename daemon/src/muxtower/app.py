@@ -128,6 +128,7 @@ from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.fresh_start import FreshStartRepository, FreshStarts
+from muxtower.sessions.held_pictures import HeldPictures
 from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.launch_prefs import LaunchPrefsStore
 from muxtower.sessions.launcher import Launcher
@@ -334,6 +335,7 @@ def create_app(
     directory.approvals.input_lock = directory.input_lock
     terminal.submits.key = InstallKey(settings.state_dir / "typed_input_key", "the typed messages' key")
     terminal.submits.read_back(SqliteTypedInputs(db))
+    directory.held_pictures = HeldPictures(settings.state_dir / "held")
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions

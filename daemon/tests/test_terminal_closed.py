@@ -21,7 +21,7 @@ from muxtower.nodes.api import NodeApi
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Classification
-from muxtower.sessions.held import HeldInput
+from muxtower.sessions.held import HeldInput, HeldMessage
 from muxtower.sessions.left_running import LOOK_AGAIN_SECONDS, LeftRunning
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.stopping import StopEscalation
@@ -669,7 +669,7 @@ def _number_taken(tmux: FakeTmux, pane: FakePane, monkeypatch: pytest.MonkeyPatc
 
 
 def _hold(app: FastAPI, sid: str, *, first: bool, automatic: bool = False) -> dict[str, HeldInput]:
-    kept = {"h1": HeldInput(SendInput(text="hello", enter=True), automatic, first=first)}
+    kept = {"h1": HeldInput(HeldMessage(text="hello", enter=True), automatic, first=first)}
     app.state.directory._held[sid] = dict(kept)
     return kept
 

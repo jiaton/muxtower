@@ -311,6 +311,11 @@ class HeldInputKind(StrEnum):
     FIRST = "first"
 
 
+class HeldPictureTrouble(StrEnum):
+    MISSING = "missing"
+    UNREADABLE = "unreadable"
+
+
 class HeldInputView(BaseModel):
     id: str
     delivery: HeldInputDelivery
@@ -329,6 +334,12 @@ class HeldInputView(BaseModel):
         default=None,
         description="its first line, cut short; null: no words in it (pictures), held through a login (it may be a "
         "code), or from a node older than this field",
+    )
+    picture_trouble: HeldPictureTrouble | None = Field(
+        default=None,
+        description="why it cannot go: `missing`: a picture of it is no longer on its machine, or is damaged (cancel "
+        "it and send it again); `unreadable`: one cannot be read now, for a minute already (tried again by itself). "
+        "It never goes without its pictures",
     )
 
 

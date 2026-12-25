@@ -22,7 +22,7 @@ from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.first_message import LATE_SECONDS, FirstMessages
-from muxtower.sessions.held import HeldInput, HeldState
+from muxtower.sessions.held import HeldInput, HeldMessage, HeldState
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.ports import LoopedSource
 from muxtower.sources.codex.service import CodexSource
@@ -248,8 +248,8 @@ def test_a_restart_of_the_daemon_keeps_it_and_an_older_daemon_would_leave_it_to_
     s = Started(make_app(), tmux)
     db = s.app.state.directory.held_store.db
     with db.connect() as conn:
-        [row] = conn.execute("SELECT automatic, kind FROM held_inputs").fetchall()
-    assert (row["automatic"], row["kind"]) == (0, "first")
+        [row] = conn.execute("SELECT automatic, kind, by_itself FROM held_inputs").fetchall()
+    assert (row["automatic"], row["kind"], row["by_itself"]) == (0, "first_owner", 1)
     s.app = make_app()
     [(_, item)] = s.app.state.directory.held_store.load()[s.id].items
     assert item.first and item.deliver_after
@@ -259,7 +259,7 @@ def test_a_restart_of_the_daemon_keeps_it_and_an_older_daemon_would_leave_it_to_
 
 def test_the_store_keeps_who_a_first_message_waits_for(app: FastAPI) -> None:
     store = app.state.directory.held_store
-    body = SendInput(text=WORDS, enter=True, images=[ImageInput.model_validate(PICTURE)])
+    body = HeldMessage(text=WORDS, enter=True, copies=(ImageInput.model_validate(PICTURE),))
     state = HeldState(items=[("a", HeldInput(body, False, first=True)), ("b", HeldInput(body, True))])
     store.save("s1", state)
     assert store.load()["s1"] == state

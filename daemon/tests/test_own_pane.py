@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from muxtower.errors import Conflict
 from muxtower.runtimes.spec import Step
 from muxtower.sessions.held import HeldInput
+from muxtower.sessions.held_rows import sent_as
 from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
 from tests import screens
@@ -112,7 +113,7 @@ def test_what_is_held_stays_held(
     for body in (WORDS, PASTED):
         for first in (False, True):
             for login in (False, True):  # another pane without one is no sign that its login ended
-                kept = {"h1": HeldInput(body, True, first=first), "h2": HeldInput(WORDS, True)}
+                kept = {"h1": HeldInput(sent_as(body), True, first=first), "h2": HeldInput(sent_as(WORDS), True)}
                 directory._held[sid] = dict(kept)
                 directory._held_login = {sid} if login else set()
                 for _ in range(3):
@@ -131,7 +132,7 @@ def test_a_held_one_the_owner_sends_stays_held(
     _lose(tmux, pane, gone)
     _forbid(tmux, monkeypatch)
     directory = app.state.directory
-    kept = {"h1": HeldInput(WORDS, False, first=first)}
+    kept = {"h1": HeldInput(sent_as(WORDS), False, first=first)}
     directory._held[sid] = dict(kept)
     with pytest.raises(Conflict, match="its agent has ended"):
         directory.resolve_held(sid, "h1", type_now=True)

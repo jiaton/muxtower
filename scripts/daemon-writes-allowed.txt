@@ -7,6 +7,7 @@ daemon/src/muxtower/nodes/source.py	NodeSource.send_text	none: a node forwarding
 daemon/src/muxtower/mcp/fresh_start.py	fresh_start	head: head (the teammate prompt follows the owner handover in the same message)
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts._step	none: the owner's handover, then an optional teammate prompt already headed in mcp/fresh_start.py
 daemon/src/muxtower/sessions/fresh_start.py	FreshStarts.start	none: a slash command (the runtime's clear_command) the agent's own CLI takes, never a prompt
+daemon/src/muxtower/sessions/held_pictures.py	whole	none: the owner's own held message, read back with its pictures
 # Launcher.create: only the owner's prompt reaches it headless today. Should start_session ever start one headless,
 # its prompt is headed already there (start_session heads it before _start): say "headed already from start_session".
 daemon/src/muxtower/sessions/launcher.py	_first	none: a headless thread's first prompt, as SessionService.create passes one on: the owner's own from POST /v1/sessions

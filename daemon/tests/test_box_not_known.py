@@ -569,10 +569,10 @@ def test_what_was_held_for_a_dialog_goes_on_waiting_for_the_box(app: FastAPI, tm
 
 
 def test_a_message_let_through_a_dialog_waits_in_its_place(app: FastAPI, tmux: FakeTmux) -> None:
-    from muxtower.sessions.held import HeldInput
+    from muxtower.sessions.held import HeldInput, HeldMessage
 
     s = Started(app, tmux, images=[])
-    waiting = {str(n): HeldInput(SendInput(text=f"message {n}", enter=True), True) for n in (1, 2)}
+    waiting = {str(n): HeldInput(HeldMessage(text=f"message {n}", enter=True), True) for n in (1, 2)}
     app.state.directory._held[s.id] = dict(waiting)
     s.shows(screens.TRANSCRIPT_VIEW, ticks=3)
     assert s.pane.sent == [] and [(h["delivery"], h["box_unseen"]) for h in s.held()] == [("auto", True)] * 2
@@ -587,7 +587,7 @@ def test_the_owners_word_is_not_kept_with_a_message_that_is_held(app: FastAPI, t
     asked = {"text": "hi", "enter": True, "box_unseen_ok": True}
     assert s.client.post(f"/v1/sessions/{s.id}/input", headers=s.auth, json=asked).status_code == 202
     [held] = app.state.directory._held[s.id].values()
-    assert held.body.text == "hi" and held.body.box_unseen_ok is None
+    assert held.body.text == "hi" and not hasattr(held.body, "box_unseen_ok")
     s.shows(screens.TRANSCRIPT_VIEW)
     [shown] = s.held()
     where = f"/v1/sessions/{s.id}/held-inputs/{shown['id']}/send"

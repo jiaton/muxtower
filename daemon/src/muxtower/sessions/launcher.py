@@ -104,10 +104,15 @@ class Launcher:
             # Pictures are pasted in, which an agent just started may not take yet: the whole message is held before
             # this answers, and goes in once it does (`first_message.py`).
             bare = request.model_copy(update={"prompt": None, "images": []})
-            session = self.directory.local.create(
-                bare, continuation_source=continuation_source, remember_prefs=remember_prefs
-            )
-            self.directory.hold_first(session.id, _first(request))
+            message = self.directory.held_message(_first(request))  # nothing starts that its pictures would miss
+            try:
+                session = self.directory.local.create(
+                    bare, continuation_source=continuation_source, remember_prefs=remember_prefs
+                )
+            except BaseException:
+                self.directory.drop_message(message)
+                raise
+            self.directory.hold_first(session.id, message)
             return self.directory.get(session.id)
         if not request.headless:
             return self.directory.local.create(

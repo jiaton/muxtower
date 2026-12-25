@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.infra.db import Database
-from muxtower.sessions.held import HeldInput, HeldState
+from muxtower.sessions.held import HeldInput, HeldMessage, HeldState
 from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.models import UnsentInput
 from muxtower.terminal.models import ImageInput, SendInput
@@ -100,16 +100,16 @@ def test_the_store_keeps_every_part_of_a_sessions_held_input(tmp_path: Path) -> 
     image = ImageInput(media_type="image/png", data="aGVsbG8=")
     state = HeldState(
         items=[
-            ("b", HeldInput(SendInput(text="second", enter=True, images=[image]), True)),
-            ("a", HeldInput(SendInput(text="first"), False)),
+            ("b", HeldInput(HeldMessage(text="second", enter=True, copies=(image,)), True)),
+            ("a", HeldInput(HeldMessage(text="first"), False)),
         ],
         login=True,
         login_notice="notice",
-        unsent=(UnsentInput(id="u", at=datetime(2026, 1, 2, tzinfo=UTC)), SendInput(text="again", enter=True)),
+        unsent=(UnsentInput(id="u", at=datetime(2026, 1, 2, tzinfo=UTC)), HeldMessage(text="again", enter=True)),
     )
     store.save("s1", state)
-    store.save("s2", HeldState(items=[("c", HeldInput(SendInput(text="other"), True))]))
-    assert store.load() == {"s1": state, "s2": HeldState(items=[("c", HeldInput(SendInput(text="other"), True))])}
+    store.save("s2", HeldState(items=[("c", HeldInput(HeldMessage(text="other"), True))]))
+    assert store.load() == {"s1": state, "s2": HeldState(items=[("c", HeldInput(HeldMessage(text="other"), True))])}
     store.save("s1", HeldState())
     assert list(store.load()) == ["s2"]
 
@@ -135,7 +135,7 @@ class _SpyStore:
 
 def _hold(directory: object, session_id: str, text: str) -> None:
     with directory._held_lock:  # type: ignore[attr-defined]
-        directory._held.setdefault(session_id, {})[uuid4().hex] = HeldInput(SendInput(text=text), True)  # type: ignore[attr-defined]
+        directory._held.setdefault(session_id, {})[uuid4().hex] = HeldInput(HeldMessage(text=text), True)  # type: ignore[attr-defined]
     directory._keep_held(session_id)  # type: ignore[attr-defined]
 
 

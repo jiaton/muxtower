@@ -6,21 +6,34 @@ from collections.abc import Hashable
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from muxtower.sessions.models import UnsentInput
-from muxtower.terminal.models import SendInput
+from muxtower.sessions.models import HeldPictureTrouble, UnsentInput
+from muxtower.terminal.models import ImageInput
+
+
+@dataclass(frozen=True)
+class HeldMessage:
+    """What the owner sent, as held: `SendInput` but for its pictures, which are only named. A type of its own, so that
+    its words cannot be sent without them: only `held_pictures.whole` makes it a `SendInput` again. The owner's word to
+    type it at an input box that cannot be seen (`box_unseen_ok`) was for that moment's screen: not kept, its later Send
+    asks again."""
+
+    text: str
+    enter: bool = False
+    dialog_rule: str | None = None
+    after_error: bool | None = None
+    attachments: tuple[str, ...] = ()
+    pictures: tuple[str, ...] = ()  # its files' names (`HeldPictures`)
+    copies: tuple[ImageInput, ...] = field(default=(), repr=False)  # the pictures themselves: in a row from before
+    # the files, until it is next written
 
 
 @dataclass
 class HeldInput:
-    body: SendInput
+    body: HeldMessage
     deliver_after: bool  # goes in by itself once the dialog is gone; False: waits for the owner
     first: bool = False  # its session's first message: goes in once its agent is ready (`first_message.py`)
-
-    def __post_init__(self) -> None:
-        """The owner's word to type it at an input box that cannot be seen was for that moment's screen: it is not
-        kept with the message, whose later Send asks again."""
-        if self.body.box_unseen_ok is not None:
-            self.body = self.body.model_copy(update={"box_unseen_ok": None})
+    trouble: HeldPictureTrouble | None = field(default=None, compare=False)  # of its pictures, as last tried
+    unread_since: float | None = field(default=None, compare=False)  # its pictures could not be read (monotonic)
 
 
 @dataclass
@@ -30,19 +43,25 @@ class HeldState:
     items: list[tuple[str, HeldInput]] = field(default_factory=list)
     login: bool = False  # held during a login: once it ends it waits for the owner, with a notice (never typed into it)
     login_notice: str | None = None
-    unsent: tuple[UnsentInput, SendInput] | None = None  # a linked pane's, its send tried and failed
+    unsent: tuple[UnsentInput, HeldMessage] | None = None  # a linked pane's, its send tried and failed
 
     @property
     def empty(self) -> bool:
         return not self.items and not self.login and self.login_notice is None and self.unsent is None
 
+    @property
+    def pictures(self) -> set[str]:
+        """The files it names."""
+        messages = [item.body for _, item in self.items] + ([self.unsent[1]] if self.unsent else [])
+        return {name for message in messages for name in message.pictures}
+
 
 def held_mark(state: HeldState) -> Hashable:
     """What tells one kept state from another without comparing the messages themselves: a message keeps its id
-    for as long as it is held, its body unchanged."""
-    unsent = state.unsent[0].id if state.unsent else None
+    for as long as it is held, its body unchanged but for copies of pictures put into files."""
+    unsent = (state.unsent[0].id, bool(state.unsent[1].copies)) if state.unsent else None
     return (
-        tuple((key, item.deliver_after, item.first) for key, item in state.items),
+        tuple((key, item.deliver_after, item.first, bool(item.body.copies)) for key, item in state.items),
         state.login,
         state.login_notice,
         unsent,
