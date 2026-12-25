@@ -2,7 +2,9 @@
 tried again only as often as its last failure allows, also across a restart. Every command is a fake; the environment
 is a folder in tmp_path."""
 
+import asyncio
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable
 from datetime import timedelta
@@ -312,3 +314,92 @@ def test_the_run_has_a_thread_of_its_own(node: Node) -> None:
     node.runs.restart = over.set
     node.follow()
     assert over.wait(10) and set(ran_on) == {"update"}
+
+
+# --- the database locked for longer than it is waited for -----------------------------------------------------------
+
+
+def _locked(thing: Any, name: str, when: Callable[..., bool] = lambda *_: True, times: int = 1) -> list[int]:
+    """That call fails so many times, as with a locked database; the times it did."""
+    real, hits = getattr(thing, name), []
+
+    def call(*args: Any) -> Any:
+        if len(hits) < times and when(*args):
+            hits.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args)
+
+    setattr(thing, name, call)
+    return hits
+
+
+@pytest.mark.parametrize("state", [RunState.FETCHING, RunState.INSTALLING, RunState.VERIFYING, RunState.RESTARTING])
+def test_a_phase_that_cannot_be_kept_does_not_stop_the_run(node: Node, state: RunState) -> None:
+    saves: list[RunState] = []
+
+    def when(run: UpdateRun) -> bool:
+        saves.append(run.state)
+        return len(saves) > 1 and run.state == state  # the first of all is `begin`'s: without it nothing starts
+
+    hits = _locked(node.runs.store, "save", when)
+    assert node.follow() and hits
+    assert node.restarts == 1 and node.machine.version() == NEW
+    node.again(installed=NEW)
+    assert node.last().state == RunState.DONE
+
+
+def test_a_failure_that_cannot_be_kept_counts_all_the_same_and_is_kept_later(node: Node) -> None:
+    node.machine.says = "0.0"
+    hits = _locked(node.runs.store, "save", lambda run: run.state == RunState.FAILED, times=3)
+    assert node.follow()
+    assert node.machine.version() == OLD and not node.runs.running and node.runs._over.is_set()
+    assert "after installing" in str(node.updater.failed())
+    assert node.gaps(2) == [10, 60] and len(hits) == 3
+    assert node.last().state == RunState.FAILED and node.last().failures == {"bad_release": 3}
+
+
+def test_anything_unexpected_once_it_changes_puts_the_old_version_back(node: Node) -> None:
+    real = node.machine.run
+
+    def run(argv: list[str], *rest: Any) -> tuple[int, str]:
+        done = real(argv, *rest)
+        if node.machine.ran[-1] == "verify":
+            raise RuntimeError("made up")
+        return done
+
+    node.machine.run = run  # type: ignore[method-assign]
+    node.follow()
+    assert node.machine.version() == OLD and node.restarts == 0 and not node.runs.running
+    assert node.last().rolled_back and node.last().failure == Failure.BAD_RELEASE
+
+
+@pytest.mark.parametrize("says", [NEW, "0.0"])
+def test_an_audit_log_that_cannot_be_written_does_not_stop_it(node: Node, says: str) -> None:
+    node.machine.says = says
+    hits = _locked(node.runs.audit, "record", times=2)
+    assert node.follow() and hits
+    assert (node.restarts == 1) is (says == NEW) and node.runs.running is (says == NEW)
+    assert node.runs._over.is_set()
+
+
+def test_the_tidying_goes_on_after_a_failure(node: Node, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("muxtower.updates.runs.PRUNE_SECONDS", 0.01)
+    tidied: list[int] = []
+
+    def prune() -> None:
+        tidied.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    node.runs.prune = prune  # type: ignore[method-assign,assignment]
+    with pytest.raises(TimeoutError):
+        asyncio.run(asyncio.wait_for(node.runs.run_loop(), 0.3))
+    assert len(tidied) > 1
+
+
+def test_hearing_the_hub_s_version_reads_no_database(node: Node) -> None:
+    from muxtower.updates.eligible import NotItsOwn, Where
+
+    node.updater.not_its_own = NotItsOwn("a made-up reason", Where.SYSTEM)
+    hits = _locked(node.runs.store, "load", times=99)  # on the event loop: it would wait there
+    node.updater.hear({"version": "0.1.202"})
+    assert hits == []

@@ -1,7 +1,9 @@
 """A node keeps to its hub's version (`nodes/update.py`): over a real link, with the install from PyPI
 and the restart faked. When it tries again: `tests/test_node_self_update.py`."""
 
+import contextlib
 import hashlib
+import sqlite3
 import threading
 from collections.abc import Mapping
 from dataclasses import replace
@@ -223,6 +225,40 @@ def test_a_node_that_leaves_during_the_download_installs_nothing(
         assert node.machine.version() == OLD and not node.restarted.is_set()
     finally:
         link.stop()
+
+
+@pytest.mark.parametrize("call", ["load", "save"])
+@pytest.mark.parametrize(("policy", "ahead"), [("incompatible", 1), ("always", 0)])
+def test_a_database_locked_once_ends_neither_the_link_nor_the_following(
+    hub: tuple[FastAPI, str],  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    policy: Policy,
+    ahead: int,
+    call: str,
+) -> None:
+    monkeypatch.setattr(client_module, "MAX_BACKOFF_SECONDS", 0.2)
+    monkeypatch.setattr(client_module, "FOLLOW_SECONDS", 0.2)
+    hub_app, hub_url = hub
+    node, hits = Node(tmp_path, policy, PROTOCOL + ahead), []
+    store = node.app.state.hub_installer.store
+    real = getattr(store, call)
+
+    def locked(*args: Any) -> Any:
+        if not hits and threading.current_thread() is not threading.main_thread():
+            hits.append(1)
+            raise sqlite3.OperationalError("database is locked")
+        return real(*args)
+
+    setattr(store, call, locked)
+    link = Running(node.app.state.hub.run_loop())
+    try:
+        _join(hub_app, hub_url, node.app)
+        assert node.restarted.wait(6) and hits  # tried again, and done
+        assert link.task is not None and not link.task.done()
+    finally:
+        with contextlib.suppress(sqlite3.OperationalError):
+            link.stop()
 
 
 def test_a_newer_node_that_still_speaks_the_hub_s_protocol_links(
