@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.folders import child
-from muxtower.folders.lister import FolderLister
+from muxtower.folders.lister import COMMAND, FolderLister
+from muxtower.infra import mac_folders
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import METHOD_SINCE, PROTOCOL, Hello
 from muxtower.nodes.session import LinkSession
@@ -44,6 +45,125 @@ def test_it_lists_one_level_of_folders_by_name(home: Path) -> None:
     assert child.matching("~/code") == [code]
     assert child.matching("~") == [code, f"{home}/Documents"]
     assert child.matching("~/Documents/") == [f"{home}/Documents/plans"]  # as any other, macOS's too
+
+
+GUARDED = ("Documents", "Desktop", "Downloads", "Library/Mobile Documents")
+
+
+@pytest.fixture
+def looked_at(home: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A made-up Mac's home, and every folder opened and path looked up in it, links followed."""
+    for name in ("Desktop/art", "Downloads/zips", "Library/Mobile Documents/com~apple~CloudDocs/cloud", "Library/Logs"):
+        (home / name).mkdir(parents=True)
+    (home / "Documents/letter").write_text("a file")
+    for link, target in {
+        "docs": "Documents",
+        "plans": f"{home}/documents/plans" if sys.platform == "darwin" else f"{home}/Documents/plans",
+        "letter": "docs/letter",  # through another link
+        "cloud": "code/../Library/Mobile Documents/com~apple~CloudDocs/cloud",
+        "shop": "code/shop",
+        "list": "code/shopping-list",
+        "loop": "loop",
+        "Documents/mine": "plans",
+        "Documents/lost": "nowhere",
+        "Documents/art": "../Desktop/art",
+    }.items():
+        (home / link).symlink_to(target)
+    seen: list[str] = []
+    scandir, readlink = os.scandir, os.readlink
+
+    class Entry:
+        def __init__(self, entry: os.DirEntry[str]) -> None:
+            self.name, self.path, self.is_symlink, self._entry = entry.name, entry.path, entry.is_symlink, entry
+
+        def is_dir(self) -> bool:
+            if self._entry.is_symlink():
+                seen.append(os.path.realpath(self.path))
+            return self._entry.is_dir()
+
+    class Entries:
+        def __init__(self, path: str) -> None:
+            seen.append(os.path.realpath(path))
+            self._entries = scandir(path)
+
+        def __enter__(self) -> Any:
+            return (Entry(entry) for entry in self._entries)
+
+        def __exit__(self, *_: object) -> None:
+            self._entries.close()
+
+    def read(path: str) -> str:
+        seen.append(os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path)))
+        return readlink(path)
+
+    monkeypatch.setattr(child, "os", SimpleNamespace(**{**vars(os), "scandir": Entries, "readlink": read}))
+    return seen
+
+
+def _inside(home: Path, seen: list[str]) -> set[str]:
+    """The guarded folders something was looked at in."""
+    real = os.path.realpath(home)
+    opened = {name for name in GUARDED if f"{real}/{name}" in seen}
+    return opened | {name for name in GUARDED if any(path.startswith(f"{real}/{name}/") for path in seen)}
+
+
+@pytest.mark.parametrize(
+    "typed", ["~", "~/", "~/D", "~/Documents", "~/documents", "~/Library/", "~/Library/Mobile Documents"]
+)
+def test_on_a_mac_the_guarded_folders_are_named_and_not_looked_into(
+    home: Path, looked_at: list[str], typed: str
+) -> None:
+    found = child.matching(typed, GUARDED)
+    if typed.startswith("~/Library"):
+        assert f"{home}/Library/Mobile Documents" in found
+    else:
+        assert f"{home}/Documents" in found
+    # A link's own name is all that is read of it; `docs` is one to Documents itself.
+    assert _inside(home, looked_at) == set()
+
+
+def test_on_a_mac_a_link_into_a_guarded_folder_is_offered_and_not_followed(home: Path, looked_at: list[str]) -> None:
+    names = ["cloud", "code", "Desktop", "docs", "Documents", "Downloads", "letter", "Library", "plans", "shop"]
+    assert child.matching("~/", GUARDED) == [f"{home}/{name}" for name in names]  # no file, no loop: those it can tell
+    assert _inside(home, looked_at) == set()
+
+
+@pytest.mark.parametrize(
+    ("typed", "found", "inside"),
+    [
+        ("~/Documents/", ["art", "mine", "plans"], "Documents"),  # `art` leads into Desktop, `lost` nowhere
+        ("~/Documents/pl", ["plans"], "Documents"),
+        ("~/docs/", ["art", "mine", "plans"], "Documents"),  # typed into, by another name
+        ("~/Desktop/", ["art"], "Desktop"),
+        ("~/Downloads/", ["zips"], "Downloads"),
+        ("~/Library/Mobile Documents/", ["com~apple~CloudDocs"], "Library/Mobile Documents"),
+        ("~/Library/Mobile Documents/com~apple~CloudDocs/", ["cloud"], "Library/Mobile Documents"),
+    ],
+)
+def test_on_a_mac_typing_into_a_guarded_folder_reads_it_alone(
+    home: Path, looked_at: list[str], typed: str, found: list[str], inside: str
+) -> None:
+    parent = os.path.dirname(os.path.expanduser(typed))
+    assert child.matching(typed, GUARDED) == [f"{parent}/{name}" for name in found]
+    assert _inside(home, looked_at) == {inside}
+
+
+def test_off_a_mac_a_link_is_followed_as_ever(home: Path, looked_at: list[str]) -> None:
+    found = child.matching("~/")
+    assert f"{home}/plans" in found and f"{home}/letter" not in found
+    assert _inside(home, looked_at) == {"Documents", "Library/Mobile Documents"}
+
+
+@pytest.mark.parametrize("mac", [True, False])
+async def test_the_listing_is_told_the_guarded_folders_on_a_mac_only(
+    home: Path, monkeypatch: pytest.MonkeyPatch, mac: bool
+) -> None:
+    (home / "Documents/letter").write_text("a file")
+    (home / "letter").symlink_to("Documents/letter")
+    monkeypatch.setattr(mac_folders.sys, "platform", "darwin" if mac else "linux")
+    lister = FolderLister(seconds=20)
+    assert tuple(lister._command) == (*COMMAND, *(GUARDED if mac else ()))
+    assert await lister.list("~/l") == ([f"{home}/letter"] if mac else [])
 
 
 def test_hidden_ones_only_once_a_dot_is_typed(home: Path) -> None:

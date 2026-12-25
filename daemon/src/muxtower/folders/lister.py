@@ -12,6 +12,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from muxtower.infra import mac_folders
+
 logger = logging.getLogger(__name__)
 
 SECONDS = 1.0
@@ -19,9 +21,14 @@ SECONDS = 1.0
 COMMAND = (sys.executable, "-I", "-S", "-X", "utf8", str(Path(__file__).with_name("child.py")))
 
 
+def command() -> tuple[str, ...]:
+    """On a Mac, with the folders macOS guards: what is in them is looked at only once the path typed is."""
+    return (*COMMAND, *("/".join(name) for name in mac_folders.FOLDERS)) if mac_folders.is_mac() else COMMAND
+
+
 class FolderLister:
-    def __init__(self, command: Sequence[str] = COMMAND, seconds: float = SECONDS) -> None:
-        self._command = command
+    def __init__(self, run: Sequence[str] | None = None, seconds: float = SECONDS) -> None:
+        self._command = command() if run is None else run
         self._seconds = seconds
         self._turn = asyncio.Lock()  # held until the listing's process is gone, not only until its answer
         self._overdue = False
