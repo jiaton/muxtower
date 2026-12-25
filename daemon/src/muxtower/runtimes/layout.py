@@ -303,8 +303,9 @@ class Layout:
     def cut_box_edge(self, lines: list[str]) -> int | None:
         """The lower edge of an input box that seems to open above the screen, as in a pane made smaller and not drawn
         again yet: the lowest such line, all above it a draft's and not all blank. The screen's first line can be the
-        end of one tmux wrapped, so it is not looked at. A dialog's own top rule under the end of a reply looks the
-        same: only what is below the edge tells. For a box whose draft scrolls (`more_below`): other agents' dialogs
+        end of one tmux wrapped, so it need not look like a draft's; one that opens an item of the conversation, not
+        with the box's own sign, is above no draft. A dialog's own top rule under the end of a reply looks the same:
+        only what is below the edge tells. For a box whose draft scrolls (`more_below`): other agents' dialogs
         close with such a rule."""
         if self.more_below is None:
             return None
@@ -312,6 +313,8 @@ class Layout:
         if edge is None or self._says_name(lines[edge]):
             return None  # a dialog of a named session closes with that; the box has the name over it
         if not all(_fits(self.under, line) for line in lines[edge + 1 :]):
+            return None
+        if edge and self.is_item(lines[0]) and not _fits(self.bottom, lines[0]):
             return None
         held = lines[1:edge]
         return edge if any(map(str.strip, held)) and all(_fits(self.draft, line) for line in held) else None

@@ -101,8 +101,8 @@ def test_the_named_samples_exist() -> None:
 # --- what is not known ------------------------------------------------------------------------------------------------
 
 LONG = "\n".join(f"  line {n} of a draft" for n in range(60))
+CLAUDE_TALL = f"{LONG}\n{RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"  # its box opens above the screen
 CLAUDE_UNSEEN = {
-    "a draft taller than the pane": f"{LONG}\n{RULE}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n",
     "ctrl+o": screens.TRANSCRIPT_VIEW,
     "nothing drawn": "\n",
 }
@@ -232,11 +232,12 @@ def test_a_fresh_start_says_shell_mode_too(fresh_team: Any) -> None:  # noqa: F8
     assert pane.sent == []
 
 
+@pytest.mark.parametrize("screen", [box("half a draft"), CLAUDE_TALL], ids=["whole", "taller than the pane"])
 def test_the_owners_word_is_no_way_past_a_draft(
-    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path
+    app: FastAPI, client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Path, screen: str
 ) -> None:
     sid, pane = launch(client, auth, tmux, tmp_path)
-    pane.screen = box("half a draft")
+    pane.screen = screen
     refused = post(client, auth, sid, box_unseen_ok=True)
     assert refused.status_code == 409 and refused.json()["code"] == "input_box_taken" and pane.sent == []
 
@@ -461,7 +462,7 @@ def test_a_task_waits_and_its_sender_is_told_once(
     tasks, clock = app.state.team_tasks, Later()
     tasks.clock = clock
     lead = next(p for p in tmux.panes.values() if p is not pane)
-    pane.screen = secret = f"{LONG}\n{RULE}\n  made-up words of a draft\n"
+    pane.screen = secret = "  made-up words of a draft\n"
     for text in ("Add retries.", "Then its tests."):
         _tool(client, token, "send_task", to="worker", text=text)
     with caplog.at_level(logging.INFO):

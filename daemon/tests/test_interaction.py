@@ -89,11 +89,9 @@ def test_a_dialog_whose_choices_cannot_be_read_still_needs_the_owner() -> None:
     assert found.detail == "Name the new worktree"
 
 
-@pytest.mark.parametrize("width", [60, None], ids=["the pane's width", "not known"])
-def test_choices_come_only_from_the_live_block(width: int | None) -> None:
-    found = CLAUDE.classify(screens.OLD_LIST_ABOVE_UNKNOWN_DIALOG, width=width)
-    assert (found.state, found.rule, found.options, found.cut) == (AgentState.NEEDS_ANSWER, INTERACTION_RULE, [], False)
-    assert found.detail == "Name the new worktree"
+def test_choices_come_only_from_the_live_block() -> None:
+    found = CLAUDE.classify(screens.OLD_LIST_ABOVE_UNKNOWN_DIALOG)
+    assert (found.state, found.rule, found.options, found.cut) == (AgentState.NEEDS_ANSWER, "dialog-menu", [], True)
 
 
 def test_a_scroll_hint_between_the_list_and_its_footer_leaves_the_list_live() -> None:

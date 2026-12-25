@@ -1221,6 +1221,13 @@ class Runtime:
             return tail if self.prompt.search("\n".join(tail)) is None else None
         return None
 
+    def _ends_a_draft(self, lines: list[str]) -> bool:
+        """Whether what shows is the end of a draft, the top of its box above the screen (`Layout.cut_box_edge`): no
+        dialog opens below the box's edge."""
+        if self.layout is None or self.layout.cut_box_edge(lines) is None:
+            return False
+        return self.classify("\n".join(lines)).state not in APPROVABLE_STATES
+
     def _only_footer_known(self, lines: list[str]) -> bool:
         """Whether all that shows of a dialog below what can be a cut box (`Layout.cut_box_edge`) is a footer: what it
         offers, if it is a dialog's, is above, where a draft can be."""
@@ -2001,7 +2008,7 @@ class Runtime:
             return BoxState.SHELL if self.layout.shell_at(lines) is not None else BoxState.TAKEN
         box = self._typed_of(*self._box_match(lines))
         if box is None:
-            return BoxState.NOT_KNOWN
+            return BoxState.TAKEN if self._ends_a_draft(lines) else BoxState.NOT_KNOWN
         if message and self.submit_disabled:
             takes_none = self._takes_none(raw[box[1]], lines[box[1]])
             if takes_none is not False:
