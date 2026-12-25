@@ -9,43 +9,57 @@ import { samePrompt, type Asked } from '../model/prompt-id'
  *  pressed: what is under way, and how the last one ended, are read from there (`useAnswerState`), so a view switched, a
  *  prompt drawn anew or its options gone for a moment never lose it. Its context is the prompt it answers. */
 const answerKey = (daemonId: string, sessionId: string) => [...daemonKey(daemonId, 'answer'), sessionId]
-/** Only the session feed can say when a prompt ends. A row or card can lag behind it, or disappear
- *  altogether. Follow the attempt from dispatch until its prompt ends or the mutation leaves the cache.
- *  An id may arrive after the options. Remember it even through later updates without one. */
-type CurrentPrompt = () => Asked | null
 
-function followPrompt(client: QueryClient, daemonId: string, sessionId: string, prompt: Asked): CurrentPrompt {
-  const sessions = client.getQueryCache()
-  const key = hashKey(daemonKey(daemonId, 'sessions'))
-  let current: Asked | null = prompt
-  const read = () => current
-  const stop = () => {
-    current = null
-    stopSessions()
-    stopMutation()
+/** One record per answered prompt in the session feed. Acceptance outlives the mutation (collected
+ *  after a view switch) and a later refusal of another tap. A row or card can lag behind the feed,
+ *  so only a change in the feed itself can retire the record. */
+type Attempt = { prompt: Asked; accepted: boolean; error: Error | null }
+const attempts = new WeakMap<QueryClient, Map<string, Attempt>>()
+
+function followPrompt(client: QueryClient, daemonId: string, sessionId: string, prompt: Asked) {
+  const key = hashKey(answerKey(daemonId, sessionId))
+  const active = attempts.get(client) ?? new Map<string, Attempt>()
+  const previous = active.get(key)
+  if (previous) return samePrompt(previous.prompt, prompt) ? previous : null
+
+  const sessions = client.getQueryCache().find<Session[]>({ queryKey: daemonKey(daemonId, 'sessions') })
+  const pending = () => {
+    const session = sessions?.state.data?.find((s) => s.id === sessionId)
+    return session?.needs_attention ? session.pending : null
   }
-  const update = (data: Session[] | undefined) => {
-    const session = data?.find((s) => s.id === sessionId)
-    const next = session?.needs_attention && session.pending
-    if (!next || !samePrompt(current, next)) stop()
-    else if (next.request_id) current = next
-  }
-  const stopSessions = sessions.subscribe((event) => {
-    if (event.query.queryHash !== key) return
-    if (event.type === 'removed') stop()
-    else if (event.type === 'updated' && event.action.type === 'success') update(event.query.state.data as Session[])
+  const first = pending()
+  if (!sessions || !first || !samePrompt(prompt, first)) return null
+  const attempt: Attempt = { prompt: first.request_id ? first : prompt, accepted: false, error: null }
+  attempts.set(client, active)
+  active.set(key, attempt)
+  const stop = client.getQueryCache().subscribe((event) => {
+    if (event.query !== sessions) return
+    if (event.type !== 'removed' && !(event.type === 'updated' && event.action.type === 'success')) return
+    const next = event.type === 'removed' ? null : pending()
+    if (!next || !samePrompt(attempt.prompt, next)) {
+      active.delete(key)
+      stop()
+    } else if (next.request_id) {
+      // An id may arrive after the options. Remember it even through later updates without one.
+      attempt.prompt = next
+    }
   })
-  const stopMutation = client.getMutationCache().subscribe((event) => {
-    if (event.type === 'removed' && event.mutation.state.context === read) stop()
-  })
-  const initial = client.getQueryData<Session[]>(daemonKey(daemonId, 'sessions'))
-  if (initial) update(initial)
-  return read
+  return attempt
 }
 
 const answering = (client: QueryClient, daemonId: string, sessionId: string, prompt?: Asked | null) => ({
   mutationKey: answerKey(daemonId, sessionId),
-  onMutate: () => (prompt ? followPrompt(client, daemonId, sessionId, prompt) : null),
+  onMutate: () => {
+    const attempt = prompt ? followPrompt(client, daemonId, sessionId, prompt) : null
+    if (attempt) attempt.error = null
+    return attempt
+  },
+  onError: (error: Error, _variables: unknown, attempt: Attempt | null | undefined) => {
+    if (attempt) attempt.error = error
+  },
+  onSuccess: (_data: unknown, _variables: unknown, attempt: Attempt | null) => {
+    if (attempt) attempt.accepted = true
+  },
 })
 
 /** Pending locks the session even if the prompt changes. Only the current prompt inherits the result.
@@ -55,21 +69,18 @@ export function useAnswerState(daemonId: string, sessionId: string, prompt: Aske
   const mutationKey = answerKey(daemonId, sessionId)
   const all = useMutationState({
     filters: { mutationKey },
-    select: (m) => ({ status: m.state.status, error: m.state.error, context: m.state.context }),
+    select: (m) => m.state.status,
   })
-  const matches = (context: unknown) => samePrompt((context as CurrentPrompt | null | undefined)?.(), prompt)
-  const last = all.at(-1)
-  const active = matches(last?.context)
+  const current = () => {
+    const attempt = attempts.get(queryClient)?.get(hashKey(mutationKey))
+    return attempt && samePrompt(attempt.prompt, prompt) ? attempt : null
+  }
+  const active = current()
   return {
-    under: all.some((m) => m.status === 'pending'),
-    isUnder: (digit = false) => {
-      if (queryClient.isMutating({ mutationKey })) return true
-      if (!digit) return false
-      const latest = queryClient.getMutationCache().findAll({ mutationKey }).at(-1)?.state
-      return latest?.status === 'success' && matches(latest.context)
-    },
-    went: active && last?.status === 'success',
-    error: active && last?.status === 'error' ? last.error : null,
+    under: all.includes('pending'),
+    isUnder: (digit = false) => queryClient.isMutating({ mutationKey }) > 0 || (digit && !!current()?.accepted),
+    went: !!active?.accepted,
+    error: active?.error ?? null,
   }
 }
 

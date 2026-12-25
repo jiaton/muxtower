@@ -408,6 +408,39 @@ describe('while an answer is on its way, wherever it was pressed', () => {
     return { ...page, picks, sent, taken, refused }
   }
 
+  it.each(['garbage collection', 'a later refusal'])('an accepted prompt still holds digits after %s', async (after) => {
+    const page = await slow(after === 'garbage collection' ? 'detached' : 'later-refusal')
+    page.client.setMutationDefaults(['daemon'], { gcTime: 1 })
+    await page.ask()
+    fireEvent.click(yes())
+    await vi.waitFor(() => expect(page.picks).toHaveBeenCalledOnce())
+    await page.taken()
+    await vi.waitFor(() => expect(yes()).toBeEnabled())
+    if (after === 'garbage collection') {
+      fireEvent.click(screen.getByRole('radio', { name: /^Conversation/ }))
+      await vi.waitFor(() =>
+        expect(
+          page.client
+            .getMutationCache()
+            .getAll()
+            .filter((m) => m.options.mutationKey?.includes('answer')),
+        ).toHaveLength(0),
+      )
+      fireEvent.click(screen.getByRole('radio', { name: /^Terminal/ }))
+    } else {
+      fireEvent.click(yes())
+      await vi.waitFor(() => expect(page.picks).toHaveBeenCalledTimes(2))
+      await page.refused()
+      expect(await screen.findByText(/made-up refusal/)).toBeInTheDocument()
+    }
+    key('2')
+    await wait()
+    expect(page.sent()).toEqual([])
+    await page.ask({ ...permission, request_id: 'b' })
+    key('2')
+    await vi.waitFor(() => expect(page.sent()).toEqual(['2']))
+  })
+
   it.each(['taken', 'refused'] as const)('a lagging reader cannot clear the active answer: %s', async (end) => {
     const page = await slow('lagging-' + end)
     await page.ask({ ...permission, request_id: 'b' })
