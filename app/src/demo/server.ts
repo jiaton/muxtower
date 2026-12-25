@@ -17,6 +17,7 @@ import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
+import { wholeThought } from './scenes/thinking'
 import { keptSpoken, speakLatest, voiceStatus } from './spoken'
 import { withAttachments } from './upload'
 import type { World } from './world'
@@ -533,6 +534,10 @@ export async function respond(world: World, request: Request): Promise<Response>
   const method = request.method.toUpperCase()
   const media = method === 'GET' ? mediaRoute(world, pathname, url) : null
   if (media) return media
+  if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/items\/\d+\/thinking$/.test(pathname)) {
+    const text = wholeThought(url.searchParams.get('thought') ?? '')
+    return text ? json({ text, cut: false }) : refuse(404, 'the conversation has no such thought, or no longer keeps it')
+  }
   const mark = method === 'GET' ? /^\/v1\/runtimes\/icons\/([^/]+)$/.exec(pathname) : null
   if (mark) {
     const svg = runtimeIconSvg(mark[1]!)

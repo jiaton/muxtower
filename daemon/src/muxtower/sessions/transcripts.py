@@ -26,7 +26,7 @@ from muxtower.claude_conversation import ConversationBuilder, RawEvent
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
-from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
+from muxtower.sessions.models import Conversation, ConversationItem, ConversationItemKind, ConversationNews
 from muxtower.sessions.thoughts import Thinking, Thoughts
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
 from muxtower.sessions.transcript_reads import TAILS as TAILS
@@ -128,6 +128,13 @@ class ClaudeTranscript(ConversationBuilder):
             if event := _event(line, self._seq):
                 events.append(event)
         return self.feed(events)
+
+
+def _latest(items: list[ConversationItem]) -> list[ConversationItem]:
+    """The latest items and the latest thoughts, each cut by itself: no thought takes an item's place."""
+    thoughts = [i for i in items if i.kind == ConversationItemKind.THINKING]
+    told = [i for i in items if i.kind != ConversationItemKind.THINKING]
+    return [*told[-FIRST_ITEMS:], *thoughts[-FIRST_ITEMS:]]
 
 
 class Transcripts(TranscriptReads):
@@ -238,7 +245,7 @@ class Transcripts(TranscriptReads):
                 if moved:
                     followed = self._followed[session_id] = _Followed(path, followed.key)
                 if items := self._read(followed):  # the first read of another: its latest, as a first read is
-                    news[session_id] = items[-FIRST_ITEMS:] if moved else items
+                    news[session_id] = _latest(items) if moved else items
         return news
 
     async def run_loop(self, bus: EventBus, paths: Callable[[], dict[str, str]]) -> None:

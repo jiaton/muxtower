@@ -4,15 +4,21 @@ import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 
+/** How often an open thought still being written is read again. Not at each change of its line: that is up to four a
+ *  second, and none at all once the line is cut short while the thought goes on. */
+export const WRITTEN_MS = 2_000
+
 /** The whole of a thought (a `thinking` item has one line of it), asked for once it is opened. One still being
- *  written is read again as its line changes; a finished one never changes. */
+ *  written is read again every `WRITTEN_MS`, and once more when it is finished: from then on it never changes. */
 export function useThought(source: { daemonId: string; sessionId: string } | undefined, item: ConversationItem, open: boolean) {
   const client = useDaemonClient(source?.daemonId ?? '')
   const thought = item.thought ?? ''
+  const writing = item.status === 'running'
   return useQuery({
-    queryKey: daemonKey(source?.daemonId ?? '', 'thinking', source?.sessionId, thought, item.status === 'running' ? item.text : null),
+    queryKey: daemonKey(source?.daemonId ?? '', 'thinking', source?.sessionId, thought, writing ? 'writing' : 'whole'),
     enabled: open && client !== null && !!source && !!thought,
-    staleTime: Infinity,
+    staleTime: writing ? 0 : Infinity,
+    refetchInterval: (query) => (writing && query.state.status !== 'error' ? WRITTEN_MS : false),
     retry: false,
     placeholderData: keepPreviousData,
     queryFn: async () =>

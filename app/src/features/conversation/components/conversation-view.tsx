@@ -25,7 +25,6 @@ import { fullTime, timeMarks, type Mark } from '../model/times'
 import { useToday } from '../hooks/use-today'
 
 const BOTTOM_SLACK = 24
-const LOOK_PAST = 50 // rows looked at after a tool run for the reply it led to (thoughts can stand between)
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
 
 export { SEND_AGAIN_MS, type ConversationSource } from './conversation-items'
@@ -229,14 +228,12 @@ export function ConversationView({
       {render(i)}
     </div>
   )
-  /** The reply right after a tool run, in the same group (`nextReply`). */
-  const followingReply = (i: number, entry: Extract<Entry, { kind: 'row' }>) => {
-    const after = entries.slice(i + 1, i + 1 + LOOK_PAST)
-    return nextReply(
-      after.map((e) => (e.kind === 'row' && e.group === entry.group ? e.row : undefined)),
-      0,
-    )
-  }
+  /** The reply right after a tool run, in the same group (`nextReply`), whatever was thought between. */
+  const followingReply = (i: number, entry: Extract<Entry, { kind: 'row' }>) =>
+    nextReply((at) => {
+      const e = entries[at]
+      return e?.kind === 'row' && e.group === entry.group ? e.row : undefined
+    }, i + 1)
   const rowView = (entry: Extract<Entry, { kind: 'row' }>, key: string, mark: Mark | null, i: number) => {
     const { row } = entry
     return (

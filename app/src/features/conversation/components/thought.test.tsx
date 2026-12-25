@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { ConversationView } from './conversation-view'
+import { WRITTEN_MS } from '../api/use-thought'
 
 const URL_OF = 'http://a.test/v1/sessions/s1/items/15/thinking'
 const thought: ConversationItem = { seq: 15, kind: 'thinking', text: 'Look at the build first', status: 'done', thought: 'abc' }
@@ -51,4 +52,50 @@ it('says when a thought is no longer kept, or why it cannot be read', async () =
   show()
   fireEvent.click(line())
   await waitFor(() => expect(screen.getByText(/update muxtower there/)).toBeInTheDocument())
+})
+
+afterEach(() => void vi.useRealTimers())
+
+/** An open thought on a daemon that has `now.text` of it, and how often it was asked. */
+async function openWhileWritten() {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const now = { text: 'A long paragraph', asked: 0 }
+  server.use(
+    http.get(URL_OF, () => {
+      now.asked++
+      return HttpResponse.json({ text: now.text, cut: false })
+    }),
+  )
+  const view = (line: string, status: 'running' | 'done') => (
+    <ConversationView items={[{ ...thought, text: line, status }]} source={{ daemonId, sessionId: 's1' }} />
+  )
+  const { rerender } = render(view('line 0', 'running'), { wrapper: wrapper() })
+  fireEvent.click(screen.getByRole('button', { name: 'Thought · line 0' }))
+  expect(await screen.findByText('A long paragraph')).toBeInTheDocument()
+  return { now, change: (line: string, status: 'running' | 'done' = 'running') => rerender(view(line, status)) }
+}
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+it('an open thought still being written shows more of it though its line stays the same, and all of it once finished', async () => {
+  const { now, change } = await openWhileWritten()
+  now.text = 'A long paragraph that goes on'
+  await pass(WRITTEN_MS + 100)
+  expect(await screen.findByText('A long paragraph that goes on')).toBeInTheDocument()
+  now.text = 'A long paragraph that goes on and ends'
+  change('line 0', 'done')
+  expect(await screen.findByText('A long paragraph that goes on and ends')).toBeInTheDocument()
+  const last = now.asked
+  await pass(5 * WRITTEN_MS)
+  expect(now.asked).toBe(last)
+})
+
+it('its line changing asks for nothing more', async () => {
+  const { now, change } = await openWhileWritten()
+  const before = now.asked
+  for (let n = 1; n <= 20; n++) {
+    change(`line ${n}`)
+    await pass(50)
+  }
+  expect(screen.getByRole('button', { name: 'Thought · line 20' })).toBeInTheDocument()
+  expect(now.asked - before).toBeLessThanOrEqual(1) // the read every WRITTEN_MS, if it fell in this second
 })

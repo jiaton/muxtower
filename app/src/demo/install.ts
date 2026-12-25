@@ -7,6 +7,7 @@ import type { Heard } from '@/features/voice/live/pipeline'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { extraDaemons } from './connection'
 import { scenes } from './scenes'
+import { thoughtful } from './scenes/thinking'
 import { crowd } from './scenes/crowd'
 import { DEMO_DAEMON, NODE, demoSession } from './scenes/session'
 import { respond } from './server'
@@ -64,8 +65,11 @@ export function installDemo() {
   // `&late` with `?prompt=`: the prompt's options are not read yet, until `window.muxtowerOptions()`.
   const optionsLate = (s: Session): Session =>
     query.has('late') && s.id === promptKnob(query)?.id && s.pending ? { ...s, pending: { ...s.pending, options: [] } } : s
+  // `?thoughts=<n>`: that conversation ends with a turn of n tool calls, a thought before each (e2e).
+  const thoughts = Number(query.get('thoughts') ?? 0)
   const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({
     ...s,
+    items: thoughts && s.session.id === 'plan-launch' ? thoughtful(thoughts, s.items) : s.items,
     session: optionsLate(bare({ ...s.session, ...knobFields(query, s.session.id) })),
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length

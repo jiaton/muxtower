@@ -17,6 +17,7 @@ PREVIEW = 80  # characters of the line an item shows
 WHOLE = 64 * 1024  # characters of a thought kept and served
 KEPT = 400  # the newest thoughts of a conversation kept
 KEPT_TEXT = 2_000_000  # and at most this many characters of them all
+SPARE = 1.25  # how far past either it may grow before it is cut back to them: not sorted again at every thought
 
 
 class Thinking(BaseModel):
@@ -43,6 +44,7 @@ class Thoughts:
     def __init__(self) -> None:
         self._kept: dict[int, _Thought] = {}
         self._news: dict[int, ConversationItem] = {}
+        self._size = 0  # characters kept
 
     def note(
         self, seq: int, at: datetime | None, text: str, *, key: str | None = None, streaming: bool = False
@@ -60,6 +62,7 @@ class Thoughts:
         )  # fmt: skip
         before = self._kept.get(seq)
         self._kept[seq] = _Thought(item, text[:WHOLE], len(text) > WHOLE)
+        self._size += len(self._kept[seq].text) - (len(before.text) if before else 0)
         changed = before is None or before.item != item
         if changed:
             self._news[seq] = item
@@ -67,12 +70,15 @@ class Thoughts:
         return item if changed else None
 
     def _trim(self) -> None:
+        if len(self._kept) <= KEPT * SPARE and self._size <= KEPT_TEXT * SPARE:
+            return
         room = KEPT_TEXT
         for n, seq in enumerate(sorted(self._kept, reverse=True)):
             room -= len(self._kept[seq].text)
             if n and (n >= KEPT or room < 0):
                 del self._kept[seq]
                 self._news.pop(seq, None)
+        self._size = sum(len(t.text) for t in self._kept.values())
 
     def take_news(self) -> list[ConversationItem]:
         """The thoughts new or changed since last taken."""

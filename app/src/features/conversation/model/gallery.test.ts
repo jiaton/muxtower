@@ -133,8 +133,8 @@ it('takes the path as written before the one it spells, whichever is listed firs
 
 it("counts a tool run's picture once when the reply after it shows it too, whatever was thought between", () => {
   const tool = { seq: 1, kind: 'tool', tool_name: 'Bash', images: ['/tmp/a.png'] } as unknown as ConversationItem
-  const thought = { seq: 2, kind: 'thinking', text: 'hm' } as unknown as ConversationItem
-  const rows = conversationRows([tool, thought, reply(3, ['/tmp/a.png'])])
-  expect(nextReply(rows, 1)?.seq).toBe(3)
-  expect(nextReply(rows, 3)).toBeUndefined()
+  const thoughts = Array.from({ length: 60 }, (_, i) => ({ seq: 2 + i, kind: 'thinking', text: 'hm' }) as unknown as ConversationItem)
+  const rows = conversationRows([tool, ...thoughts, reply(90, ['/tmp/a.png'])])
+  expect(nextReply((i) => rows[i], 1)?.seq).toBe(90)
+  expect(nextReply((i) => rows[i], rows.length)).toBeUndefined()
 })

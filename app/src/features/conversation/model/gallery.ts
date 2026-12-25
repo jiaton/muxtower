@@ -99,9 +99,9 @@ export function rowMedia(items: ConversationItem[], followingReply?: Conversatio
   return out
 }
 
-export function nextReply(rows: (Row | undefined)[], from: number): ConversationItem | undefined {
-  while (isThought(rows[from])) from++
-  const next = rows[from]
+export function nextReply(rowAt: (i: number) => Row | undefined, from: number): ConversationItem | undefined {
+  while (isThought(rowAt(from))) from++
+  const next = rowAt(from)
   return next?.kind === 'item' && next.item.kind === 'reply' ? next.item : undefined
 }
 
@@ -118,7 +118,13 @@ export function conversationMedia(rows: Row[], now = Date.now()): GalleryMedia[]
         if (media) out.set(media.key, media)
         return
       }
-      const list = row.kind === 'tools' ? rowMedia(row.items, nextReply(group, i + 1)) : rowMedia([row.item])
+      const list =
+        row.kind === 'tools'
+          ? rowMedia(
+              row.items,
+              nextReply((at) => group[at], i + 1),
+            )
+          : rowMedia([row.item])
       for (const media of list) if (!out.has(media.key)) out.set(media.key, media)
     })
   }

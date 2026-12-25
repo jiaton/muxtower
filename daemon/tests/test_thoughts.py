@@ -21,8 +21,8 @@ from muxtower.nodes.session import LinkSession
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews, ItemStatus
 from muxtower.sessions.models import ConversationItemKind as Kind
 from muxtower.sessions.monitor import Monitor
-from muxtower.sessions.thoughts import KEPT, PREVIEW, WHOLE, Thinking, Thoughts
-from muxtower.sessions.transcripts import TAILS, Transcripts
+from muxtower.sessions.thoughts import KEPT, KEPT_TEXT, PREVIEW, SPARE, WHOLE, Thinking, Thoughts
+from muxtower.sessions.transcripts import FIRST_ITEMS, TAILS, Transcripts
 from muxtower.sources.codex.items import ThreadItems
 from muxtower.sources.opencode.items import OpenCodeItems
 from tests.fakes import FakeTmux
@@ -71,10 +71,25 @@ def test_a_long_thought_is_kept_cut_and_only_the_newest_are_kept() -> None:
     assert item and item.thought
     whole = thoughts.whole(item.thought)
     assert whole and len(whole.text) == WHOLE and whole.cut
-    for seq in range(2, KEPT + 2):
+    for seq in range(2, 3 * KEPT):
         thoughts.note(seq, None, f"thought {seq}")
+        assert len(thoughts._kept) <= KEPT * SPARE
     assert thoughts.whole(item.thought) is None
-    assert len(thoughts.take_news()) == KEPT and thoughts.take_news() == []
+    news = thoughts.take_news()
+    assert KEPT <= len(news) <= KEPT * SPARE and news[-1].seq == 3 * KEPT - 1 and thoughts.take_news() == []
+
+
+def test_long_thoughts_are_kept_to_a_size_and_reading_many_sorts_them_seldom(monkeypatch: pytest.MonkeyPatch) -> None:
+    thoughts = Thoughts()
+    for seq in range(1, 60):
+        thoughts.note(seq, None, f"{seq} " + "x" * WHOLE)
+        assert sum(len(t.text) for t in thoughts._kept.values()) == thoughts._size <= KEPT_TEXT * SPARE
+    sorts = []
+    monkeypatch.setattr("builtins.sorted", lambda *a, real=sorted, **k: sorts.append(1) or real(*a, **k))
+    many = Thoughts()
+    for seq in range(20_000):
+        many.note(seq, None, f"thought {seq}")
+    assert len(sorts) < 250  # once in a hundred thoughts, not at each
 
 
 def test_a_page_has_the_thoughts_between_its_items() -> None:
@@ -245,6 +260,19 @@ def test_a_followed_transcripts_news_say_its_thoughts(tmp_path: Path) -> None:
     news = ConversationNews(transcripts.poll({"s1": str(path)})["s1"])
     assert news.items == [] and shown(news.thoughts) == [(Kind.THINKING, PREVIEWED)]
     assert transcripts.poll({"s1": str(path)}) == {}
+
+
+@pytest.mark.parametrize("thought", [60, 200])
+def test_thoughts_take_no_items_place_when_a_session_moves_to_another_transcript(tmp_path: Path, thought: int) -> None:
+    path, moved = tmp_path / "t.jsonl", tmp_path / "moved.jsonl"
+    path.write_text(line("user", "go"))
+    transcripts = Transcripts()
+    transcripts.conversation("s1", str(path), 0, 50, None)
+    replies = [line("assistant", f"reply {n}") for n in range(250)]
+    moved.write_text("".join(r + (thinking(f"thought {n}") if n < thought else "") for n, r in enumerate(replies)))
+    news = ConversationNews(transcripts.poll({"s1": str(moved)})["s1"])
+    assert [i.text for i in news.items] == [f"reply {n}" for n in range(250 - FIRST_ITEMS, 250)]
+    assert len(news.thoughts) == min(thought, FIRST_ITEMS) and news.thoughts[-1].text == f"thought {thought - 1}"
 
 
 # --- another machine ---------------------------------------------------------------------------------------------
