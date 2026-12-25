@@ -81,6 +81,20 @@ def test_empty_and_let_go_of_it_closes_at_once(sockets: Path) -> None:
     assert list(sockets.glob("tmux-*/*")) == [] or TMUX.server_id(TERMINAL_SERVER) is None
 
 
+def test_started_from_a_session_s_own_shell_it_takes_nothing_of_that_session(
+    sockets: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else a pane there with no id of its own would pass for that session, and hold its tokens."""
+    of_a_session = ["SESSION_ID", "MCP_TOKEN", "HOOK_TOKEN", "EVENT_DIR", "AGY_HOOK_URL", "AGY_MCP_SESSION"]
+    for name in [*of_a_session, "CONFIG_DIR"]:
+        monkeypatch.setitem(tmux_module._ENV, f"MUXTOWER_{name}", "made-up")
+    TMUX.hold_open(TERMINAL_SERVER)
+    shown = TMUX._run(TERMINAL_SERVER, "show-environment", "-g").stdout
+    assert [line for line in shown.splitlines() if "MUXTOWER_" in line] == ["MUXTOWER_CONFIG_DIR=made-up"]
+    TMUX._run(TERMINAL_SERVER, "new-session", "-d", "-s", "mine", "sleep 30")
+    assert [pane.session_id for pane in TMUX.list_panes(TERMINAL_SERVER)] == [""]
+
+
 def test_a_folder_s_name_is_only_a_name_there(sockets: Path) -> None:
     folder = sockets / "d#(touch mark)"
     folder.mkdir()

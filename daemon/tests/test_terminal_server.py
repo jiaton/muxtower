@@ -10,6 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.cli import main as cli_main
+from muxtower.config import load_settings
 from muxtower.infra.tmux import NoTerminalServer
 from muxtower.sessions.models import CreateSession
 from muxtower.terminal.ports import TERMINAL_SERVER
@@ -150,6 +152,21 @@ def test_started_again_without_it_it_runs_on_the_main_server_and_says_so(
     assert client.get(f"/v1/sessions/{session_id}", headers=auth).json()["may_be_blocked"] is True
 
 
+def test_it_still_says_so_when_it_is_started_again_a_second_time(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, mac_documents: Path
+) -> None:
+    """By then it ran on the main server, and what was said of the first start is gone with that daemon."""
+    app, session_id = _interrupted(make_app, tmux, mac_documents)
+    assert _recover(app, session_id)["may_be_blocked"] is True
+    tmux.panes.clear()
+    tmux.servers[MAIN] = "9:90"
+    app = make_app()
+    app.state.monitor.tick()
+    assert app.state.sessions.repo.get(session_id).interrupted_at is not None
+    session = _recover(app, session_id)
+    assert (session["tmux_socket"], session["may_be_blocked"]) == (MAIN, True)
+
+
 def test_in_another_folder_there_is_nothing_to_say(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, mac_documents: Path, tmp_path: Path
 ) -> None:
@@ -205,3 +222,21 @@ def test_that_server_is_always_scanned(
     (found,) = (s for s in app.state.sessions.list() if s.interrupted_at is None)
     assert found.tmux_socket == TERMINAL_SERVER and (found.id == session_id) is mark
     assert found.source == ("launched" if mark else "adopted")
+
+
+def test_it_cannot_be_the_daemon_s_own_server(tmp_path: Path) -> None:
+    """Never started by the daemon, it would leave it with no server at all."""
+    with pytest.raises(ValueError, match='tmux_socket cannot be "muxtower-term": .* choose another name'):
+        load_settings(config_file=tmp_path / "none.toml", env={"MUXTOWER_TMUX_SOCKET": TERMINAL_SERVER})
+
+
+@pytest.mark.parametrize("command", [["serve"], ["attach"]])
+def test_that_is_said_in_one_line_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, command: list[str]
+) -> None:
+    monkeypatch.setenv("MUXTOWER_CONFIG", str(tmp_path / "none.toml"))
+    monkeypatch.setenv("MUXTOWER_TMUX_SOCKET", TERMINAL_SERVER)
+    with pytest.raises(SystemExit) as ended:
+        cli_main.main(command)
+    said = capsys.readouterr().err
+    assert ended.value.code == 1 and said.count("\n") == 1 and "choose another name" in said

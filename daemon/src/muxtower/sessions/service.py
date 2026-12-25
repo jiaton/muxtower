@@ -453,7 +453,8 @@ class SessionService:
         `login`: no agent, only its CLI's sign-in (`SessionRecord.login_terminal`).
         `make_folder`: creates `cwd` if it is missing, once every check has passed (`start_folder.py`).
         `terminal_server`: in the tmux server the owner's terminal started (`TERMINAL_SERVER`), refused without one. A
-        session that ran there goes back into it, or onto the main server when it is gone (`may_be_blocked` says so).
+        session that ran there goes back into it, or onto the main server when it is gone. Any session started again on
+        the main one says so in a folder macOS may block (`may_be_blocked`).
         Conflict, with what the agent said, when it exits at once."""
         start = partial(
             self._launch, runtime, cwd, args, name, hooks, again=again, prompt=prompt, account_id=account_id,
@@ -461,7 +462,8 @@ class SessionService:
         )  # fmt: skip
         ran_there = again is not None and again.pane.socket == TERMINAL_SERVER
         if not (terminal_server or ran_there):
-            return start(self.config.socket)
+            started = start(self.config.socket)
+            return self._note_blocked(started) if again is not None else started
         try:
             if self.tmux.server_id(TERMINAL_SERVER) is None:
                 raise NoTerminalServer("no server running")

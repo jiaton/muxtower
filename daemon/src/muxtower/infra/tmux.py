@@ -77,6 +77,12 @@ _ENV = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE") an
 _DROPPED: tuple[str, ...] = ()  # the provider names not passed on (`drop_provider_env`): patterns
 
 
+# What muxtower gives one session's agent: in a server's own environment, any pane there would pass for that session.
+OF_A_SESSION = (
+    "MUXTOWER_SESSION_ID", "MUXTOWER_MCP_TOKEN", "MUXTOWER_HOOK_TOKEN", "MUXTOWER_EVENT_DIR", "MUXTOWER_AGY_*",
+)  # fmt: skip
+
+
 def matches(name: str, patterns: Iterable[str]) -> bool:
     return any(fnmatchcase(name, pattern) for pattern in patterns)
 
@@ -196,20 +202,29 @@ class TmuxCli:
             return False
 
     def hold_open(self, socket: str) -> None:
-        """Starts that server unless it is up; empty, it waits, until `let_go`."""
-        self._run(DEFAULT_SOCKET, "-L", socket, "start-server", ";", "set-option", "-s", "exit-empty", "off")
+        """Starts that server unless it is up; empty, it waits, until `let_go`. It keeps this terminal's environment,
+        but for what is a session's own, when this runs in one (`OF_A_SESSION`)."""
+        env = {name: value for name, value in _ENV.items() if not matches(name, OF_A_SESSION)}
+        start = ("start-server", ";", "set-option", "-s", "exit-empty", "off")
+        self._run(DEFAULT_SOCKET, "-L", socket, *start, env=env)
 
     def let_go(self, socket: str) -> None:
         """That server ends with its last session again; at once when it has none."""
         self._run(socket, "set-option", "-s", "exit-empty", "on", check=False)
 
     def _run(
-        self, socket: str, *args: str, check: bool = True, stdin: str | None = None, within: list[str] | None = None
+        self,
+        socket: str,
+        *args: str,
+        check: bool = True,
+        stdin: str | None = None,
+        within: list[str] | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         try:
             result = subprocess.run(  # noqa: S603 - argv list, no shell
                 [*(within or []), *self._base(socket), *args], capture_output=True, text=True,
-                timeout=TIMEOUT_SECONDS, env=_ENV, input=stdin,
+                timeout=TIMEOUT_SECONDS, env=_ENV if env is None else env, input=stdin,
             )  # fmt: skip
         except subprocess.TimeoutExpired:
             # Never its own text, nor chained: it holds the whole command, a session's token and prompt in it, and

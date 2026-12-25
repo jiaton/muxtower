@@ -29,7 +29,7 @@ from muxtower.cli.recover import offer, sessions_of, start_again
 from muxtower.cli.serve import add_serve_parser
 from muxtower.cli.setup import add_setup_parser, offer_first
 from muxtower.cli.trigger import add_trigger_parser
-from muxtower.config import load_settings
+from muxtower.config import ConfigRefused, load_settings
 from muxtower.continuing.models import RestoredContinued
 from muxtower.hooks.agy_install import LOCAL_HOOKS
 from muxtower.infra.db import Database
@@ -214,6 +214,14 @@ def _offers_setup(args: argparse.Namespace) -> bool:
 
 
 def main(argv: list[str] | None = None) -> None:
+    try:
+        _main(argv)
+    except ConfigRefused as exc:
+        print(f"muxtower: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _main(argv: list[str] | None) -> None:
     p = argparse.ArgumentParser(prog="muxtower", description="Approve and drive coding agents from your phone.")
     links = str(PROTOCOL) if OLDEST == PROTOCOL else f"{OLDEST}..{PROTOCOL}"
     p.add_argument("--version", action="version", version=f"muxtower {__version__} (hub link protocol {links})")

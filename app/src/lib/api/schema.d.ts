@@ -3551,7 +3551,7 @@ export interface components {
             runtime: string;
             /**
              * Terminal Server
-             * @description `muxtower run`'s, on a Mac: start it in the tmux server the owner's terminal started, which has the terminal's access to folders macOS may block to what this daemon starts. This daemon never starts that server: 409 `terminal_server_missing` when it sees none. With `cwd` in full; not with `node`, `headless` or `create_cwd`
+             * @description `muxtower run`'s, on a Mac: start it in the tmux server the owner's terminal started, which has the terminal's access to folders macOS may block to what this daemon starts. This daemon never starts that server: 409 `terminal_server_missing` when it sees none. With `cwd` in full (not checked: in one that is not there tmux starts the agent in the home folder, while the session names the folder asked for); not with `node`, `headless` or `create_cwd`
              */
             terminal_server?: boolean | null;
         };

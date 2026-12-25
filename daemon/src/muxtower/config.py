@@ -15,6 +15,7 @@ from muxtower.agents.account_models import AccountConfig
 from muxtower.attachments.models import DEFAULT_MAX_MB
 from muxtower.lan import ALL_IPV4, private_ip
 from muxtower.sessions.name_rules import SessionName, plain_name
+from muxtower.terminal.ports import TERMINAL_SERVER
 
 
 def _xdg(var: str, fallback: str) -> Path:
@@ -567,6 +568,10 @@ def config_path(env: dict[str, str] | None = None) -> Path:
     return Path(env.get("MUXTOWER_CONFIG") or DEFAULT_CONFIG_DIR / "config.toml")
 
 
+class ConfigRefused(ValueError):
+    """A setting muxtower cannot run with, said in one sentence (`cli/main.py` prints it)."""
+
+
 def load_settings(
     config_file: Path | None = None,
     env: dict[str, str] | None = None,
@@ -594,6 +599,11 @@ def load_settings(
     _drop_bad_values(data, "failed_tokens", FailedTokenSettings)
     _drop_bad_values(data, "audit", AuditSettings)
     settings = Settings.model_validate(data)
+    if settings.tmux_socket == TERMINAL_SERVER:
+        raise ConfigRefused(
+            f'tmux_socket cannot be "{TERMINAL_SERVER}": only `muxtower run` on a Mac starts that tmux server, '
+            "muxtower itself never does; choose another name"
+        )
     settings.set_by_file = set(_dotted(data))
     settings.config_file = config_file
     return settings
