@@ -74,6 +74,7 @@ class HubClient:
         self.hub_accounts = False
         self.hub_launch_prefs = False  # whether its start_session takes a model and an effort
         self.updater = updater or Updater("never")
+        self._update_trouble: str | None = None  # why the last try to start an update failed, as logged
         self._following: asyncio.Task[None] | None = None  # installing the hub's version, `_follow`
         self.connected = False
         self.error: str | None = None
@@ -196,8 +197,7 @@ class HubClient:
                     continue
                 if exc.rcvd is not None and exc.rcvd.code == protocol.CLOSE_INCOMPATIBLE:
                     incompatible = True
-                    if target := await asyncio.to_thread(self.updater.refused):  # none while it installs one
-                        await asyncio.to_thread(self.updater.install, target, self._left(joined))
+                    await self._try_update(self.updater.refused, joined)
                     self.error = await asyncio.to_thread(self.updater.advice)
                     logger.warning("the hub refused this node: %s", self.error)
                 else:
@@ -278,9 +278,20 @@ class HubClient:
         """Installs the hub's version (and restarts on it); after a failure, again when that is due, whatever the
         link does meanwhile, while this node has a hub that runs a later one."""
         while self.updater.follows and (joined := await asyncio.to_thread(self.store.load)) is not None:
-            if target := await asyncio.to_thread(self.updater.heard):
-                await asyncio.to_thread(self.updater.install, target, self._left(joined))
+            await self._try_update(self.updater.heard, joined)
             await asyncio.sleep(FOLLOW_SECONDS)
+
+    async def _try_update(self, due: Callable[[], str | None], joined: Joined) -> None:
+        """Starts the update that is due, if one is (none while one runs). Never raises: whatever fails here (a locked
+        database, say) is logged and tried again, on the next refusal or look; the link and the following go on."""
+        try:
+            if target := await asyncio.to_thread(due):
+                await asyncio.to_thread(self.updater.install, target, self._left(joined))
+            self._update_trouble = None
+        except Exception as exc:  # noqa: BLE001 - see above
+            if str(exc) != self._update_trouble:  # once, not every few seconds
+                logger.warning("could not start an update to the hub's version, trying again: %s", exc, exc_info=True)
+            self._update_trouble = str(exc)
 
     def _left(self, joined: Joined) -> Callable[[], str | None]:
         """Whether an update that hub's version asked for is still wanted, for just before it changes anything."""

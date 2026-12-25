@@ -75,7 +75,7 @@ class HubInstaller(UpdateRuns):
         )  # fmt: skip
 
     def run(self) -> UpdateRun | None:
-        run = self.store.load()
+        run = self.last()
         if run is None or run.state in OPEN:
             return run
         shown = DONE_SHOWN if run.state == RunState.DONE else FAILED_KEPT

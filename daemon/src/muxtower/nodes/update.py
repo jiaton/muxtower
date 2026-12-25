@@ -112,7 +112,7 @@ class Updater:
         if self.policy == "always" and self.available and not self.source and self._told != self.hub:
             if self.not_its_own is not None:
                 self._told = self.hub
-                logger.warning("not updating muxtower by itself: %s", self.advice())
+                logger.warning("not updating muxtower by itself: %s", self._by_hand())
 
     @property
     def follows(self) -> bool:
@@ -145,7 +145,7 @@ class Updater:
 
     def _failure(self, version: str | None) -> UpdateRun | None:
         """The last run, if it failed on that version."""
-        last = self.runs.store.load() if self.runs is not None else None
+        last = self.runs.last() if self.runs is not None else None
         return last if last and last.version == version and last.state == RunState.FAILED else None
 
     @staticmethod
@@ -190,8 +190,13 @@ class Updater:
         logger.warning("muxtower %s is not on the index yet (just released?): %s", run.version, again)
 
     def failed(self) -> str | None:
-        """Blocking. Why this node's own update to the hub's version failed, if the last one did."""
-        last = self._failure(self.available) if self.available else None
+        """Blocking. Why this node's own update to the hub's version failed, if the last one did. Only to be shown:
+        nothing when it cannot be read now."""
+        try:
+            last = self._failure(self.available) if self.available else None
+        except Exception as exc:  # noqa: BLE001 - a locked database must not hide the rest of the status
+            logger.warning("could not read how the last update went: %s", exc)
+            return None
         return last.error if last is not None else None
 
     def advice(self) -> str:
@@ -201,4 +206,7 @@ class Updater:
         if self.runs is not None and self.runs.running:
             return f"the hub runs muxtower {self.hub}: updating to it now"
         why = f" (updating by itself failed: {failed[:300]})" if (failed := self.failed()) else ""
-        return f"the hub runs muxtower {self.hub}: {self.how.said()}{why}"
+        return f"{self._by_hand()}{why}"
+
+    def _by_hand(self) -> str:
+        return f"the hub runs muxtower {self.hub}: {self.how.said() if self.how else ''}"

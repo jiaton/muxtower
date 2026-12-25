@@ -358,6 +358,18 @@ def test_a_failure_that_cannot_be_kept_counts_all_the_same_and_is_kept_later(nod
     assert node.last().state == RunState.FAILED and node.last().failures == {"bad_release": 3}
 
 
+def test_a_failure_not_kept_never_replaces_the_run_after_it(node: Node) -> None:
+    node.machine.says = "0.0"
+    _locked(node.runs.store, "save", lambda run: run.state == RunState.FAILED, times=99)
+    node.follow()
+    node.clock.now += timedelta(minutes=10)
+    held: list[Callable[[], None]] = []
+    node.runs.spawn = held.append
+    assert node.follow() and held
+    now = node.runs.last()
+    assert now is not None and now.state == RunState.FETCHING and now.failures == {"bad_release": 1}
+
+
 def test_anything_unexpected_once_it_changes_puts_the_old_version_back(node: Node) -> None:
     real = node.machine.run
 

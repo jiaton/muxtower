@@ -191,8 +191,10 @@ class Runner:
                 if self._stopping:
                     raise StepFailed(STOPPED)
                 putback.installed(work)
-        except (StepFailed, OSError) as exc:
-            error = str(exc) if isinstance(exc, StepFailed) else redact(f"installing: {exc}")
+        except Exception as exc:  # noqa: BLE001 - whatever it was: what is there now was not checked
+            if not isinstance(exc, StepFailed | OSError):
+                logger.exception("update: unexpected failure")
+            error = str(exc) if isinstance(exc, StepFailed) else redact(f"installing: {type(exc).__name__}: {exc}")
             error = STOPPED if self._stopping else error
             restored = self._restore(prefix, work)
             error = error if restored else f"{error}; {BROKEN}"
@@ -280,7 +282,7 @@ class Runner:
     def _restore(self, prefix: Path, work: Path) -> bool:
         try:
             putback.restore(prefix, work)
-        except OSError as exc:
+        except Exception as exc:  # noqa: BLE001 - said, with what to do by hand
             logger.error("update: putting the old version back failed: %s", redact(str(exc)))
             return False
         try:
