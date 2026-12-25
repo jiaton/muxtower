@@ -13,6 +13,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from enum import Enum
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
@@ -908,6 +909,14 @@ def _from_one(menu: Menu) -> bool:
     ]
 
 
+class Row(Enum):
+    """What the line between the two rules at the bottom is (`Runtime._choice_row`)."""
+
+    BOX = "box"
+    DIALOG = "dialog"
+    UNSURE = "unsure"  # a choice's number, and nothing on the screen that tells a dialog's from a draft's
+
+
 _NUMBERED = re.compile(r"^(\d+)\.\s+(.*)$")
 _ARROWED_CHOICE = re.compile(r"[ \t]*[↑↓▲▼⬆⬇][ \t]*(?P<number>\d+)\.[ \t]")
 _NUMBER_HEAD = re.compile(r"\d+\.[ \t]+")
@@ -1110,6 +1119,8 @@ class Runtime:
             span = self.layout.box(lines, any_text=self.footer_guard)
             if isinstance(span, tuple) and guard and self._footer_under_box(lines[span[1] + 1 :]):
                 return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
+            if isinstance(span, tuple) and self._choice_row(lines) is not Row.BOX:
+                return None
             return span
         # One that stays drawn over a dialog or a queue can be anywhere on the screen.
         shown = 0 if self.draws_below else max(len(lines) - self.config.prompt_last_lines, 0)
@@ -1159,6 +1170,8 @@ class Runtime:
     def _unframed_dialog(self, lines: list[str], width: int | None) -> list[str] | None:
         lines = self._plain_box(self._without_name(lines, width))
         if self.submit_box is None:
+            return lines
+        if self._choice_row(lines) is not Row.BOX:
             return lines
         draft = self._submit_match(lines)
         if draft is TIMED_OUT:
@@ -1245,7 +1258,8 @@ class Runtime:
         )
         rule = next((r for r in self.config.rules if r.name == classification.rule), None)
         under_box = rule is not None and rule.below_prompt
-        if classification.state in APPROVABLE_STATES and not under_box and self._panel_unsure(self.box_at(lines)):
+        unsure = self._row_unsure(lines) or (not under_box and self._panel_unsure(self.box_at(lines)))
+        if classification.state in APPROVABLE_STATES and unsure:
             classification.menu, classification.cut = None, True
         classification.live_choices = self._choices_live(lines, classification, width)
         return classification
@@ -1503,6 +1517,7 @@ class Runtime:
         if self._nothing_after(under):
             return None
         rows = [line for line in under if line.strip() and not self.interaction.is_chrome(line)]
+        rows = [line for line in rows if not self._is_rule(line)]
         if len(rows) == 1 and (new := self.interaction.new_hints(rows[0])):
             self._log_new_hints(new)
             return None
@@ -1655,6 +1670,63 @@ class Runtime:
             return menu if self.interaction.ends_at_bottom(lines, end) else None
         return None
 
+    def _choice_row(self, lines: list[str]) -> Row:
+        """Whether what is drawn like the input box is a dialog's row, by the list it is part of, whatever is under it:
+        its text is the choice after the last one of the numbered list right above it, and going up from there the line
+        the dialog opens with comes before any item of the conversation. An item first: a reply's list, and the owner's
+        draft."""
+        cursor = self.config.menu.cursor
+        if self.layout is None or self.layout.closing is None or self.layout.above is None or self.layout.framed:
+            return Row.BOX
+        if not self.footer_guard or not any(self._row_number(line, cursor) for line in lines):
+            return Row.BOX  # before the slower look for the box
+        lines = self._plain_box(lines)
+        at = self.layout.block(lines)
+        number = None if at is None else self._row_number(lines[at], cursor)
+        if at is None or number is None or self.layout.is_scrolled(lines):
+            return Row.BOX
+        column = len(lines[at]) - len(lines[at][len(cursor) :].lstrip())
+        last = self._list_above(lines, at - 1, column)
+        if last is None or int(number) != last[1] + 1:
+            return Row.BOX
+        for up in range(last[0], -1, -1):
+            if self._starts_item(lines, up):
+                return Row.BOX
+            if self._is_rule(lines[up]):
+                return Row.DIALOG
+        return Row.UNSURE
+
+    @staticmethod
+    def _row_number(line: str, cursor: str) -> str | None:
+        """The number of the choice the cursor is on, at the pane's left edge."""
+        found = _NUMBERED.match(line[len(cursor) :].strip()) if line.startswith(cursor) else None
+        return found.group(1) if found is not None else None
+
+    @staticmethod
+    def _list_above(lines: list[str], end: int, column: int) -> tuple[int, int] | None:
+        """The last choice of the numbered list that ends right above line `end`, its numbers in `column`: its line and
+        its number. Blank lines, and lines indented deeper (a wrapped label, a description), are part of it."""
+        for at in range(end - 1, -1, -1):
+            line = lines[at]
+            if not line.strip():
+                continue
+            if line[:column].strip():
+                return None
+            if line[column : column + 1].isspace():
+                continue
+            found = _NUMBERED.match(line[column:].rstrip())
+            return None if found is None else (at, int(found.group(1)))
+        return None
+
+    def _row_unsure(self, lines: list[str]) -> bool:
+        """A dialog's row by its number alone, where the screen shows neither the line the dialog opens with nor an item
+        of the conversation: it can be a draft under a long reply. The dialog's own footer under it tells."""
+        if self._choice_row(lines) is not Row.UNSURE or self.layout is None:
+            return False
+        lines = self._plain_box(lines)
+        span = self.layout.box(lines, any_text=True)
+        return not isinstance(span, tuple) or not self._footer_under_box(lines[span[1] + 1 :])
+
     def _guards_footer(self, lines: list[str]) -> bool:
         """Whether a footer of keys under what looks like the input box makes it a dialog's. Never under a box whose
         draft scrolls: no dialog has its rules, and what is under it are hints ("ctrl+g to edit in Vim")."""
@@ -1764,6 +1836,8 @@ class Runtime:
         found = self.submit_box.search("\n".join(lines[-self.config.submit.last_lines :]))
         if found is None or found is TIMED_OUT or not self._guards_footer(lines):
             return found
+        if self._choice_row(lines) is not Row.BOX:
+            return None
         return None if self._footer_under_box(self._under(found)) else found
 
     @staticmethod
@@ -1791,6 +1865,8 @@ class Runtime:
         if at is None or found is None or found is TIMED_OUT or self.layout.framed:
             return found, at or 0
         if self.layout.closing is not None and self.footer_guard and self._footer_under_box(self._under(found)):
+            return None, at
+        if self._choice_row(lines) is not Row.BOX:
             return None, at
         return found, at
 
@@ -2043,7 +2119,7 @@ class Runtime:
             return None
         shown = self.chat_of(screen)[0].rstrip().splitlines()
         box = self.box_at(shown)
-        if self._panel_unsure(box):
+        if self._panel_unsure(box) or self._row_unsure(shown):
             return None
         where = self.dialog_lines(shown, box, with_frame=True) or []
         item = next((at for at in range(len(where) - 1, -1, -1) if self._starts_item(where, at)), None)
