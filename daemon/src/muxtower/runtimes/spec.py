@@ -1184,6 +1184,8 @@ class Runtime:
             return None
         if self.layout is not None and self.layout.is_open(lines, self._is_choice):
             return None
+        if self.layout is not None and (edge := self.layout.cut_box_edge(lines)) is not None:
+            return lines[edge:]  # a dialog can open with that line; what is above it is never offered
         if self.layout is not None and self.layout.ends_in_dialog(lines):
             return lines
         if isinstance(message, int):
@@ -1218,6 +1220,15 @@ class Runtime:
             tail = lines[i + 2 :]
             return tail if self.prompt.search("\n".join(tail)) is None else None
         return None
+
+    def _only_footer_known(self, lines: list[str]) -> bool:
+        """Whether all that shows of a dialog below what can be a cut box (`Layout.cut_box_edge`) is a footer: what it
+        offers, if it is a dialog's, is above, where a draft can be."""
+        edge = self.layout.cut_box_edge(lines) if self.layout is not None else None
+        if edge is None or isinstance(self.box_at(lines), int):
+            return False
+        below = [line for line in self._footer_joined(lines[edge + 1 :]) if line.strip()]
+        return bool(below) and all(self.interaction.is_footer(line) for line in below)
 
     def _draft_at(self, lines: list[str]) -> int | None | Unfinished:
         """The line the draft in the input box starts on, whatever it says, a dialog's words too."""
@@ -1281,7 +1292,7 @@ class Runtime:
         )
         rule = next((r for r in self.config.rules if r.name == classification.rule), None)
         under_box = rule is not None and rule.below_prompt
-        unsure = self._row_unsure(lines)
+        unsure = self._row_unsure(lines) or self._only_footer_known(lines)
         if not under_box and isinstance(box := self.box_at(lines), int):
             unsure = unsure or self._panel_unsure(box) or self.cannot_name(classification.rule)
         if classification.state in APPROVABLE_STATES and unsure:

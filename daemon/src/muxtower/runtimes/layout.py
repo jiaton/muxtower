@@ -300,6 +300,25 @@ class Layout:
             return _fits(self.bottom, lines[at]) and not is_choice(lines[at]) and _fits(self.above, lines[at - 1])
         return False
 
+    def cut_box_edge(self, lines: list[str]) -> int | None:
+        """The lower edge of an input box that seems to open above the screen, as in a pane made smaller and not drawn
+        again yet: the lowest such line, all above it a draft's and not all blank. The screen's first line can be the
+        end of one tmux wrapped, so it is not looked at. A dialog's own top rule under the end of a reply looks the
+        same: only what is below the edge tells. For a box whose draft scrolls (`more_below`): other agents' dialogs
+        close with such a rule."""
+        if self.more_below is None:
+            return None
+        edge = next((at for at in range(len(lines) - 1, -1, -1) if self._is_edge(lines[at])), None)
+        if edge is None or self._says_name(lines[edge]):
+            return None  # a dialog of a named session closes with that; the box has the name over it
+        if not all(_fits(self.under, line) for line in lines[edge + 1 :]):
+            return None
+        held = lines[1:edge]
+        return edge if any(map(str.strip, held)) and all(_fits(self.draft, line) for line in held) else None
+
+    def _says_name(self, line: str) -> bool:
+        return not self._ends_scrolled(line) and self.is_named_end(line, None)
+
     def _without_broken_edge(self, lines: list[str]) -> list[str]:
         """`lines` down to the lower edge of a box whose draft scrolls, where a pane made narrower broke that edge into
         several lines: no longer one, it closes nothing. From the last line drawn from the pane's left edge up: what is
