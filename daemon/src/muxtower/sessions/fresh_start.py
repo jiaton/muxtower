@@ -53,6 +53,10 @@ logger = logging.getLogger("muxtower.fresh_start")
 
 SENDER_TTL = timedelta(minutes=5)  # for an older node's failure, which does not say when its start was typed
 ASKED_BEFORE = timedelta(minutes=1)  # at most this long before the clear was typed it was asked for (a node's: a call)
+# A node's clock put forward between the typing and the telling makes its start look older than the request for it. A
+# newer request is not caught by this: none is accepted while a start is under way (SIGNAL_SECONDS without a signal);
+# only a session that ended meanwhile is free sooner, and that one must be started again first.
+CLOCKS_APART = timedelta(seconds=20)
 SIGNAL_SECONDS = 30.0  # from typing the command to its SessionStart
 IDLE_SECONDS = 120.0  # from the new conversation to idle at an empty box, for the handover
 UNDER_WAY = "a fresh start of this session is under way: wait for its handover"
@@ -132,7 +136,7 @@ class FreshStartRepository:
             if row is None:
                 return None
             asked = datetime.fromisoformat(row[1])
-            if started is not None and not timedelta(0) <= started - asked <= ASKED_BEFORE:
+            if started is not None and not -CLOCKS_APART <= started - asked <= ASKED_BEFORE:
                 return None
             conn.execute("DELETE FROM fresh_senders WHERE target = ?", (sid,))
             return str(row[0]) if started is not None or now - asked <= SENDER_TTL else None

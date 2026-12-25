@@ -127,7 +127,7 @@ class HubClient:
         except ValueError as exc:  # pydantic's ValidationError is one too
             raise Unavailable("the hub's answer was not a node token; is a gate in front of it?") from exc
         self.store.save(Joined(url=url, name=claimed.name, token=claimed.token))
-        self.hub_changed()
+        self._forget_kept()
         self.error = None
         self._poke()
         return self.status()
@@ -136,12 +136,20 @@ class HubClient:
         if self.store.load() is None:
             raise Conflict("this daemon has not joined a hub")
         self.store.clear()
-        self.hub_changed()
+        self._forget_kept()
         self.plan_usage = None  # its own setting again
         self.plan_approval = None
         for told in (*self.plan_usage_told, *self.plan_approval_told):
             told()
         self._poke()
+
+    def _forget_kept(self) -> None:
+        """After the hub changed. A failure is only logged: what is left behind does no harm, a link that is not
+        dropped or a loop that ends would."""
+        try:
+            self.hub_changed()
+        except Exception:
+            logger.exception("could not forget what was kept for the hub before")
 
     def _poke(self) -> None:
         """Wakes the loop: to link now, or to drop a link it should no longer have."""
@@ -181,7 +189,7 @@ class HubClient:
                     logger.warning("the hub %s no longer knows this node; join it again", joined.url)
                     self.error = "the hub removed this node: join it again"
                     self.store.clear()
-                    await asyncio.to_thread(self.hub_changed)
+                    await asyncio.to_thread(self._forget_kept)
                     backoff = 1.0
                     last_logged_error = None
                     continue
