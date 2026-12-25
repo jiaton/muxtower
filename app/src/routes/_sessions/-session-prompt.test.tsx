@@ -411,13 +411,15 @@ describe('while an answer is on its way, wherever it was pressed', () => {
   it.each(['garbage collection', 'a later refusal'])('an accepted prompt still holds digits after %s', async (after) => {
     const page = await slow(after === 'garbage collection' ? 'detached' : 'later-refusal')
     page.client.setMutationDefaults(['daemon'], { gcTime: 1 })
-    await page.ask()
+    await page.ask(after === 'garbage collection' ? { ...permission, request_id: null } : permission)
     fireEvent.click(yes())
     await vi.waitFor(() => expect(page.picks).toHaveBeenCalledOnce())
     await page.taken()
     await vi.waitFor(() => expect(yes()).toBeEnabled())
     if (after === 'garbage collection') {
       fireEvent.click(screen.getByRole('radio', { name: /^Conversation/ }))
+      // Switching views can keep the keyed card mounted. Its first id remounts it for the same prompt.
+      await page.ask(permission)
       await vi.waitFor(() =>
         expect(
           page.client
