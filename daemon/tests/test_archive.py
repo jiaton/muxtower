@@ -1,6 +1,7 @@
 import dataclasses
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
@@ -154,6 +155,59 @@ def test_a_node_session_on_remote_control_is_archived_there_too() -> None:
     store: Any = SimpleNamespace(keep=lambda *args: kept.append(args))
     Archiver(directory, store).archive("mac~ab12")
     assert done == [("remote control", "cse_9"), ("node", "mac~ab12")] and len(kept) == 1
+
+
+@pytest.mark.parametrize("by_agent", [False, True])
+def test_only_its_own_node_says_how_many_held_messages_were_not_sent(by_agent: bool) -> None:
+    """Never Remote Control, asked in the same go, whatever it answers and whichever is asked last."""
+    from types import SimpleNamespace
+    from typing import Any
+
+    from muxtower.sessions.archiving import Archiver
+    from muxtower.sessions.models import Conversation
+    from muxtower.sessions.ports import NotSent
+
+    asked: list[str] = []
+
+    class Remote:
+        def archive(self, session_id: str) -> NotSent:
+            asked.append("remote")
+            return NotSent(9, "remote's")
+
+    class Node:
+        def archive(self, session_id: str) -> NotSent:
+            asked.append("node")
+            return NotSent(2, None)
+
+        def archive_for_agent(self, session_id: str) -> NotSent:
+            return self.archive(session_id)
+
+    on_mac = SimpleNamespace(
+        id="mac~ab12", remote_id="cse_9", source="launched", archived_at=None, terminal_closed=False,
+        capabilities=SimpleNamespace(conversation=True, archive=True),
+    )  # fmt: skip
+    directory: Any = SimpleNamespace(
+        get=lambda sid: on_mac, source_of={"mac~ab12": Node(), "cse_9": Remote()}.get,
+        conversation=lambda sid, after, limit: Conversation(session_id=sid, items=[], latest_seq=0),
+    )  # fmt: skip
+    kept: list[Any] = []
+    store: Any = SimpleNamespace(keep=lambda *args: kept.append(args))
+    Archiver(directory, store).archive("mac~ab12", by_agent=by_agent)
+    assert asked == (["node", "remote"] if by_agent else ["remote", "node"])
+    [(*_, not_sent)] = kept
+    assert not_sent == NotSent(2, None)
+
+
+def test_a_node_that_only_hid_a_session_says_nothing_of_what_it_held() -> None:
+    from types import SimpleNamespace
+    from typing import Any
+
+    from muxtower.nodes.api import NodeApi
+
+    archiver: Any = SimpleNamespace(archive=lambda sid, by_agent: False)
+    audit: Any = SimpleNamespace(record=lambda *_: None)
+    api = NodeApi(SimpleNamespace(), None, archiver, None, audit, None)  # type: ignore[arg-type]
+    assert api.handle("archive", {"session_id": "s1"}) is None
 
 
 def test_an_archived_fork_still_says_where_it_came_from(tmp_path: Path) -> None:
