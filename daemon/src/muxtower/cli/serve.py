@@ -23,8 +23,8 @@ from muxtower.lan.live import LanServer
 from muxtower.runtimes.spec import load_runtimes
 
 # What is secret in a URL: the token, and a trigger's secret where a sender put it in the path
-# (`/v1/triggers/<id>/fire/<secret>`; also with a slash too many, which answers 404).
-SECRETS = re.compile(r"([?&]access_token=)[^&\s\"]+|(/triggers/+[^/?\s\"]+/+fire/+)[^?\s\"]+")
+# (`/v1/triggers/<id>/fire/<secret>`; also with a slash too many or no id, which answer 404).
+SECRETS = re.compile(r"([?&]access_token=)[^&\s\"]+|(/triggers/+(?:[^/?\s\"]+/+)?fire/+)[^?\s\"]+")
 
 
 def redacted(text: str) -> str:

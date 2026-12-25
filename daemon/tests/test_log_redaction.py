@@ -41,11 +41,11 @@ def test_a_trigger_s_secret_in_the_path_never_reaches_the_access_log(
         fire = f"http://127.0.0.1:{port}/v1/triggers/trg_1/fire"
         for path in (f"/{SECRET}?key=mail-7", f"/{SECRET}/", f"//{SECRET}", f"/%2F{SECRET}", f"/a/{SECRET}"):
             assert httpx.post(fire + path).status_code in (307, 404), path
-        for odd in ("/v1/triggers/trg_1//fire", "/v1/triggers//trg_1/fire"):
+        for odd in ("/v1/triggers/trg_1//fire", "/v1/triggers//trg_1/fire", "/v1/triggers//fire", "/v1/triggers/fire"):
             assert httpx.post(f"http://127.0.0.1:{port}{odd}/{SECRET}").status_code == 404, odd
         assert httpx.get(f"{fire}/{SECRET}").status_code == 405
     lines = [r.getMessage() for r in redacted.records if r.name == "uvicorn.access"]
-    assert len(lines) == 8 and SECRET not in redacted.text
+    assert len(lines) == 10 and SECRET not in redacted.text
     assert '"POST /v1/triggers/trg_1/fire/[redacted]?key=mail-7 HTTP/1.1" 404' in lines[0]  # which trigger, still said
 
 
