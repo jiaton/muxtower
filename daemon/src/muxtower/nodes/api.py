@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.auth.service import TokenService
 from muxtower.continuing.place import continuing_runtime, look
-from muxtower.errors import Invalid
+from muxtower.errors import Invalid, Unavailable
 from muxtower.folders.lister import FolderLister
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
@@ -102,11 +102,13 @@ class NodeApi:
 
     def place(self, cwd: str) -> dict[str, str] | None:
         """The project a folder here belongs to, worked out as for this daemon's own sessions (git, cached):
-        {project, source}, or None when it is in no repository here."""
+        {project, source}, or None when it is in no repository here. Unavailable: git did not say."""
         folder = os.path.expanduser(cwd)
         if not os.path.isabs(folder):
             return None
-        found = (self.directory.checkout or checkout)(folder)
+        found = (self.directory.placed_in or checkout)(folder)
+        if not found.known:
+            raise Unavailable("git did not answer in that folder")
         return None if found.source == "folder" else {"project": found.project, "source": found.source}
 
     def _logins(self) -> AccountLogins:

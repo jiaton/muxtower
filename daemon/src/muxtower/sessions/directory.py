@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Collection, Hashable, Iterable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
@@ -225,6 +226,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.concierge_id: str | None = None  # set by the concierge service once its session runs
         self.team: Callable[[str], TeamRecord | None] | None = None  # set by the team service: a session's role
         self.checkout: Callable[[str], Checkout] | None = None  # set by the team service: git, per folder here
+        self.placed_in: Callable[[str], Checkout] | None = None  # likewise, for one folder: waits for git's answer
+        self.one_listing: Callable[[], AbstractContextManager[None]] = nullcontext  # likewise: bounds a list's waits
         self.writing: Callable[[str], list[AlsoWriting]] | None = None  # set by the app: `writes/`
         # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
         self.token_context: Callable[[str], SessionContext | None] | None = None
@@ -375,7 +378,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             began, found = self._listed
             if began <= asked:
                 began = time.monotonic()
-                found = self._list()
+                with self.one_listing():
+                    found = self._list()
                 self._listed = (began, found)
                 if self.listed is not None:
                     try:

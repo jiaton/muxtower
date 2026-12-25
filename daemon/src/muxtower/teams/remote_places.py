@@ -94,6 +94,10 @@ class RemotePlaces:
         name, cwd = key
         if name == HERE:
             found = await asyncio.to_thread(self.teams.checkouts.get, os.path.expanduser(cwd))
+            if not found.known:
+                self._missed[key] = self.clock()
+                return
+            self._missed.pop(key, None)
             self._known[key] = Place(found.project, found.source) if found.source != "folder" else None
             return
         node = self.nodes.all().get(name)

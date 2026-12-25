@@ -6,6 +6,7 @@ import shutil
 import stat
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -65,13 +66,16 @@ def test_a_hostile_repository_config_runs_nothing(tmp_path: Path) -> None:
 def test_every_git_it_runs_turns_off_hooks_and_the_monitor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple[list[str], dict[str, str]]] = []
 
-    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        seen.append((argv, kwargs["env"]))  # type: ignore[arg-type]
-        return subprocess.CompletedProcess(argv, 1, "", "")
+    repo, _ = _hostile(tmp_path)
+    start = subprocess.Popen
 
-    monkeypatch.setattr(checkout_module.subprocess, "run", run)
-    checkout(str(tmp_path))
-    assert seen
+    def popen(argv: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        seen.append((argv, kwargs["env"]))
+        return start(argv, **kwargs)
+
+    monkeypatch.setattr(checkout_module.subprocess, "Popen", popen)
+    checkout(str(repo))
+    assert len(seen) == 2
     for argv, env in seen:
         assert argv[:5] == ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
         assert env["GIT_CONFIG_NOSYSTEM"] == "1"

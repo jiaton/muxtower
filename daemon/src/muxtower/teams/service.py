@@ -91,7 +91,9 @@ class TeamService:
         self._writing = threading.Lock()  # one write at a time: `place` checks and writes as one step
         self._records = repo.load()
         directory.team = self.kept
-        directory.checkout = self.checkouts.get
+        self.checkouts.changed = lambda: self.changed()  # listed anew, and placed (`placing.py`)
+        directory.checkout, directory.placed_in = self.checkouts.listed, self.checkouts.get
+        directory.one_listing = self.checkouts.listing
 
     def kept(self, session_id: str) -> TeamRecord | None:
         """Its role and project as kept, without looking anything up (for every listing)."""
@@ -99,10 +101,17 @@ class TeamService:
             return self._records.get(session_id)
 
     def _checkout(self, session: Session) -> Checkout | None:
-        """Blocking (git, cached). Only a session whose folder is on this machine has one."""
+        """Blocking (git, cached). Only a session whose folder is on this machine has one. None too while git does not
+        answer there: its folder's name is then no project to keep."""
         if not self.directory.owns_folder(session) or not session.cwd:
             return None
-        return self.checkouts.get(session.cwd)
+        found = self.checkouts.get(session.cwd)
+        return found if found.known else None
+
+    def unplaced(self, session: Session) -> bool:
+        """Whether its folder is here and no project is kept for it: git has not said yet."""
+        kept = self.kept(session.id)
+        return (kept is None or kept.project is None) and self.directory.owns_folder(session) and bool(session.cwd)
 
     def _known_as(self, session: Session, record: TeamRecord | None) -> TeamRecord | None:
         """Its record with the agent's own id, once that is known: a session nobody gave a role or a project
@@ -188,10 +197,12 @@ class TeamService:
 
     def derived(self, session: Session) -> Checkout | None:
         """Blocking (git, or asking its node). The project muxtower works out for it by itself, whatever is
-        kept: what it is in when nobody sets one. None: not known (no folder, or its node did not answer)."""
+        kept: what it is in when nobody sets one. None: not known (no folder, or git or its node did not answer)."""
         found = self._checkout(session)
         if found is not None:
             return found
+        if self.directory.owns_folder(session) and session.cwd:
+            return None  # git did not say
         if session.node is not None:  # worked out on its node, where the folder is
             with self._lock:
                 record = self._records.get(session.id)
@@ -217,7 +228,8 @@ class TeamService:
         """A session just started, in `project` (asked by whoever started it): kept automatic when that is
         the project its folder works out by itself, unless a project of that name was set on purpose (on
         some other session), which it then joins as set. So a session started "here" in a folder outside git
-        stays in that folder, and one started in a repository moves with git like the others there."""
+        stays in that folder, and one started in a repository moves with git like the others there. While its
+        folder's own project is not known, it is not set either when that may be it (`_may_be_its_own`)."""
         name = _text(project, PROJECT_CHARS, "a project name")
         if name is None:
             raise Invalid("a project needs a name")
@@ -227,12 +239,28 @@ class TeamService:
             chosen = any(
                 r.project == name and not r.project_auto for r in self._records.values() if r.session_id != session.id
             )
+        if auto is None and not chosen and session.cwd:
+            if (source := self._may_be_its_own(session, name)) is not None:
+                self.automatic(session_id)
+                if source != "folder":
+                    self.place(session.id, name, source)
+                return self.member(self.directory.get(session_id))
         if auto is None or auto.project != name or chosen:
             return self.set_project(session_id, name)[0]
         self.automatic(session_id)
         if session.node is not None:  # its node's report may not say yet: kept now, as worked out there
             self.place(session.id, auto.project, auto.source)
         return self.member(self.directory.get(session_id))
+
+    def _may_be_its_own(self, session: Session, name: str) -> str | None:
+        """Where `name` comes from, if it may be what a folder not read yet works out: another session's own project,
+        worked out from git, or this folder's name ("folder", which is never kept unread). None: neither."""
+        with self._lock:
+            kept = next((r for r in self._records.values() if r.project == name and r.project_auto
+                         and r.session_id != session.id and r.project_source != "folder"), None)  # fmt: skip
+        if kept is not None:
+            return kept.project_source or "git"
+        return "folder" if project_of(None, None, session.cwd).project == name else None
 
     def automatic(self, session_id: str) -> Member:
         """Its project back to what muxtower works out (`derived`): set by nobody, it follows its folder."""

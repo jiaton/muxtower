@@ -33,6 +33,7 @@ class Checkout:
     branch: str | None = None  # None: detached, or no repository
     repo: str | None = None  # the repository's main folder, shared by all its worktrees
     remote: str | None = None  # its origin, as `owner/repo`
+    known: bool = True  # False: git did not say (in time, or not let in), so this is no more than the folder's name
 
 
 class HeldReason(StrEnum):
