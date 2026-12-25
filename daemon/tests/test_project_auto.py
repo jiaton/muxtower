@@ -121,4 +121,4 @@ def test_one_rule_works_out_a_project_wherever_git_was_read(tmp_path: Path) -> N
     plain = tmp_path / "notes"
     plain.mkdir()
     assert checkout(str(plain)) == project_of(None, None, str(plain))
-    assert checkout(str(tmp_path / "gone")) == project_of(None, None, str(tmp_path / "gone"))
+    assert checkout(str(tmp_path / "gone")) == Checkout("gone", "folder", gone=True)

@@ -6,20 +6,18 @@ import logging
 import math
 import os
 import re
-import subprocess
 import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 
+from muxtower.infra.bounded import LONGEST, NoCommand, Unread, run
 from muxtower.teams.ports import Checkout
 
 logger = logging.getLogger("muxtower.teams")
 
-GIT_SECONDS = 3.0
-KILL_SECONDS = 0.5  # for a git that was killed to be gone
-WAIT_SECONDS = 2 * (GIT_SECONDS + KILL_SECONDS)  # the longest one read takes: two gits
+WAIT_SECONDS = 2 * LONGEST  # the longest one read takes: two gits
 LIST_SECONDS = 1.0
 AT_ONCE = 4  # folders read at a time
 CACHE_SECONDS = 120.0
@@ -34,62 +32,28 @@ SAFE_CONFIG = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}  # C: its words are read
 
 
-class Unread(Exception):
-    """Git did not say: not in time (a disk that hangs), not let in, or not started. Nothing is known of the folder."""
-
-
-# Each folder's git that a kill did not end (it waits on a disk): none other is started there until it is gone.
-_stuck: dict[str, subprocess.Popen[str]] = {}
-_stuck_lock = threading.Lock()
 DENIED = ("Permission denied", "Operation not permitted")  # git exits as for "not a git repository"
+NOT_THERE = ("No such file or directory", "Not a directory")
+
+
+class _Gone(Exception):
+    """There is no such folder."""
 
 
 def _git(cwd: str, *args: str) -> str | None:
-    """What git says there; None: there is nothing (no repository, no such folder, nothing set). Unread: not known.
-    Never longer than GIT_SECONDS and KILL_SECONDS: `subprocess.run` would wait without a limit for one it killed."""
-    with _stuck_lock:
-        if cwd in _stuck:
-            raise Unread
+    """What git says there; None: there is nothing (no repository, nothing set, no git). Unread: not known."""
     try:
-        process = subprocess.Popen(  # noqa: S603 - argv list, no shell
-            ["git", *SAFE_CONFIG, "-C", cwd, *args], text=True, errors="replace", env={**os.environ, **SAFE_ENV},  # noqa: S607
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )  # fmt: skip
-    except (FileNotFoundError, PermissionError, ValueError):  # no git here; a path no folder can have
+        done = run(cwd, ["git", *SAFE_CONFIG, "-C", cwd, *args], {**os.environ, **SAFE_ENV})
+    except (NoCommand, ValueError):  # a path no folder can have
         return None
-    except OSError as exc:  # no process or file to spare
-        raise Unread from exc
-    try:
-        out, said = process.communicate(timeout=GIT_SECONDS)
-    except subprocess.TimeoutExpired:
-        _end(cwd, process)
-        raise Unread from None
-    if process.returncode == 0:
-        return out.strip() or None
-    refused = any(line.startswith("fatal:") and line.endswith(DENIED) for line in said.splitlines())
-    if refused or process.returncode < 0:  # or ended by a signal
+    if done.returncode == 0:
+        return done.stdout.strip() or None
+    fatal = [line for line in done.stderr.splitlines() if line.startswith("fatal:")]
+    if any(line.endswith(DENIED) for line in fatal):
         raise Unread
+    if any(line.startswith("fatal: cannot change to ") and line.endswith(NOT_THERE) for line in fatal):
+        raise _Gone
     return None
-
-
-def _end(cwd: str, process: subprocess.Popen[str]) -> None:
-    process.kill()
-    for pipe in (process.stdout, process.stderr):
-        if pipe is not None:
-            pipe.close()
-    try:
-        process.wait(KILL_SECONDS)
-    except subprocess.TimeoutExpired:
-        logger.warning("git does not end in %s: not asked there again until it does", cwd)
-        with _stuck_lock:
-            _stuck[cwd] = process
-        threading.Thread(target=_reap, args=(cwd, process), name="git-reaper", daemon=True).start()
-
-
-def _reap(cwd: str, process: subprocess.Popen[str]) -> None:
-    process.wait()
-    with _stuck_lock:
-        _stuck.pop(cwd, None)
 
 
 def remote_name(url: str) -> str:
@@ -117,6 +81,8 @@ def checkout(cwd: str) -> Checkout:
     never looked at in this process, which a disk that hangs would hold. Not `known`: git did not say."""
     try:
         return _read(cwd)
+    except _Gone:
+        return replace(project_of(None, None, cwd), gone=True)
     except Unread:
         return replace(project_of(None, None, cwd), known=False)
 
@@ -165,11 +131,13 @@ class CheckoutCache:
         self._known: dict[str, _Kept] = {}
         self._reading: dict[str, _Reading] = {}
         self._turns = threading.BoundedSemaphore(AT_ONCE)
+        self._told, self._untold = -math.inf, False  # when `changed` was last called; whether it has yet to be
         self._listing = threading.local()  # `until`: how long this thread's listing may wait
 
-    def get(self, cwd: str) -> Checkout:
-        """Blocking (git, when not known or old), WAIT_SECONDS at most; the last answer when there is no newer."""
-        kept, reading = self._ask(cwd)
+    def get(self, cwd: str, fresh: bool = False) -> Checkout:
+        """Blocking (git, when not known or old, or `fresh`), WAIT_SECONDS at most; the last answer when there is no
+        newer."""
+        kept, reading = self._ask(cwd, fresh)
         if reading is None or (kept is not None and kept.failures):
             return self._answer(cwd, None)
         reading.done.wait(WAIT_SECONDS)
@@ -195,11 +163,16 @@ class CheckoutCache:
         finally:
             del self._listing.until
 
-    def _ask(self, cwd: str) -> tuple[_Kept | None, _Reading | None]:
+    def gone(self, cwd: str, now: bool = False) -> bool:
+        """Whether there is no such folder, as `listed`, or as it is `now`. Not known: no."""
+        return not os.path.isabs(cwd) or (self.get(cwd, fresh=True) if now else self.listed(cwd)).gone
+
+    def _ask(self, cwd: str, fresh: bool = False) -> tuple[_Kept | None, _Reading | None]:
         """What is kept, and the read that is under way (begun now when one is due), if any."""
         with self._lock:
             kept, reading = self._known.get(cwd), self._reading.get(cwd)
-            if reading is not None or (kept is not None and time.monotonic() < kept.due):
+            again = fresh and kept is not None and not kept.failures
+            if reading is not None or (kept is not None and not again and time.monotonic() < kept.due):
                 return kept, reading
             reading = self._reading[cwd] = _Reading()
         try:
@@ -234,7 +207,11 @@ class CheckoutCache:
             shown = was.found if was and failures else found
             self._known[cwd] = _Kept(shown, time.monotonic() + wait, failures)
             del self._reading[cwd]
-            news = shown != was.found if was else reading.missed and shown.known
+            self._untold |= shown != was.found if was else reading.missed and shown.known
+            # Many at once (the first list) are told together, once a second.
+            tell = self._untold and (not self._reading or time.monotonic() - self._told >= LIST_SECONDS)
+            if tell:
+                self._told, self._untold = time.monotonic(), False
         reading.done.set()
-        if news:
+        if tell:
             self.changed()

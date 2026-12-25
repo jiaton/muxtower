@@ -56,12 +56,6 @@ class _Look:
         self.live = live
         self.generation: int | None = None  # of the files and remote ids (`Resumability._generation_of`)
         self.formers: dict[str, str] = {}  # the remote ids
-        self._dirs: dict[str, bool] = {}
-
-    def is_dir(self, path: str) -> bool:
-        if path not in self._dirs:
-            self._dirs[path] = os.path.isdir(path)
-        return self._dirs[path]
 
 
 class Resumability:
@@ -71,6 +65,9 @@ class Resumability:
         self.sessions = sessions
         self.processes = processes  # finds a conversation's transcript, and where it went on
         self.node_online = node_online
+        # Whether a folder is known to be gone (as it is now: True), set by the app: never looked at in this process,
+        # which a disk that hangs would hold, the list with it (`CheckoutCache.gone`).
+        self.folder_gone: Callable[[str, bool], bool] = lambda _path, _now: False
         # The files and remote ids as last read (`resumable_all`), and one more each time they changed.
         self._stamp: tuple[object, dict[str, str]] | None = None
         self._generation = 0
@@ -211,7 +208,7 @@ class Resumability:
         blocked = self._found_block(record, view, current, look)
         if blocked:
             return blocked
-        if not look.is_dir(view.cwd or ""):
+        if self.folder_gone(view.cwd or "", look.live):  # not known: offered, and the start says
             return ResumeBlock(code="folder", reason=f"its folder {view.cwd} is gone: pick another")
         return None
 

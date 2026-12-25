@@ -410,9 +410,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             for v in kept:
                 if v.node is None and v.source in SOURCE_NAMES:
                     self.name_store.note(v.id, v.name, SOURCE_NAMES[v.source])
-        archived = self._archived_listed(linked, {v.id: v for _, v in listed if v.archived_at})
         listed_as = formers | {s.remote_id: s.id for s in locals_ if s.remote_id}
         decorated = [self._decorate(_as_listed(s, listed_as)) for s in locals_ + kept]
+        # After those: what a list may wait for folders not read yet (`one_listing`) is the live sessions' first.
+        archived = self._archived_listed(linked, {v.id: v for _, v in listed if v.archived_at})
         archived = [_as_listed(self._continuable(s), listed_as) for s in archived]
         spelling = self.folder_paths.choose(s.cwd for s in decorated + archived if self.owns_folder(s))
         self._folder_spelling = spelling

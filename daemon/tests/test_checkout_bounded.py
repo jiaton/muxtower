@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.errors import Unavailable
+from muxtower.infra import bounded
 from muxtower.infra.bus import EventBus
 from muxtower.nodes.api import NodeApi
 from muxtower.sessions.models import CreateSession
@@ -60,8 +61,8 @@ class HangingGit:
 def git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[HangingGit]:
     fake = HangingGit(tmp_path)
     monkeypatch.setenv("PATH", f"{fake.command.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(module, "GIT_SECONDS", 1.0)
-    monkeypatch.setattr(module, "_stuck", {})
+    monkeypatch.setattr(bounded, "SECONDS", 1.0)
+    monkeypatch.setattr(bounded, "_stuck", {})
     yield fake
 
 
@@ -82,7 +83,8 @@ def test_git_that_hangs_is_killed_and_nothing_is_known(git: HangingGit) -> None:
 
 
 def test_no_repository_is_an_answer(tmp_path: Path) -> None:
-    assert checkout(str(tmp_path / "gone")) == Checkout("gone", "folder")
+    assert checkout(str(tmp_path / "gone")) == Checkout("gone", "folder", gone=True)
+    assert checkout(str(tmp_path)) == Checkout(tmp_path.name, "folder")
     assert checkout("/srv/a\0b").known
 
 
@@ -98,9 +100,9 @@ def _unkillable(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     monkeypatch.setattr(subprocess.Popen, "kill", lambda _: None)
 
     def end() -> None:
-        for process in list(module._stuck.values()):
+        for process in list(bounded._stuck.values()):
             kill(process)
-        _until(lambda: not module._stuck)
+        _until(lambda: not bounded._stuck)
 
     return end
 
@@ -121,7 +123,7 @@ def test_a_git_no_kill_ends_is_left_and_none_is_added(git: HangingGit, monkeypat
 @pytest.mark.parametrize(("said", "known"), [
     ("fatal: cannot change to '/srv/shop': Permission denied", False),
     ("fatal: unable to access '.git/config': Operation not permitted", False),
-    ("fatal: cannot change to '/srv/Permission denied': No such file or directory", True),
+    ("fatal: detected something else in '/srv/Permission denied' there", True),
     ("fatal: not a git repository (or any of the parent directories): .git", True),
 ])  # fmt: skip
 def test_a_folder_git_is_not_let_into_is_not_known(git: HangingGit, said: str, known: bool) -> None:

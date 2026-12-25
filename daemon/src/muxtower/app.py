@@ -426,6 +426,7 @@ def create_app(
     teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)
     remote_places = RemotePlaces(teams, nodes)  # projects of sessions whose folder is on another machine
     writes = WriteTracker(lambda: settings.writes.window_minutes, teams.checkouts)
+    recovery.resumability.folder_gone = teams.checkouts.gone
     nodes.screen_feed = monitor.screen_feed  # one numbering of screens, for the stream's patches
     names = SessionNames(db)  # every name a session went by: the rename dialog's suggestions
     sessions.names = directory.name_store = names

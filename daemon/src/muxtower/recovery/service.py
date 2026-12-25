@@ -156,7 +156,7 @@ class RecoveryService:
         blocked = self.resumable(record, view)
         if cwd is not None:
             cwd = os.path.abspath(os.path.expanduser(cwd))
-            if not os.path.isdir(cwd):
+            if self.resumability.folder_gone(cwd, True):
                 raise Invalid(f"not a directory: {cwd}")
             if blocked and blocked.code == "folder":
                 blocked = None

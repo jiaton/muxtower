@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from muxtower.teams import checkout as checkout_module
+from muxtower.infra import bounded
 from muxtower.teams.checkout import SAFE_CONFIG, SAFE_ENV, checkout
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
@@ -73,7 +73,7 @@ def test_every_git_it_runs_turns_off_hooks_and_the_monitor(tmp_path: Path, monke
         seen.append((argv, kwargs["env"]))
         return start(argv, **kwargs)
 
-    monkeypatch.setattr(checkout_module.subprocess, "Popen", popen)
+    monkeypatch.setattr(bounded.subprocess, "Popen", popen)
     checkout(str(repo))
     assert len(seen) == 2
     for argv, env in seen:

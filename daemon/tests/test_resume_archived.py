@@ -170,8 +170,9 @@ def test_what_cannot_be_started_again_says_why_before_it_is_tried(
     folder.mkdir()
     sid = _archived(app, folder)
     folder.rmdir()
-    assert _listed(client, auth, sid)["resume_blocked"]["code"] == "folder"  # type: ignore[index]
+    # The list has it as last read (`CheckoutCache`); a start looks now, and the list then says so too.
     assert client.post(f"/v1/sessions/{sid}/resume", headers=auth).status_code == 409
+    assert _listed(client, auth, sid)["resume_blocked"]["code"] == "folder"  # type: ignore[index]
     other = tmp_path / "elsewhere"
     other.mkdir()
     res = client.post(f"/v1/sessions/{sid}/resume", json={"cwd": str(other)}, headers=auth)
