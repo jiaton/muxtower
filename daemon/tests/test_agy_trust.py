@@ -1,5 +1,5 @@
-"""Antigravity's trust prompt: the owner picks from the app, wherever its choices can be read; an agent never does, and one
-not surely read is still told as trust, without choices. Made-up screens."""
+"""Antigravity's trust prompt: the owner picks from the app, when both choices are clear.
+Only the owner can answer. An incomplete prompt still means trust. Made-up screens."""
 
 from collections.abc import Callable
 from pathlib import Path

@@ -31,6 +31,7 @@ READERS: dict[str, int] = {
     "notify/service.py:PushService.notify_done": 1,
     "notify/text.py:ended_text": 1,
     "runtimes/models.py:": 2,
+    "sessions/directory.py:SessionDirectory._quits_when_declined": 1,
     "sessions/directory.py:SessionDirectory.interrupt": 2,
     "sessions/directory.py:SessionDirectory.send_if_no_dialog": 1,
     "sessions/finished.py:Turns.news": 1,

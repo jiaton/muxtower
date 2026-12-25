@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict
 from muxtower.runtimes.box import BoxState
+from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import ANSI, load_runtimes
 from muxtower.sessions.models import CreateSession
 from muxtower.terminal.models import Sender, SendInput
@@ -252,7 +253,7 @@ def test_a_message_is_not_said_to_be_checked(
     assert session["capabilities"]["submit_checked"] is False
 
 
-CUT = {  # Antigravity's sign-in and trust, their first rows out of sight: no rule knows them
+CUT = {  # Antigravity's sign-in and trust, their first rows out of sight
     f"{name}, {off} rows off": "\n".join(getattr(screens, name).splitlines()[off:])
     for name, off in (("AGY_SIGN_IN", 3), ("AGY_SIGN_IN", 4), ("AGY_TRUST", 1), ("AGY_TRUST", 2))
 }
@@ -272,7 +273,11 @@ def test_an_agent_types_nothing_at_a_cut_sign_in_or_trust(
     token, pane = str(panes[lead.tmux_session].env["MUXTOWER_MCP_TOKEN"]), panes[worker.tmux_session]
     pane.screen = CUT[name]
     app.state.monitor.tick()
-    assert RUNTIMES["antigravity"].classify(CUT[name]).rule is None
+    found = RUNTIMES["antigravity"].classify(CUT[name])
+    if name.startswith("AGY_TRUST"):
+        assert found.state == AgentState.NEEDS_TRUST and not found.options
+    else:
+        assert found.rule is None
     app.state.terminal.sleep = lambda _: None
     said = _tool(client, token, tool, session_id=worker.id, **args)
     assert pane.sent == [], said
