@@ -19,7 +19,7 @@ from muxtower.sessions.directory import by_remote_control
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.watches import send_event
 from muxtower.terminal.models import Sender, SendInput
-from tests import codex_captures, screens
+from tests import screens
 from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
 from tests.test_task_box import typed
 from tests.test_teams import _tool
@@ -102,7 +102,7 @@ def test_a_teammates_message_is_refused_where_the_box_takes_none(linked: Linked)
 
 
 def test_one_at_a_box_that_is_not_seen_is_pointed_to_send_task(linked: Linked) -> None:
-    linked.shows(codex_captures.DRAFT_100X45)
+    linked.shows("\n".join(f"  line {n} of a draft" for n in range(60)))
     said = linked.message("hello")
     assert "cannot be seen" in said and "send_task" in said and linked.pane.sent == []
 

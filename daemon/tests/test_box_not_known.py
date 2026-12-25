@@ -36,7 +36,7 @@ FAINT = "› \x1b[2mAsk Codex to do anything\x1b[0m"
 NO_BOX = "no input box is drawn on it"
 OLD_BOX = "the box of an older Claude Code ('> ', no rules), which is not read: what is sent to it waits, and says so"
 PANEL = "the agent's own panel covers the box"
-QUOTES = "a draft that quotes a dialog is not told from the dialog"
+QUOTES = "a draft that quotes a dialog, in full view"
 NOT_KNOWN = {
     "screens.BUSY": NO_BOX,
     "screens.STATUS_BAR_ONLY": NO_BOX,
@@ -49,11 +49,11 @@ NOT_KNOWN = {
     "screens.PANEL_PERMISSIONS": PANEL,
     "screens.PANEL_STATUS": PANEL,
     "screens.PANEL_USAGE": PANEL,
+}
+TAKEN = {
     "codex_captures.DRAFT_100X45": QUOTES,
     "codex_captures.DRAFT_100X13": QUOTES,
     "codex_captures.DRAFT_45X13": QUOTES,
-}
-TAKEN = {
     "screens.QUEUED_DRAFT": "half a message typed",
     "screens.TYPED_ANSI": "words typed",
     "screens.CODEX_IMAGE_DRAFT": "a picture and words",
@@ -109,9 +109,6 @@ CLAUDE_UNSEEN = {
 CODEX_UNSEEN = {
     "a draft taller than the pane": f"{LONG}\n{RULE}\n  a-model · ~/demo\n",
     "a draft that starts a list": f"• Done.\n\n{RULE}\n› 1. Fix the upload handler\n{RULE}\n  a-model · ~/demo\n",
-    "a draft quoting a dialog": codex_captures.DRAFT_100X45,
-    "the same, 13 lines high": codex_captures.DRAFT_100X13,
-    "the same, on a phone": codex_captures.DRAFT_45X13,
 }
 UNSEEN = [("claude-code", how) for how in CLAUDE_UNSEEN] + [("codex", how) for how in CODEX_UNSEEN]
 
