@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react'
+import type { ComponentProps, HTMLAttributes, ReactNode } from 'react'
 import type { AgentState } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import { stateTone } from './styles'
@@ -22,7 +22,7 @@ const INK: Record<PromptTone, string> = { permission: 'text-state-permission-mar
  * page around it stays usable. Its body scrolls inside it past `max-h` (set by the caller's layout), so a long
  * form never covers more of the conversation than that. Its bottom keeps the safe area.
  */
-export function PromptSheet({ state, className, ...props }: HTMLAttributes<HTMLElement> & { state: AgentState }) {
+export function PromptSheet({ state, className, ...props }: ComponentProps<'section'> & { state: AgentState }) {
   return (
     <section
       className={cn(

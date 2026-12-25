@@ -17,7 +17,14 @@ import { CodeActionContext, type CodeAction } from '@/components/ui/code-block'
 import { SelectionAction } from '@/components/ui/selection-action'
 import { useContainSelection } from '@/components/ui/use-contain-selection'
 import { StatusIcon } from '@/components/ui/status-icon'
-import { AsideLine, barAnswers, DockedPrompt, keepsComposer, promptTitle } from '@/features/approval/components/docked-prompt'
+import {
+  AsideLine,
+  barAnswers,
+  DockedPrompt,
+  keepsComposer,
+  optionsMayCome,
+  promptTitle,
+} from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
@@ -67,7 +74,7 @@ import { useSpeech } from '@/features/voice/live/speech'
 import { draftBox } from '@/features/terminal/draft-box'
 import { VoiceBar } from '@/features/voice/components/voice-bar'
 import { useDictation } from '@/features/voice/hooks/use-dictation'
-import { composerNote, entryKey, waitingNote } from '@/features/sessions/model/facets'
+import { composerNote, entryKey, folderPath, waitingNote } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import { useOutgoing } from '@/lib/use-outbox'
 import { hasAttachments, useOutbox, type ShownOutgoing } from '@/lib/outbox'
@@ -98,6 +105,9 @@ function useFollowFallback(daemonId: string, sessionId: string) {
     void navigate({ to: '/d/$daemonId/s/$sessionId', params: to, search: true, replace: true })
   }, [daemons, daemonId, sessionId, down, navigate])
 }
+
+/** How long the terminal's prompt waits for its options before the key pad opens for it. */
+const OPTIONS_WAIT_MS = 1000
 
 function SessionPage() {
   const { daemonId, sessionId } = Route.useParams()
@@ -280,15 +290,34 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       ? `On an empty prompt, ← moves this conversation to the background in ${session.runtime_label || 'its agent'}. Tap again to send.`
       : null
   // The agent's prompt: docked where the message box is while the conversation shows (or there is no terminal);
-  // with the terminal in front, it is answered there (it draws it), a line over it saying so, the key pad open
-  // and the digits going to it. A session with no conversation yet (an agent just started, asking to trust its
-  // folder) has nowhere else to answer: its options are in a bar under the terminal. "Reply" puts it aside for the
-  // message box, until the next prompt.
+  // with the terminal in front (it draws it), its options are in a bar under it, the message box still there. One that
+  // no single option answers (a form), or whose options are not known, is answered in the terminal: a line over it says
+  // so, and the key pad opens. "Reply" puts a docked one aside for the message box, until the next prompt.
   const prompt = session.needs_attention && session.pending ? session.pending : null
   const promptId = prompt ? (prompt.request_id ?? `${prompt.kind ?? ''}:${prompt.tool_name ?? ''}:${prompt.detail ?? ''}`) : null
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
-  const barred = inTerminal && !hasConversation && barAnswers(prompt)
+  const barred = inTerminal && barAnswers(prompt)
+  const bar = useRef<HTMLElement>(null)
+  // Options often come a moment after their prompt: the line and the pad, which the bar would take the place of, wait
+  // that long for them, once for each prompt.
+  const [lateFor, setLateFor] = useState<string | null>(null)
+  const awaitsOptions = inTerminal && optionsMayCome(prompt) && lateFor !== promptId
+  useEffect(() => {
+    if (!awaitsOptions) return
+    const timer = setTimeout(() => setLateFor(promptId), OPTIONS_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [awaitsOptions, promptId])
+  const byKeys = inTerminal && !barred && !awaitsOptions
+  // The digits go to the terminal from the empty box where its agent picks by number. Never for trust (a stray one would
+  // trust a folder), nor while the bar's answer is under way or went: it would land on what the agent shows next.
+  const [answeringFor, setAnsweringFor] = useState<string | null>(null)
+  const digitsPick =
+    inTerminal &&
+    !!session.capabilities.digits_pick &&
+    prompt.state !== 'needs_trust' &&
+    answeringFor !== promptId &&
+    (hasConversation || !barred)
   const [asideFor, setAsideFor] = useState<string | null>(null)
   // Never over a message box in use: a prompt that comes while it holds a draft or takes Live's words starts aside
   // (its line over the box). One that comes while the box only has the focus opens whole, the box kept under it: the
@@ -300,6 +329,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const [promptSeen, setPromptSeen] = useState<string | null>(null)
   if (promptId !== promptSeen) {
     setPromptSeen(promptId)
+    setLateFor(null)
+    setAnsweringFor(null)
     if (promptId && !keepsComposer(prompt!) && writable) {
       if (draftHeld || liveOn) setAsideFor(promptId)
       else if (composerFocused) setBoxKeptFor(promptId)
@@ -390,7 +421,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
         </div>
       ) : null}
 
-      {inTerminal && !barred ? (
+      {byKeys ? (
         // The terminal draws the prompt: answered there with the keys (the pad opens for it). A line says so.
         <HeaderStrip
           icon={<StatusIcon state={session.state} />}
@@ -501,6 +532,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     onFit={terminal.fit ? terminal.onFit : undefined}
                     onFitRequest={() => setFit(session.id, true)}
                     fitting={terminal.fitting}
+                    under={bar}
                   />
                 </>
               ) : null}
@@ -521,11 +553,22 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           session={session}
           pending={prompt}
           agent={runtimeLabel(session)}
+          folder={folderPath(session)}
           onReply={writable ? () => setAsideFor(promptId) : undefined}
         />
       ) : null}
       {barred ? (
-        <DockedPrompt key={promptId} daemonId={daemonId} session={session} pending={prompt} agent={runtimeLabel(session)} overTerminal />
+        <DockedPrompt
+          key={promptId}
+          daemonId={daemonId}
+          session={session}
+          pending={prompt}
+          agent={runtimeLabel(session)}
+          folder={folderPath(session)}
+          overTerminal
+          ref={bar}
+          onAnswering={(under) => setAnsweringFor(under ? promptId : null)}
+        />
       ) : null}
       {aside ? <AsideLine session={session} pending={prompt} agent={runtimeLabel(session)} onBack={() => setAsideFor(null)} /> : null}
 
@@ -606,9 +649,9 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
               mention={textDialog ? undefined : mention}
               commands={commands}
               guard={guardKey}
-              promptKeys={inTerminal && !barred && writable ? promptId : null}
+              promptPad={byKeys ? promptId : null}
+              promptDigits={digitsPick ? promptId : null}
               promptBar={barred ? promptId : null}
-              promptDigits={!!session.capabilities.digits_pick} // its runtime's dialogs pick by number
               note={composerNote(session)}
               noteAction={<ContinueLink daemonId={daemonId} session={session} />}
             />

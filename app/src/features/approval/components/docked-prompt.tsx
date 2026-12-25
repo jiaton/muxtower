@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { CornerDownLeft, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NeedsYouLine, PromptSheet, PromptSheetBody } from '@/components/ui/prompt-sheet'
@@ -17,6 +18,7 @@ export function promptTitle(pending: PendingAction, agent?: string): string {
   if (pending.kind === 'peer_message') return `Message from ${pending.sender ?? 'another session'}`
   if (pending.kind === DIALOG_KIND) return dialogReason(agent)
   if (pending.takes_text) return pending.login ? 'A code to type' : 'An answer to type'
+  if (pending.state === 'needs_trust') return STATE_LABEL.needs_trust
   return pending.tool_name ? `Allow ${pending.tool_name}?` : 'A choice to make'
 }
 
@@ -31,12 +33,16 @@ export function asideWords(pending: PendingAction, agent?: string): { title: str
 
 /** Whether a prompt can be answered by a bar under the terminal that draws it: its options are known, and one of them
  *  is the whole answer (not a text to type, a form, nor a failed turn). */
-export const barAnswers = (pending: PendingAction) =>
-  !!pending.options?.length && !pending.takes_text && !pending.questions?.length && pending.state !== 'error'
+export const barAnswers = (pending: PendingAction) => !!pending.options?.length && takesOption(pending)
+
+/** Its options are not known, and may come yet: told by the agent's hook, they are read off its screen a moment later. */
+export const optionsMayCome = (pending: PendingAction) => !pending.options?.length && takesOption(pending)
+
+const takesOption = (pending: PendingAction) => !pending.takes_text && !pending.questions?.length && pending.state !== 'error'
 
 /** The bar's line: the dialog's own title; a trust prompt's is its state's name, what it asks about under it. */
 const barTitle = (pending: PendingAction, agent?: string): string =>
-  pending.state === 'needs_trust' && pending.detail ? STATE_LABEL.needs_trust : asideWords(pending, agent).title
+  pending.state === 'needs_trust' ? STATE_LABEL.needs_trust : asideWords(pending, agent).title
 
 /** The message box stays under it: its text is the answer (a code to type), or how to go on after a failed turn. */
 export const keepsComposer = (pending: PendingAction) => !!pending.takes_text || pending.state === 'error'
@@ -47,8 +53,8 @@ export const keepsComposer = (pending: PendingAction) => !!pending.takes_text ||
  * them from the page), scrolling inside past half the pane. `onReply`: the message box instead, the prompt
  * put aside in one line (`AsideLine`); none where nothing can be written. A prompt that wants typed text
  * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply. `overTerminal`: a
- * bar under the terminal that draws the prompt (a session with no conversation yet): its options and way out only,
- * the message box under it, and no digit picking from the page (one typed there is the box's or the terminal's).
+ * bar under the terminal that draws the prompt: its options and way out only, the message box under it, and no digit
+ * picking from the page (one typed there is the box's or the terminal's). `folder`, `onAnswering`: as `PendingActionCard`'s.
  */
 export function DockedPrompt({
   daemonId,
@@ -57,6 +63,9 @@ export function DockedPrompt({
   agent,
   onReply,
   overTerminal = false,
+  folder,
+  onAnswering,
+  ref,
 }: {
   daemonId: string
   session: Session
@@ -64,10 +73,20 @@ export function DockedPrompt({
   agent?: string
   onReply?: () => void
   overTerminal?: boolean
+  folder?: string | null
+  onAnswering?: (under: boolean) => void
+  ref?: Ref<HTMLElement>
 }) {
   const size = useControlSize()
   return (
-    <PromptSheet state={session.state} aria-label="Needs you" role="region" className="max-h-[50%]" {...{ [PROMPT_SHEET_ATTR]: '' }}>
+    <PromptSheet
+      ref={ref}
+      state={session.state}
+      aria-label="Needs you"
+      role="region"
+      className="max-h-[50%]"
+      {...{ [PROMPT_SHEET_ATTR]: '' }}
+    >
       <NeedsYouLine
         state={session.state}
         icon={<StatusIcon state={session.state} />}
@@ -90,6 +109,8 @@ export function DockedPrompt({
           headed
           byNumber={!overTerminal}
           drawn={overTerminal}
+          folder={folder}
+          onAnswering={onAnswering}
         />
       </PromptSheetBody>
     </PromptSheet>

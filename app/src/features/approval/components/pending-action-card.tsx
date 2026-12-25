@@ -26,7 +26,9 @@ import { ink, look } from '@/components/ui/intents'
  *  already says what is asked (`PromptSheet`'s), so it does not say it again. `byNumber`: the digits 1–9 pick
  *  its options from the page (it is the prompt in front). Each option is numbered either way. `drawn`: the terminal
  *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
- *  terminal is short with the choices up). */
+ *  terminal is short with the choices up). `folder`: the session's, said for a trust prompt that names none, as what
+ *  muxtower knows and not the prompt. `onAnswering`: told as an option or the way out is pressed, and false if it was
+ *  refused: nothing else may answer the prompt meanwhile. */
 export function PendingActionCard({
   daemonId,
   sessionId,
@@ -35,6 +37,8 @@ export function PendingActionCard({
   headed = false,
   byNumber = false,
   drawn = false,
+  folder,
+  onAnswering,
 }: {
   daemonId: string
   sessionId: string
@@ -43,6 +47,8 @@ export function PendingActionCard({
   headed?: boolean
   byNumber?: boolean
   drawn?: boolean
+  folder?: string | null
+  onAnswering?: (under: boolean) => void
 }) {
   const size = useControlSize()
   const approve = useApprove(daemonId, sessionId, pending.request_id)
@@ -52,15 +58,23 @@ export function PendingActionCard({
   const error = approve.error ?? answer.error ?? deny.error
   const options = pending.options ?? []
   const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
-  usePickByNumber(options.length, (n) => !busy && approve.mutate(options[n]!.key), byNumber && choosing)
-  if (pending.kind === 'peer_message')
-    return <PeerMessage pending={pending} busy={busy} error={error} pick={(key) => approve.mutate(key)} />
+  const refused = { onError: () => onAnswering?.(false) }
+  const pick = (key: string) => {
+    onAnswering?.(true)
+    approve.mutate(key, refused)
+  }
+  usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
+  if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
   if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
   // A question read off the screen has choices only; its state says it is one.
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
   const [word, title] = dialog ? ['Esc', 'Sends Esc to the agent'] : asked ? ['Cancel', 'Leaves it unanswered'] : ['Deny', 'Refuses it']
-  const out = { title, disabled: busy, onClick: () => deny.mutate() }
+  const goAway = () => {
+    onAnswering?.(true)
+    deny.mutate(undefined, refused)
+  }
+  const out = { title, disabled: busy, onClick: goAway }
   const leave = (
     <Button variant="outline" size={size} {...out}>
       <X /> {word}
@@ -100,6 +114,9 @@ export function PendingActionCard({
           ) : null}
         </div>
       ) : null}
+      {pending.state === 'needs_trust' && !pending.detail && folder ? (
+        <p className={`${ink.hint} break-all`}>This session's folder: {folder}</p>
+      ) : null}
       <ResetsLine at={pending.resets_at} />
       {pending.note ? <p className={ink.hint}>{pending.note}</p> : null}
       {pending.takes_text ? (
@@ -130,7 +147,7 @@ export function PendingActionCard({
                 className={cn('h-auto justify-start py-2 text-left whitespace-normal', size === 'md' ? 'min-h-10' : 'min-h-8')}
                 disabled={busy}
                 aria-keyshortcuts={byNumber && n < 9 ? String(n + 1) : undefined}
-                onClick={() => approve.mutate(option.key)}
+                onClick={() => pick(option.key)}
               >
                 <OptionNumber n={n + 1} filled={usual} />
                 <span className="min-w-0 flex-1">{option.label}</span>

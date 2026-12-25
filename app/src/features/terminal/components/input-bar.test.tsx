@@ -734,7 +734,7 @@ describe("the agent's suggested prompt", () => {
 
     it('a prompt answered in the terminal: the pad opens once for it, and digits in the empty box go as keys', () => {
       device(false)
-      const { rerender } = render(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r1" promptDigits />)
+      const { rerender } = render(<InputBar daemonId="nas" sessionId="pad7" promptPad="r1" promptDigits="r1" />)
       expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument() // opened for it
       fireEvent.keyDown(box(), { key: '1' }) // as it appears: meant for what was there before
       promptArmed()
@@ -743,29 +743,29 @@ describe("the agent's suggested prompt", () => {
       fireEvent.keyDown(box(), { key: 'Enter' })
       expect(sentKeys()).toEqual(['2', 'Down', 'Enter'])
       fireEvent.click(screen.getByRole('button', { name: /^Hide keys/ }))
-      rerender(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r1" promptDigits />)
+      rerender(<InputBar daemonId="nas" sessionId="pad7" promptPad="r1" promptDigits="r1" />)
       expect(screen.queryByRole('toolbar', { name: 'Keys' })).toBeNull() // closed by the owner: stays closed
       fireEvent.keyDown(box(), { key: '3' }) // the digits still go, the prompt still waits
       expect(sentKeys()).toEqual(['2', 'Down', 'Enter', '3'])
-      rerender(<InputBar daemonId="nas" sessionId="pad7" promptKeys="r2" promptDigits />)
+      rerender(<InputBar daemonId="nas" sessionId="pad7" promptPad="r2" promptDigits="r2" />)
       expect(screen.getByRole('toolbar', { name: 'Keys' })).toBeInTheDocument() // the next prompt opens it again
     })
 
     it("digits are text otherwise: no prompt, text in the box, an agent whose dialogs don't pick by number, a session that takes only Escape", () => {
       device(false)
       promptArmed()
-      const { unmount } = render(<InputBar daemonId="nas" sessionId="pad8" promptDigits />)
+      const { unmount } = render(<InputBar daemonId="nas" sessionId="pad8" />)
       openPad()
       fireEvent.keyDown(box(), { key: '1' })
       unmount()
-      const second = render(<InputBar daemonId="nas" sessionId="pad9" promptKeys="r1" promptDigits />)
+      const second = render(<InputBar daemonId="nas" sessionId="pad9" promptPad="r1" promptDigits="r1" />)
       fireEvent.change(box(), { target: { value: 'pick ' } })
       fireEvent.keyDown(box(), { key: '1' })
       second.unmount()
-      const third = render(<InputBar daemonId="nas" sessionId="pad11" promptKeys="r1" />)
+      const third = render(<InputBar daemonId="nas" sessionId="pad11" promptPad="r1" />)
       fireEvent.keyDown(box(), { key: '1' })
       third.unmount()
-      render(<InputBar daemonId="nas" sessionId="pad10" promptKeys="r1" promptDigits keys={['Escape']} />)
+      render(<InputBar daemonId="nas" sessionId="pad10" promptPad="r1" promptDigits="r1" keys={['Escape']} />)
       fireEvent.keyDown(box(), { key: '1' })
       expect(sentKeys()).toEqual([])
     })

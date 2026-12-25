@@ -1,5 +1,5 @@
 import { ArrowDown, MoveHorizontal } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { countRender } from '@/lib/diagnostics'
 import { onFontsLoaded } from '@/lib/fonts'
 import { paneDrag } from '@/lib/layout-prefs'
@@ -24,6 +24,9 @@ interface Props {
   loadingMore?: boolean
   /** Called with the cols/rows that fit this view (only when fitting). */
   onFit?: (size: { cols: number; rows: number }) => void
+  /** What may stand under the view for a while and take its height (a prompt's bar): the pane is fitted as if it were
+   *  not there, or one there from the start would have the pane resized as it goes. */
+  under?: RefObject<HTMLElement | null>
   /** Offered when lines are wider than the view and it is not fitting: turn fitting on. (While fitting, the same
    *  offer sends this view's size again.) */
   onFitRequest?: () => void
@@ -49,7 +52,17 @@ const KEPT_ABOVE = 2000
  * the top or older lines added on top are removed/inserted, and the scroll position is corrected by
  * their height so the reader's place never jumps. At the bottom, the view follows new output.
  */
-export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, onFitRequest, fitting = false, stale = false }: Props) {
+export function TerminalView({
+  ansi,
+  fontSize,
+  onNeedMore,
+  loadingMore,
+  onFit,
+  onFitRequest,
+  under,
+  fitting = false,
+  stale = false,
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const probe = useRef<HTMLDivElement>(null)
@@ -191,7 +204,8 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
         const width = scrollBox.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
         const height = scrollBox.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
         const cols = Math.max(20, Math.floor((width - 1) / (line.width / 10)))
-        const fitted = stable.height(frameOf(Math.round(width), touch, window, epoch), height)
+        const taken = under?.current?.offsetHeight ?? 0
+        const fitted = stable.height(frameOf(Math.round(width), touch, window, epoch), height + taken)
         const rows = Math.min(200, Math.max(5, Math.floor(fitted / line.height)))
         const cause = change ? 'frame' : 'content'
         const why = change
@@ -241,7 +255,7 @@ export function TerminalView({ ansi, fontSize, onNeedMore, loadingMore, onFit, o
       observer.disconnect()
       stopFonts()
     }
-  }, [onFit, fontSize])
+  }, [onFit, fontSize, under])
 
   // A fit that took long to arrive: the agent draws again only now.
   useEffect(() => {

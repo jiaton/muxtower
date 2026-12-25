@@ -132,8 +132,8 @@ function Composer({
   noteAction,
   chips,
   above,
-  promptKeys,
-  promptDigits = false,
+  promptPad,
+  promptDigits,
   promptBar,
 }: {
   daemonId: string
@@ -161,14 +161,13 @@ function Composer({
   chips?: ReactNode
   /** Notices over the box, with its own (a tip shown once). */
   above?: ReactNode
-  /** A prompt of the agent's waits, answered in its terminal (the terminal view in front): which one (its
-   *  request, or any word that changes with it). The key pad opens once for each (closing it stays closed),
-   *  and, with `promptDigits`, a computer's keyboard sends the digits 1–9 from the empty box as keys
-   *  (`padDigits`). */
-  promptKeys?: string | null
-  /** With `promptKeys`: its agent's dialogs pick an option by its number (`capabilities.digits_pick`), so the
-   *  digits go as keys, once the prompt has shown `PROMPT_ARM_MS`. Without it, digits are text as always. */
-  promptDigits?: boolean
+  /** A prompt of the agent's waits, answered in its terminal (the terminal view in front) with the keys: which one (its
+   *  request, or any word that changes with it). The key pad opens once for each (closing it stays closed). */
+  promptPad?: string | null
+  /** A prompt that its agent's dialog picks an option of by its number (`capabilities.digits_pick`), the terminal in
+   *  front: which one. A computer's keyboard then sends the digits 1–9 from the empty box as keys (`padDigits`), the pad
+   *  open or not, once the prompt has shown `PROMPT_ARM_MS`. Without it, digits are text as always. */
+  promptDigits?: string | null
   /** A prompt answered by a bar of its options over this box: which one. The key pad, open for what was there before,
    *  is shut as each comes: its Enter from the empty box would take the agent's highlighted choice. The owner can
    *  open it again. */
@@ -229,10 +228,10 @@ function Composer({
   const [padFor, setPadFor] = useState<string | null>(null)
   const digitsFrom = useRef(Infinity) // when the digits start going as keys for this prompt
   useEffect(() => {
-    digitsFrom.current = promptKeys ? performance.now() + PROMPT_ARM_MS : Infinity
-  }, [promptKeys])
-  if (promptKeys && promptKeys !== padFor) {
-    setPadFor(promptKeys) // once per prompt, while rendering (no effect): the pad shows with the prompt's first paint
+    digitsFrom.current = promptDigits ? performance.now() + PROMPT_ARM_MS : Infinity
+  }, [promptDigits])
+  if (promptPad && promptPad !== padFor) {
+    setPadFor(promptPad) // once per prompt, while rendering (no effect): the pad shows with the prompt's first paint
     if (!open) setOpen(true)
   }
   const [barSeen, setBarSeen] = useState<string | null>(null)
@@ -384,9 +383,9 @@ function Composer({
   const blank = !draft && !quotes.length && !pictures.items.length && !files.items.length
   const [held, setHeld] = useState<string | null>(null)
   const digitKey = (e: KeyboardEvent<HTMLTextAreaElement>) =>
-    !!promptKeys && promptDigits && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
+    !!promptDigits && matches('padDigits', e.nativeEvent) && performance.now() >= digitsFrom.current
   const padKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!(open || promptKeys) || touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
+    if (touch || !blank || e.nativeEvent.isComposing || e.keyCode === 229) return undefined
     if (!open && !digitKey(e)) return undefined
     const key = padKeyOf(e) ?? (digitKey(e) ? e.key : undefined)
     return key && (PAD_KEYS.includes(key) || DIGITS.has(key)) && (!keys.length || keys.includes(key)) ? key : undefined

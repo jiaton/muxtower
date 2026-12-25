@@ -1,6 +1,6 @@
 // The agent's prompt docked where the message box is (`DockedPrompt`): what lower tests cannot see is its real
 // layout (it takes the box's place, never more than half the pane, a long form scrolling inside it) and the
-// terminal view, where the prompt is the terminal's own: a line over it, the key pad open. On the demo's
+// terminal view, where a bar under the terminal answers it, or, for a form, a line over it and the key pad open. On the demo's
 // made-up hub, `?prompt=<kind>` (`demo/prompt-knob.ts`) makes shop-api wait on a prompt of that kind.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { PROMPT_ARM_MS } from '../src/lib/shortcuts'
@@ -108,17 +108,84 @@ for (const [width, touch] of [
         await page.close()
       })
 
-    test('the terminal view: no sheet, a line saying it waits, the key pad open', async ({ browser }) => {
-      const { page } = await start(browser, width, touch, 'permission')
+    test('the terminal view, a form: no sheet, a line saying it waits, the key pad open', async ({ browser }) => {
+      const { page } = await start(browser, width, touch, 'form')
       await page.getByRole('radio', { name: /^Terminal/ }).click()
       await expect(page.getByRole('region', { name: 'Needs you' })).toBeHidden()
-      await expect(page.getByText('Needs you: Allow Bash?')).toBeVisible()
+      await expect(page.getByText('Needs you: 3 questions')).toBeVisible()
       await expect(page.getByRole('toolbar', { name: 'Keys' })).toBeVisible()
       await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
       await page.getByRole('button', { name: 'Answer here' }).click()
       await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible()
       await page.close()
     })
+
+    test('the terminal view, opened with a bar already there: answering it does not resize the pane', async ({ browser }) => {
+      const { page } = await start(browser, width, touch, 'permission')
+      const fits: string[] = []
+      page.on('console', (m) => m.text().startsWith('[terminal] fitted') && fits.push(m.text()))
+      await page.getByRole('radio', { name: /^Terminal/ }).click()
+      const bar = page.getByRole('region', { name: 'Needs you' })
+      await expect(bar.getByRole('button', { name: 'Yes', exact: true })).toBeVisible()
+      await expect.poll(() => fits.length).toBe(1)
+      await bar.getByRole('button', { name: 'Yes', exact: true }).click()
+      await expect(bar).toHaveCount(0)
+      await page.waitForTimeout(700) // longer than a fit takes to settle
+      expect(fits).toHaveLength(1)
+      await page.close()
+    })
+
+    // 400: a phone's page with its keyboard up.
+    for (const height of [760, 400])
+      test(`the terminal view, ${height} px high: a permission's bar comes under the terminal, which keeps its size and its end in sight`, async ({
+        browser,
+      }) => {
+        const page = await openDemo(browser, '?prompt=permission&later=docs-site#/d/demo/s/docs-site', {
+          viewport: { width, height },
+          hasTouch: touch,
+          isMobile: touch,
+        })
+        const fits: string[] = []
+        page.on('console', (m) => m.text().startsWith('[terminal] fitted') && fits.push(m.text()))
+        await page.getByRole('radio', { name: /^Terminal/ }).click()
+        const output = page.getByLabel('Session output')
+        await expect(output).toBeVisible()
+        const box = page.getByPlaceholder('Message the agent')
+        await expect(box).toBeVisible()
+        await page.waitForTimeout(700) // the opening view's own fit (250 ms after it settles) is over
+        const before = fits.length
+        expect(before).toBeGreaterThan(0)
+        const bar = page.getByRole('region', { name: 'Needs you' })
+        await expect(bar).toHaveCount(0)
+        await page.evaluate(() => (window as unknown as { muxtowerAsk: () => void }).muxtowerAsk())
+        await expect(bar).toBeVisible()
+        await expect(page.getByText(/^Needs you:/)).toHaveCount(0) // said once
+        await expect(page.getByRole('toolbar', { name: 'Keys' })).toHaveCount(0)
+        await page.waitForTimeout(700)
+        expect(fits.slice(before)).toEqual([]) // the agent's pane is not resized for it
+        // One under the other, all inside the page: the terminal, the bar, the message box.
+        const [term, own, field] = [(await output.boundingBox())!, (await bar.boundingBox())!, (await box.boundingBox())!]
+        expect(own.y).toBeGreaterThanOrEqual(term.y + term.height - 1)
+        expect(field.y).toBeGreaterThanOrEqual(own.y + own.height)
+        expect(field.y + field.height).toBeLessThanOrEqual(height)
+        const pane = await bar.evaluate((el) => el.parentElement!.getBoundingClientRect().height)
+        expect(own.height).toBeLessThanOrEqual(pane / 2 + 1)
+        // A few of its lines still show, the last one among them.
+        const seen = await output.evaluate((el) => {
+          const line = parseFloat(getComputedStyle(el).lineHeight) || 16
+          return { lines: el.clientHeight / line, below: el.scrollHeight - el.clientHeight - el.scrollTop }
+        })
+        expect(seen.lines).toBeGreaterThan(3)
+        expect(seen.below).toBeLessThanOrEqual(2)
+        // The way out, the bar's last row, is reached by scrolling inside it.
+        const out = bar.getByRole('button', { name: 'Deny', exact: true })
+        await out.scrollIntoViewIfNeeded()
+        await expect(out).toBeInViewport({ ratio: 1 })
+        await noOverflow(page, bar)
+        await out.click()
+        await expect(bar).toHaveCount(0)
+        await page.close()
+      })
   })
 }
 

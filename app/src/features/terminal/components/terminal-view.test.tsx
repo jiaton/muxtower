@@ -67,6 +67,26 @@ it('keeps the reader where they are while output pushes lines off the top, and t
   expect(shownLines()).toHaveLength(50)
 })
 
+it('a bar under it from the start: the pane is fitted as if it were gone, and not again as it goes or comes back', () => {
+  const onFit = vi.fn()
+  const bar = document.createElement('section') // 1 line tall here (`offsetHeight`), so its height is set
+  let barHeight = 14 * LINE_PX
+  Object.defineProperty(bar, 'offsetHeight', { get: () => barHeight })
+  boxHeight = 600 - barHeight
+  render(<TerminalView ansi={output(0, 50)} fontSize={13} onFit={onFit} under={{ current: bar }} />)
+  act(() => vi.advanceTimersByTime(300))
+  expect(onFit.mock.calls.map(([s]) => s.rows)).toEqual([600 / LINE_PX])
+  for (const height of [0, 14 * LINE_PX]) {
+    barHeight = height
+    boxHeight = 600 - height
+    act(() => {
+      resized!()
+      vi.advanceTimersByTime(300)
+    })
+  }
+  expect(onFit).toHaveBeenCalledTimes(1)
+})
+
 it('never resizes the pane for what comes and goes around the view; a window resized once', () => {
   const onFit = vi.fn()
   render(<TerminalView ansi={output(0, 50)} fontSize={13} onFit={onFit} />)
