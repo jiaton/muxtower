@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from muxtower.agents.account_models import AccountInfo
-from muxtower.errors import Unavailable
+from muxtower.errors import TooLarge, Unavailable
 from muxtower.nodes import protocol
 from muxtower.offers.models import Offers
 
@@ -35,10 +35,14 @@ class NodeLink:
             raise Unavailable(f"{self.name} is not connected")
         self._next += 1
         request_id = self._next
+        frame = protocol.request(request_id, method, params)
+        if len(frame) > protocol.MAX_FRAME_BYTES:  # plain ASCII, so its bytes; the other side would close the link
+            most = protocol.MAX_FRAME_BYTES // (1024 * 1024)
+            raise TooLarge(f"too large to send to {self.name} at once (over {most} MB): send fewer or smaller pictures")
         answer: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = answer
         try:
-            await self._send(protocol.request(request_id, method, params))
+            await self._send(frame)
             return await asyncio.wait_for(answer, timeout)
         except TimeoutError as exc:
             raise Unavailable(f"{self.name} did not answer in time") from exc

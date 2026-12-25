@@ -709,7 +709,9 @@ joined, if any; a node keeps its own API and UI.
   stream has them, and the screens the hub watches. The hub's requests are the API's own verbs
   (conversation, screen, input, approve, deny, interrupt, resize, update, terminate, archive, mark read,
   detect folder, create, watch a screen); errors travel as statuses and come out as the same exception, so a
-  409 on the node is a 409 from the hub. The node reconnects with backoff (1 s doubling to 30 s,
+  409 on the node is a 409 from the hub. A request that does not fit one frame (16 MB: a message with
+  several large pictures) is refused before anything is sent (413, `NodeLink.call`): the other side would
+  close the link, and every session of that node would be offline for a moment. The node reconnects with backoff (1 s doubling to 30 s,
   jittered); either side restarts whenever it likes.
 - **On the hub**, a node's sessions are one more session source (`nodes/source.py`), so read state,
   hidden, notification levels, placement, finished turns, push and the assistant work on them
