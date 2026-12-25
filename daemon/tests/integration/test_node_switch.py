@@ -6,8 +6,10 @@ import asyncio
 import contextlib
 import errno
 import json
+import os
 import socket
 import sqlite3
+import stat
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -408,3 +410,71 @@ def test_joining_answers_nothing_the_old_hub_said(new: tuple[FastAPI, str], old:
     assert (said.url, said.connected, said.hub_version, said.update) == (new[1], False, None, None)
     go()
     _until(lambda: node.linked(new[1]))
+
+
+@pytest.mark.parametrize("step", ["write", "fsync", "replace"])
+def test_a_join_that_cannot_be_written_leaves_the_hub_it_had(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    path = tmp_path / "hub.json"
+    a, b = Joined("http://a", "mac", "1"), Joined("http://b", "mac", "2")
+    store = HubStore(path)
+    store.save(a)
+    before = path.read_bytes()
+
+    def full(*_args: Any) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as disk:
+        if step == "write":  # half of it is written, whichever way it is
+            real = os.write
+
+            def text(this: Path, data: str, *_a: Any, **_k: Any) -> None:
+                this.write_bytes(data[:9].encode())
+                full()
+
+            def half(fd: int, data: bytes) -> int:
+                real(fd, bytes(data)[:9])
+                full()
+                return 0
+
+            disk.setattr(Path, "write_text", text)
+            disk.setattr(os, "write", half)
+        else:
+            disk.setattr(os, step, full)
+        with pytest.raises(OSError, match="No space left"):
+            store.save(b)
+    assert path.read_bytes() == before and [p.name for p in tmp_path.iterdir()] == ["hub.json"]
+    assert store.last == a and HubStore(path).load() == a
+    store.save(b)
+    assert HubStore(path).load() == b
+
+
+def test_the_file_with_the_token_is_never_readable_by_others(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    modes: list[int] = []
+    real = os.fsync
+
+    def fsync(fd: int) -> None:
+        modes.append(stat.S_IMODE(os.fstat(fd).st_mode))
+        real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    path = tmp_path / "hub.json"
+    path.with_name("hub.json.part").write_text("left by a daemon killed as it wrote")
+    path.with_name("hub.json.part").chmod(0o644)
+    old = os.umask(0)
+    try:
+        for token in ("1", "2"):
+            HubStore(path).save(Joined("http://a", "mac", token))
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    finally:
+        os.umask(old)
+    assert modes == [0o600, 0o600] and [p.name for p in tmp_path.iterdir()] == ["hub.json"]
+
+
+def test_a_damaged_file_at_the_start_says_to_join_again(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    path = tmp_path / "hub.json"
+    path.write_text("{ half")
+    assert HubStore(path).load() is None
+    assert "Cannot read which hub this node joined; join it again if this stays." in caplog.text
+    assert "last read" not in caplog.text

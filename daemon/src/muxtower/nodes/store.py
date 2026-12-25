@@ -5,6 +5,7 @@ what was last read or saved: taken for "left the hub", a node would drop its lin
 
 import json
 import logging
+import os
 import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -36,7 +37,10 @@ class HubStore:
                 self._known(None)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 if not self._failing:  # once, not at every look
-                    logger.warning("cannot read %s, going by what was last read: %s", self.path, type(exc).__name__)
+                    said = "Cannot read which hub this node joined; join it again if this stays."
+                    if not self.unread:
+                        said = "Cannot read which hub this node joined, going by what was last read."
+                    logger.warning("%s (%s: %s)", said, self.path, type(exc).__name__)
                 self._failing = True
             return self.last
 
@@ -46,10 +50,26 @@ class HubStore:
     def save(self, joined: Joined) -> None:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.touch(mode=0o600)
-            self.path.chmod(0o600)
-            self.path.write_text(json.dumps(asdict(joined)))
+            self._write(json.dumps(asdict(joined)).encode())
             self._known(joined)
+
+    def _write(self, data: bytes) -> None:
+        """Whole or not at all: a disk that fills up as another hub is joined must not cost the one before. Beside the
+        file first, only this user's from the moment it exists (it holds the token)."""
+        part = self.path.with_name(self.path.name + ".part")
+        part.unlink(missing_ok=True)  # of a daemon killed as it wrote
+        try:
+            fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                while data:
+                    data = data[os.write(fd, data) :]
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(part, self.path)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
 
     def clear(self) -> None:
         with self._lock:
