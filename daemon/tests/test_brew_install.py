@@ -77,14 +77,7 @@ def test_a_brew_node_never_installs_and_says_brew_s_command(monkeypatch: pytest.
     updater.source, updater.installed = False, Install(InstallKind.BREW, [BREW_COMMAND], prefix=keg, python="/p")
     updater.not_its_own = NotItsOwn(Where.BREW, "Homebrew manages muxtower here")
     updater.hub = "0.1.338"
-    now = [0.0]
-    updater.clock = lambda: now[0]
-    ran: list[object] = []
-    updater.run = lambda *a, **k: ran.append(a)  # type: ignore[assignment,return-value]
-    for later in (0.0, 61.0, 181.0, 421.0, 1021.0, 1621.0):  # through the not-on-the-index retries and after
-        now[0] = later
-        assert updater.refused() is None and updater.heard() is None
-    assert ran == []  # nothing pip-installs into the keg, ever
+    assert updater.refused() is None and updater.heard() is None and not updater.follows  # nothing touches the keg
     assert BREW_COMMAND in updater.advice() and "restart" in updater.advice()
     updater.not_its_own = None
     assert updater.refused() == "0.1.338"  # the same node off brew would install it

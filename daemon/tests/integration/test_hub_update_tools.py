@@ -226,7 +226,7 @@ def test_pipx_in_place_pinned_offline_and_its_record_left_right(
     assert _runs(venv / "bin" / "python") == V1
     record = json.loads((venv / "pipx_metadata.json").read_text())["main_package"]
     assert (record["package_or_url"], record["package_version"], record["pip_args"]) == ("muxtower", V1, [])
-    assert f"muxtower {V1}" in _sh("pipx", "list", "--short")
+    assert f"muxtower {V1}" in _sh("pipx", "list")
     with _back(tmp, w):
         _sh("pipx", "upgrade", "muxtower")  # later, by hand: still unpinned
         assert _runs(venv / "bin" / "python") == V2

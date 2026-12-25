@@ -4,7 +4,6 @@
 
 import logging
 import os
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -12,9 +11,13 @@ from typing import Any
 
 import pytest
 
-from muxtower.nodes import update
+from muxtower.infra.audit import AuditLog
+from muxtower.infra.db import Database
 from muxtower.nodes.update import Policy, Updater
 from muxtower.updates import eligible, install
+from muxtower.updates.repository import SqliteRunStore
+from muxtower.updates.runner import Runner
+from muxtower.updates.runs import UpdateRuns
 
 HUB = "0.1.338"
 
@@ -25,9 +28,9 @@ class Node:
     def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.tmp, self.patch = tmp, monkeypatch
         self.ran: list[list[str]] = []
-        self.restarts = 0
         monkeypatch.setattr(eligible, "CONTAINER_MARKS", ())  # these tests may run in a container themselves
         monkeypatch.delenv("container", raising=False)
+        monkeypatch.setenv("UV_NO_CONFIG", "1")  # not this machine's own
         monkeypatch.setattr(sys, "base_prefix", "/usr")
         monkeypatch.setattr(install, "_installer", lambda: "pip")
         self.at(tmp / "venv")
@@ -41,15 +44,21 @@ class Node:
         updater = Updater(policy, version="0.1.0")
         updater.source = False
 
-        def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        def run(command: list[str], *_: Any) -> tuple[int, str]:
             self.ran.append(command)
-            return subprocess.CompletedProcess(command, 0, "", "")
+            return 1, "ERROR: made up"  # its download: nothing goes on from there
 
-        def restart() -> None:
-            self.restarts += 1
-
-        updater.run, updater.restart = run, restart
+        db = Database(self.tmp / "db.sqlite")
+        db.migrate()
+        updater.runs = UpdateRuns(
+            updater.installed, SqliteRunStore(db), self.tmp / "update", lambda: None, AuditLog(db), Runner(run=run),
+            installed="0.1.0", spawn=lambda work: work(),
+        )  # fmt: skip
         return updater
+
+    def fetched(self) -> list[str]:
+        """The command of its download: after the dependency check."""
+        return next(c for c in self.ran if "check" not in c)
 
 
 @pytest.fixture
@@ -105,10 +114,11 @@ def test_a_node_outside_an_environment_of_its_own_installs_nothing_and_shows_the
     command = where(node)
     updater = node.updater(policy)
     with caplog.at_level(logging.WARNING, logger="muxtower.update"):
-        assert updater.heard({"version": HUB}) is None and updater.refused() is None
-        updater.heard({"version": HUB})  # a link made again
+        updater.hear({"version": HUB})
+        assert updater.heard() is None and updater.refused() is None and not updater.follows
+        updater.hear({"version": HUB})  # a link made again
         updater.install(HUB)  # nor when asked to all the same
-    assert node.ran == [] and node.restarts == 0
+    assert node.ran == []
     assert command in updater.advice() and "restart" in updater.advice()
     assert caplog.text.count(command) == (2 if policy == "always" else 1)  # once per version, and the refused install
 
@@ -117,11 +127,14 @@ def test_a_node_outside_an_environment_of_its_own_installs_nothing_and_shows_the
 def test_a_node_in_an_environment_of_its_own_still_updates_itself(node: Node, kind: str) -> None:
     if kind == "pipx":
         node.at(node.tmp / "pipx" / "venvs" / "muxtower")
+        node.patch.setattr(eligible, "find_tool", lambda name, path=None: "/opt/bin/pipx")
+        node.patch.setattr(eligible, "pipx_version", lambda _pipx: (1, 21, 4))
     updater = node.updater("incompatible")
-    updater.heard({"version": HUB})
+    updater.hear({"version": HUB})
     assert updater.refused() == HUB
     updater.install(HUB)
-    assert node.ran and any(f"muxtower=={HUB}" in word for word in node.ran[0]) and node.restarts == 1
+    tool = [sys.executable, "-m", "pip"] if kind == "venv" else ["/opt/bin/pipx", "runpip", "muxtower"]
+    assert node.fetched()[: len(tool) + 1] == [*tool, "download"] and node.fetched()[-1] == f"muxtower=={HUB}"
 
 
 def _uv(node: Node, kind: str) -> None:
@@ -135,24 +148,15 @@ def _uv(node: Node, kind: str) -> None:
 @pytest.mark.parametrize("kind", ["uv tool", "uv pip"])
 def test_a_node_uv_installed_updates_itself_with_uv_as_its_environment_has_no_pip(node: Node, kind: str) -> None:
     _uv(node, kind)
-    node.patch.setattr(update, "find_tool", lambda name: f"/opt/bin/{name}")
+    node.patch.setattr(eligible, "find_tool", lambda name, path=None: f"/opt/bin/{name}")
     updater = node.updater("always")
-    assert updater.heard({"version": HUB}) == HUB
+    updater.hear({"version": HUB})
+    assert updater.heard() == HUB
     updater.install(HUB)
-    # The environment's own interpreter, as the hub's own update does: `uv tool install` would pin uv's record.
-    assert node.ran == [
-        [
-            "/opt/bin/uv",
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "--refresh-package",
-            "muxtower",
-            f"muxtower=={HUB}",
-        ]
-    ]
-    assert node.restarts == 1
+    # The environment's own interpreter: `uv tool install` would pin uv's record.
+    command = node.fetched()
+    assert command[:5] == ["/opt/bin/uv", "pip", "install", "--python", sys.executable]
+    assert command[-1] == f"muxtower=={HUB}" and "--target" in command  # nothing in place before it is all there
 
 
 @pytest.mark.parametrize("kind", ["uv tool", "uv pip"])
@@ -160,29 +164,28 @@ def test_a_node_uv_installed_that_finds_no_uv_says_the_command_and_waits_to_try_
     node: Node, kind: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     _uv(node, kind)
-    node.patch.setattr(update, "find_tool", lambda name: None)
-    node.patch.setattr(update, "has_pip", lambda: False)
+    node.patch.setattr(eligible, "find_tool", lambda name, path=None: None)
+    node.patch.setattr(eligible, "has_pip", lambda: False)
     updater = node.updater("always")
-    updater.heard({"version": HUB})
+    updater.hear({"version": HUB})
     with caplog.at_level(logging.WARNING, logger="muxtower.update"):
         updater.install(HUB)
-    assert node.ran == [] and node.restarts == 0 and updater.heard() is None
+    assert node.ran == [] and updater.heard() is None
     assert "uv is not found" in caplog.text and updater.how is not None and f"`{updater.how.command}`" in caplog.text
 
 
 def test_a_venv_uv_installed_into_that_has_pip_updates_with_it_when_uv_is_not_found(node: Node) -> None:
     """Made by `python -m venv`, muxtower put in by `uv pip`: it has pip, and always updated itself with it."""
     _uv(node, "uv pip")
-    node.patch.setattr(update, "find_tool", lambda name: None)
-    node.patch.setattr(update, "has_pip", lambda: True)
+    node.patch.setattr(eligible, "find_tool", lambda name, path=None: None)
+    node.patch.setattr(eligible, "has_pip", lambda: True)
     updater = node.updater("always")
-    updater.heard({"version": HUB})
+    updater.hear({"version": HUB})
     updater.install(HUB)
-    assert node.ran == [[sys.executable, "-m", "pip", "install", "--no-cache-dir", f"muxtower=={HUB}"]]
-    assert node.restarts == 1
+    assert node.fetched()[:4] == [sys.executable, "-m", "pip", "download"]
 
 
 def test_whether_there_is_a_pip_is_read_from_this_environment(node: Node) -> None:
     asked: list[str] = []
     node.patch.setattr("importlib.util.find_spec", lambda name: asked.append(name))
-    assert update.has_pip() is False and asked == ["pip"]
+    assert eligible.has_pip() is False and asked == ["pip"]

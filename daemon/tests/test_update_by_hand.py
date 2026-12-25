@@ -108,7 +108,7 @@ def test_the_hub_says_how_to_update_a_node_that_is_older_and_only_then() -> None
 def test_a_refused_node_says_its_own_command() -> None:
     updater = Updater("never", version="0.1.0")
     updater.facts = lambda: facts(InstallKind.UV_TOOL)  # type: ignore[method-assign]
-    updater.heard({"version": V})
+    updater.hear({"version": V})
     assert updater.advice() == (f"the hub runs muxtower {V}: run `{UV}` here, then restart muxtower")
     assert updater.how is not None and updater.how.command == UV
 

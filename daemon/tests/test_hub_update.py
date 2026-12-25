@@ -90,7 +90,7 @@ def test_it_installs_itself_only_where_it_safely_can() -> None:
         "system python": _eligible(InstallKind.PIP, base_prefix="/home/u/.local/share/pipx/venvs/muxtower"),
         "read only": _eligible(InstallKind.PIP, writable=lambda _p: False),
         "no pipx": _eligible(InstallKind.PIPX, find=lambda _n: None),
-        "old pipx": _eligible(InstallKind.PIPX, pipx_at=lambda _p: (1, 2, 0)),
+        "old pipx": _eligible(InstallKind.PIPX, pipx_at=lambda _p: (0, 17, 0)),
         "no uv": _eligible(InstallKind.UV_PIP, find=lambda _n: None),
         "windows": _eligible(InstallKind.PIP, system="nt"),
     }
@@ -345,7 +345,7 @@ class Fakes:
         self.restarts += 1
 
     def perform(
-        self, install: Install, steps: Any, version: str, work: Path, phase: Callable[[RunState], None]
+        self, install: Install, steps: Any, version: str, work: Path, phase: Callable[[RunState], None], *_: Any
     ) -> Outcome:
         self.performed.append(version)
         for state in (RunState.FETCHING, RunState.INSTALLING, RunState.VERIFYING):
