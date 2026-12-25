@@ -204,7 +204,7 @@ async def test_leave_resets_backoff_without_logging_reconnect(
     orig_wait = asyncio.Event.wait
 
     async def fake_event_wait(self: asyncio.Event) -> bool:
-        if hub.store.load() is None:
+        if hub.store.load() is None and hub._hub is None:  # the loop knows it left, and waits for another
             hub.store.save(Joined(url="https://hub.example", name="mac", token="t"))
             return True
         return await orig_wait(self)

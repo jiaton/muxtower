@@ -261,7 +261,7 @@ async def test_a_resend_while_the_first_is_handled_is_one_push_and_one_task(worl
         world.hub.state.team_tasks.bounce = slow
         async with world.linked(port) as client:
             await until(lambda: asked, "the first is handled")
-            await client._ws.close()
+            await client._session.ws.close()
             await until(lambda: not client.connected, "cut")
             client._wake.set()
             await told_once(world)
@@ -445,6 +445,7 @@ async def test_what_is_kept_for_one_hub_goes_to_no_other(world: World) -> None:
                 loop = asyncio.create_task(client.run_loop())
                 await until(lambda: client.store.load() is None, "revoked")
                 loop.cancel()
+                await asyncio.gather(loop, return_exceptions=True)
             else:
                 _, _ = world.hub.state.tokens.create("a phone")
                 code = world.hub.state.pairing.create_code("a phone").code
