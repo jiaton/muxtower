@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.infra.tmux import TmuxTimeout
+from muxtower.terminal.models import SendInput
 from muxtower.terminal.ports import PaneRef
 from tests import screens
 from tests.fakes import FakeTmux
@@ -149,8 +150,6 @@ def test_one_that_is_typed_into_now_holds_up_no_other(app: FastAPI, tmux: FakeTm
     """A pick can take seconds (`ApprovalService`), and this runs in the monitor's tick."""
     lock, deliver = app.state.directory.input_lock, app.state.directory.deliver_held
     typed, other = Started(app, tmux), Started(app, tmux)
-    while lock(other.id) is lock(typed.id):  # one lock serves several sessions
-        other = Started(app, tmux)
     typed.pane.screen = other.pane.screen = screens.IDLE_BOX
     with lock(typed.id):
         for _ in range(2):  # it goes in once the box is seen ready twice
@@ -163,3 +162,23 @@ def test_one_that_is_typed_into_now_holds_up_no_other(app: FastAPI, tmux: FakeTm
     for _ in range(2):
         deliver()
     _arrived_once(typed)
+
+
+def test_the_owners_message_waits_for_no_other_session(app: FastAPI, tmux: FakeTmux) -> None:
+    """A pick in one can take seconds. The two are such as once shared a lock: one of 32, by the id's hash."""
+    by_lock: dict[int, str] = {}
+    pair: tuple[str, str] | None = None
+    while pair is None:  # at the 33rd at the latest
+        pane = tmux.add_pane("default", f"work-{len(by_lock)}", "claude")
+        pane.screen = screens.IDLE_BOX
+        app.state.monitor.tick()
+        sid = next(r.id for r in app.state.sessions.repo.list() if r.pane.pane_id == pane.info.pane_id)
+        first = by_lock.setdefault(hash(sid) % 32, sid)
+        pair = (first, sid) if first != sid else None
+    directory = app.state.directory
+    with directory.input_lock(pair[0]):
+        send = threading.Thread(target=directory.send_or_hold, args=(pair[1], SendInput(text="Go on")), daemon=True)
+        send.start()
+        send.join(5)
+        assert not send.is_alive()
+        assert ("text", "Go on") in pane.sent

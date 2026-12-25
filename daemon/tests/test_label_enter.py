@@ -278,6 +278,18 @@ def test_auto_approve_presses_nothing_while_the_owner_picks(asked: Listed, quick
     assert asked.app.state.directory.input_lock(asked.sid).acquire(blocking=False)  # and let go
 
 
+def test_what_is_typed_into_one_session_holds_up_no_other(asked: Listed, quick: None) -> None:
+    """Each has a lock of its own: with one for several, auto-approve would press nothing here for another's sake."""
+    lock = asked.app.state.directory.input_lock
+    others = [lock(f"made-up-{n}") for n in range(200)]
+    assert len({id(each) for each in others}) == 200 and lock("made-up-7") is others[7]
+    for each in others:
+        each.acquire()
+    auto = AutoApprover(asked.app.state.approvals, Audit())  # type: ignore[arg-type]
+    assert asyncio.run(auto._try(asked.sid)) is not None
+    assert asked.keys == ["Down", "Enter"]
+
+
 def test_team_trust_presses_once_and_not_while_the_owner_picks(asked: Listed, monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.errors import KeysSent
 

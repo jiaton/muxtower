@@ -243,11 +243,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.unseen = Unseen()  # sessions whose held messages wait for an input box that is not seen
         self.box_unseen: Callable[[str], None] = lambda _: None  # the owner told of one: set by the app (a push)
         self._login_dropped: dict[str, str] = {}
-        self._input_locks = [threading.Lock() for _ in range(32)]  # serialize sends and edits for a pane
+        # Serialize sends and edits for a pane. Each session its own, kept as long as this runs: who does not wait for a
+        # taken one (auto-approve, `deliver_held`, a tick) would pass a session by for another's sake.
+        self._input_locks: dict[str, threading.Lock] = {}
         self._held_lock = threading.Lock()
         # Where held input is kept (`held.py`), set by the app before anything sends (`load_held`); a session's whole
         # state written after each change, one write per session at a time (`_keep_held`), so the last one written is
-        # the latest; a lock per stripe of sessions, as `_input_locks`, so one's large pictures hold up no other.
+        # the latest; a lock per stripe of sessions, so one's large pictures hold up no other.
         self.held_store: HeldInputStore | None = None
         self._keeping_locks = [threading.Lock() for _ in range(32)]
         self._kept_held: dict[str, Hashable] = {}  # what each session's last write held (`held_mark`), under its lock
@@ -1053,7 +1055,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return self._input_lock(session_id)
 
     def _input_lock(self, session_id: str) -> threading.Lock:
-        return self._input_locks[hash(session_id) % len(self._input_locks)]
+        return self._input_locks.setdefault(session_id, threading.Lock())  # atomic: all get the same one
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         """The owner's text goes straight into a focused field, or waits through a choice dialog.
