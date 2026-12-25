@@ -34,7 +34,7 @@ class LinkSession:
 
     def __init__(
         self, ws: ClientConnection, api: NodeApi, monitor: Monitor, bus: EventBus, hello: Callable[[], protocol.Hello],
-        told: Callable[[str, Any], None] = lambda kind, data: None,
+        told: Callable[[str, Any], None] = lambda kind, data: None, counts: Callable[[], bool] = lambda: True,
     ) -> None:  # fmt: skip
         self.ws = ws
         self.api = api
@@ -42,6 +42,7 @@ class LinkSession:
         self.bus = bus
         self.hello = hello
         self.told = told  # the hub's events
+        self.counts = counts  # whether this is still the hub joined: what another says is dropped
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         self.asks = NodeLink("the hub", ws.send, lambda code: ws.close(code=code))  # this node's requests
         self.dirty = asyncio.Event()
@@ -214,6 +215,8 @@ class LinkSession:
 
     async def read(self) -> None:
         async for raw in self.ws:
+            if not self.counts():
+                continue
             frame = parse(raw if isinstance(raw, str) else raw.decode())
             if frame is not None and isinstance(frame.get("method"), str) and "id" in frame:
                 asyncio.create_task(self.answer(frame))

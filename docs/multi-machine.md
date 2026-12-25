@@ -12,6 +12,8 @@ pipx install muxtower
 muxtower pair --join https://hub.example --code K7QM-3XPA
 ```
 
+Joining another hub leaves the one before: its link closes at once, and it sees and starts nothing on that computer any more. Joining the same hub again gives the computer a new name there. Either way the old entry stays on the hub it was made on, offline, until it is removed there.
+
 On a computer that ever had a device paired to it, `--join` and `--leave` wait for you to allow them on that device, as `muxtower pair` does ([Security](security.md)).
 
 While a node is asleep its sessions stay listed, marked offline. Each daemon reports which account its agents run as; when there is more than one (another Claude account, Claude Code with an API key), the app shows it and can filter and group by it. Remove a node in the app (Daemons). If a gate in front of the hub wants its own header, give it to the node in `[hub] headers`.
