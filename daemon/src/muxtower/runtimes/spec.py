@@ -2482,6 +2482,21 @@ def inherited_fields() -> list[str]:
     return [name for name, info in RuntimeConfig.model_fields.items() if SHIPPED in info.metadata]
 
 
+def _with_a_box(shipped: RuntimeConfig, data: dict[str, Any], file: str) -> None:
+    """An owner's file that replaces a shipped runtime and says nowhere what is typed in its input box takes the shipped
+    `[layout]`: without it, a dialog quoted in a draft reads as one."""
+    layout, submit = data.get("layout"), data.get("submit")
+    if isinstance(layout, dict) and layout.get("typed") or isinstance(submit, dict) and submit.get("box"):
+        return
+    if shipped.layout is None or shipped.layout.typed is None:
+        return
+    logger.warning(
+        "runtime file %s says nowhere what is typed in its input box, so the shipped [layout] is used%s: give its own "
+        "[layout] a `typed`", file, " in place of its own" if layout else "",
+    )  # fmt: skip
+    data["layout"] = shipped.layout
+
+
 def _warn_replaced(shipped: RuntimeConfig, data: dict[str, object], file: str) -> None:
     """One warning, as the owner's `file` replaces a shipped runtime: it no longer gets the shipped file's
     updates, and what it leaves out that is not inherited (`Shipped`) is gone: those fields, and the shipped
@@ -2640,6 +2655,7 @@ def replaced_runtime(
     elif "icon" not in data and default is not None:
         icon = default.icon
     if default is not None:
+        _with_a_box(default.config, data, file)
         if not today:
             _warn_replaced(default.config, data, file)
         if "concierge" in data:

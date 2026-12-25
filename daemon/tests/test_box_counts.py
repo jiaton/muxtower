@@ -5,6 +5,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -310,6 +311,44 @@ def test_a_box_beside_a_layout_that_reads_it_is_ignored(
     said = runtime.config.submit
     assert said is not None and (said.box, said.retry_after, runtime.submit_box) == (None, 3.0, None)
     assert len([r for r in caplog.records if "ignoring submit.box in runtime file codex" in r.getMessage()]) == 1
+
+
+UNTYPED = "[layout]\nbottom = 'x'\nunder = 'x'\ncomposer = 'x'\nitem = 'x'\n"
+
+
+def _replacing(tmp_path: Path, name: str, layout: str) -> Runtime:
+    """The shipped file as one that replaces it, with `layout` in place of its own."""
+    kept, skip = [], False
+    for line in (resources.files("muxtower.runtimes") / "defaults" / f"{name}.toml").read_text().splitlines():
+        skip = line.strip() == "[layout]" if line.startswith("[") else skip
+        kept += [] if skip else [line]
+    (tmp_path / f"{name}.toml").write_text("replace = true\n" + "\n".join(kept) + f"\n{layout}")
+    return load_runtimes(tmp_path)[name]
+
+
+@pytest.mark.parametrize("layout", ["", UNTYPED], ids=["none", "no typed"])
+@pytest.mark.parametrize("name", BOXES)
+def test_a_dialog_quoted_in_a_draft_is_none_for_a_file_that_replaces_and_does_not_say_what_is_typed(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, name: str, layout: str
+) -> None:
+    with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
+        runtime = _replacing(tmp_path, name, layout)
+    assert runtime.config.layout == RUNTIMES[name].config.layout
+    [said] = [r.getMessage() for r in caplog.records if "[layout]" in r.getMessage()]
+    assert f"{name}.toml" in said and "`typed`" in said and not any("ignoring [submit]" in r for r in caplog.messages)
+    asked = {
+        k: v
+        for k, v in vars(screens).items()
+        if k.isupper() and isinstance(v, str) and v.count("\n") > 2 and RUNTIMES[name].classify(v, width=100).options
+    }
+    assert asked or name == "opencode"
+    for key, dialog in (asked or {"CODEX_COMMAND": screens.CODEX_COMMAND}).items():
+        quote = dialog.rstrip().splitlines()
+        for draft in (["Look:", *quote], ["Look:", *quote, "What is it?"]):
+            screen = BOXES[name][1] + BOXES[name][2](draft)
+            found = runtime.classify(screen, width=100)
+            assert found.state not in APPROVABLE_STATES and not found.options, key
+            assert runtime.parse_menu(screen) is None, key
 
 
 def test_what_nothing_can_read_is_refused(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
