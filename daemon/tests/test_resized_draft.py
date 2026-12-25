@@ -70,7 +70,7 @@ def test_a_named_session_s_plan_with_its_top_off_the_screen_is_still_one(cut: in
     assert found.state == AgentState.PLAN_REVIEW and len(found.options) == 3
 
 
-def test_a_reply_s_end_and_a_dialog_are_no_draft() -> None:
+def test_there_are_real_dialogs_with_a_rule_to_try() -> None:
     assert len(RULED) > 60
 
 
@@ -87,12 +87,8 @@ def test_a_real_dialog_under_the_end_of_a_reply_is_read_as_before(
         with monkeypatch.context() as without:
             without.setattr(type(CLAUDE.layout), "cut_box_edge", lambda *_: None)
             before = CLAUDE.classify(screen, width=width)
-        assert (found.state, found.rule, found.options, found.cut) == (
-            before.state,
-            before.rule,
-            before.options,
-            before.cut,
-        )
+        fields = ["state", "rule", "options", "cut", "asks"]  # `asks` is what stops a second press
+        assert [getattr(found, f) for f in fields] == [getattr(before, f) for f in fields]
 
 
 def shown(app: FastAPI, tmux: FakeTmux, name: str) -> tuple[str, FakePane, AutoApprover]:
