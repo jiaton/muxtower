@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from muxtower.errors import BoxTaken
 from muxtower.runtimes.models import APPROVABLE_STATES
+from muxtower.runtimes.patterns import ScreenPattern
 from muxtower.runtimes.spec import BoxState, load_runtimes
 from muxtower.terminal.models import SendInput
 from muxtower.terminal.service import Sender
@@ -60,6 +61,16 @@ def test_nobodys_words_go_into_it(app: FastAPI, tmux: FakeTmux, name: str, enter
             with pytest.raises(BoxTaken):
                 app.state.terminal.send(auto.sid, SendInput(text="hello", enter=enter, box_unseen_ok=unseen_ok), sender)
     assert auto.pane.sent == []
+
+
+@pytest.mark.parametrize("where", ["bottom", "composer", "typed", "item", "dialog_end", "prompt"])
+def test_a_pattern_out_of_time_never_says_it_is_empty(where: str) -> None:
+    runtime = load_runtimes(None)["codex"]
+    slow = ScreenPattern("made up", "x", 0)
+    slow._rests_until = float("inf")
+    setattr(runtime if where == "prompt" else runtime.layout, where, slow)
+    said = runtime.box_state((DRAFTS["DRAFT_100X45"], None))
+    assert said is BoxState.NOT_KNOWN
 
 
 def test_in_shell_mode_it_says_so() -> None:

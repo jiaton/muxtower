@@ -1231,6 +1231,19 @@ class Runtime:
             return False
         return self.classify("\n".join(lines)).state not in APPROVABLE_STATES
 
+    def _quoting_draft(self, lines: list[str]) -> bool:
+        """Whether the dialog rules find a draft (`_undrafted`) in a box that is not read for what it quotes: from the
+        line the box opens with, all is the draft's, down to the last. For a box with no edge under it (`closing`);
+        one that has an edge is read by that."""
+        if self.layout is None or self.layout.closing is not None or not self.reads_box:
+            return False
+        lines = self._plain_box(lines)
+        opens = [at for at, line in enumerate(lines) if self.layout.opens_box(line)]
+        if not opens or any(self.layout.is_item(line) for line in lines[opens[-1] + 1 :]):
+            return False  # what is under a message sent is no draft
+        draft = self._undrafted(lines) is None
+        return draft and not self.layout.out_of_time and not (self.prompt is not None and self.prompt.resting)
+
     def _only_footer_known(self, lines: list[str]) -> bool:
         """Whether all that shows of a dialog below what can be a cut box (`Layout.cut_box_edge`) is a footer: what it
         offers, if it is a dialog's, is above, where a draft can be."""
@@ -2026,7 +2039,12 @@ class Runtime:
             return BoxState.SHELL if self.layout.shell_at(lines) is not None else BoxState.TAKEN
         box = self._typed_of(*self._box_match(lines))
         if box is None:
-            return BoxState.TAKEN if self._ends_a_draft(lines) else BoxState.NOT_KNOWN
+            if self._ends_a_draft(lines):
+                return BoxState.TAKEN
+            if self._quoting_draft(lines):
+                shell = self.layout is not None and self.layout.shell_at(lines) is not None
+                return BoxState.SHELL if shell else BoxState.TAKEN
+            return BoxState.NOT_KNOWN
         if message and self.submit_disabled:
             takes_none = self._takes_none(raw[box[1]], lines[box[1]])
             if takes_none is not False:
