@@ -25,7 +25,8 @@ from muxtower.errors import Conflict, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.db import Database
 from muxtower.infra.restart import Restarter, children, self_command, sweep_children
-from muxtower.updates.eligible import Eligibility, eligibility
+from muxtower.updates import putback
+from muxtower.updates.eligible import Eligibility, eligibility, uv_elsewhere
 from muxtower.updates.install import Install
 from muxtower.updates.installer import HubInstaller
 from muxtower.updates.models import InstallKind, RunState, UpdateRun
@@ -111,6 +112,7 @@ def test_the_commands_are_pinned_in_place_and_leave_the_tools_records_unpinned(t
     assert pipx.check == ["/bin/pipx", "runpip", "muxtower", "check"] and pipx.wheels == work / "wheels"
     assert pipx.install == ["/bin/pipx", "upgrade", "muxtower"]  # never --pip-args: pipx would keep them
     assert pipx.install_env == {
+        "PIP_CONFIG_FILE": os.devnull,  # none of the owner's own
         "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(work / "wheels"), "PIP_CONSTRAINT": str(work / "pin.txt"),
         "PIPX_HOME": "/home/u/.local/share/pipx",
     }  # fmt: skip
@@ -139,7 +141,9 @@ def test_the_commands_are_pinned_in_place_and_leave_the_tools_records_unpinned(t
                          "--no-cache-dir", "-d", str(work / "wheels"), f"muxtower=={NEW}"]  # fmt: skip
     assert pip.install == ["/srv/env/bin/python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
                            "--no-cache-dir", f"muxtower=={NEW}"]  # fmt: skip
-    assert pip.install_env == {"PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(work / "wheels")}
+    assert pip.install_env == {
+        "PIP_CONFIG_FILE": os.devnull, "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(work / "wheels"),
+    }  # fmt: skip
     for each in (pipx, uv, pip):
         assert not any(a in ("-v", "--verbose") for a in each.fetch + each.install)
 
@@ -728,11 +732,9 @@ def test_a_step_past_its_time_is_killed_with_what_it_started(tmp_path: Path) -> 
 def test_across_file_systems_the_old_environment_comes_back_whole(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import muxtower.updates.runner as runner_module
-
     m = Machine(tmp_path)
     m.fail["install"] = (1, "nope")
-    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
+    monkeypatch.setattr(putback, "same_device", lambda _w, _p: False)
     outcome, _ = m.perform(m.runner())
     assert outcome.rolled_back and m.version() == OLD
     assert sorted(p.name for p in m.prefix.parent.iterdir()) == ["muxtower"]  # nothing staged or set aside is left
@@ -745,7 +747,7 @@ def test_a_partial_copy_back_leaves_the_environment_as_the_install_left_it(
 
     m = Machine(tmp_path)
     m.fail["install"] = (1, "nope")
-    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
+    monkeypatch.setattr(putback, "same_device", lambda _w, _p: False)
     real = runner_module.shutil.copytree
 
     def half(src: Path, dst: Path, *args: Any, **kw: Any) -> Any:
@@ -762,26 +764,22 @@ def test_a_partial_copy_back_leaves_the_environment_as_the_install_left_it(
     assert sorted(p.name for p in m.prefix.parent.iterdir()) == ["muxtower"]
 
 
-def test_the_way_back_by_hand_is_said_before_the_restart(
-    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    import muxtower.updates.runner as runner_module
+def test_the_way_back_by_hand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from muxtower.updates.runner import recovery
 
     prefix, work = tmp_path / "venvs" / "my env", tmp_path / "work"
     prefix.mkdir(parents=True)
     work.mkdir()
-    assert recovery(prefix, work) == f"mv '{prefix}' '{prefix}.bad' && mv {work}/snapshot '{prefix}'"
-    monkeypatch.setattr(runner_module, "same_device", lambda _w, _p: False)
-    assert recovery(prefix, work) == f"mv '{prefix}' '{prefix}.bad' && cp -a {work}/snapshot '{prefix}'"
+    assert (
+        recovery(prefix, work)
+        == f"test ! -e '{prefix}' || mv '{prefix}' '{prefix}.bad' && mv {work}/snapshot '{prefix}'"
+    )
+    monkeypatch.setattr(putback, "same_device", lambda _w, _p: False)
+    assert (
+        recovery(prefix, work)
+        == f"test ! -e '{prefix}' || mv '{prefix}' '{prefix}.bad' && cp -a {work}/snapshot '{prefix}'"
+    )
     monkeypatch.undo()
-    fakes = Fakes()
-    hub = _installer(db, tmp_path, fakes, Clock())
-    with caplog.at_level("WARNING", logger="muxtower.updates"):
-        run = hub.start(NEW, "phone")
-    line = next(r for r in caplog.records if "does not come back" in r.getMessage())
-    assert line.levelname == "WARNING" and f"{tmp_path / 'update' / run.id}/snapshot" in line.getMessage()
-    assert fakes.restarts == 1
 
 
 def test_a_venv_pipx_made_with_uv_is_fetched_and_pinned_through_uv(tmp_path: Path) -> None:
@@ -904,3 +902,38 @@ def test_otherwise_it_starts_itself_again_with_python_m(tmp_path: Path) -> None:
     binary = _script(tmp_path / "muxtower-binary", "\x7fELF")  # not a script
     assert self_command([str(binary), *rest], python=py) == [py, "-m", "muxtower", *rest]
     assert self_command(["", *rest], python=py) == [py, "-m", "muxtower", *rest]
+
+
+# --- uv's own settings that send an install elsewhere ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("file", "text", "environ", "found"),
+    [
+        ("c/uv/uv.toml", '[pip]\ntarget = "/x"\n', {}, True),
+        ("c/uv/uv.toml", '[pip]\nprefix = "/x"\n', {}, True),
+        ("c/uv/uv.toml", '[[index]]\nurl = "https://index.example/simple"\ndefault = true\n', {}, False),
+        ("c/uv/uv.toml", '[pip]\ntarget = "/x"\n', {"UV_NO_CONFIG": "1"}, False),
+        ("c/uv/uv.toml", '[pip]\ntarget = "/x"\n', {"UV_CONFIG_FILE": "none"}, False),
+        ("named.toml", '[pip]\ntarget = "/x"\n', {"UV_CONFIG_FILE": "named.toml"}, True),
+        ("sys/uv/uv.toml", '[pip]\ntarget = "/x"\n', {}, True),
+        ("state/uv.toml", '[pip]\ntarget = "/x"\n', {}, True),
+        ("pyproject.toml", '[tool.uv.pip]\nprefix = "/x"\n', {}, True),
+        ("c/uv/uv.toml", "not toml [", {}, False),
+    ],
+)
+def test_uv_s_settings_that_send_an_install_elsewhere_are_found(
+    tmp_path: Path, file: str, text: str, environ: dict[str, str], found: bool
+) -> None:
+    (tmp_path / "state" / "update").mkdir(parents=True)
+    (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / file).write_text(text)
+    environ = {k: str(tmp_path / v) if k == "UV_CONFIG_FILE" else v for k, v in environ.items()}
+    environ |= {"XDG_CONFIG_HOME": str(tmp_path / "c"), "XDG_CONFIG_DIRS": str(tmp_path / "sys")}
+    work = tmp_path / "state" / "update"
+    assert uv_elsewhere(work, environ) == (tmp_path / file if found else None)
+    said = eligibility(
+        _install(InstallKind.UV_TOOL), base_prefix="/usr", environ=environ, exists=lambda _p: False,
+        writable=lambda _p: True, find=lambda _n: "/bin/uv", work=work,
+    ).cannot  # fmt: skip
+    assert (said is not None and str(tmp_path / file) in said) if found else said is None

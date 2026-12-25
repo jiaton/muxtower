@@ -139,7 +139,7 @@ def _update(
     prefix: Path, python: Path, installer: str, index: Index, work: Path, after_fetch: Callable[[], None]
 ) -> tuple[Outcome, list[RunState]]:
     install = detect(str(prefix), str(python), installer)
-    allowed = eligibility(install, base_prefix=sys.base_prefix, environ={}, exists=lambda _p: False)
+    allowed = eligibility(install, base_prefix=sys.base_prefix, environ={"UV_NO_CONFIG": "1"}, exists=lambda _p: False)
     if allowed.cannot:
         pytest.skip(allowed.cannot)
     work.mkdir()
@@ -282,3 +282,34 @@ def test_pip_a_broken_release_is_put_back_exactly(scratch: tuple[Path, Index, di
     outcome, _ = _update(env, env / "bin" / "python", "pip", index, tmp / "run", index.down)
     assert outcome.rolled_back and outcome.error and "checking the new version failed" in outcome.error
     assert _runs(env / "bin" / "python") == V0 and _files(env) == before
+
+
+@pytest.mark.parametrize("tool", ["pip", "pipx"])
+@pytest.mark.parametrize("setting", ["PIP_TARGET", "PIP_PREFIX", "PIP_ROOT", "PIP_USER", "conf target", "conf user"])
+def test_the_owner_s_pip_settings_never_send_it_outside_the_environment(
+    scratch: tuple[Path, Index, dict[str, Path]], tool: str, setting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if tool == "pipx" and shutil.which("pipx") is None:
+        _missing("pipx is not on PATH")
+    tmp, index, homes = scratch
+    w = {v: _wheel(homes["wheels"], v) for v in (V0, V1)}
+    index.publish(w[V0])
+    if tool == "pipx":
+        _pipx_install("pip", index, monkeypatch)
+        env = homes["pipx"] / "venvs" / "muxtower"
+    else:
+        env = tmp / "env"
+        _sh(sys.executable, "-m", "venv", env)
+        _sh(env / "bin" / "python", "-m", "pip", "install", "-q", "muxtower")
+    index.publish(*w.values())
+    outside, user = tmp / "outside", tmp / "user"
+    monkeypatch.setenv("PYTHONUSERBASE", str(user))
+    if setting.startswith("conf"):
+        conf = tmp / "pip.conf"
+        conf.write_text("[install]\n" + (f"target = {outside}\n" if setting == "conf target" else "user = true\n"))
+        monkeypatch.setenv("PIP_CONFIG_FILE", str(conf))
+    else:
+        monkeypatch.setenv(setting, "1" if setting == "PIP_USER" else str(outside))
+    outcome, _ = _update(env, env / "bin" / "python", "pip", index, tmp / "run", index.down)
+    assert outcome == Outcome(), outcome
+    assert _runs(env / "bin" / "python") == V1 and not _files(outside) and not _files(user)
