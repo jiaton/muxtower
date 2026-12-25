@@ -23,6 +23,11 @@ inputs:
       "true": download a pinned pip wheel (its sha256 checked) and name it in MUXTOWER_TEST_PIP_WHEEL, for the hub
       update's pipx test: a pipx from 1.21 wants a newer pip in its shared libraries than Python's own
     default: "false"
+  test-old-pipx:
+    description: >-
+      "true": the oldest pipx versions muxtower updates itself with (pipx-<version>.txt here, each wheel's sha256
+      checked), as <version>/bin/pipx in MUXTOWER_TEST_OLD_PIPX, on the runner's own Python, for the hub update's test
+    default: "false"
   test-uv:
     description: >-
       "true": a pinned uv (its sha256 checked) on PATH, for the hub update's uv and uv-backed pipx tests
@@ -71,6 +76,18 @@ runs:
         curl -fsSL --retry 3 -o "$dir/$PIP_WHEEL" "$PIP_URL"
         echo "$PIP_SHA256  $dir/$PIP_WHEEL" | sha256sum -c -
         echo "MUXTOWER_TEST_PIP_WHEEL=$dir/$PIP_WHEEL" >> "$GITHUB_ENV"
+    - if: inputs.test-old-pipx == 'true'
+      shell: bash
+      env:
+        PINS: ${{ github.action_path }}
+      run: |
+        dir="$RUNNER_TEMP/test-old-pipx" && mkdir -p "$dir"
+        for version in 1.0.0 1.1.0; do
+          /usr/bin/python3 -m venv "$dir/$version"
+          "$dir/$version/bin/python" -m pip install -q --only-binary :all: --require-hashes -r "$PINS/pipx-$version.txt"
+          "$dir/$version/bin/pipx" --version
+        done
+        echo "MUXTOWER_TEST_OLD_PIPX=$dir" >> "$GITHUB_ENV"
     - if: inputs.packages != '' || inputs.node == 'true'
       uses: actions/setup-node@v4
       with:

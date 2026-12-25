@@ -50,6 +50,7 @@ jobs:
         with:
           daemon: "true"
           test-pip: "true" # the hub update's pipx test, on any pipx
+          test-old-pipx: "true" # its cases on pipx 1.0.0 and 1.1.0
           test-uv: "true" # its uv and uv-backed pipx cases
           packages: app glasses site # make check lints the site too
       - run: make check
@@ -71,6 +72,7 @@ jobs:
           daemon: "true"
           python-version: ${{ matrix.python }}
           test-pip: "true" # the hub update's pipx test, as in check
+          test-old-pipx: "true" # its cases on pipx 1.0.0 and 1.1.0
           test-uv: "true"
       - run: cd daemon && poetry run mypy src && poetry run pytest -q
 

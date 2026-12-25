@@ -175,7 +175,8 @@ def _runs(python: Path) -> str:
 
 def _missing(why: str) -> None:
     """Skipped here, failed on CI: a change on the runner (a tool gone, a pipx bumped) must not quietly drop a case.
-    CI gets pipx from the runner, and uv and a pip wheel from the setup action (`test-uv`, `test-pip`)."""
+    CI gets pipx from the runner, and uv, a pip wheel and the old pipx versions from the setup action (`test-uv`,
+    `test-pip`, `test-old-pipx`)."""
     if os.environ.get("CI"):
         pytest.fail(why)
     pytest.skip(why)
@@ -201,10 +202,25 @@ def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -
     assert done.returncode == 0, said
 
 
-@pytest.mark.parametrize("backend", ["pip", "uv"])
+def _old_pipx(version: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """That pipx first on PATH: `<version>/bin/pipx` in the folder MUXTOWER_TEST_OLD_PIPX names."""
+    folder = Path(os.environ.get("MUXTOWER_TEST_OLD_PIPX") or "/nonexistent") / version / "bin"
+    if not (folder / "pipx").exists():
+        _missing(f"no pipx {version}: set MUXTOWER_TEST_OLD_PIPX to a folder with {version}/bin/pipx")
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("PIP_RETRIES", "0")  # it asks the index that is gone for a newer pip: do not wait for it
+    assert _sh("pipx", "--version").strip() == version
+
+
+@pytest.mark.parametrize(
+    ("backend", "old"),
+    [("pip", None), ("uv", None), ("pip", "1.0.0"), ("pip", "1.1.0")],  # the oldest it goes by, and Debian 12's
+)
 def test_pipx_in_place_pinned_offline_and_its_record_left_right(
-    scratch: tuple[Path, Index, dict[str, Path]], backend: str, monkeypatch: pytest.MonkeyPatch
+    scratch: tuple[Path, Index, dict[str, Path]], backend: str, old: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if old:
+        _old_pipx(old, monkeypatch)
     if shutil.which("pipx") is None:
         _missing("pipx is not on PATH")
     if backend == "uv" and shutil.which("uv") is None:
@@ -224,7 +240,10 @@ def test_pipx_in_place_pinned_offline_and_its_record_left_right(
     assert outcome == Outcome(), outcome
     assert phases == [RunState.FETCHING, RunState.INSTALLING, RunState.VERIFYING]
     assert _runs(venv / "bin" / "python") == V1
-    record = json.loads((venv / "pipx_metadata.json").read_text())["main_package"]
+    kept = (venv / "pipx_metadata.json").read_text()
+    assert "==" not in kept and str(tmp / "run") not in kept  # neither the pin nor its constraints file
+    record = json.loads(kept)["main_package"]
+    assert not record.get("pinned")
     assert (record["package_or_url"], record["package_version"], record["pip_args"]) == ("muxtower", V1, [])
     assert f"muxtower {V1}" in _sh("pipx", "list")
     with _back(tmp, w):
