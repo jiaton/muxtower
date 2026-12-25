@@ -35,7 +35,7 @@ class SessionSource(StrEnum):
 
 
 @dataclass(frozen=True)
-class NotSent:
+class HeldNotSent:
     """What an archived session held and never sent, by the daemon that ran it: `Session.held_not_sent` and
     `Session.login_input_notice_id` of its own archived view."""
 
@@ -279,7 +279,7 @@ class SessionSourcePort(Protocol):
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None: ...
     def send_key(self, session_id: str, key: str) -> None: ...
     def mark_read(self, session_id: str) -> None: ...
-    def archive(self, session_id: str) -> NotSent | None:
+    def archive(self, session_id: str) -> HeldNotSent | None:
         """Ends the session on its source and archives it there (gone from its lists). What it held there and did not
         send, from a source that holds messages itself (a node); None: not said."""
         ...
@@ -293,7 +293,7 @@ class SessionSourcePort(Protocol):
 class SparingSource(Protocol):
     """A source whose sessions' agents can outlive their terminal (a node's, `Session.terminal_closed`)."""
 
-    def archive_for_agent(self, session_id: str) -> NotSent | None:
+    def archive_for_agent(self, session_id: str) -> HeldNotSent | None:
         """`archive`, asked by an agent: Conflict when it would stop one that still runs so (the owner's call)."""
         ...
 

@@ -31,7 +31,7 @@ from muxtower.sessions.models import (
     Session,
     StateSource,
 )
-from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository, NotSent
+from muxtower.sessions.ports import ArchiveRecord, ArchiveRepository, HeldNotSent
 from muxtower.sessions.transcripts import Transcripts
 
 logger = logging.getLogger("muxtower.archive")
@@ -180,13 +180,13 @@ class SessionArchive:
         with self._lock:
             return self._records.get(session_id)
 
-    def not_sent(self, session_id: str) -> NotSent | None:
+    def not_sent(self, session_id: str) -> HeldNotSent | None:
         """What its archived entry says it held and did not send; None: it has no entry."""
         record = self.record(session_id)
         if record is None:
             return None
         view = Session.model_validate_json(record.session)
-        return NotSent(view.held_not_sent, view.login_input_notice_id)
+        return HeldNotSent(view.held_not_sent, view.login_input_notice_id)
 
     def records(self) -> list[ArchiveRecord]:
         """Every archived session's record, listed or not."""
@@ -228,7 +228,7 @@ class SessionArchive:
 
     def keep(
         self, session: Session, transcript: str | None, items: list[ConversationItem] | None,
-        relaunch: str | None = None, not_sent: NotSent | None = None,
+        relaunch: str | None = None, not_sent: HeldNotSent | None = None,
     ) -> None:  # fmt: skip
         """Keeps an ended session: its view, and its transcript or else its conversation items; `relaunch`,
         what starts it again (`recovery/`). `not_sent`: what its node says it held as it ended, taken as it is;

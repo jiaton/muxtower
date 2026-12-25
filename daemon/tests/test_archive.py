@@ -165,21 +165,21 @@ def test_only_its_own_node_says_how_many_held_messages_were_not_sent(by_agent: b
 
     from muxtower.sessions.archiving import Archiver
     from muxtower.sessions.models import Conversation
-    from muxtower.sessions.ports import NotSent
+    from muxtower.sessions.ports import HeldNotSent
 
     asked: list[str] = []
 
     class Remote:
-        def archive(self, session_id: str) -> NotSent:
+        def archive(self, session_id: str) -> HeldNotSent:
             asked.append("remote")
-            return NotSent(9, "remote's")
+            return HeldNotSent(9, "remote's")
 
     class Node:
-        def archive(self, session_id: str) -> NotSent:
+        def archive(self, session_id: str) -> HeldNotSent:
             asked.append("node")
-            return NotSent(2, None)
+            return HeldNotSent(2, None)
 
-        def archive_for_agent(self, session_id: str) -> NotSent:
+        def archive_for_agent(self, session_id: str) -> HeldNotSent:
             return self.archive(session_id)
 
     on_mac = SimpleNamespace(
@@ -195,7 +195,7 @@ def test_only_its_own_node_says_how_many_held_messages_were_not_sent(by_agent: b
     Archiver(directory, store).archive("mac~ab12", by_agent=by_agent)
     assert asked == (["node", "remote"] if by_agent else ["remote", "node"])
     [(*_, not_sent)] = kept
-    assert not_sent == NotSent(2, None)
+    assert not_sent == HeldNotSent(2, None)
 
 
 def test_a_node_that_only_hid_a_session_says_nothing_of_what_it_held() -> None:

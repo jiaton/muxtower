@@ -12,7 +12,7 @@ from muxtower.sessions.endable import ends_when_archived
 from muxtower.sessions.finding import LINKED, LOOKED
 from muxtower.sessions.left_running import OWNER_ARCHIVES
 from muxtower.sessions.models import ConversationItem, Session
-from muxtower.sessions.ports import NotSent, SessionRecord, SparingSource
+from muxtower.sessions.ports import HeldNotSent, SessionRecord, SparingSource
 from muxtower.sessions.transcript_formats import agent_id_of
 from muxtower.terminal.ports import TERMINAL_SERVER
 
@@ -71,7 +71,7 @@ class Archiver:
         # Control to do it.
         # An agent's: its node first, which alone sees whether the agent outlived its terminal and may refuse.
         sparing = own if by_agent and isinstance(own, SparingSource) else None
-        not_sent: NotSent | None = None  # by its own node alone, which counted as it ended it
+        not_sent: HeldNotSent | None = None  # by its own node alone, which counted as it ended it
         if sparing is not None:
             not_sent = sparing.archive_for_agent(session.id)
         its_own = None if own is None or sparing is not None else session.id
