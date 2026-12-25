@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -12,10 +13,13 @@ from fastapi import FastAPI
 from muxtower.errors import Conflict
 from muxtower.sessions import held_pictures
 from muxtower.terminal.models import SendInput
+from muxtower.terminal.ports import PaneRef
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_first_message import Started
 from tests.test_held_pictures import ONE, TWO, Room, arrived, pic
+from tests.test_linked_answers import Server, _up, linked_app, server  # noqa: F401 - fixtures
+from tests.test_linked_state import created, status
 from tests.test_recovery import SOCKET, _restart
 
 
@@ -131,3 +135,46 @@ def test_a_partial_scan_never_grants_space_for_more_or_prevents_a_send(
     assert room.held()[0]["picture_trouble"] is None
     room.shows()
     assert arrived(room.pane) == [ONE, "look"] and not file.exists()
+
+
+@pytest.mark.parametrize("pane", ["same", "another", "unknown"])
+def test_a_stored_linked_picture_goes_by_itself_only_in_its_original_pane(
+    linked_app: FastAPI,  # noqa: F811
+    server: Server,  # noqa: F811
+    tmux: FakeTmux,
+    tmp_path: Path,
+    make_app: Callable[..., FastAPI],
+    pane: str,
+) -> None:
+    sid, link = _up(linked_app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
+    original = linked_app.state.directory
+    assert original.send_or_hold(sid, SendInput.model_validate({"text": "look", "images": [pic(ONE)]}))
+    with original.held_store.db.connect() as conn:
+        [row] = conn.execute("SELECT * FROM held_inputs WHERE session_id = ?", (sid,)).fetchall()
+        assert (row["automatic"], row["kind"], row["by_itself"]) == (0, None, 1)
+        assert row["held_run"] and not SendInput.model_validate_json(row["body"]).images
+    link.on_event(status("ses_a", "idle"))
+    original._takes_message = lambda sid: True
+    with pytest.raises(Conflict, match="no file 'pictures:"):
+        original.send_input(sid, SendInput.model_validate_json(row["body"]))
+    assert not server.posts()
+    record = original.local.repo.get(sid)
+    if pane == "another":
+        replacement = tmux.add_pane(record.pane.socket, record.tmux_session, "linked")
+        record.pane = PaneRef(record.pane.socket, replacement.info.pane_id)
+    elif pane == "unknown":
+        record.server_id = None
+    original.local.repo.upsert(record)
+    directory = make_app().state.directory
+    directory.local.linker = linked_app.state.sessions.linker
+    directory._takes_message = lambda sid: True
+    directory.deliver_held()
+    directory.deliver_held()
+    if pane == "same":
+        [(_, sent)] = server.posts()
+        assert pic(ONE)["data"] in json.dumps(sent) and sid not in directory.held_store.load()
+    else:
+        assert not server.posts()
+        [view] = directory.held_views(sid)
+        assert view.delivery == "owner" and view.id == row["id"]
+        assert all(not p.sent for p in tmux.panes.values())

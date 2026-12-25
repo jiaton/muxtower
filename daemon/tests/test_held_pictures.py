@@ -28,7 +28,8 @@ from tests.fakes import FakePane, FakeTmux
 from tests.test_codex_pictures import Pane, saved
 from tests.test_codex_shared import TUI
 from tests.test_first_message import EMPTY_BOX, WORDS, Started
-from tests.test_linked_answers import Server, _held_two, linked_app, server, status  # noqa: F401 - two are fixtures
+from tests.test_linked_answers import Server, _up, linked_app, server  # noqa: F401 - two are fixtures
+from tests.test_linked_state import created, status
 
 ONE, TWO = b"\x89PNG\r\n\x1a\nfirst made-up picture", b"\x89PNG\r\n\x1a\nsecond made-up picture"
 
@@ -263,12 +264,14 @@ def test_a_first_message_does_not_go(app: FastAPI, tmux: FakeTmux, by_owner: boo
 
 def _linked(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> tuple[str, Path]:
     """A linked pane with "second" and "third" held, "second" with a picture, and the folder of its file."""
-    session_id, _ = _held_two(app, tmux, tmp_path)
+    session_id, link = _up(app, tmux, tmp_path, created("ses_a"), status("ses_a", "busy"))
     directory = app.state.directory
-    key = next(iter(directory._held[session_id]))
-    directory._held[session_id][key].body = directory.held_message(
-        SendInput.model_validate({"text": "second", "images": [pic(ONE)]})
-    )
+    body = SendInput.model_validate({"text": "second", "images": [pic(ONE)]})
+    assert directory.send_or_hold(session_id, body)
+    assert directory.send_or_hold(session_id, SendInput(text="third"))
+    link.on_event(status("ses_a", "idle"))
+    [(key, held), _] = directory.held_store.load()[session_id].items
+    assert held.body.pictures == directory._held[session_id][key].body.pictures and held.body.pictures
     return session_id, app.state.settings.state_dir / "held"
 
 
