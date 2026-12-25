@@ -116,7 +116,7 @@ async def test_a_listing_that_fails_is_empty_and_the_next_one_runs(says: str) ->
 
 async def test_one_that_hangs_is_killed_and_holds_neither_the_loop_nor_a_thread(home: Path) -> None:
     lister = FolderLister(HANGS, seconds=0.5)
-    threads, beats = threading.active_count(), 0
+    before, beats = set(threading.enumerate()), 0
 
     async def beat() -> None:
         nonlocal beats
@@ -129,8 +129,9 @@ async def test_one_that_hangs_is_killed_and_holds_neither_the_loop_nor_a_thread(
     assert await asyncio.gather(*(lister.list("/") for _ in range(20))) == [[]] * 20  # one runs, the others wait
     assert time.monotonic() - start < 5
     assert beats > 5  # others were served meanwhile
-    if sys.platform == "linux":  # elsewhere asyncio itself waits for a child in a thread
-        assert threading.active_count() == threads
+    # asyncio may itself wait for a child in a thread, which ends a moment after the child does.
+    new = [t.name for t in threading.enumerate() if t not in before and not t.name.startswith("asyncio-waitpid-")]
+    assert new == []
     beating.cancel()
     await asyncio.gather(*lister._ending)
     lister._command, lister._seconds = FolderLister()._command, 20
