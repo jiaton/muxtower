@@ -22,39 +22,45 @@ from muxtower.lan.config import read as read_lan
 from muxtower.lan.live import LanServer
 from muxtower.runtimes.spec import load_runtimes
 
+# What is secret in a URL: the token, and a trigger's secret where a sender put it in the path
+# (`/v1/triggers/<id>/fire/<secret>`; also with a slash too many, which answers 404).
+SECRETS = re.compile(r"([?&]access_token=)[^&\s\"]+|(/triggers/+[^/?\s\"]+/+fire/+)[^?\s\"]+")
+
+
+def redacted(text: str) -> str:
+    return SECRETS.sub(lambda m: f"{m[1] or m[2]}[redacted]", text)
+
 
 class RedactTokenFilter(logging.Filter):
-    """Access log lines include the request path, and so do uvicorn's own lines for WebSockets
-    ("WebSocket /v1/stream?access_token=…" [accepted]): strip what is secret in it, so it never reaches a log: the
-    token, and a trigger's secret where a sender put it in the path (`/v1/triggers/<id>/fire/<secret>`)."""
-
-    _pattern = re.compile(r"([?&]access_token=)[^&\s\"]+|(/triggers/[^/?\s\"]+/fire/)[^?\s\"]+")
-
-    def _redacted(self, value: object) -> object:
-        """`value` as it is, unless what it says holds a secret (a URL or an exception can too): then its words."""
-        if value is None or isinstance(value, int | float):
-            return value
-        try:
-            said = str(value)
-        except Exception:  # noqa: BLE001 - logging says so itself, as it writes the line; a log line never fails its caller
-            return value
-        clean = self._pattern.sub(lambda m: f"{m[1] or m[2]}[redacted]", said)
-        return value if clean == said else clean
+    """For uvicorn's loggers. Access log lines include the request path, and so do its lines for WebSockets
+    ("WebSocket /v1/stream?access_token=…" [accepted]): strip what is secret in it, so it never reaches a log. Only
+    in the arguments, each still one: its access formatter reads all five."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = self._redacted(record.msg)
         if isinstance(record.args, tuple):
-            record.args = tuple(self._redacted(a) for a in record.args)
+            record.args = tuple(redacted(a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+class RedactLineFilter(logging.Filter):
+    """For the handler that writes muxtower's own lines: the finished text is cleaned, however the path came into it
+    (the format, one argument or several, an exception's words)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            line = record.getMessage()
+        except Exception:  # noqa: BLE001 - logging reports it as it writes the line; it never fails who logs
+            return True
+        record.msg, record.args = redacted(line), None
         return True
 
 
 def redact_logs() -> None:
     """After `logging.basicConfig`, whose handler writes muxtower's own lines."""
-    redact = RedactTokenFilter()
     for name in ("uvicorn.access", "uvicorn.error"):  # requests; WebSockets. They have handlers of their own
-        logging.getLogger(name).addFilter(redact)
+        logging.getLogger(name).addFilter(RedactTokenFilter())
     for handler in logging.getLogger().handlers:  # not the root logger: a filter there misses its children's lines
-        handler.addFilter(redact)
+        handler.addFilter(RedactLineFilter())
 
 
 # A dev daemon's own port: never the real one (8731), which a hub on the same machine holds. A dev app that
