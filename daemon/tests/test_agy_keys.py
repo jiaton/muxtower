@@ -46,7 +46,8 @@ def test_terminal_only(app: FastAPI, tmux: FakeTmux, capture: str) -> None:
     assert result.menu is None
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
-    app.state.approvals.deny(record.id)
+    with pytest.raises(Conflict, match="no key"):
+        app.state.approvals.deny(record.id)
     assert not pane.sent
 
 
@@ -58,7 +59,8 @@ def test_a_form_to_answer_in_the_terminal_is_told_and_gets_no_keys(app: FastAPI,
     assert record.id in attention
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
-    app.state.approvals.deny(record.id)
+    with pytest.raises(Conflict, match="no key"):
+        app.state.approvals.deny(record.id)
     assert not pane.sent
 
 
@@ -113,5 +115,6 @@ def test_retained_queue_requires_terminal(app: FastAPI, tmux: FakeTmux, capture:
     # Told by its own keys: the owner is asked, and nothing is pressed for them.
     asks = AgentState.NEEDS_ANSWER if capture == screens.AGY_QUESTION else AgentState.NEEDS_PERMISSION
     assert runtime.classify(pane.screen).state == asks
-    app.state.approvals.deny(record.id)
+    with pytest.raises(Conflict, match="no key"):
+        app.state.approvals.deny(record.id)
     assert not pane.sent

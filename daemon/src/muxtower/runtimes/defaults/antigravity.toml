@@ -73,7 +73,7 @@ pattern = '(?m)^Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?\n\n?(?
 name = "workspace-form"
 state = "needs_trust"
 deny = []
-pattern = '(?m)^(?:Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?(?:\n[ \t]*+(?=\n|\Z))*+(?:\n[> ] \S[^\n]*+(?:\n(?!─{8,}|\? for shortcuts| *[Ee]sc\s+to\s|[\u2801-\u28ff])[^\n]*+)*+)?|(?:[> ] Yes,\s+I\s+trust\s+this\s+folder(?:\n(?!─{8,}|\? for shortcuts| *(?:[Ee]sc\s+to\s|↑/↓))[^\n]*+)*+|[> ] No, exit\n?)\n *↑/↓\s+Navigate\s+·\s+enter\s+Confirm)\Z'
+pattern = '(?m)^(?:Do\s+you\s+trust\s+the\s+contents\s+of\s+this\s+project\?(?:\n[ \t]*+(?=\n|\Z))*+(?:\n[> ] \S[^\n]*+(?:\n(?!─{8,}|\? for shortcuts| *[Ee]sc\s+to\s|[\u2801-\u28ff])[^\n]*+)*+)?|[> ] Yes,\s+I\s+trust\s+this\s+folder\n[> ] No, exit|(?:[> ] Yes,\s+I\s+trust\s+this\s+folder(?:\n(?!─{8,}|\? for shortcuts| *(?:[Ee]sc\s+to\s|↑/↓))[^\n]*+)*+|[> ] No, exit\n?)\n *↑/↓\s+Navigate\s+·\s+enter\s+Confirm)\Z'
 
 # Under a retained queue no key is pressed, no choice offered and no agent answers: Enter or Esc could be the composer's.
 # Before the rules that read choices: a low pane can show the queue's own line and not the ">" over it.

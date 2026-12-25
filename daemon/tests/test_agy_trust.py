@@ -76,6 +76,8 @@ NOT_SURE = {
     "one choice so far": f"{QUESTION}\n\n> Yes, I trust this folder\n\n{FOOTER}",
     "no footer yet": TRUST.removesuffix("\n\n" + FOOTER),
     "its first choice only": f"{QUESTION}\n\n> Yes, I trust this folder",
+    "only the two choices": "> Yes, I trust this folder\n  No, exit",
+    "only the two choices, second selected": "  Yes, I trust this folder\n> No, exit",
     "only the last choice and footer": TRUST.split("folder\n")[1],
     "its top off a low pane": TRUST.removeprefix(QUESTION + "\n\n"),
 }
@@ -151,7 +153,8 @@ def test_deny_is_not_offered_where_no_key_says_no(app: FastAPI, tmux: FakeTmux) 
         app.state.monitor.tick()
         [session] = app.state.directory.list()
         assert session.pending and session.pending.can_deny is False, screen
-        app.state.directory.deny(session.id)
+        with pytest.raises(Conflict, match="no key"):
+            app.state.directory.deny(session.id)
     assert pane.sent == [] and declined == []
     # Even when choices are unreadable the quota dialog explicitly offers "esc Close".
     partial = screens.AGY_QUOTA_DIALOG.replace("  Continue with another available model (/model)\n", "")
@@ -171,7 +174,7 @@ def test_deny_noted_nothing_so_a_later_end_is_told_as_it_is(hub: Hub) -> None:
     made = {"runtime": "antigravity", "cwd": str(hub.tmp_path), "name": "Plan the launch"}
     sid = hub.client.post("/v1/sessions", json=made, headers=hub.auth).json()["id"]
     hub.screen(sid, TRUST)
-    assert hub.client.post(f"/v1/sessions/{sid}/deny", headers=hub.auth).status_code == 200
+    assert hub.client.post(f"/v1/sessions/{sid}/deny", headers=hub.auth).status_code == 409
     close(hub, sid)  # "No, exit", as any agent's trust prompt told no
     [(_, (_, body))] = ended.told()
     assert body.startswith("Not started: its folder was not trusted")
@@ -180,3 +183,15 @@ def test_deny_noted_nothing_so_a_later_end_is_told_as_it_is(hub: Hub) -> None:
 @pytest.fixture
 def hub(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> Hub:
     return Hub(make_app, tmp_path, tmux)
+
+
+def test_an_agent_is_never_told_that_an_empty_deny_worked(app: FastAPI, client: TestClient, tmux: FakeTmux) -> None:
+    _, token = app.state.tokens.create("phone")
+    pane = tmux.add_pane("default", "work", "agy")
+    pane.screen = screens.AGY_EDIT
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    pane.screen = TRUST
+    said = call(client, token, "deny", session_id=session.id)
+    assert said["isError"] and "no key" in said["content"][0]["text"]
+    assert not pane.sent
