@@ -2139,6 +2139,13 @@ class Runtime:
                     break  # what is above the lowest cursor may be long said, and nothing tells
         return None
 
+    def question_menu(self, screen: str) -> Menu | None:
+        """The list of a question the agent told of itself (its hook), to answer it: read whatever its footer says, as
+        what it offers is known. None while the input box shows, which a question takes the place of."""
+        if self.box_at(self.chat_of(screen)[0].rstrip().splitlines()) is not None:
+            return None
+        return self.parse_menu(screen, known=True)
+
     def _is_asked(self, lines: list[str], menu: Menu, below_item: bool, known: bool) -> bool:
         """Whether a list is a dialog's own, with its first choice on the screen: under the line the dialog opens with;
         or as the last thing there, below the item it follows or a line of its question. A reply that quotes a list

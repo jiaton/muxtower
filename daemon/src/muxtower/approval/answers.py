@@ -94,7 +94,7 @@ def _plain(label: str) -> str:
 
 def find(menu: Menu, label: str) -> int | None:
     """Where an option is in a menu read off the screen, whose labels may run on into the description
-    (`parse_menu` joins its lines)."""
+    (`question_menu` joins its lines)."""
     plains = [_plain(o.label) for o in menu.options]
     exact = next((i for i, p in enumerate(plains) if p == label), None)
     return exact if exact is not None else next((i for i, p in enumerate(plains) if p.startswith(f"{label} ")), None)
@@ -138,7 +138,7 @@ class TerminalAnswers:
             text = self.read()
             settled, before = text == before, text
             if settled and text != self.shown:
-                menu = self.runtime.parse_menu(text)
+                menu = self.runtime.question_menu(text)
                 if ready(text, menu):
                     self.shown = text
                     return menu
@@ -212,7 +212,7 @@ class TerminalAnswers:
             line = lines[i]
             if _ROW.match(line) and not line[: column + len(glyph)].strip():
                 moved = [*lines[:i], line[:column] + glyph + line[column + len(glyph) :], *lines[i + 1 :]]
-                menu = self.runtime.parse_menu("\n".join(moved))
+                menu = self.runtime.question_menu("\n".join(moved))
                 if menu is not None and _bare(_plain(menu.options[menu.cursor].label)) == _bare(text):
                     return _own_done(menu) is not None
         return False
@@ -237,7 +237,7 @@ class TerminalAnswers:
             return closed is True
         if worded and not self._says(question, screen):
             return True
-        menu = self.runtime.parse_menu(screen)
+        menu = self.runtime.question_menu(screen)
         if menu is not None:
             offered = [find(menu, o.label) for o in question.options]
             rows = [i for i in range(len(menu.options)) if i not in offered]

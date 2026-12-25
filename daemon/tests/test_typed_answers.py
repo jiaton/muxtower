@@ -16,7 +16,7 @@ from muxtower.approval.answers import TYPED_CHARS, TerminalAnswers, check_answer
 from muxtower.errors import Conflict, Invalid
 from muxtower.runtimes.models import PendingQuestion, QuestionOption
 from muxtower.runtimes.spec import Step, load_runtimes
-from tests import screens
+from tests import named_captures, screens
 from tests.fakes import FakeTmux
 
 CLAUDE = load_runtimes(None)["claude-code"]
@@ -520,3 +520,22 @@ def test_a_prompt_that_comes_up_before_the_input_lock_is_not_answered(
         said = client.post(f"/v1/sessions/{session}/{path}", json={**body, "expected": seen}, headers=auth)
         assert said.status_code == 409 and shown[0].keys == [], (path, body, said.text)
     assert len(came) == 4
+
+
+@pytest.mark.parametrize("last", [*named_captures.last_lines, "  Made-up words of a new version"])
+def test_a_question_is_answered_whatever_is_under_its_footer(last: str) -> None:
+    """The rule with a long name that closes a named session's dialog, or a line not known yet."""
+
+    class Under(Dialog):
+        def screen(self) -> str:
+            return super().screen() + ("" if self.done else f"\n{last}")
+
+    dialog = Under([SNACK, SIZES], width=45)
+    answer(dialog, [["Banana"], ["Large"]], [None, None])
+    assert dialog.done and dialog.sent == [["Banana"], ["Large"]]
+
+
+def test_a_question_quoted_above_the_input_box_is_not_read_to_answer_one() -> None:
+    dialog, rule = Dialog([SNACK]), "─" * 100
+    assert CLAUDE.question_menu(dialog.screen()) is not None
+    assert CLAUDE.question_menu(f"{dialog.screen()}\n{rule}\n❯ \n{rule}\n  ? for shortcuts") is None

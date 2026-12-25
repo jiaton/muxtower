@@ -92,6 +92,8 @@ def test_its_question_is_read_with_either_footer(footer: str) -> None:
     )  # fmt: skip
     found = rt.classify(screen)
     assert (found.state, found.rule) == (AgentState.NEEDS_ANSWER, "question")
+    menu = rt.question_menu(screen)  # what answers it from the app
+    assert menu is not None and menu.options == found.options and len(menu.options) == 3
 
 
 @pytest.mark.parametrize(
