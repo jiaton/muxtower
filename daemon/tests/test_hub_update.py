@@ -793,8 +793,8 @@ def test_a_venv_pipx_made_with_uv_is_fetched_and_pinned_through_uv(tmp_path: Pat
     (venv / "pipx_metadata.json").write_text(json.dumps({"backend": "uv", "main_package": {}}))
     assert pipx_backend(venv) == "uv"
     steps = plan(_install(InstallKind.PIPX, str(venv)), "/bin/pipx", NEW, work, environ={"UV_CONSTRAINT": "/etc/u.txt"})
-    assert steps.fetch == ["/bin/pipx", "runpip", "muxtower", "install", "--refresh-package", "muxtower",
-                           "--target", str(work / "stage"), f"muxtower=={NEW}"]  # fmt: skip
+    assert steps.fetch == ["/bin/pipx", "runpip", "muxtower", "install", "--refresh-package=muxtower",
+                           "--target", str(work / "stage"), "-r", str(work / "pin.txt")]  # fmt: skip
     assert steps.install == ["/bin/pipx", "upgrade", "muxtower"]
     pin = work / "pin.txt"
     assert steps.install_env["UV_OFFLINE"] == "1" and steps.install_env["UV_CONSTRAINT"] == f"/etc/u.txt {pin}"

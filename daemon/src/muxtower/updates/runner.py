@@ -28,7 +28,7 @@ from pathlib import Path
 
 from muxtower import __version__
 from muxtower.errors import Unavailable
-from muxtower.updates import putback
+from muxtower.updates import pipx_cache, putback
 from muxtower.updates.install import PACKAGE, Install
 from muxtower.updates.models import Failure, RunState
 from muxtower.updates.putback import recovery as recovery
@@ -184,7 +184,15 @@ class Runner:
         except OSError as exc:
             return Outcome(redact(f"before installing: {exc}"), failure=Failure.NOTHING_CHANGED)
         try:
+            record = plan.pipx_record
+            suppressed = (
+                record is not None
+                and plan.install_env.get("UV_OFFLINE") == "1"
+                and pipx_cache.suppress(record, __version__, work / "snapshot")
+            )
             self._step(plan.install, plan.install_env, INSTALL_SECONDS, work, "installing")
+            if record is not None and suppressed:
+                pipx_cache.restore(record, version)
             phase(RunState.VERIFYING)
             self._verify(plan, install, version, work, before)
             with self._lock:  # stopped in the last check: what it said is not to be trusted

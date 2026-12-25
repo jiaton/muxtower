@@ -136,7 +136,13 @@ def _sh(*argv: str | Path) -> str:
 
 
 def _update(
-    prefix: Path, python: Path, installer: str, index: Index, work: Path, after_fetch: Callable[[], None]
+    prefix: Path,
+    python: Path,
+    installer: str,
+    index: Index,
+    work: Path,
+    after_fetch: Callable[[], None],
+    version: str = V1,
 ) -> tuple[Outcome, list[RunState]]:
     install = detect(str(prefix), str(python), installer)
     allowed = eligibility(install, base_prefix=sys.base_prefix, environ={"UV_NO_CONFIG": "1"}, exists=lambda _p: False)
@@ -151,12 +157,12 @@ def _update(
         return result
 
     phases: list[RunState] = []
-    steps = plan(install, allowed.tool, V1, work, uv=allowed.uv)
-    return Runner(run=run, digests=index.digests).perform(install, steps, V1, work, phases.append), phases
+    steps = plan(install, allowed.tool, version, work, uv=allowed.uv)
+    return Runner(run=run, digests=index.digests).perform(install, steps, version, work, phases.append), phases
 
 
 @contextlib.contextmanager
-def _back(tmp: Path, wheels: dict[str, Path]) -> Iterator[None]:
+def _back(tmp: Path, wheels: dict[str, Path]) -> Iterator[Index]:
     """The index back (on another port), with every release, for a later upgrade by hand."""
     later = Index(tmp / "index-later")
     later.publish(*wheels.values())
@@ -164,7 +170,7 @@ def _back(tmp: Path, wheels: dict[str, Path]) -> Iterator[None]:
     for key in keys:
         os.environ[key] = later.url  # monkeypatch set each: it puts them back after the test
     try:
-        yield
+        yield later
     finally:
         later.down()
 
@@ -182,7 +188,7 @@ def _missing(why: str) -> None:
     pytest.skip(why)
 
 
-def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
+def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
     """`pipx install muxtower` with the backend asked for. Its shared libraries are made from Python's own pip, not
     upgraded (a pipx from 1.17 asks for `pip >= 26.1` there, which the local index lacks), unless
     `MUXTOWER_TEST_PIP_WHEEL` names such a wheel: the index then serves it. A pipx from 1.21 refuses an older pip
@@ -195,7 +201,8 @@ def _pipx_install(backend: str, index: Index, monkeypatch: pytest.MonkeyPatch) -
         setup.setenv("PIPX_DEFAULT_BACKEND", backend)
         if not wheel:
             setup.setenv("PIPX_DISABLE_SHARED_LIBS_AUTO_UPGRADE", "1")
-        done = subprocess.run(["pipx", "install", "muxtower"], capture_output=True, text=True, timeout=180, check=False)  # noqa: S603, S607
+        command = ["pipx", "install", *(args or ("muxtower",))]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)  # noqa: S603
     said = done.stdout + done.stderr
     if done.returncode and "Shared pip" in said and "must be at least" in said:
         _missing("this pipx wants a newer pip in its shared libraries: set MUXTOWER_TEST_PIP_WHEEL to one")
@@ -253,6 +260,56 @@ def test_pipx_in_place_pinned_offline_and_its_record_left_right(
             again.setenv("PIPX_DISABLE_SHARED_LIBS_AUTO_UPGRADE", "1")  # its shared libraries: as in the setup
             _sh("pipx", "reinstall", "muxtower")
         assert _runs(venv / "bin" / "python") == V2
+
+
+@pytest.mark.parametrize("spec", ["muxtower", f"muxtower=={V0}"])
+@pytest.mark.parametrize("broken", [False, True])
+def test_pipx_uv_after_an_old_node_update(
+    scratch: tuple[Path, Index, dict[str, Path]], monkeypatch: pytest.MonkeyPatch, spec: str, broken: bool
+) -> None:
+    """The old updater left --no-cache-dir in pipx's record. A later upgrade can strip the version but keep it."""
+    if not shutil.which("pipx") or not shutil.which("uv"):
+        _missing("pipx and uv are needed for a uv-backed venv")
+    tmp, index, homes = scratch
+    monkeypatch.setattr("muxtower.updates.runner.__version__", V0)
+    first = _wheel(homes["wheels"], V0)
+    index.publish(first)
+    _pipx_install("uv", index, monkeypatch, "--force", spec, "--pip-args=--no-cache-dir")
+    venv = homes["pipx"] / "venvs" / "muxtower"
+    if pipx_backend(venv) != "uv":
+        _missing("this pipx makes no uv-backed venv")
+    record = venv / "pipx_metadata.json"
+    before = record.read_bytes()
+    original = json.loads(before)["main_package"]
+    assert original["pip_args"] == ["--no-cache-dir"] and original["package_or_url"] == spec
+    wheels = {v: _wheel(homes["wheels"], v, broken and v == V1) for v in (V1, V2)}
+    index.publish(first, *wheels.values())
+    python = venv / "bin" / "python"
+
+    def fetched() -> None:
+        index.down()
+        assert record.read_bytes() == before
+
+    outcome, phases = _update(venv, python, "pip", index, tmp / "run", fetched)
+    assert phases == [RunState.FETCHING, RunState.INSTALLING, RunState.VERIFYING], outcome
+    if broken:
+        assert outcome.rolled_back and outcome.error and "checking the new version failed" in outcome.error
+        assert record.read_bytes() == before and _runs(python) == V0
+        return
+
+    def installed(version: str) -> None:
+        assert _runs(python) == version
+        main = json.loads(record.read_bytes())["main_package"]
+        assert main["package_or_url"] == "muxtower" and main["package_version"] == version
+        assert main["pip_args"] == ["--no-cache-dir"] and not main.get("pinned")
+
+    assert outcome == Outcome()
+    installed(V1)
+    monkeypatch.setattr("muxtower.updates.runner.__version__", V1)
+    with _back(tmp, wheels) as later:
+        outcome, _ = _update(venv, python, "pip", later, tmp / "again", later.down, V2)
+        assert outcome == Outcome()
+        installed(V2)
 
 
 def test_uv_tool_in_place_pinned_offline_and_its_receipt_left_unpinned(

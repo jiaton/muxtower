@@ -115,7 +115,9 @@ def plan(
             # nothing pipx's own subprocesses would find first
             env["PATH"] = home["PATH"] = os.pathsep.join([*folders, str(Path(uv).parent)])
         return Plan(
-            fetch=[*runpip, "install", "--refresh-package", PACKAGE, "--target", str(work / "stage"), requirement]
+            # Some pipx versions rewrite the main package record on seeing its name in a runpip install,
+            # even as the value of --refresh-package. Keep both names out of positional arguments.
+            fetch=[*runpip, "install", f"--refresh-package={PACKAGE}", "--target", str(work / "stage"), "-r", str(pin)]
             if uv_backed
             else [*runpip, "download", "--no-input", "--no-cache-dir", "-d", str(wheels), requirement],
             fetch_env=home,
