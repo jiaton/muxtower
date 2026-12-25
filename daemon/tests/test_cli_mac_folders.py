@@ -149,8 +149,9 @@ def test_from_a_session_s_own_shell_nothing_of_that_session_goes_along(monkeypat
     monkeypatch.setenv("MUXTOWER_CONFIG", "/made-up/config.toml")  # the owner's own: kept
     with pytest.raises(SystemExit):
         run(Daemon())
-    assert not terminal.env.keys() & {*of_it, "TMUX"}
-    assert (terminal.env["MUXTOWER_CONFIG"], terminal.env["HOME"]) == ("/made-up/config.toml", HOME)
+    # Only these names: a failure prints what it compares, and the rest is the machine's own environment.
+    kept = {name: terminal.env[name] for name in (*of_it, "TMUX", "MUXTOWER_CONFIG", "HOME") if name in terminal.env}
+    assert kept == {"MUXTOWER_CONFIG": "/made-up/config.toml", "HOME": HOME}
 
 
 def test_a_runtime_s_name_starts_its_binary(monkeypatch: pytest.MonkeyPatch) -> None:

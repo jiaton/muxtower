@@ -85,12 +85,15 @@ def test_started_from_a_session_s_own_shell_it_takes_nothing_of_that_session(
     sockets: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Else a pane there with no id of its own would pass for that session, and hold its tokens."""
-    of_a_session = ["SESSION_ID", "MCP_TOKEN", "HOOK_TOKEN", "EVENT_DIR", "AGY_HOOK_URL", "AGY_MCP_SESSION"]
-    for name in [*of_a_session, "CONFIG_DIR"]:
-        monkeypatch.setitem(tmux_module._ENV, f"MUXTOWER_{name}", "made-up")
+    names = ("SESSION_ID", "MCP_TOKEN", "HOOK_TOKEN", "EVENT_DIR", "AGY_HOOK_URL", "AGY_MCP_SESSION")
+    of_a_session = {f"MUXTOWER_{name}" for name in names}
+    for name in [*of_a_session, "MUXTOWER_CONFIG_DIR"]:
+        monkeypatch.setitem(tmux_module._ENV, name, "made-up")
     TMUX.hold_open(TERMINAL_SERVER)
     shown = TMUX._run(TERMINAL_SERVER, "show-environment", "-g").stdout
-    assert [line for line in shown.splitlines() if "MUXTOWER_" in line] == ["MUXTOWER_CONFIG_DIR=made-up"]
+    # Only the names set here: a failure prints what it compares, and the rest is the machine's own environment.
+    kept = [name for name in [*of_a_session, "MUXTOWER_CONFIG_DIR"] if f"{name}=made-up" in shown.splitlines()]
+    assert kept == ["MUXTOWER_CONFIG_DIR"]
     TMUX._run(TERMINAL_SERVER, "new-session", "-d", "-s", "mine", "sleep 30")
     assert [pane.session_id for pane in TMUX.list_panes(TERMINAL_SERVER)] == [""]
 
