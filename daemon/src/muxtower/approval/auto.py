@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from muxtower.approval.service import ApprovalService
-from muxtower.errors import Conflict
+from muxtower.errors import Conflict, KeysSent
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
 from muxtower.infra.tmux import TmuxError
@@ -70,7 +70,11 @@ class AutoApprover:
         before = self._pressed.get(session_id)
         self._pressed[session_id] = dialog
         try:
-            return self.approvals.approve(session_id, None, True).state
+            with self.approvals.unwaited(session_id):
+                return self.approvals.approve(session_id, None, True).state
+        except KeysSent:  # it stays `_pressed`: the owner's
+            self.audit.record("auto-approve", "approve-unconfirmed", session_id, f"state={dialog.state}")
+            raise
         except Conflict:  # refused before any key
             if before is None:
                 del self._pressed[session_id]
@@ -94,7 +98,11 @@ class AutoApprover:
                 await asyncio.sleep(SETTLE_SECONDS)
                 now = await asyncio.to_thread(self._dialog, session_id)
                 if now is not None and same_dialog(seen, now):
-                    state = await asyncio.to_thread(self._press, session_id, now)
+                    try:
+                        state = await asyncio.to_thread(self._press, session_id, now)
+                    except KeysSent as exc:
+                        logger.warning("auto-approve: %s not confirmed (%s): left to the owner", session_id, exc)
+                        return None
                     if state is not None:
                         return now, state
             await asyncio.sleep(RETRY_SECONDS)

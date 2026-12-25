@@ -331,6 +331,7 @@ def create_app(
         marks, transcripts, archive, sessions.default_accounts, nodes=node_sessions, node_processes=node_processes,
     )  # fmt: skip
     monitor.input_lock = directory.input_lock
+    directory.approvals.input_lock = directory.input_lock
     terminal.submits.key = InstallKey(settings.state_dir / "typed_input_key", "the typed messages' key")
     terminal.submits.read_back(SqliteTypedInputs(db))
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends

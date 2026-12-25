@@ -127,6 +127,11 @@ def status_of(error: Exception) -> int:
     return next((status for kind, status in STATUSES if isinstance(error, kind)), 500)
 
 
+class KeysSent(Conflict):
+    """Refused after keys had gone to the dialog: who presses for the owner (auto-approve, team trust) never tries
+    again, as after a plain Conflict, before any key."""
+
+
 class BoxTaken(Conflict):
     """The agent's input box holds text (a draft, a message not sent): nothing is typed after it. Its code crosses
     a node's link, where the class does not (`ConflictCode.INPUT_BOX_TAKEN`)."""

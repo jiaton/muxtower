@@ -1492,15 +1492,19 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             waiting = list(self._held)
         self._look_failed.intersection_update(waiting)
         for session_id in waiting:
+            lock = self._input_lock(session_id)
+            if not lock.acquire(blocking=False):
+                continue  # typed into now, for seconds perhaps (`ApprovalService`): looked at again at the next tick
             try:
-                with self._input_lock(session_id):
-                    self._deliver_session_input(session_id)
+                self._deliver_session_input(session_id)
             except Exception as exc:  # noqa: BLE001 - one whose tmux gave no answer holds up no other: at the next tick
                 if session_id not in self._look_failed:  # said once, until a look at it succeeds
                     logger.warning("what is held for %s could not be looked at: %s", session_id, type(exc).__name__)
                 self._look_failed.add(session_id)
             else:
                 self._look_failed.discard(session_id)
+            finally:
+                lock.release()
 
     def _deliver_session_input(self, session_id: str) -> None:
         session = self.find(session_id)

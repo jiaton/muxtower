@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from muxtower.approval.service import NOT_ALL_SHOWN, ApprovalService
-from muxtower.errors import Conflict
+from muxtower.errors import Conflict, KeysSent
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
@@ -92,6 +92,10 @@ class TeamTrust:
         decision = decide(record.cwd, self.approvals.pane_folder(record), folders, trust, self.home, wide)
         return decision, project
 
+    def _trust(self, session_id: str, decision: Decision) -> None:
+        with self.approvals.unwaited(session_id):
+            self.approvals.approve(session_id, None, True, None, decision.folder, decision.wide)
+
     async def _try(self, session_id: str) -> None:
         if not await asyncio.to_thread(self._on_dialog, session_id):
             return
@@ -107,9 +111,11 @@ class TeamTrust:
         why = "the dialog was not ready; answer it yourself"
         for _ in range(int(RETRY_FOR_SECONDS / RETRY_SECONDS)):
             try:
-                await asyncio.to_thread(
-                    self.approvals.approve, session_id, None, True, None, decision.folder, decision.wide
-                )
+                await asyncio.to_thread(self._trust, session_id, decision)
+            except KeysSent as exc:  # its arrows went: never tried again
+                logger.info("team trust did not confirm for %s: %s", session_id, exc)
+                await asyncio.to_thread(self._note, session_id, f"Not trusted for you: {exc}")
+                return
             except Conflict as exc:
                 if str(exc) == NOT_ALL_SHOWN:
                     why = NOT_ALL_SHOWN
