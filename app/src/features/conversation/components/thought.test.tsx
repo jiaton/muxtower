@@ -99,3 +99,28 @@ it('its line changing asks for nothing more', async () => {
   expect(screen.getByRole('button', { name: 'Thought · line 20' })).toBeInTheDocument()
   expect(now.asked - before).toBeLessThanOrEqual(1) // the read every WRITTEN_MS, if it fell in this second
 })
+
+it('goes on reading a thought being written after a read that failed on its way', async () => {
+  const { now } = await openWhileWritten()
+  server.use(http.get(URL_OF, () => HttpResponse.error(), { once: true }))
+  await pass(WRITTEN_MS + 100)
+  expect(await screen.findByText(/^Could not be read/)).toBeInTheDocument()
+  expect(screen.getByText('A long paragraph')).toBeInTheDocument()
+  now.text = 'A long paragraph that goes on'
+  await pass(WRITTEN_MS + 100)
+  expect(await screen.findByText('A long paragraph that goes on')).toBeInTheDocument()
+  expect(screen.queryByText(/^Could not be read/)).toBeNull()
+})
+
+it.each([404, 409])('stops reading a thought being written once the daemon answers %i', async (status) => {
+  await openWhileWritten()
+  let refused = 0
+  server.use(
+    http.get(URL_OF, () => {
+      refused++
+      return HttpResponse.json({ detail: 'no' }, { status })
+    }),
+  )
+  await pass(5 * WRITTEN_MS)
+  expect(refused).toBe(1)
+})

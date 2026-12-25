@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { unwrap } from '@/lib/api/client'
+import { ApiError, unwrap } from '@/lib/api/client'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
@@ -8,8 +8,12 @@ import { daemonKey } from '@/lib/query'
  *  second, and none at all once the line is cut short while the thought goes on. */
 export const WRITTEN_MS = 2_000
 
+/** The daemon said there is none to read: the thought is no longer kept (404), or its machine cannot tell (409). */
+const noneToRead = (error: Error | null) => error instanceof ApiError && (error.status === 404 || error.status === 409)
+
 /** The whole of a thought (a `thinking` item has one line of it), asked for once it is opened. One still being
- *  written is read again every `WRITTEN_MS`, and once more when it is finished: from then on it never changes. */
+ *  written is read again every `WRITTEN_MS`, and once more when it is finished: from then on it never changes. A read that
+ *  fails on its way is tried again at the next one; none follows once there is none to read. */
 export function useThought(source: { daemonId: string; sessionId: string } | undefined, item: ConversationItem, open: boolean) {
   const client = useDaemonClient(source?.daemonId ?? '')
   const thought = item.thought ?? ''
@@ -18,7 +22,7 @@ export function useThought(source: { daemonId: string; sessionId: string } | und
     queryKey: daemonKey(source?.daemonId ?? '', 'thinking', source?.sessionId, thought, writing ? 'writing' : 'whole'),
     enabled: open && client !== null && !!source && !!thought,
     staleTime: writing ? 0 : Infinity,
-    refetchInterval: (query) => (writing && query.state.status !== 'error' ? WRITTEN_MS : false),
+    refetchInterval: (query) => (writing && !noneToRead(query.state.error) ? WRITTEN_MS : false),
     retry: false,
     placeholderData: keepPreviousData,
     queryFn: async () =>
