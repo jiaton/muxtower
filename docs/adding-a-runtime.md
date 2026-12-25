@@ -18,8 +18,8 @@ against the installed CLI and its documented interfaces.
    `daemon/tests/screens.py`. Match the input box with `prompt`, and test quoted dialogs in replies. Say what its lines look like in `[layout]`:
    the line its input box opens with and, when it has one, the edge it ends with (`closing`). If it can draw a pane beside the chat, name
    that pane's edge in `side_pane_edge`: what is right of it is not read. A rule about the last
-   thing said or done (working, failed) takes `last_item`, one about the bar under the box `status_bar`, never a number
-   of lines. A dialog's rule takes `dialog = true`: it is read from the line the dialog opens with (`[layout] dialog`, as wide
+   thing said or done (working, failed) takes `last_item`, one about the bar under the box `status_bar`, one that can be in either `since_last_item`
+   (from the line the last item starts on to the bottom), never a number of lines. A dialog's rule takes `dialog = true`: it is read from the line the dialog opens with (`[layout] dialog`, as wide
    as the pane) to the bottom, and where that line is off the screen, only for its choices, never for what it is about: `scripts/check-screen-positions.py` refuses a new one. Add its screens to
    `daemon/tests/test_screen_layout.py`, which draws them at every width, height, draft and status bar. First match wins.
    Draw a row as the agent does: one it cuts at the pane's edge is cut in the tests (`cut`), not wrapped. Where little

@@ -20,6 +20,7 @@ from muxtower.runtimes.spec import (
     _checked_launch,
     check_submit,
     checked_box,
+    checked_since,
     without_bad_ghost,
 )
 from muxtower.sources.linked import LINKED_PROTOCOLS, pins_loopback
@@ -165,7 +166,7 @@ def compiled(
     the shipped value kept (D10: it failed the whole file before)."""
     for _ in range(100):
         config = checked_box(validated(merged, shipped_data, user, m), m.file)
-        config = _checked_launch(_checked_choice_lines(config, m.file), m.file)
+        config = _checked_launch(_checked_choice_lines(checked_since(config), m.file), m.file)
         try:
             runtime = Runtime(config, f"{shipped.source}+user:{m.file}", icon, origins(config, m.report))
             runtime.shipped = shipped.config

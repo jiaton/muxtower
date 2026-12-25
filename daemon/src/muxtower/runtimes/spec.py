@@ -90,21 +90,19 @@ class RuleConfig(BaseModel):
     name: str
     state: AgentState
     pattern: str
-    # Search only the screen's last lines (blank ones below the last text not counted); 0: all of it. For a
-    # sign that sits at the bottom, so the same words in the conversation above it do not count. Only the dialog rules
-    # from before `last_item` and `status_bar` still do, and an owner's file may: a draft or a status line of a few
-    # lines more pushes the sign out (`scripts/check-screen-positions.py` refuses it for a new shipped rule).
-    last_lines: int = Field(default=0, ge=0)
+    # Look only from the line the conversation's last item starts on (`RuntimeConfig.layout`) to the bottom of the
+    # screen, so the same words said before it do not count. What an owner's `last_lines` is read as. For a rule of
+    # work, idle or an error; a dialog's is read where a dialog can be. Without a `[layout]` the rule is left out.
+    since_last_item: StrictBool = False
     # Look only at what is above the input box (`RuntimeConfig.prompt`), while it shows: the end of the
     # conversation, for a sign that only counts as the last thing said (an error the agent ended on).
     above_prompt: bool = False
     # Look only at the last item of the conversation (`RuntimeConfig.layout`), wherever it is and however long: for a
-    # sign that only counts as the last thing said or done. With it `last_lines` does nothing.
+    # sign that only counts as the last thing said or done.
     # An error's words are the pattern's group "detail", where it has one.
     last_item: StrictBool = False
     # Look only at the dialog at the bottom (`RuntimeConfig.layout`, its `dialog`): from the line it opens with, or,
     # when that is not known (taller than the pane, say), its choices with the question right above and what is under.
-    # With it `last_lines` does nothing.
     dialog: StrictBool = False
     # With `dialog`, for one drawn with no such line, before any conversation: the line it opens with instead.
     title: str | None = None
@@ -112,8 +110,7 @@ class RuleConfig(BaseModel):
     # what is under them. What a dialog quotes (a plan, a command, a file) names no dialog then. Without choices of
     # its own on the screen the rule does not match.
     own_words: StrictBool = False
-    # Look only at what is under the input box's edge (`LayoutConfig.closing`), all of it, while the box shows. With it
-    # `last_lines` does nothing.
+    # Look only at what is under the input box's edge (`LayoutConfig.closing`), all of it, while the box shows.
     status_bar: StrictBool = False
     takes_text: StrictBool = False
     login: StrictBool = False
@@ -122,7 +119,7 @@ class RuleConfig(BaseModel):
     replaces_prompt: StrictBool = False
     # This dialog shows under the input box, which stays drawn above it (Antigravity's quota dialog): tried only
     # while the box shows, on the lines below the box's opening (the end of the `prompt` match), never the
-    # conversation above it. With `last_lines`, the dialog is that many of those lines.
+    # conversation above it.
     below_prompt: StrictBool = False
     # Each choice of its `choices` takes this many lines, all in one column: its label, then its description
     # (a dialog that tells them apart only by colour). The description joins the label ("Switch model ·
@@ -193,9 +190,8 @@ class RuleConfig(BaseModel):
             raise ValueError("dialog is for a dialog of its own: a dialog state, not below_prompt")
         if (self.title or self.own_words) and not self.dialog:
             raise ValueError("title and own_words are for a dialog rule")
-        if (self.last_item or self.status_bar or self.dialog) and self.last_lines:  # from when it counted lines
-            logger.info("rule %s: last_lines does nothing with last_item, status_bar or dialog", self.name)
-            self.last_lines = 0
+        if self.last_item or self.status_bar or self.state in APPROVABLE_STATES:  # a place of its own already
+            self.since_last_item = False
         # A reset time is a detail of the rule: what cannot read one drops (logged), never the rule or its file.
         self.resets_formats = usable_formats(self.resets_formats, f"rule {self.name}")
         if bool(self.resets) != bool(self.resets_formats):
@@ -774,8 +770,6 @@ class RuntimeConfig(BaseModel):
     # rules for a dialog see only that framed panel, or nothing: the words a dialog uses, quoted in a reply
     # or a diff above the box, do not make one.
     prompt: str | None = None
-    # Read only by a runtime file of the owner's own that has no `[layout]`: in how many of the last lines `prompt` is.
-    prompt_last_lines: int = Field(default=12, ge=1)
     # Where the input box and the conversation's last item are, by what their lines look like (`runtimes/layout.py`):
     # with it, that is how the box is found.
     layout: Annotated[LayoutConfig | None, MERGE_TABLE] = None
@@ -852,6 +846,9 @@ class Classification:
     # A dialog whose opening line is not known to be on the screen (taller than the pane, or resized and not drawn
     # again): what it is about is not said then, which makes it no other dialog than one that says it (`asks`).
     part: bool = False
+    # It shows below what can be the input box, in a runtime whose file does not say what a draft looks like: a dialog,
+    # or a draft that quotes one (`Runtime._asked_below`). The owner is told, and nothing is pressed or typed there.
+    unsure: bool = False
     # What it shows of what it asks about, and its question (without spaces, frames and the cursor): only to tell it
     # from another (`sessions/live.py`), never shown, and never taken for its detail.
     asks: tuple[str, str] | None = field(default=None, repr=False)
@@ -1127,15 +1124,95 @@ class Runtime:
                 return None
             return span
         # One that stays drawn over a dialog or a queue can be anywhere on the screen.
-        shown = 0 if self.draws_below else max(len(lines) - self.config.prompt_last_lines, 0)
-        found = self.prompt.search("\n".join(lines[shown:])) if self.prompt else None
+        span = self._prompt_span(lines, 0) if self.draws_below else self._lowest_prompt(lines)
+        if isinstance(span, tuple) and self.footer_guard and self._footer_under_box(lines[span[1] + 1 :]):
+            return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
+        return span
+
+    def _prompt_span(self, lines: list[str], start: int) -> tuple[int, int] | None | Unfinished:
+        """The first and the last line of the first `prompt` match from line `start` on."""
+        found = self.prompt.search("\n".join(lines[start:])) if self.prompt else None
         if found is None or found is TIMED_OUT:
             return found
-        first = shown + found.string.count("\n", 0, found.start())
-        last = first + found.group().count("\n")
-        if self.footer_guard and self._footer_under_box(lines[last + 1 :]):
-            return None  # a cursor row between two rules of a dialog, with the dialog's footer under it
-        return first, last
+        first = start + found.string.count("\n", 0, found.start())
+        return first, first + found.group().count("\n")
+
+    def _lowest_prompt(self, lines: list[str]) -> tuple[int, int] | None | Unfinished:
+        """The lowest `prompt` match on the whole screen: an earlier message can look like the input box. One that is a
+        cursor on a choice only when there is no other."""
+        lowest: tuple[int, int] | None = None
+        choice: tuple[int, int] | None = None
+        start = 0
+        while start < len(lines):
+            span = self._prompt_span(lines, start)
+            if span is TIMED_OUT:
+                return TIMED_OUT
+            if span is None:
+                break
+            if self._is_choice(lines[span[0]]):
+                choice = span
+            else:
+                lowest = span
+            start = span[0] + 1
+        return lowest or choice
+
+    @property
+    def draft_unknown(self) -> bool:
+        """Its file says how its input box looks and what a dialog says, but has no `[layout]`: what shows below the box
+        can be a dialog, or a draft that quotes one."""
+        asks = any(rule.state in APPROVABLE_STATES or rule.kind == PANEL for rule in self.config.rules)
+        return self.layout is None and self.prompt is not None and asks
+
+    def _asked_below(
+        self, lines: list[str], now: datetime | None = None, width: int | None = None
+    ) -> Classification | None:
+        """The dialog, or the draft that quotes it, below the lowest line that can be the input box (`draft_unknown`):
+        told, but with no choices, and `unsure`. None: nothing below it asks."""
+        if not self.draft_unknown:
+            return None
+        asks = [r for r in self.config.rules if r.state in APPROVABLE_STATES or r.kind == PANEL and r.replaces_prompt]
+        names = {INTERACTION_RULE, *(rule.name for rule in asks)}
+        if asked := self._asks_under(lines, self._lowest_prompt(lines), names, now, width):
+            return asked
+        # A dialog that shows under the input box is looked for below the first line like one, as its rule is.
+        under = {rule.name for rule in asks if rule.below_prompt}
+        return self._asks_under(lines, self._prompt_span(lines, 0), under, now, width) if under else None
+
+    def _asks_under(
+        self,
+        lines: list[str],
+        span: tuple[int, int] | None | Unfinished,
+        rules: set[str],
+        now: datetime | None,
+        width: int | None,
+    ) -> Classification | None:
+        """What one of the `rules` finds below the lines of `span`, what can be the input box."""
+        if not isinstance(span, tuple) or self._is_choice(lines[span[0]]):
+            return None
+        last = span[1]
+        found, offset = self._submit_match(lines)
+        typed = self._typed_of(found, offset)
+        if found is not None and found is not TIMED_OUT and typed and not self._is_choice(lines[typed[1]]):
+            # All its `[submit] box` says is typed there is the draft's.
+            last = max(last, offset + found.string.count("\n", 0, found.end()))
+        below = lines[last + 1 :]
+        if not any(line.strip() for line in below):
+            return None
+        asked = self._classified("\n".join(below), below, now, width, below=rules)
+        if asked.rule is None:
+            return None
+        return Classification(
+            asked.state,
+            asked.rule,
+            None,
+            asked.slowest,
+            asked.tool_name,
+            asked.detail,
+            asked.kind,
+            box_missing=True,
+            cut=True,
+            unsure=True,
+        )
 
     def dialog_lines(
         self, lines: list[str], box: int | None | Unfinished, with_frame: bool = False, width: int | None = None
@@ -1336,35 +1413,44 @@ class Runtime:
         return live is not None and live.options == found.menu.options
 
     def _classified(
-        self, screen: str, lines: list[str], now: datetime | None, width: int | None, quoted: bool = False
+        self,
+        screen: str,
+        lines: list[str],
+        now: datetime | None,
+        width: int | None,
+        quoted: bool = False,
+        below: set[str] | None = None,
     ) -> Classification:
         """`lines`: the screen's, its input box as `Layout.plain` draws it. `quoted`: it shows no dialog, whatever its
-        words, but one that takes a typed answer (`Classification.quoted`)."""
-        span = self._box_span(lines)
+        words, but one that takes a typed answer (`Classification.quoted`). `below`: only those under what can be the
+        input box (`_asked_below`), read by these rules, its choices not read."""
+        if below is None and (unsure := self._asked_below(lines, now, width)) is not None:
+            return unsure
+        span = None if below is not None else self._box_span(lines)
         box = span if span is None or span is TIMED_OUT else span[0]
         under = lines[span[1] + 1 :] if isinstance(span, tuple) else None  # what shows below the box's opening
-        framed_dialog = self.dialog_lines(lines, box, width=width)
+        framed_dialog = self._footer_joined(lines) if below is not None else self.dialog_lines(lines, box, width=width)
         above = lines[:box] if isinstance(box, int) else lines
         read = self.layout.read(lines) if self.layout else None
         missing = read.composer is None if read else self.prompt is not None and not isinstance(box, int)
-        with_frame = self.dialog_lines(lines, box, with_frame=True, width=width)
+        with_frame = framed_dialog if below is not None else self.dialog_lines(lines, box, with_frame=True, width=width)
         place = self._place(with_frame, width) if with_frame else None
+        interacts = not quoted and (below is None or INTERACTION_RULE in below)
         slowest: tuple[str, float] | None = None
         for index, (rule, pattern) in enumerate(self.rules):
             if quoted and rule.state in APPROVABLE_STATES and not rule.takes_text:
                 continue
             if (
                 index == self.interaction_at
-                and not quoted
+                and interacts
                 and (live := self._interaction(screen, framed_dialog, missing))
             ):
                 return live
             if rule.replaces_prompt and box is not None:
                 continue
-            if rule.below_prompt:
-                dialog = under[-rule.last_lines :] if under is not None and rule.last_lines else under
-            else:
-                dialog = framed_dialog
+            if below is not None and rule.name not in below:
+                continue
+            dialog = under if rule.below_prompt and below is None else framed_dialog
             seen = dialog if rule.state in APPROVABLE_STATES else above if rule.above_prompt else lines
             here = self._titled(rule, with_frame, place) if rule.dialog else None
             if rule.dialog:
@@ -1380,6 +1466,9 @@ class Runtime:
                     if here.unknown is not None:
                         self._log_unknown(rule.name, pattern, here.unknown)
                     seen = here.own or None
+            if rule.since_last_item:
+                start = self.layout.last_item_at(lines) if self.layout else len(lines)
+                seen = seen[start:] if seen is not None else None
             if rule.last_item:
                 seen = read.last_item if read else None
             if rule.status_bar:
@@ -1387,7 +1476,7 @@ class Runtime:
             if seen is None:
                 continue
             started = time.perf_counter()
-            found = pattern.search("\n".join(seen[-rule.last_lines :]) if rule.last_lines else "\n".join(seen))
+            found = pattern.search("\n".join(seen))
             took = time.perf_counter() - started
             if slowest is None or took > slowest[1]:
                 slowest = (rule.name, took)
@@ -1395,7 +1484,8 @@ class Runtime:
                 self._log_lost(rule.name, here)  # its own by its title, whatever the screen is then read as
             if found:
                 # Choices only for a rule that asks something: an error, idle or busy screen carries none.
-                reads_menu = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
+                asks = rule.state in APPROVABLE_STATES and not rule.takes_text and rule.kind != PANEL
+                reads_menu = asks and below is None
                 menu = None
                 if reads_menu and here is not None:
                     menu = here.menu
@@ -1475,7 +1565,7 @@ class Runtime:
                     box_missing=missing,
                     resets_at=resets_at,
                 )
-        last = self.interaction_at >= len(self.rules) and not quoted
+        last = self.interaction_at >= len(self.rules) and interacts
         if last and (live := self._interaction(screen, framed_dialog, missing)):
             return live
         return Classification(self.config.default_state, None, None, slowest, box_missing=missing)
@@ -2035,6 +2125,8 @@ class Runtime:
         ansi, cursor = captured
         raw = self.chat_of(ansi)[0].rstrip().splitlines()
         lines = [ANSI.sub("", line) for line in raw]
+        if self._asked_below(lines) is not None:
+            return BoxState.TAKEN  # by a draft, or by a dialog that would take the keys: no one's words pass either
         if self.layout is not None and self.layout.is_scrolled(lines):
             return BoxState.SHELL if self.layout.shell_at(lines) is not None else BoxState.TAKEN
         box = self._typed_of(*self._box_match(lines))
@@ -2084,6 +2176,8 @@ class Runtime:
         plain = [ANSI.sub("", line) for line in raw]
         while plain and not plain[-1].strip():
             plain.pop()
+        if self._asked_below(plain) is not None:
+            return None  # an Enter for what is typed there could answer a dialog
         found, offset = self._box_match(plain)
         matched = self._typed_of(found, offset)
         if matched is None:
@@ -2628,6 +2722,7 @@ def without_needs_trust(data: dict[str, Any], file: str) -> None:
 # Settings that once said in how many lines to look: everything is read where it is now (`[layout]`).
 DROPPED_COUNTS = (
     ("panel_lines",),
+    ("prompt_last_lines",),
     ("menu", "search_last_lines"),
     ("context", "last_lines"),
     ("context", "tool_lines"),
@@ -2636,8 +2731,9 @@ DROPPED_COUNTS = (
 )
 
 
-def without_counts(data: dict[str, Any], file: str) -> None:
-    """An owner's file from when screens were read by a number of lines: those settings are ignored, told once."""
+def without_counts(data: dict[str, Any]) -> list[str]:
+    """An owner's file from when screens were read by a number of lines, without those settings, which are named. A
+    rule's `last_lines` is read as `since_last_item`."""
     found = []
     for *tables, key in DROPPED_COUNTS:
         table: object = data
@@ -2646,12 +2742,61 @@ def without_counts(data: dict[str, Any], file: str) -> None:
         if isinstance(table, dict) and key in table:
             del table[key]
             found.append(".".join([*tables, key]))
-    if found:
-        logger.warning(
-            "ignoring %s in runtime file %s: dialogs, the input box and what is queued are read whole, "
-            "wherever they are",
-            ", ".join(found), file,
-        )  # fmt: skip
+    rules = data.get("rules")
+    for rule in rules if isinstance(rules, list) else []:
+        if isinstance(rule, dict) and "last_lines" in rule:
+            if rule.pop("last_lines") != 0:
+                rule.setdefault("since_last_item", True)
+            found.append(f"rules.{rule.get('name')}.last_lines")
+    return found
+
+
+def _rules_since(data: dict[str, Any]) -> list[str]:
+    rules = data.get("rules")
+    named = [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
+    return [str(r.get("name")) for r in named if r.get("since_last_item") is True]
+
+
+def _tell_counts(runtime: "Runtime", file: str, ignored: list[str], since: list[str]) -> None:
+    """The one warning of an owner's file about what is read by its place: the settings `ignored` (`without_counts`),
+    and what a runtime without a `[layout]` cannot do. `since`: the file's rules read from the last item on."""
+    said = []
+    if ignored:
+        said.append(
+            f"ignoring {', '.join(ignored)}: dialogs, the input box and what is queued are read whole, wherever they "
+            "are, and a rule of work, idle or an error that had last_lines from the start of the conversation's last "
+            "item"
+        )
+    if runtime.layout is None:
+        kept = {rule.name for rule in runtime.config.rules}
+        needs = [
+            f"rule {name} is left out, as nothing says where the conversation's last item starts"
+            for name in since
+            if name not in kept
+        ]
+        if runtime.draft_unknown:
+            needs.append(
+                "a dialog below what can be its input box is told, but offers no choices and stops every message, as a "
+                "draft that quotes one looks the same"
+            )
+        if runtime.panel_rule is not None:
+            needs.append(
+                "no choices are offered for a dialog above its input box, as one the conversation quotes looks the same"
+            )
+        if needs:
+            said.append(
+                f"With no [layout], {'; '.join(needs)}: add a [layout] with the `item` a line of the conversation "
+                "starts with"
+            )
+    if said:
+        logger.warning("runtime file %s: %s", file, ". ".join(said))
+
+
+def checked_since(config: RuntimeConfig) -> RuntimeConfig:
+    """`config` without the rules that need a `[layout]` it does not have (`since_last_item`); `_tell_counts` tells."""
+    if config.layout is not None or not any(rule.since_last_item for rule in config.rules):
+        return config
+    return config.model_copy(update={"rules": [rule for rule in config.rules if not rule.since_last_item]})
 
 
 def replaced_runtime(
@@ -2719,7 +2864,7 @@ def replaced_runtime(
         for name in inherited_fields():
             data.setdefault(name, getattr(default.config, name))
     config = checked_box(RuntimeConfig.model_validate(data), file)
-    config = _checked_launch(_checked_choice_lines(config, file), file)
+    config = _checked_launch(_checked_choice_lines(checked_since(config), file), file)
     if (
         default is None
         and source == "user"
@@ -2779,8 +2924,8 @@ def _load_dir(
     files = _read_dir(directory)
     for file, data in _one_per_name(files) if shipped is not None else files:
         try:
-            if shipped is not None:
-                without_counts(data, file)
+            ignored = without_counts(data) if shipped is not None else []
+            since = _rules_since(data)
             named = data.get("name")
             default = shipped.get(named) if shipped and isinstance(named, str) else None
             if shipped is not None and default is None and "replace" in data:
@@ -2795,12 +2940,8 @@ def _load_dir(
                 assert isinstance(named, str) and shipped_data is not None
                 runtime = overlay_runtime(default, shipped_data[named], data, directory, file)
             found[runtime.name] = runtime
-            if shipped is not None and runtime.panel_rule is not None and runtime.layout is None:
-                logger.warning(
-                    "runtime file %s: no choices are offered for a dialog above its input box, as one the conversation "
-                    "quotes looks the same: add a [layout] with the `item` a line of the conversation starts with",
-                    file,
-                )
+            if shipped is not None:
+                _tell_counts(runtime, file, ignored, since)
         except ValueError as exc:
             # A broken user file must not take the daemon down; log and keep the shipped default.
             logger.error("ignoring runtime file %s: %s", file, exc)

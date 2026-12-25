@@ -2,7 +2,7 @@
 """A screen is read by what its lines are (`[layout]`, `last_item`, `status_bar`), never by how many there are: the same
 words must read the same at any width, height, draft or status bar (ARCHITECTURE rule: detection by position is refused).
 
-Finds, in the runtime files: a setting that counts lines (`*_lines`, `*_rows`), or one left at a default that counts; a
+Finds, in the runtime files: a setting that counts lines (`*_lines`, `*_rows`); a
 pattern that takes up to so many lines or characters across lines (`(?:[^\\n]*\\n){0,5}`, `(?s).{0,400}`), or passes two or
 more lines whatever they say (`[^\\n]*\\n[^\\n]*\\n`). In the daemon: a slice of the last lines of a screen (`lines[-n:]`). In
 `runtimes/`, also those patterns, a setting that would let a runtime file count, every read of one, and a number of two
@@ -36,10 +36,6 @@ LINES = re.compile(
 # What a line's own number is called there.
 PLACE = re.compile(r"^(?:i|j|n|at|index|row|line|first|last|top|start|end|box)$")
 NEWLINE = 10
-# A count a runtime file leaves at its default still counts: (table, the key that puts it to use, the count).
-DEFAULTS = (
-    ("", "prompt", "prompt_last_lines"),
-)  # fmt: skip
 # Lines that are no agent's screen, or one shown and not judged: nothing about a session's state is told from them.
 # Each held to how often it does so today: one more there is looked at.
 NO_SCREEN = {
@@ -233,14 +229,7 @@ def in_runtime_file(source: str) -> Iterator[tuple[str, str]]:
             for _ in range(skips(value, dotall)):
                 yield where, "skip"
 
-    data = tomllib.loads(source)
-    yield from walk(data, "")
-    for table, used, count in DEFAULTS:
-        settings = data.get(table, {}) if table else data
-        if count == "prompt_last_lines" and data.get("layout"):
-            continue  # not read then: the layout says where the box is
-        if settings.get(used) and count not in settings:
-            yield f"{table}.{count}" if table else count, "default"
+    yield from walk(tomllib.loads(source), "")
 
 
 def _words(node: ast.expr) -> str:
@@ -403,14 +392,7 @@ def found_in(root: Path) -> Counter[tuple[str, str, str]]:
 
 
 def self_test() -> None:
-    clean = "prompt = '^>'\nprompt_last_lines = 4\n[[rules]]\nname = \"a\"\npattern = '(?m)^x[^\\n]*(?:\\n[ \\t][^\\n]*)*\\n─{8,}\\Z'\n"
-    assert list(in_runtime_file(clean)) == [("prompt_last_lines", "count")]
-    assert list(in_runtime_file(clean.replace("prompt_last_lines = 4\n", ""))) == [
-        ("prompt_last_lines", "default")
-    ]
-    placed = clean.replace("prompt_last_lines = 4\n", "") + "[layout]\nbottom = '>'\n"
-    assert list(in_runtime_file(placed)) == []
-    clean = clean.replace("prompt = '^>'\nprompt_last_lines = 4\n", "")
+    clean = "prompt = '^>'\n[[rules]]\nname = \"a\"\npattern = '(?m)^x[^\\n]*(?:\\n[ \\t][^\\n]*)*\\n─{8,}\\Z'\n"
     assert list(in_runtime_file(clean)) == []
     for fine in (
         "[^\\n(]{1,80}x",
@@ -484,9 +466,7 @@ def self_test() -> None:
         assert list(in_code(code.replace("tail_lines: int", declared), True)) == [
             (f"R.{name}", "count")
         ], declared
-    assert set(_defaults()) == {
-        (table, count) for table, _used, count in DEFAULTS
-    }, "DEFAULTS, against the settings"
+    assert not list(_defaults()), "a setting that counts where a file does not say so"
 
 
 def _defaults() -> Iterator[tuple[str, str]]:

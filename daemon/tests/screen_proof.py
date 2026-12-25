@@ -3,7 +3,8 @@
     poetry run python -m tests.screen_proof [--base origin/main] [--all]
 
 The screens are those of `tests/screens.py`, as they are and as the base has them, and every other one the screen tests
-read (recorded as they run), each at
+read (recorded as they run), and Antigravity's by two made-up files of an owner's, with a
+`[layout]` and without, each at
 several widths, heights, draft lengths and with more conversation above it, with its own words quoted above it or in
 it, and between a resize and the redraw. Both trees read the same text. It prints each group of differences, then the
 choices and details lost, by rule and screen; the prompts that would flicker on a resize, or say something else; and
@@ -50,6 +51,26 @@ FRAMED = re.compile(r"[│┃╭╰┌└]")
 HEAD = re.compile(r"[ \t]*(?:(?:[●⏺•■❯›>⎿△▲◦][ \t]+)?(?:\d+\.[ \t]+)?(?:\[.\][ \t]+)?)")
 SAID = re.compile(r"[●⏺•▸┃]|❯ (?!\d+\.)")
 ITEM = {"claude-code": "● ", "codex": "• ", "opencode": "┃  ", "antigravity": "▸ "}
+# Read on the screens of Antigravity, whose input box is a plain ">", with settings from when lines were counted.
+OWNERS = {
+    "own-with-layout": "[layout]\nbottom = '>'\nunder = '[ \\t]|$|─{8,}'\ncomposer = '>'\nitem = '[>▲▸]'\n"
+    "typed = '> ?([^\\n]*)'\n",
+    "own-without": "prompt = '^>(?! \\d+\\.)[^\\n]*$'\nprompt_last_lines = 12\n",
+}
+OWN_RULES = """[menu]
+cursor = ">"
+[[rules]]
+name = "ask"
+state = "needs_permission"
+pattern = '(?m)^ *(?:Run this command|Accept this file edit|Allow calling this tool)\\?'
+last_lines = 30
+[[rules]]
+name = "work"
+state = "busy"
+pattern = 'esc to (?:cancel|interrupt)'
+last_lines = 3
+"""
+ITEM.update(dict.fromkeys(OWNERS, "▸ "))
 Case = dict[str, Any]
 
 
@@ -164,11 +185,24 @@ def variants(runtime: Any, text: str) -> Iterator[tuple[str, str, int]]:
         yield "with itself in it", own, wide
         yield "with itself in it, phone", bottom(redrawn(own, PHONE[0]), PHONE[1]), PHONE[0]
     yield "tall", talk(name, TALL) + text, wide
+    if name in OWNERS:  # an earlier message looks like its input box
+        yield "under a message", f"> Please go on\n\n{text}", wide
+        yield "far under a message", f"> Please go on\n\n{talk(name, 40)}{text}", wide
+        draft = "\n".join(f"  {line}".rstrip() for line in text.rstrip("\n").split("\n"))
+        yield "quoted in a draft", f"{talk(name, 4)}> Look at this:\n{draft}\n", wide
     # Resized, not yet drawn again: the lines as they were (tmux joins what it wrapped), fewer of them in the pane.
     for width in (PHONE[0], WIDTHS[-1]):
         lines, rows = text.rstrip("\n").split("\n"), wrapped_rows(text, width)
         first = next(i for i in range(len(rows)) if sum(rows[i:]) <= max(HEIGHTS[-1], rows[-1]))
         yield f"resize to {width}", "\n".join(lines[first:]) + "\n", width
+
+
+def with_owners(load_runtimes: Any) -> Any:
+    """The shipped runtimes, and two made up as an owner's files are (`OWNERS`)."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name, layout in OWNERS.items():
+            (Path(folder) / f"{name}.toml").write_text(f'name = "{name}"\nbinary = "{name}"\n{layout}{OWN_RULES}')
+        return load_runtimes(Path(folder))
 
 
 def runtime_named(constant: str) -> str:
@@ -245,11 +279,12 @@ def corpus(base: Path | None = None) -> list[Case]:
     from muxtower.runtimes.spec import load_runtimes
     from tests import screens
 
-    runtimes = load_runtimes(None)
+    runtimes = with_owners(load_runtimes)
     now = constants(vars(screens))
     was = constants(runpy.run_path(str(base))) if base else {}
     named: list[Shown] = [(runtime_named(k), k, v, None, False) for k, v in now.items()]
     named += [(runtime_named(k), f"{k} (as in the base)", v, None, False) for k, v in was.items() if now.get(k) != v]
+    named += [(own, k, v, None, False) for own in OWNERS for k, v in now.items() if k.startswith("AGY_")]
     found: list[Case] = []
     seen: set[tuple[str, str]] = set()
     drawn: set[tuple[str, str, int]] = set()
@@ -284,7 +319,7 @@ def read(cases: list[Case]) -> list[Case]:
     """What this process's code reads off each: all an owner or an agent is told, or that decides what is typed."""
     from muxtower.runtimes.spec import load_runtimes
 
-    runtimes = load_runtimes(None)
+    runtimes = with_owners(load_runtimes)
     out = []
     for case in cases:
         runtime = runtimes[case["runtime"]]
@@ -297,6 +332,7 @@ def read(cases: list[Case]) -> list[Case]:
             "state": str(c.state), "rule": c.rule, "kind": c.kind, "tool": c.tool_name, "detail": c.detail,
             "options": [[o.key, o.label] for o in c.options], "cursor": c.menu.cursor if c.menu else None,
             "more": getattr(c, "more_choices", False) or None,  # nor this
+            "unsure": getattr(c, "unsure", False) or None,
             "recommended": None if getattr(c, "more_choices", False) else runtime.choose_option(c.state, c.options),
             "takes_text": c.takes_text, "login": c.login,
             "deliver_after": c.deliver_after, "sender": c.sender, "box": c.box_shown,

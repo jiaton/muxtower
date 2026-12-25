@@ -302,16 +302,13 @@ def test_a_count_in_an_owners_file_is_ignored_and_told_once(
     assert f"{name}.toml" in said and all(setting in said for setting in NAMED)
 
 
-def test_a_file_without_counts_is_told_nothing_and_a_rule_keeps_its_own(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    rule = '[[rules]]\nname = "own"\nstate = "busy"\npattern = "at work"\nlast_lines = 2\n'
+def test_a_file_without_counts_is_told_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    rule = '[[rules]]\nname = "own"\nstate = "busy"\npattern = "at work"\n'
     (tmp_path / "acme.toml").write_text('name = "acme"\nbinary = "acme"\n' + rule)
     with caplog.at_level(logging.WARNING, "muxtower.runtimes"):
         runtime = load_runtimes(tmp_path)["acme"]
-    assert not any("last_lines" in r.getMessage() for r in caplog.records)
-    assert runtime.classify("x\nat work\n").rule == "own"
-    assert runtime.classify("at work\nx\ny\n").rule is None
+    assert not any("last_lines" in r.getMessage() or "[layout]" in r.getMessage() for r in caplog.records)
+    assert runtime.classify("at work\nx\ny\n").rule == "own"
 
 
 def _own_box(tmp_path: Path, layout: str = "") -> Runtime:

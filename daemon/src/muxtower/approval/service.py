@@ -20,6 +20,10 @@ from muxtower.terminal.ports import PaneRef, TmuxPort
 
 logger = logging.getLogger("muxtower.approval")
 
+UNSURE = (
+    "a dialog, or a draft that quotes one: muxtower can't tell which, so answer it on the screen (a [layout] in its "
+    "runtime file tells them apart)"
+)
 NOT_ALL_SHOWN = "the dialog's choices are not all on the screen: answer it on the screen"
 PICK_ONE = "the dialog has more choices than its screen shows: pick one of those shown, or answer it on the screen"
 MORE_UNREAD = "the dialog has more choices than its screen shows, and none can be picked here: answer it on the screen"
@@ -64,6 +68,8 @@ class ApprovalService:
         text, width, cursor = captured
         now = time.monotonic()
         screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now)
+        if screen.classification.unsure:
+            raise Conflict(UNSURE)
         live = self.sessions.live_of(record.id)
         c = runtime.config
         stale = c.busy_stale_seconds, c.busy_stale_hidden

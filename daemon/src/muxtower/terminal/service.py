@@ -41,6 +41,7 @@ STARTED_SECONDS = 60.0
 
 SIGN_IN_ONLY = "this is a sign-in, no agent: only the owner types there"
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
+TAKEN_OR_ASKED = "its input box holds text, or a dialog shows, and muxtower can't tell which: nothing was typed"
 SHELL_MODE = "the agent's input box is in shell mode, where a message would run as a command: leave that there first"
 logger = logging.getLogger("muxtower.terminal")
 
@@ -160,7 +161,7 @@ class TerminalService:
         (`Runtime.reads_box`). `wait`: one not seen is looked for a moment longer."""
         record = self.sessions.record(session_id)
         runtime = self.sessions.runtime_of(record)
-        if runtime is None or not runtime.reads_box:
+        if runtime is None or not (runtime.reads_box or runtime.draft_unknown):
             return BoxState.EMPTY
         state, _ = self._look_at_box(record, runtime, message=False, wait=wait)
         self._note_box(session_id, state)
@@ -179,6 +180,8 @@ class TerminalService:
         - it holds text (a draft, a message whose Enter was lost): that would be sent with it, as one. A message of
           muxtower's own still there, given up on, is sent first for a teammate's (`SubmitChecks.push`), so it never
           holds back what follows it; the owner sees it waiting, and decides.
+        - a dialog, or a draft that quotes one, shows below it, and nothing tells which (`Runtime.draft_unknown`): as if
+          it held text.
         - it is in shell mode, empty or not: a message would run as a command. No word of the owner's passes this.
         - it takes no messages (`SubmitConfig.disabled`): a teammate's would be lost. Not a command, which such a box
           can still take, nor the owner's own words: the agent answers those itself, before their eyes.
@@ -188,7 +191,7 @@ class TerminalService:
           answer to a dialog (which nobody else's slash command is). But none of these, an answer apart, goes to a
           screen that reads as a dialog by its words: one that came up since the session was last looked at."""
         runtime = self.sessions.runtime_of(record)
-        if runtime is None or not runtime.reads_box:
+        if runtime is None or not (runtime.reads_box or runtime.draft_unknown):
             return
         if record.login_terminal and sender is Sender.OWNER:
             return  # no agent runs there, only its CLI's sign-in, waiting for the owner's code: it has no input box
@@ -203,7 +206,7 @@ class TerminalService:
         if state is BoxState.TAKEN and sender is Sender.TEAM and self.submits.push(record, runtime):
             state, screen = self._look_at_box(record, runtime, message=message, wait=not unseen_ok)
         if state is BoxState.TAKEN:
-            raise BoxTaken(BOX_TAKEN)
+            raise BoxTaken(TAKEN_OR_ASKED if runtime.draft_unknown else BOX_TAKEN)
         if state is BoxState.SHELL:
             raise BoxInShell(SHELL_MODE)
         if state is BoxState.DISABLED:
@@ -227,6 +230,8 @@ class TerminalService:
             captured = self.sessions.tmux.capture_box(record.pane)
             self.note_cursor(record.id, runtime, captured)
             state = runtime.box_state(captured, message=message)
+            if state is BoxState.NOT_KNOWN and not runtime.reads_box:
+                state = BoxState.EMPTY  # its file says nothing of its box, and no draft may quote a dialog there
             if state is not BoxState.NOT_KNOWN or looks <= 0:
                 return state, captured[0] if captured is not None else None
             looks -= 1

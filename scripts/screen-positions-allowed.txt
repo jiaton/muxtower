@@ -1,5 +1,5 @@
 # Where a screen is still read by a number of lines: the file under daemon/src/muxtower, where in it, the form (count:
-# a setting; default: one left at its default; run: a pattern over a bounded run of lines; skip: one that passes lines
+# a setting; run: a pattern over a bounded run of lines; skip: one that passes lines
 # whatever they say; slice: the last lines in code; distance: such a setting read; number: so many lines from a place),
 # how often, and why, tab-separated. Nothing is added for a new rule: say what its lines look like.
 # scripts/check-screen-positions.py.
@@ -9,11 +9,5 @@ runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
 runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
 runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
 runtimes/spec.py	RuleConfig.choice_lines	count	1	what the setting above is read by: goes with it
-runtimes/spec.py	RuleConfig.dialog_flags	distance	1	what a setting above is read by: goes with it
-runtimes/spec.py	RuleConfig.last_lines	count	1	what the settings above are, or are read by: goes with the last of them
-runtimes/spec.py	Runtime._box_span	distance	1	what a setting above is read by: goes with it
-runtimes/spec.py	Runtime._classified	distance	2	what a setting above is read by: goes with it
-runtimes/spec.py	Runtime._classified	slice	2	what the settings above are, or are read by: goes with the last of them
 runtimes/spec.py	Runtime._menu_at	number	2	cells across a row: how wide a choice is, not where it is
 runtimes/spec.py	Runtime._undrafted	number	2	past a line and the blank one under it, both just looked at
-runtimes/spec.py	RuntimeConfig.prompt_last_lines	count	1	what the settings above are, or are read by: goes with the last of them

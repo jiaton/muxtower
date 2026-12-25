@@ -486,12 +486,21 @@ class Layout:
             return False
         return self.not_composer is None or self.not_composer.search(block) is None  # out of time: not known
 
+    def last_item_at(self, lines: list[str]) -> int:
+        """The line the conversation's last item starts on; 0 when none does on the screen."""
+        block, lines = self.block(lines), self.plain(lines)
+        return self._last_span(lines[:block])[0]
+
     def _last_item(self, lines: list[str]) -> list[str]:
+        start, end = self._last_span(lines)
+        return lines[start:end]
+
+    def _last_span(self, lines: list[str]) -> tuple[int, int]:
         end = len(lines)
         for at in range(len(lines) - 1, -1, -1):
             if not _fits(self.item, lines[at]):
                 continue
             if self.aside is None or not _fits(self.aside, "\n".join(lines[at:end])):
-                return lines[at:end]
+                return at, end
             end = at
-        return lines[:end]
+        return 0, end

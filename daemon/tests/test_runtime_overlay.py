@@ -78,12 +78,12 @@ def test_the_kinds_walk_catches_a_field_without_a_kind_or_with_one_that_does_not
 def test_a_two_line_file_changes_one_thing_and_keeps_the_rest_of_the_shipped_runtime(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    runtime = load(tmp_path, "claude-code", 'name = "claude-code"\nprompt_last_lines = 9\n', caplog)
+    runtime = load(tmp_path, "claude-code", 'name = "claude-code"\nbusy_stale_seconds = 9\n', caplog)
     shipped = SHIPPED["claude-code"].config
-    assert runtime.config == shipped.model_copy(update={"prompt_last_lines": 9})
+    assert runtime.config == shipped.model_copy(update={"busy_stale_seconds": 9})
     assert runtime.source == "builtin:claude-code.toml+user:claude-code.toml"
     assert runtime.icon == SHIPPED["claude-code"].icon
-    assert "claude-code.toml overlays the shipped claude-code: fields prompt_last_lines" in caplog.text
+    assert "claude-code.toml overlays the shipped claude-code: fields busy_stale_seconds" in caplog.text
     assert "differs from replace" not in caplog.text  # written as an overlay: nothing to migrate
     assert runtime.classify(screens.TRUST).rule == "workspace-trust"  # the rules stay (the trust-dialog failure)
 
@@ -275,8 +275,8 @@ def test_a_replaced_path_the_file_does_not_give_is_empty(tmp_path: Path, caplog:
 
 
 def test_a_replace_that_is_neither_true_nor_paths_is_ignored(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    runtime = load(tmp_path, "codex", 'replace = "rules"\nname = "codex"\nprompt_last_lines = 5\n', caplog)
-    assert runtime.config.rules == SHIPPED["codex"].config.rules and runtime.config.prompt_last_lines == 5
+    runtime = load(tmp_path, "codex", 'replace = "rules"\nname = "codex"\nbusy_stale_seconds = 5\n', caplog)
+    assert runtime.config.rules == SHIPPED["codex"].config.rules and runtime.config.busy_stale_seconds == 5
     assert "ignoring replace in runtime file codex.toml: true, or a list of paths; the file overlays" in caplog.text
 
 
@@ -289,9 +289,9 @@ def test_replace_in_a_new_runtime_means_nothing_and_is_told(tmp_path: Path, capl
 def test_of_two_files_naming_one_runtime_the_last_is_used_and_the_other_refused(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    (tmp_path / "codex.old.toml").write_text('name = "codex"\nprompt_last_lines = 7\n')
-    runtime = load(tmp_path, "codex", 'name = "codex"\nprompt_last_lines = 8\n', caplog)
-    assert runtime.config.prompt_last_lines == 8
+    (tmp_path / "codex.old.toml").write_text('name = "codex"\nbusy_stale_seconds = 7\n')
+    runtime = load(tmp_path, "codex", 'name = "codex"\nbusy_stale_seconds = 8\n', caplog)
+    assert runtime.config.busy_stale_seconds == 8
     assert "ignoring runtime file codex.old.toml: codex.toml also names codex" in caplog.text  # D9
 
 
@@ -311,14 +311,14 @@ def test_a_bad_merged_server_keeps_the_shipped_one(tmp_path: Path, caplog: pytes
 
 
 def test_a_value_of_the_wrong_type_drops_only_that_value(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    runtime = load(tmp_path, "codex", 'name = "codex"\nenter_delay = "x"\nprompt_last_lines = 6\n', caplog)
-    assert runtime.config.enter_delay == SHIPPED["codex"].config.enter_delay and runtime.config.prompt_last_lines == 6
+    runtime = load(tmp_path, "codex", 'name = "codex"\nenter_delay = "x"\nbusy_stale_seconds = 6\n', caplog)
+    assert runtime.config.enter_delay == SHIPPED["codex"].config.enter_delay and runtime.config.busy_stale_seconds == 6
     assert "ignoring enter_delay in runtime file codex.toml" in caplog.text
 
 
 def test_a_pattern_that_does_not_compile_drops_only_that_value(tmp_path: Path) -> None:
-    runtime = load(tmp_path, "codex", "name = \"codex\"\nprompt_last_lines = 6\n[context]\ntop = '('\n")
-    assert runtime.config.context.top == SHIPPED["codex"].config.context.top and runtime.config.prompt_last_lines == 6
+    runtime = load(tmp_path, "codex", "name = \"codex\"\nbusy_stale_seconds = 6\n[context]\ntop = '('\n")
+    assert runtime.config.context.top == SHIPPED["codex"].config.context.top and runtime.config.busy_stale_seconds == 6
 
 
 def test_a_table_where_a_list_belongs_keeps_the_shipped_value(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

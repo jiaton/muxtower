@@ -181,7 +181,7 @@ def test_a_permission_menu_with_aligned_gaps_keeps_every_choice() -> None:
 
 
 def test_a_rule_reads_notes_only_when_it_says_so(tmp_path: Path) -> None:
-    rule = '[[rules]]\nname = "settings"\nstate = "needs_answer"\npattern = "Settings list"\nlast_lines = 10\n'
+    rule = '[[rules]]\nname = "settings"\nstate = "needs_answer"\npattern = "Settings list"\n'
     for flag, count in (("", 4), ("menu_notes = true\n", 3)):
         (tmp_path / "x.toml").write_text('name = "x"\nbinary = "x"\n' + rule + flag)
         screen = "Settings list\n ❯ Show tips      on\n   Reduce motion  off\n   A remark about them\n"
