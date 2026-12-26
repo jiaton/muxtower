@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.nodes.store import Joined
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _hub, _rpc
 
@@ -30,6 +31,7 @@ EVERYONES_BUDGET = 12478
 CONCIERGES_BUDGET = 18107
 INSTRUCTIONS_BUDGET = 2640
 START_SESSION_BUDGET = 1908
+LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub
 
 
 def _size(tools: list[dict[str, object]]) -> int:
@@ -60,3 +62,36 @@ def test_what_every_agent_is_given_stays_small(
     assert sizes["tools (the concierge)"][1] <= CONCIERGES_BUDGET
     assert sizes["instructions"][1] <= INSTRUCTIONS_BUDGET
     assert sizes["start_session"][1] <= START_SESSION_BUDGET
+
+
+def test_only_direct_hub_sessions_get_the_extra_playbook_tools(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux
+) -> None:
+    app, concierge, worker, _ = _hub(make_app, tmp_path, tmux)
+    _, device = app.state.tokens.create("phone")
+    baseline = TestClient(app)
+    local = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 1234))
+
+    def listed(client: TestClient, token: str) -> list[dict[str, object]]:
+        return _rpc(client, token, "tools/list").json()["result"]["tools"]
+
+    ordinary = listed(baseline, worker)
+    direct = listed(local, worker)
+    names = {"get_playbook_part", "write_playbook"}
+    extra = [t for t in direct if t["name"] in names]
+    assert len(extra) == 2 and {t["name"] for t in extra} == names
+    assert [t for t in direct if t["name"] not in names] == ordinary
+    print(f"direct session: {_size(direct)} chars, extra: {_size(extra)} chars")
+    assert _size(extra) <= LOCAL_PLAYBOOK_BUDGET
+
+    for token in (concierge, device):
+        tools = listed(local, token)
+        assert tools == listed(baseline, token)
+        assert not names.intersection(t["name"] for t in tools)
+    remote = TestClient(app, base_url="http://127.0.0.1", client=("192.0.2.1", 1234))
+    assert listed(remote, worker) == ordinary
+    local.headers["X-Forwarded-For"] = "127.0.0.1"
+    assert listed(local, worker) == ordinary
+    del local.headers["X-Forwarded-For"]
+    app.state.hub.store.save(Joined("https://app.example", "build-box", "synthetic"))
+    assert listed(local, worker) == ordinary

@@ -50,11 +50,11 @@ class PlaybookTools:
 
     def tools(self) -> list[Tool]:
         return [
-            Tool(GET, "Read one editable part as JSON, including its integer version. " + SCOPE, PartArgs, self.get),
+            Tool(GET, "Read one editable part as JSON, including its integer version.", PartArgs, self.get),
             Tool(
                 WRITE,
                 "Replace the entire text of one part on the local hub. Read it with get_playbook_part first. "
-                "A session can edit its current registered project or explicitly edit shared. " + MODE,
+                "A session can edit its current registered project or explicitly edit shared.",
                 WriteArgs,
                 self.write,
             ),
