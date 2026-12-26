@@ -7,9 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type RefObjec
  *
  * Not when the reader used the list after the click that opened it: the selection comes only once the session's page
  * has loaded, and by then they may have scrolled on or opened a menu, which a jump back would take from under them.
- * `watch` goes on the list's root, to know of both.
+ * `watch` goes on the list's root, to know of both; `onUsed` hears of each use too (the same function at each draw).
  */
-export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: string | undefined) {
+export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: string | undefined, onUsed?: () => void) {
   const shown = useRef<string | undefined>(undefined)
   const last = useRef(selectedKey)
   /** The row clicked last, and whether the list was used since; until its session is the open one, or another is. */
@@ -33,7 +33,8 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
 
   const used = useCallback(() => {
     if (opening.current) opening.current.used = true
-  }, [])
+    onUsed?.()
+  }, [onUsed])
   return useMemo(
     () => ({
       onClickCapture: (e: MouseEvent) => {

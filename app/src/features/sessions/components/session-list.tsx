@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, typ
 import { Badge } from '@/components/ui/badge'
 import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/cn'
+import { stayHere } from '../follow-store'
 import { useFoldAnchor } from '../hooks/use-fold-anchor'
 import { useFollowedGroup } from '../hooks/use-list-follow'
 import { useRowInView } from '../hooks/use-row-in-view'
@@ -334,7 +335,7 @@ export function SessionList({
   useEffect(() => {
     instant.current = null // only for the change it was set for
   })
-  const watch = useRowInView(root, selectedKey)
+  const watch = useRowInView(root, selectedKey, stayHere)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
   const { lines, still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
