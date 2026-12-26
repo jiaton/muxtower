@@ -52,15 +52,21 @@ const nodeOf = (sessionId: string) => (sessionId.includes('~') ? sessionId.slice
 export const forgetNodeTabs = (daemonId: string, node: string) =>
   forget((tab) => tab.daemonId === daemonId && nodeOf(tab.sessionId) === node)
 
+/** How old a hub's list of computers may be for a change of its sessions to be judged by it: a little more than the time
+ *  between two of them (`NodesOfTabs`). */
+const NODES_FRESH_MS = 20_000
+
 /** Mounted once (root layout): a computer removed from its hub takes its sessions' tabs with it, whether the tabs show, are
  *  switched off or have no room. It only reads the hub's list of computers when the app has it, and asks for nothing
  *  (`NodesOfTabs` does, while the tabs show). Gone means a list that came whole and names others: an empty one, an
- *  error or a hub still to answer says nothing, nor does a list older than a computer whose sessions are there. */
+ *  error or a hub still to answer says nothing, nor does a list older than a computer whose sessions are there. A window
+ *  back from the background may hold two old lists: new sessions alone are not judged by an old list of computers. */
 export function ForgetRemovedNodesTabs() {
   const client = useQueryClient()
   useEffect(() => {
-    const look = (daemonId: string) => {
-      const nodes = client.getQueryData<NodeInfo[]>(daemonKey(daemonId, 'nodes'))
+    const look = (daemonId: string, what: 'nodes' | 'sessions') => {
+      const { data: nodes, dataUpdatedAt = 0 } = client.getQueryState<NodeInfo[]>(daemonKey(daemonId, 'nodes')) ?? {}
+      if (what === 'sessions' && Date.now() - dataUpdatedAt > NODES_FRESH_MS) return
       const sessions = client.getQueryData<Session[]>(daemonKey(daemonId, 'sessions'))
       if (!nodes?.length || !sessions) return
       const names = new Set(nodes.map((n) => n.name))
@@ -75,7 +81,7 @@ export function ForgetRemovedNodesTabs() {
     return client.getQueryCache().subscribe((event) => {
       if (event.type !== 'updated' || event.action.type !== 'success') return
       const [scope, daemonId, what] = event.query.queryKey
-      if (scope === 'daemon' && typeof daemonId === 'string' && (what === 'nodes' || what === 'sessions')) look(daemonId)
+      if (scope === 'daemon' && typeof daemonId === 'string' && (what === 'nodes' || what === 'sessions')) look(daemonId, what)
     })
   }, [client])
   return null

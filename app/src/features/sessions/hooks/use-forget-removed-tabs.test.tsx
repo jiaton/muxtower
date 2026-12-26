@@ -84,6 +84,17 @@ it.each([true, false])(
   },
 )
 
+it('new sessions alone close no tab by an old list of computers; a new list does', () => {
+  const { hub, client, comes } = mounted([], true)
+  act(() => void client.setQueryData(nodesKey(hub), [{ name: 'laptop' }], { updatedAt: Date.now() - 60_000 }))
+  comes('sessions', [])
+  act(() => useSessionTabs.setState({ tabs: [tab(hub, 'joined~a')] })) // by another window, meanwhile
+  comes('sessions', [{ id: 'own', name: 'own' }])
+  expect(keys()).toEqual([`${hub.id}/joined~a`])
+  comes('nodes', [{ name: 'laptop' }])
+  expect(keys()).toEqual([])
+})
+
 it('a hub that answers late, with nothing or with an error clears no tab', async () => {
   const { hub, client, comes } = mounted(['laptop~a'], true)
   comes('sessions', [])
