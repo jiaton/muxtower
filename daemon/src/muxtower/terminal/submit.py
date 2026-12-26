@@ -110,7 +110,7 @@ class SubmitChecks(GivenUp):
                 # One a daemon before typed: gone before an Enter of ours, it may as well have been cleared.
                 self._drop(session_id, typed, verdict=None if typed.expected is None and not typed.presses else True)
                 return
-            if typed.presses < config.retries:
+            if typed.presses < config.retries and self._can_retry(record, runtime):
                 logger.warning("session %s: its message is still in the input box: %s once more", session_id,
                                config.retry_key)  # fmt: skip
                 self.sessions.tmux.send_key(record.pane, config.retry_key)

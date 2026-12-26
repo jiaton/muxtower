@@ -52,10 +52,6 @@ def _reads_as_dialog(runtime: Runtime, screen: str | None) -> bool:
     return screen is not None and runtime.has_dialogs and shown_is_dialog(runtime.classify(ANSI.sub("", screen)))
 
 
-class EnterWithheld(Conflict):
-    """Do not retry a deliberately withheld Enter as if typing had failed."""
-
-
 class TerminalService:
     def __init__(
         self, sessions: SessionService, monitor: Monitor, images: ImageDrop, attachments: AttachmentStore
@@ -100,21 +96,27 @@ class TerminalService:
             text = as_sent(self._words(record, body, bool(files)))
             pasted = is_pasted(text)
             if body.dialog_rule is None:
-                self._check_box(record, body, sender, into_dialog, restricted)
+                self._check_box(record, body, sender, into_dialog)
             if restricted:  # after any waits or retries, even without a box reader or with a dialog rule
                 check_pane(self.sessions, record, self.sessions.runtime_of(record))
             if body.enter and body.dialog_rule is None:
                 # Known as muxtower's own before a key of it goes in, whatever fails on the way.
                 checked = self.submits.expect(
-                    session_id, record.pane, self.sessions.runtime_of(record), text, len(body.images), files, pasted
+                    session_id,
+                    record.pane,
+                    self.sessions.runtime_of(record),
+                    text,
+                    len(body.images),
+                    files,
+                    pasted,
+                    restricted=restricted,
                 )
         try:
             self._type(record, body, files, text, pasted, checked, restricted)
-        except EnterWithheld:
-            if checked:
-                self.submits.withheld(session_id)
-            raise
         except Exception:
+            if restricted and checked:
+                self.submits.withheld(session_id)
+                raise
             if not checked or not self.submits.failed(session_id, self.sessions.runtime_of(record)):
                 raise
             # In the box though tmux failed: raising would have it typed again, once this one went.
@@ -158,7 +160,7 @@ class TerminalService:
                     try:
                         check_pane(self.sessions, record, runtime)
                     except Exception as exc:
-                        raise EnterWithheld("text was typed but Enter was withheld: check the screen") from exc
+                        raise Conflict("text was typed but Enter was withheld: check the screen") from exc
                 try:
                     tmux.send_key(record.pane, "Enter")
                 except Exception:
@@ -196,9 +198,7 @@ class TerminalService:
         captured = self.sessions.tmux.capture_box(record.pane) if runtime is not None else None
         return runtime is not None and captured is not None and _reads_as_dialog(runtime, captured[0])
 
-    def _check_box(
-        self, record: SessionRecord, body: SendInput, sender: Sender, into_dialog: bool, restricted: bool
-    ) -> None:
+    def _check_box(self, record: SessionRecord, body: SendInput, sender: Sender, into_dialog: bool) -> None:
         """A message is typed only into an input box seen to be empty, as the runtime reads it (`SubmitConfig`), on
         one capture right before the keys. Refused otherwise (409), nothing typed:
         - it holds text (a draft, a message whose Enter was lost): that would be sent with it, as one. A message of
@@ -227,11 +227,7 @@ class TerminalService:
         # One already said not to be seen is not waited for again at each round of what is held for it.
         wait = sender is Sender.OWNER or (sender is Sender.TEAM and record.id not in self._unseen)
         state, screen = self._look_at_box(record, runtime, message=message, wait=wait and not unseen_ok)
-        if (
-            state is BoxState.TAKEN
-            and sender is Sender.TEAM
-            and self.submits.push(record, runtime, restricted=restricted)
-        ):
+        if state is BoxState.TAKEN and sender is Sender.TEAM and self.submits.push(record, runtime):
             state, screen = self._look_at_box(record, runtime, message=message, wait=not unseen_ok)
         if state is BoxState.TAKEN:
             raise BoxTaken(TAKEN_OR_ASKED if runtime.draft_unknown else BOX_TAKEN)

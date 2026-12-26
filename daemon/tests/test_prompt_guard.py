@@ -110,3 +110,127 @@ def test_no_message_override_can_authorize_trust(app: FastAPI, tmux: FakeTmux, e
             restricted=True,
         )
     assert not pane.sent
+
+
+@pytest.mark.parametrize("form", [False, True])
+def test_an_arrow_does_not_authorize_confirmation(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, form: bool
+) -> None:
+    from muxtower.errors import KeysSent
+    from tests.test_answers import SIZE, ClaudeCodeDialog
+
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = ClaudeCodeDialog([SIZE]).screen() if form else screens.PERMISSION
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    if form:
+        app.state.sessions.live_of(session.id).hook = HookState(
+            AgentState.NEEDS_ANSWER, time.monotonic(), questions=[SIZE]
+        )
+    send = tmux.send_key
+
+    def change(ref, key):
+        send(ref, key)
+        pane.screen = TRUST["claude"]
+
+    monkeypatch.setattr(tmux, "send_key", change)
+    with pytest.raises(KeysSent, match="owner's"):
+        app.state.directory.approve(session.id, None if form else "2", [["Large"]] if form else None, restricted=True)
+    assert pane.sent == [("key", "Down")]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_automatic_enter_needs_more_than_an_exact_box_match(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, restart: bool, unreadable: bool
+) -> None:
+    from muxtower.terminal.models import SendInput
+    from tests.test_submit import Clock, box
+
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = box("")
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    submits = app.state.terminal.submits
+    clock = Clock()
+    submits.clock = clock
+    app.state.directory.send_input(session.id, SendInput(text="hello", enter=True))
+    pane.screen = box("hello")
+    if restart:
+        submits._typed.clear()
+        submits.read_back(submits.store)
+    assert session.id in submits._typed
+    with monkeypatch.context() as patch:
+        shown = None if unreadable else (TRUST["claude"], 100, None)
+        patch.setattr(tmux, "capture_sized", lambda ref: shown)
+        clock.now += 10
+        submits.check()
+        record = app.state.sessions.record(session.id)
+        assert not submits.push(record, app.state.sessions.runtime_of(record))
+        assert submits._typed[session.id].pushes == 0
+        assert pane.sent == [("text", "hello"), ("key", "Enter")]
+    unsent = submits.unsent(session.id)
+    assert unsent is not None
+    app.state.directory.resolve_unsent(session.id, unsent.id, send=True)
+    assert pane.sent[2:] == [("key", "Enter")]
+
+
+@pytest.mark.parametrize("fail_typing", [True, False])
+def test_no_replay_record_before_enter_is_allowed(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, fail_typing: bool
+) -> None:
+    from muxtower.errors import Conflict
+    from muxtower.terminal.models import SendInput
+    from tests.test_submit import Clock, box
+
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = box("")
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    submits = app.state.terminal.submits
+    clock = Clock()
+    submits.clock = clock
+    send = tmux.send_text
+    persisted = []
+
+    def interrupted(ref, text):
+        send(ref, text)
+        pane.ansi = box(text)
+        persisted.extend(submits.store.load())
+        if fail_typing:
+            raise Unavailable("typing interrupted")
+        pane.screen = TRUST["claude"]
+
+    monkeypatch.setattr(tmux, "send_text", interrupted)
+    monkeypatch.setattr(submits.store, "drop", lambda sid: None)
+    with pytest.raises((Unavailable, Conflict)):
+        app.state.directory.send_input(session.id, SendInput(text="hello", enter=True), restricted=True)
+    assert not persisted
+    pane.screen = box("hello")
+    clock.now += 10
+    submits.check()
+    submits._typed.clear()
+    submits.read_back(submits.store)
+    clock.now += 10
+    submits.check()
+    assert pane.sent == [("text", "hello")]
+
+
+def test_a_checked_message_can_still_retry_a_lost_enter_after_restart(app: FastAPI, tmux: FakeTmux) -> None:
+    from muxtower.terminal.models import SendInput
+    from tests.test_submit import Clock, box
+
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = box("")
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    submits = app.state.terminal.submits
+    clock = Clock()
+    submits.clock = clock
+    app.state.directory.send_input(session.id, SendInput(text="hello", enter=True), restricted=True)
+    pane.screen = box("hello")
+    submits._typed.clear()
+    submits.read_back(submits.store)
+    clock.now += 10
+    submits.check()
+    assert pane.sent == [("text", "hello"), ("key", "Enter"), ("key", "Enter")]

@@ -65,6 +65,7 @@ class Typed:
     blind: str | None = None  # the screen on which nothing could be told: looked at again once it changes
     unsent: UnsentInput | None = None
     seen: ScreenState | None = None  # the capture it was found unsent on: a later one may show it went
+    retryable: bool = True  # false until a restricted Enter has passed its last check
     seq: int = 0  # its place among the messages typed (`SubmitChecks.mark`)
     went: bool | None = None  # the verdict: sent (or let go), or not; None while not known
     told: threading.Event = field(default_factory=threading.Event)  # set once `went` says

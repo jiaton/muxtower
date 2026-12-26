@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 from muxtower.approval.answers import POLL_SECONDS, STEP_SECONDS, TerminalAnswers, check_answers, check_typed
 from muxtower.approval.models import ApprovalResult
-from muxtower.errors import Conflict, Invalid, KeysSent, Unavailable
+from muxtower.errors import Conflict, Invalid, KeysSent, NotFound, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import INTERACTION_RULE, Menu, Runtime, Step
 from muxtower.sessions.live import ScreenState, same_dialog
@@ -158,15 +158,30 @@ class ApprovalService:
         """The keys of a choice. In a list read by its labels (a rule's `choice_label`) Enter goes only once the cursor
         is seen on it: an arrow stops at a choice the rule does not name too."""
         *arrows, enter = runtime.select_steps(menu, key)
-        if not arrows or screen.classification.rule not in runtime.choice_labels:
+        if not arrows:
+            self._send(record, [enter])
+            return
+        labelled = screen.classification.rule in runtime.choice_labels
+        if not restricted and not labelled:
             self._send(record, [*arrows, enter])
             return
-        self._send(record, arrows)
+        self._send(record, arrows[:1] if restricted else arrows)
         try:
-            self._reached(record, runtime, screen, menu, key, restricted)
+            if restricted:
+                for arrow in arrows[1:]:
+                    check_pane(self.sessions, record, runtime)
+                    self._send(record, [arrow])
+            if labelled:
+                self._reached(record, runtime, screen, menu, key, restricted)
+            elif restricted:
+                check_pane(self.sessions, record, runtime)
             self._send(record, [enter])
-        except Conflict as exc:  # whatever refused it: no longer before any key
-            raise KeysSent(str(exc)) from exc
+        except (Conflict, NotFound, Unavailable) as exc:
+            if not restricted:
+                if isinstance(exc, Conflict):
+                    raise KeysSent(str(exc)) from exc
+                raise
+            raise KeysSent(f"navigation keys sent before confirmation stopped: {exc}") from exc
 
     def _reached(
         self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str, restricted: bool
@@ -268,12 +283,20 @@ class ApprovalService:
             def read() -> str:
                 return self.sessions.tmux.capture(record.pane) or ""
 
+            started = False
+
             def press(steps: list[Step]) -> None:
-                if restricted:
+                nonlocal started
+                if not restricted:
+                    self._send(record, steps)
+                    return
+                for step in steps:
                     check_pane(self.sessions, record, runtime)
-                self._send(record, steps)
+                    self._send(record, [step])
+                    started = True
 
             def write(text: str) -> None:
+                nonlocal started
                 if restricted:
                     check_pane(self.sessions, record, runtime)
                 if self.guarded(record):
@@ -284,9 +307,15 @@ class ApprovalService:
                     time.sleep(PASTE_SECONDS)
                 else:
                     self.sessions.tmux.send_text(record.pane, text)
+                started = True
 
             answering = TerminalAnswers(runtime, read, press, write)
-            answering.run(questions, picked, typed)
+            try:
+                answering.run(questions, picked, typed)
+            except (Conflict, NotFound, Unavailable) as exc:
+                if restricted and started:
+                    raise KeysSent(f"some answer keys were sent: {exc}") from exc
+                raise
             return ApprovalResult(session_id=session_id, state=state, option="answers")
         menu = _choices(runtime, screen)
         if menu is None or not menu.options:

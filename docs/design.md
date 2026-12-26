@@ -79,7 +79,10 @@ Approval is always explicit. Approve re-reads the live screen, parses the menu, 
 MCP `approve` and `send_message` check again on the machine that owns the pane, under its input lock.
 This applies even to an MCP call with a device token. The screen and the state merged with hooks must both
 permit the action. A known question may still be answered when only its screen rule is unnamed. After a
-paste or a delay, a new owner-only prompt stops Enter and its retries. The text may already be in the box.
+paste or a delay, a new owner-only prompt stops Enter. The text may already be in the box. Until that
+check passes, a restricted message has no retry record on disk. Between navigation keys and confirmation
+the pane is checked again. Automatic Enter retries check even restored messages, whose sender is unknown.
+When a matching box is visible but this check fails, the owner can recover the unsent message.
 A terminal can redraw between a capture and a keystroke. The input lock serializes muxtower's own sends.
 
 Protocol 13 carries these calls as `restricted_approve` and `restricted_input`. Each hop checks its active
