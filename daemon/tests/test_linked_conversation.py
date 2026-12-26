@@ -250,10 +250,12 @@ def test_a_hub_sends_the_request_it_saw_to_the_node(tmp_path: Path, monkeypatch:
     sent = {"session_id": "mac~a1", "state": "busy", "option": "always"}
     monkeypatch.setattr(source, "_call", lambda sid, method, params=None: asked.append((sid, method, params)) or sent)
     source.approve("mac~a1", "always", None, "per_2")
+    source.restricted_approve("mac~a1", "always", None, "per_2", None)
     source.deny("mac~a1", "per_2")
     source.deny("mac~a1")  # nothing to compare: as a hub before it sent
     assert asked == [
-        ("mac~a1", "approve", {"option": "always", "expected": "per_2"}),
+        ("mac~a1", "approve", {"option": "always", "expected": "per_2", "owner": True}),
+        ("mac~a1", "restricted_approve", {"option": "always", "expected": "per_2"}),
         ("mac~a1", "deny", {"expected": "per_2"}),
         ("mac~a1", "deny", None),
     ]

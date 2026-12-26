@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, InputDisabled, NotSent
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.asked import _team_tool
@@ -126,6 +127,55 @@ def test_a_teammates_answer_to_a_question_there_still_goes(linked: Linked) -> No
     assert linked.hub.state.directory.get(linked.id).on_prompt
     said = linked.message("1")
     assert said.startswith("Typed into worker") and typed(linked.pane) == ["1"]
+
+
+@pytest.mark.parametrize("protocol", [12, PROTOCOL])
+def test_only_device_approval_through_the_route_marks_the_owner(linked: Linked, protocol: int) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    client = TestClient(linked.hub)
+    _, device = linked.hub.state.tokens.create("phone")
+
+    def approve(token: str) -> int:
+        return client.post(
+            f"/v1/sessions/{linked.id}/approve",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"option": "1"},
+        ).status_code
+
+    def act() -> None:
+        assert approve("invalid") == 401
+        assert approve(linked.hub.state.tokens.extra[CLI_TOKEN_NAME]) == 409
+        assert linked.asked == []
+        assert approve(device) == 200
+
+    linked.over(act, protocol=protocol)
+    assert linked.asked == [("approve", {"session_id": linked.sid, "option": "1", "owner": True})]
+
+
+@pytest.mark.parametrize("tool", ["approve", "send_message"])
+def test_even_a_device_token_at_mcp_cannot_mark_the_owner(
+    linked: Linked, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    _, token = linked.hub.state.tokens.create("phone")
+    handle = linked.api.handle
+
+    def switch(method: str, params: dict[str, Any]) -> Any:
+        if method.startswith("restricted_"):
+            linked.pane.screen = codex_trust(120)
+        return handle(method, params)
+
+    monkeypatch.setattr(linked.api, "handle", switch)
+    args = {"option": "1"} if tool == "approve" else {"text": "1"}
+    said = linked.over(lambda: _tool(TestClient(linked.hub), token, tool, session_id=linked.id, **args))
+    assert said.startswith("ERROR") and "owner's to answer" in said
+    assert linked.pane.sent == []
+    calls = [(method, params) for method, params in linked.asked if method != "screen"]
+    if tool == "approve":
+        assert calls == [("restricted_approve", {"session_id": linked.sid, "option": "1"})]
+    else:
+        body = SendInput(text="1", enter=True).model_dump(mode="json")
+        assert calls == [("restricted_input", {"session_id": linked.sid, "body": body, "sender": "owner"})]
 
 
 @pytest.mark.parametrize("tool", ["approve", "send_message"])
