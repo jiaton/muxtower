@@ -2138,7 +2138,7 @@ export interface paths {
         post?: never;
         /**
          * Dismiss Unsent
-         * @description Let a message typed but not sent be: it stays in the input box, no longer reported.
+         * @description Discard the linked retry or leave the terminal message in the input box without further notice.
          */
         delete: operations["dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete"];
         options?: never;
@@ -2157,8 +2157,8 @@ export interface paths {
         put?: never;
         /**
          * Send Unsent
-         * @description Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:
-         *     only while the box still holds exactly that message (409 otherwise). Its sending is then checked again.
+         * @description Retry a linked message in full, even though it may already have arrived. For a terminal message,
+         *     press Enter alone only while the input box still holds exactly that message (409 otherwise).
          */
         post: operations["send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post"];
         delete?: never;
@@ -6275,7 +6275,7 @@ export interface components {
              * @default false
              */
             unread: boolean;
-            /** @description the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes */
+            /** @description a message left in the terminal input box or a linked message whose delivery is uncertain */
             unsent?: components["schemas"]["UnsentInput"] | null;
             /**
              * Updated At
@@ -7504,8 +7504,7 @@ export interface components {
         };
         /**
          * UnsentInput
-         * @description The owner's message typed into its agent's input box, still there after its Enter and one more
-         *     (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be.
+         * @description A message awaiting the owner's decision. POST …/unsent/{id}/send acts on it and DELETE dismisses it.
          */
         UnsentInput: {
             /**
@@ -7515,6 +7514,11 @@ export interface components {
             at: string;
             /** Id */
             id: string;
+            /**
+             * Linked Retry
+             * @description True when a linked send may have arrived and retrying sends the whole message again. False when the message remains in the terminal input box and Send presses Enter alone. Older daemons omit this distinction.
+             */
+            linked_retry?: boolean | null;
         };
         /** UpdateByHand */
         UpdateByHand: {
@@ -12098,7 +12102,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description its input box changed */
+            /** @description the message cannot be sent now */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -358,11 +358,16 @@ class UnansweredPrompt(BaseModel):
 
 
 class UnsentInput(BaseModel):
-    """The owner's message typed into its agent's input box, still there after its Enter and one more
-    (`terminal/submit.py`): typed but not sent. POST …/unsent/{id}/send presses Enter alone; DELETE lets it be."""
+    """A message awaiting the owner's decision. POST …/unsent/{id}/send acts on it and DELETE dismisses it."""
 
     id: str
     at: datetime
+    linked_retry: bool | None = Field(
+        default=None,
+        description="True when a linked send may have arrived and retrying sends the whole message again. "
+        "False when the message remains in the terminal input box and Send presses Enter alone. "
+        "Older daemons omit this distinction.",
+    )
 
 
 class Session(BaseModel):
@@ -448,8 +453,7 @@ class Session(BaseModel):
     )
     unsent: UnsentInput | None = Field(
         default=None,
-        description="the owner's last message sits in its agent's input box, typed but not sent (its Enter was not "
-        "taken, nor one more); gone once the box changes",
+        description="a message left in the terminal input box or a linked message whose delivery is uncertain",
     )
     unanswered: UnansweredPrompt | None = Field(
         default=None, description="its last turn ended with no reply to the owner's last message: that message"

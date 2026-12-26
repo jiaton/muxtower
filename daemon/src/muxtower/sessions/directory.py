@@ -254,8 +254,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.held_pictures: HeldPictures | None = None
         self._keeping_locks = [threading.Lock() for _ in range(32)]
         self._kept_held: dict[str, Hashable] = {}  # what each session's last write held (`held_mark`), under its lock
-        # A linked pane's held message whose send was tried and failed: said as `Session.unsent` (its Send sends
-        # it again, as it was), under `_held_lock`.
+        # Linked messages that may already have arrived, under `_held_lock`. Retry sends the whole message again.
         self._linked_unsent: dict[str, list[Retry]] = {}
         self.listed: Callable[[list[Session]], object] | None = None  # set by the app: told each new list
         # When a change of the list was last told (`EventBus.told_at`), set by the app; until then `told_list` lists
@@ -283,10 +282,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         with self._held_lock:
             notice = self._login_dropped.get(session.id)
         unsent = self.terminal.submits.unsent(session.id)
-        if unsent is None:
+        if unsent is not None:
+            unsent = unsent.model_copy(update={"linked_retry": False})
+        else:
             with self._held_lock:
                 failed = self._linked_unsent.get(session.id)
-                unsent = failed[0][0] if failed else None
+                unsent = failed[0][0].model_copy(update={"linked_retry": True}) if failed else None
         return (
             session.model_copy(update={"held_inputs": held, "login_input_notice_id": notice, "unsent": unsent})
             if held or notice or unsent
@@ -1034,8 +1035,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         self.terminal.monitor.wake()
 
     def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None:
-        """The owner's answer to a message typed but not sent (`Session.unsent`): Send presses Enter alone, after
-        reading the input box again; otherwise it is let be (`terminal/submit.py`)."""
+        """Resolve the visible notice by id. A terminal message takes precedence over queued linked retries."""
         if (source := self.source_of(session_id)) is not None:
             if not isinstance(source, PaneInputSource):
                 raise NotFound(GONE)

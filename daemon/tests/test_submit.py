@@ -82,8 +82,8 @@ def given_up(app: FastAPI, clock: Clock) -> None:
         after(app, clock, seconds)
 
 
-def unsent(client: TestClient, auth: dict[str, str], sid: str) -> dict[str, str] | None:
-    found: dict[str, str] | None = client.get(f"/v1/sessions/{sid}", headers=auth).json()["unsent"]
+def unsent(client: TestClient, auth: dict[str, str], sid: str) -> dict[str, object] | None:
+    found: dict[str, object] | None = client.get(f"/v1/sessions/{sid}", headers=auth).json()["unsent"]
     return found
 
 
@@ -217,6 +217,7 @@ def test_still_there_it_is_typed_but_not_sent_and_send_presses_enter_alone(
     after(app, clock, 0.2)
     said = unsent(client, auth, sid)
     assert said is not None and said["id"]
+    assert said["linked_retry"] is False
     after(app, clock, 30.0)
     assert pane.sent == [("paste", CJK), *[("key", "Enter")] * 3]  # nothing more on its own
 

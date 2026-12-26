@@ -388,18 +388,18 @@ def send_now(session_id: str, device: CurrentDevice, directory: Directory, audit
 @router.post(
     "/sessions/{session_id}/unsent/{unsent_id}/send",
     status_code=204,
-    responses={404: {"description": "no such message waits"}, 409: {"description": "its input box changed"}},
+    responses={404: {"description": "no such message waits"}, 409: {"description": "the message cannot be sent now"}},
 )
 def send_unsent(session_id: str, unsent_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
-    """Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:
-    only while the box still holds exactly that message (409 otherwise). Its sending is then checked again."""
+    """Retry a linked message in full, even though it may already have arrived. For a terminal message,
+    press Enter alone only while the input box still holds exactly that message (409 otherwise)."""
     directory.resolve_unsent(session_id, unsent_id, send=True)
-    audit.record(device.name, "input", session_id, "enter for unsent message")
+    audit.record(device.name, "input", session_id, "retry message")
 
 
 @router.delete("/sessions/{session_id}/unsent/{unsent_id}", status_code=204)
 def dismiss_unsent(session_id: str, unsent_id: str, device: CurrentDevice, directory: Directory, audit: Audit) -> None:
-    """Let a message typed but not sent be: it stays in the input box, no longer reported."""
+    """Discard the linked retry or leave the terminal message in the input box without further notice."""
     directory.resolve_unsent(session_id, unsent_id, send=False)
     audit.record(device.name, "dismissed unsent message", session_id)
 

@@ -261,7 +261,7 @@ export function tidyUp(): Scene {
       cwd: `${HOME}/code`,
       created_at: ago(300),
       updated_at: ago(40),
-      unsent: { id: 'tidy-up-unsent', at: ago(20) }, // its Enter was not taken: "Typed but not sent"
+      unsent: { id: 'tidy-up-unsent', at: ago(20), linked_retry: false }, // its Enter was not taken: "Typed but not sent"
     }),
     history: [...claudeWelcome('~/code'), ...said('Which repositories here have no README?'), ...answered('Only web-app.')],
     footer: [rule(gray), para(UNSENT, '❯ ', '  '), rule(gray), gray('  ? for shortcuts')],

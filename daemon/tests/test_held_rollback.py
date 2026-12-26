@@ -62,6 +62,7 @@ def test_a_rollback_can_leave_two_uncertain_messages(
         directory._takes_message = lambda sid: True
         directory.deliver_held()
         assert directory.held(sid) == 0 and directory.get(sid).unsent.id == newer_id
+        assert directory.get(sid).unsent.linked_retry is True
         with pytest.raises(NotFound):
             directory.resolve_unsent(sid, older.id, send=True)
         directory._keep_held(sid)  # the legacy copy is filed, both retries now use markers
@@ -143,9 +144,11 @@ def test_two_failures_in_a_row_keep_both_retries_and_their_shared_picture(
     directory.deliver_held()
     assert len(server.posts()) == 2 and directory.get(sid).unsent == first
     [(a, _), (b, _)] = directory.held_store.load()[sid].retries
-    assert a == first and b.id != a.id
+    assert a.linked_retry is None and b.linked_retry is None
+    assert first == a.model_copy(update={"linked_retry": True}) and b.id != a.id
     directory.resolve_unsent(sid, first.id, send=False)
-    assert directory.get(sid).unsent == b and len(list(folder.iterdir())) == 1
+    assert directory.get(sid).unsent == b.model_copy(update={"linked_retry": True})
+    assert len(list(folder.iterdir())) == 1
     directory.forget_input(sid)
     assert not list(folder.iterdir()) and sid not in directory.held_store.load()
     assert len(server.posts()) == 2

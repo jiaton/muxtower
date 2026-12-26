@@ -7665,7 +7665,7 @@
                 "type": "null"
               }
             ],
-            "description": "the owner's last message sits in its agent's input box, typed but not sent (its Enter was not taken, nor one more); gone once the box changes"
+            "description": "a message left in the terminal input box or a linked message whose delivery is uncertain"
           },
           "updated_at": {
             "format": "date-time",
@@ -10282,7 +10282,7 @@
         "type": "object"
       },
       "UnsentInput": {
-        "description": "The owner's message typed into its agent's input box, still there after its Enter and one more\n(`terminal/submit.py`): typed but not sent. POST \u2026/unsent/{id}/send presses Enter alone; DELETE lets it be.",
+        "description": "A message awaiting the owner's decision. POST \u2026/unsent/{id}/send acts on it and DELETE dismisses it.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -10292,6 +10292,18 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "linked_retry": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when a linked send may have arrived and retrying sends the whole message again. False when the message remains in the terminal input box and Send presses Enter alone. Older daemons omit this distinction.",
+            "title": "Linked Retry"
           }
         },
         "required": [
@@ -16729,7 +16741,7 @@
     },
     "/v1/sessions/{session_id}/unsent/{unsent_id}": {
       "delete": {
-        "description": "Let a message typed but not sent be: it stays in the input box, no longer reported.",
+        "description": "Discard the linked retry or leave the terminal message in the input box without further notice.",
         "operationId": "dismiss_unsent_v1_sessions__session_id__unsent__unsent_id__delete",
         "parameters": [
           {
@@ -16774,7 +16786,7 @@
     },
     "/v1/sessions/{session_id}/unsent/{unsent_id}/send": {
       "post": {
-        "description": "Press Enter alone for a message typed but not sent (`Session.unsent`), after reading its input box again:\nonly while the box still holds exactly that message (409 otherwise). Its sending is then checked again.",
+        "description": "Retry a linked message in full, even though it may already have arrived. For a terminal message,\npress Enter alone only while the input box still holds exactly that message (409 otherwise).",
         "operationId": "send_unsent_v1_sessions__session_id__unsent__unsent_id__send_post",
         "parameters": [
           {
@@ -16804,7 +16816,7 @@
             "description": "no such message waits"
           },
           "409": {
-            "description": "its input box changed"
+            "description": "the message cannot be sent now"
           },
           "422": {
             "content": {
