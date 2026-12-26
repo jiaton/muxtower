@@ -9,7 +9,11 @@ const TABLET_SIDE = 600
  * sideways can be that wide with its display size set small, so where a finger is the main pointer the screen's own
  * shorter side decides, not the window's height, which the on-screen keyboard takes from.
  */
-const roomFor = (wide: boolean, touch: boolean) => wide && (!touch || Math.min(window.screen.width, window.screen.height) >= TABLET_SIDE)
+const isPhone = (touch: boolean) => touch && Math.min(window.screen.width, window.screen.height) < TABLET_SIDE
+const roomFor = (wide: boolean, touch: boolean) => wide && !isPhone(touch)
+
+/** A phone never has room for the tabs: nothing about them is offered there. A tablet or a window may, turned or widened. */
+export const useNeverTabs = () => isPhone(useMediaQuery(TOUCH_QUERY))
 
 /** Kept current: a rotation, a window resized or a screen split changes the width. */
 export function useTabRoom(): boolean {

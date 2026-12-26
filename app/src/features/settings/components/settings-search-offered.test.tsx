@@ -77,6 +77,22 @@ it('installing the app is found only where this browser has something to say abo
   expect(finds('install')).toEqual(['Install the app'])
 })
 
+it('on a phone, which never has room for them, the session tabs are neither found nor drawn; on a tablet they are', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse'), addEventListener() {}, removeEventListener() {} }))
+  const Row = deviceRow('device.session_tabs')!.Row
+  for (const [side, there] of [
+    [390, false],
+    [820, true],
+  ] as const) {
+    vi.stubGlobal('screen', { width: side, height: 1180 })
+    await open()
+    expect(finds('open sessions in tabs')).toEqual(there ? ['Open sessions in tabs'] : [])
+    cleanup()
+    expect(render(<Row />).container.textContent === '').toBe(!there)
+    cleanup()
+  }
+})
+
 it("without a hub, a hub's panels are not found; this device's own rows and panels are", async () => {
   await open()
   for (const p of PANELS.filter((p) => p.hub || p.hubs)) expect(finds(p.title)).not.toContain(p.title)

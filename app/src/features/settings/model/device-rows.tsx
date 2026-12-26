@@ -12,6 +12,7 @@ import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { isRead } from '@/features/plan-usage/model/plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useChipSwitchPrefs } from '@/features/sessions/store'
+import { useNeverTabs } from '@/features/sessions/tabs-room'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
 import { liveDetails, setLiveDetails } from '@/features/voice/live/feedback'
@@ -117,7 +118,7 @@ const WHEEL: DeviceRowSpec = {
   label: 'Switch chips with a sideways wheel',
   help: "A mouse's thumb wheel, or Shift and the wheel, over the list picks the chip before or after. [ and ] do it from the keyboard.",
 }
-const SESSION_TABS: DeviceRowSpec = {
+export const SESSION_TABS: DeviceRowSpec = {
   key: 'device.session_tabs',
   group: 'sessions.list',
   label: 'Open sessions in tabs',
@@ -223,6 +224,7 @@ export const DEVICE_ROWS: DeviceRow[] = [
     Row: ({ scope }) => {
       const enabled = useSessionTabs((s) => s.enabled)
       const setEnabled = useSessionTabs((s) => s.setEnabled)
+      if (useNeverTabs()) return null
       return (
         <SettingRow id={SESSION_TABS.key} label={SESSION_TABS.label} help={SESSION_TABS.help} scope={scope}>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={SESSION_TABS.label} />
