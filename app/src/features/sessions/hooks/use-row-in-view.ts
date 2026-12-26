@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type RefObject } from 'react'
+import { useListFollow } from '../follow-store'
 import { scrollerOf } from './use-fold-anchor'
 
 /** The keys that scroll what was pressed last. */
@@ -9,7 +10,7 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
  * notification), once per selection and as soon as its row is drawn (the list may still be loading); only when it is
  * off screen (`nearest`: no jump when it already shows), a sticky header's room kept above it (the row's scroll margin).
  *
- * Not when the reader used the list since: after it was opened, or after the click in the list that opened it (the
+ * Not when the reader used the list since: after it was opened, or after the click on its row or tab that opened it (the
  * selection comes only once the session's page has loaded). They may have scrolled on or opened a menu, which a jump
  * back would take from under them, however late the row is drawn.
  *
@@ -21,7 +22,7 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
   const last = useRef(selectedKey)
   /** The list was used since the session was opened. */
   const usedSince = useRef(false)
-  /** The row clicked last, and whether the list was used since; until its session is the open one, or another is. */
+  /** The session whose row or tab was clicked last, and whether the list was used since; until it, or another, is open. */
   const opening = useRef<{ key: string; used: boolean } | null>(null)
 
   useEffect(() => {
@@ -45,6 +46,16 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
     onUsed?.()
   }, [onUsed])
   useBoxUsed(root, used)
+  // A tab chosen, once more too: its session is on its way, as after a click on its row.
+  useEffect(
+    () =>
+      useListFollow.subscribe((now, was) => {
+        if (!now.key || !now.pending || (was.pending && was.key === now.key)) return
+        opening.current = { key: now.key, used: false }
+        if (now.key === last.current) usedSince.current = false // the open one's own
+      }),
+    [],
+  )
   return useMemo(
     () => ({
       onClickCapture: (e: MouseEvent) => {

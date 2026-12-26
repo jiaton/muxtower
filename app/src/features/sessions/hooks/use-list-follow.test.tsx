@@ -91,6 +91,50 @@ it.each([
   expect(brought).toEqual([])
 })
 
+/** A tab is chosen while another session is open; `meanwhile` happens before its own opens (its page still loads). */
+function openedSlowly(meanwhile?: () => void) {
+  const { rerender } = render(<List groups={AFTER} open="one" />, { wrapper: wrapper() })
+  brought = []
+  followTab('d1/late', {}, true)
+  meanwhile?.()
+  rerender(<List groups={AFTER} open="late" />)
+  return (open: string) => rerender(<List groups={AFTER} open={open} />)
+}
+const wheel = () => fireEvent.wheel(screen.getByText('one'))
+
+it('goes to a chosen tab’s session whose page is slow, the list untouched', () => {
+  openedSlowly()
+  expect(scrolled()).toBe(TOP)
+  expect(brought).toEqual(['d1/late'])
+})
+
+it('stays where the owner went between the click on a tab and its session opening; the next opening is as ever', () => {
+  const open = openedSlowly(wheel)
+  expect(scrolled()).toBe(0)
+  expect(brought).toEqual([])
+  open('one')
+  open('late') // Back, say
+  expect(brought).toEqual(['d1/one', 'd1/late'])
+})
+
+it('starts fresh with a tab clicked again after the list was used', () => {
+  openedSlowly(() => {
+    wheel()
+    followTab('d1/late', {}, true)
+  })
+  expect(scrolled()).toBe(TOP)
+  expect(brought).toEqual(['d1/late'])
+})
+
+it('starts fresh with the open session’s own tab clicked again, the session still not listed', () => {
+  const { rerender } = chosenEarly()
+  wheel()
+  followTab('d1/late', {}, true)
+  rerender(<List groups={AFTER} open="late" />)
+  expect(scrolled()).toBe(TOP)
+  expect(brought).toEqual(['d1/late'])
+})
+
 it('moves nothing when the chosen tab’s session is opened later by a click in the list, another one opened between', () => {
   const press = (name: string) => {
     fireEvent.pointerDown(screen.getByText(name))
