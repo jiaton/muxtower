@@ -6,11 +6,14 @@ A line that fits nothing means "not known", not a guess: no input box, then."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Annotated
 
 from pydantic import BaseModel, field_validator
 
 from muxtower.matching import TIMED_OUT, Unfinished
 from muxtower.runtimes.cells import cells, cut
+from muxtower.runtimes.ghost import GhostConfig
+from muxtower.runtimes.kinds import MERGE_TABLE
 from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
 
 
@@ -43,6 +46,11 @@ class LayoutConfig(BaseModel):
     # What an empty box shows in place of a draft, in the agent's own words: matched on all that is typed, each run of
     # spaces one space. For an agent whose hint is told by nothing better (`SubmitConfig.placeholder`: its colour).
     hint: str | None = None
+    # The same told by how it is drawn and where the cursor is, whatever its words (`runtimes/ghost.py`): for a runtime
+    # without a `[submit]`, whose `ghost` says it otherwise; it turns on nothing of that. Over a dialog that
+    # `not_composer` names it stays text, and refuses what is sent; over any other the box reads empty, as one with
+    # nothing in it does. A style goes on from line to line here (`ghost_only`, `carried`).
+    ghost: Annotated[GhostConfig | None, MERGE_TABLE] = None
     # The same block in the agent's shell mode, where what is typed runs as a command: it opens with `mark` in the place
     # of `sign` (both plain text), and `shell` is matched at its start. It then reads as the input box opened with
     # `sign`, holding all it shows, its mark first: never empty. All three, or none; for a `framed`
@@ -136,6 +144,7 @@ class Layout:
         self.framed = config.framed
         has_mark = config.framed or (config.mark and config.sign)
         self.hint = one("hint", config.hint) if config.hint else None
+        self.ghost = config.ghost
         self.shell = one("shell", config.shell) if config.shell and has_mark else None
         self.mark, self.sign = config.mark or "", config.sign or ""
         self.aside = one("aside", config.aside) if config.aside else None

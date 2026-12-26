@@ -41,6 +41,17 @@ typed = '>[ \t]?([^\n]*(?:\n(?!─{8,})[^\n]*)*)\n─{8,}'
 item = '[>▲▸\u2801-\u28ff]'
 aside = '▸'
 
+[layout.ghost]
+# The guidance its empty box shows ("Auto mode …", 1.6.1), told by how it is drawn and never by its words, which the owner
+# could type. Assumed, not captured with its colours: that it is faint or a middle grey, and that the terminal's cursor
+# stands on its first cell. Middle greys only (96-160 of 255), so plain text on a dark or a light screen is none of them.
+# Not 245, between them: a common terminal toolkit draws typed text in it, in a box without the focus on a light screen.
+faint = true
+colours = [90]
+palette = [8, 241, 242, 243, 244, 246, 247]
+rgb_grey = [96, 160]
+cursor_at_start = true
+
 [menu]
 cursor = ">"
 rule_only = true

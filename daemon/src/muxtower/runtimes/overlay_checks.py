@@ -12,6 +12,7 @@ from muxtower.runtimes.concierge_config import ConciergeConfig
 from muxtower.runtimes.kinds import shipped_only
 from muxtower.runtimes.merging import Merging, Report, at, put
 from muxtower.runtimes.spec import (
+    GHOST_TABLES,
     Runtime,
     RuntimeConfig,
     ServerConfig,
@@ -86,11 +87,11 @@ def check_tables(merged: dict[str, Any], shipped: dict[str, Any], user: dict[str
         else:
             merged.pop(key, None)
 
+    for table in GHOST_TABLES:
+        if isinstance(said := user.get(table), dict) and "ghost" in said:
+            fallback = shipped_table.get("ghost") if isinstance(shipped_table := shipped.get(table), dict) else None
+            without_bad_ghost(merged, table, m.file, fallback)
     if isinstance(merged.get("submit"), dict) and "submit" in user:
-        if isinstance(user["submit"], dict) and "ghost" in user["submit"]:
-            shipped_submit = shipped.get("submit")
-            fallback = shipped_submit.get("ghost") if isinstance(shipped_submit, dict) else None
-            without_bad_ghost(merged["submit"], m.file, fallback)
         try:
             check_submit(merged["submit"])
         except ValueError:

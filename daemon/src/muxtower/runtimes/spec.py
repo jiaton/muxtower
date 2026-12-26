@@ -2185,7 +2185,7 @@ class Runtime:
 
     def typed_text(self, ansi: str, cursor: tuple[int, int] | None = None) -> str | None:
         """What is typed in the input box, read on a capture with colours: "" when it holds nothing, or only a
-        placeholder or a suggestion (`SubmitConfig.placeholder`, or `ghost` with tmux's `cursor` (x, y) on the
+        placeholder or a suggestion (`SubmitConfig.placeholder`, or a `ghost` with tmux's `cursor` (x, y) on the
         capture); None when no box shows."""
         raw = self.chat_of(ansi)[0].rstrip().splitlines()
         plain = [ANSI.sub("", line) for line in raw]
@@ -2207,13 +2207,18 @@ class Runtime:
         if self.submit_placeholder and (style := self.submit_placeholder.search(raw[at])):
             if "faint" not in style.groupdict() or self._hint(style, typed):
                 return ""
-        ghost = self.config.submit.ghost if self.config.submit else None
-        if ghost is not None and found is not None and found is not TIMED_OUT:
+        submitted = self.config.submit.ghost if self.config.submit else None
+        own = self.layout.ghost if self.layout is not None else None
+        if (submitted or own) and found is not None and found is not TIMED_OUT:
             if self.submit_image and self.submit_image.search(typed) is not None:
                 return typed  # a picture pasted in is never a ghost
             span = self._box_text_span(offset, found)
-            if ghost_only(ghost, raw, *span, cursor):
+            if submitted is not None and ghost_only(submitted, raw, *span, cursor):
                 return ""
+            # The layout's own only where it sees its box: over a dialog it names (`not_composer`), "not known" would
+            # let more through (the owner's command) than the text it still counts as.
+            if self.layout is not None and own is not None and ghost_only(own, raw, *span, cursor, carried=True):
+                return "" if self.layout.read(plain).composer is not None else typed
         return typed
 
     def _typed_below(self, lines: list[str], at: int, cursor: tuple[int, int] | None) -> str:
@@ -2718,20 +2723,24 @@ def checked_rule(rule: object) -> RuleConfig:
     return parsed
 
 
-def without_bad_ghost(submit: dict[str, Any], file: str, shipped: object = None) -> None:
-    """A `[submit.ghost]` that fails its checks goes alone, logged: the box is still checked, with the `shipped`
-    ghost (an overlay's), else ghost text counting as typed (as with no `ghost`)."""
-    ghost = submit.get("ghost")
-    if ghost is None:
+GHOST_TABLES = ("layout", "submit")  # what can hold a `ghost`
+
+
+def without_bad_ghost(data: dict[str, Any], name: str, file: str, shipped: object = None) -> None:
+    """A ghost of the table `name` (`[submit.ghost]`, `[layout.ghost]`) that fails its checks goes alone, logged: the
+    box is still checked, with the `shipped` ghost (an overlay's), else ghost text counting as typed (as with none)."""
+    table = data.get(name)
+    ghost = table.get("ghost") if isinstance(table, dict) else None
+    if not isinstance(table, dict) or ghost is None:
         return
     try:
         GhostConfig.model_validate(ghost)
     except ValueError:
-        logger.error("ignoring [submit.ghost] in runtime file %s: it does not pass its checks", file)
+        logger.error("ignoring [%s.ghost] in runtime file %s: it does not pass its checks", name, file)
         if shipped is None:
-            del submit["ghost"]
+            del table["ghost"]
         else:
-            submit["ghost"] = copy.deepcopy(shipped)
+            table["ghost"] = copy.deepcopy(shipped)
 
 
 def check_submit(table: object) -> None:
@@ -2867,8 +2876,9 @@ def replaced_runtime(
             except ValueError:
                 logger.error("ignoring invalid rule %d in runtime file %s", i, file)
         data["rules"] = kept
+    for table in GHOST_TABLES:
+        without_bad_ghost(data, table, file)
     if isinstance(submit := data.get("submit"), dict):
-        without_bad_ghost(submit, file)
         try:
             check_submit(submit)
         except ValueError:

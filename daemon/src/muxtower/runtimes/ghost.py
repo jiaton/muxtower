@@ -1,5 +1,6 @@
 """Ghost text in an agent's input box: a placeholder or a suggested prompt the agent draws in its empty box, in a
-style of its own, that nobody typed (`SubmitConfig.ghost`). Read on a capture with colours, with tmux's cursor."""
+style of its own, that nobody typed (`SubmitConfig.ghost`, `LayoutConfig.ghost`). Read on a capture with colours, with
+tmux's cursor."""
 
 import re
 import unicodedata
