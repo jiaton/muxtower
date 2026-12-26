@@ -2,8 +2,9 @@
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -102,12 +103,37 @@ def test_a_partial_scan_never_grants_space_for_more_or_prevents_a_send(
     [file] = room.folder.iterdir()
     orphan = room.folder / ("a" * 64 + ".png")
     orphan.write_bytes(TWO)
-    scan, unlink, info = os.scandir, os.unlink, os.DirEntry.stat
+    scan, unlink = os.scandir, os.unlink
+    stat_failed = False
 
-    def scanning(path: Any) -> Any:
-        if path == room.folder:
+    def denied(*, follow_symlinks: bool) -> None:
+        nonlocal stat_failed
+        stat_failed = True
+        raise PermissionError("stat")
+
+    class PartialScan:
+        def __init__(self) -> None:
+            self.entries = scan(room.folder)
+
+        def __enter__(self) -> "PartialScan":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            self.entries.close()
+
+        def __iter__(self) -> Iterator[os.DirEntry[str] | SimpleNamespace]:
+            for entry in self.entries:
+                if entry.path == str(file):
+                    yield SimpleNamespace(name=entry.name, path=entry.path, stat=denied)
+                else:
+                    yield entry
+
+    def scanning(path: Any = ".") -> Any:
+        if path != room.folder:
+            return scan(path)
+        if failure == "scan":
             raise PermissionError("scan")
-        return scan(path)
+        return PartialScan()
 
     def deleting(path: Any, *args: Any, **kwargs: Any) -> None:
         if path == str(orphan):
@@ -117,19 +143,13 @@ def test_a_partial_scan_never_grants_space_for_more_or_prevents_a_send(
             raise PermissionError("cleanup")
         unlink(path, *args, **kwargs)
 
-    def reading(entry: Any, *args: Any, **kwargs: Any) -> Any:
-        if entry.path == str(file):
-            raise PermissionError("stat")
-        return info(entry, *args, **kwargs)
-
     with monkeypatch.context() as patch:
-        if failure == "scan":
+        if failure in ("scan", "stat"):
             patch.setattr(os, "scandir", scanning)
-        elif failure == "stat":
-            patch.setattr(os.DirEntry, "stat", reading)
         else:
             patch.setattr(os, "unlink", deleting)
         room.on(make_app())
+    assert stat_failed == (failure == "stat")
     monkeypatch.setattr(held_pictures, "MAX_BYTES", len(ONE))
     assert room.says("extra", TWO).status_code == (413 if failure == "vanished" else 503)
     assert room.held()[0]["picture_trouble"] is None
