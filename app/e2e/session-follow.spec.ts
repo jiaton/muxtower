@@ -146,30 +146,34 @@ test('a side chat clicked under a line stays under the pointer, the line above i
   })
 })
 
-/** The chosen tab's session is in its group only while it is the open one: its mark keeps it out of there. */
-async function guestChosen(page: Page, mark: 'pin' | 'hide' | 'archive') {
-  await page.evaluate(
+/** Pinned, hidden or archived as from another of the reader's devices. */
+const mark = (page: Page, id: string, as: 'pin' | 'hide' | 'archive') =>
+  page.evaluate(
     (path) =>
-      fetch(`https://daemon.demo.invalid/v1/sessions/laptop~dotfiles/${path}`, {
+      fetch(`https://daemon.demo.invalid/v1/sessions/${path}`, {
         method: 'POST',
         headers: { Authorization: 'Bearer demo', 'Content-Type': 'application/json' },
         body: '{}',
       }),
-    mark,
+    `${id}/${as}`,
   )
+
+/** The chosen tab's session is in its group only while it is the open one: its mark keeps it out of there. */
+async function guestChosen(page: Page, as: 'pin' | 'hide' | 'archive') {
+  await mark(page, 'laptop~dotfiles', as)
   await tab(page, 'laptop~dotfiles').click()
   await settled(page)
   await expect(list(page).locator('[data-one-line]')).toHaveCount(0) // alone in its group
 }
 
-for (const [what, mark] of [
+for (const [what, as] of [
   ['pinned', 'pin'],
   ['hidden', 'hide'],
   ['archived', 'archive'],
 ] as const)
   test(`a row clicked stays under the pointer when the chosen tab’s ${what} session leaves the group above it`, async ({ page }) => {
     await openWithTabs(page)
-    await guestChosen(page, mark)
+    await guestChosen(page, as)
     const [leaves, clicked] = [row(page, 'laptop~dotfiles'), row(page, 'tidy-up')]
     await clicked.scrollIntoViewIfNeeded()
     expect((await leaves.boundingBox())!.y).toBeLessThan((await clicked.boundingBox())!.y)
@@ -191,6 +195,35 @@ test('a row clicked at the top of the list stays under the pointer when the chos
   await heldThere(page, `[data-component="session list"] [data-row="${first}"]`, () =>
     expect(page).toHaveURL(new RegExp(`/s/${first!.split('/')[1]}`)),
   )
+})
+
+test('the list goes to a chosen tab’s pinned session, which slides to its group meanwhile, and stays there', async ({ page }) => {
+  await openWithTabs(page)
+  await page.setViewportSize({ width: 1440, height: 520 })
+  await guestChosen(page, 'pin')
+  await expect(row(page, 'laptop~dotfiles')).toBeInViewport({ ratio: 1 }) // after its slide
+  // Again from elsewhere, down among the others: the row slides up this time.
+  await tab(page, 'web-app').click()
+  await settled(page)
+  await tab(page, 'laptop~dotfiles').click()
+  await settled(page)
+  await expect(row(page, 'laptop~dotfiles')).toBeInViewport({ ratio: 1 })
+})
+
+test('the list goes to a chosen tab’s pinned session far down a folded group, where its row stands after its slide', async ({ page }) => {
+  await openWithTabs(page)
+  await page.setViewportSize({ width: 1440, height: 420 })
+  await mark(page, 'docs', 'pin')
+  await tab(page, 'web-app').click()
+  await settled(page)
+  await list(page).locator('section[aria-label="acme/shop-api"] h3 [aria-expanded]').first().click()
+  await settled(page)
+  await tab(page, 'docs').click()
+  await settled(page)
+  await expect(row(page, 'docs')).toBeInViewport({ ratio: 1 })
+  // Too far down for the group's head to show as well: the list went on to the row.
+  const [head, body] = [group('acme/shop-api'), '[data-component="session list"] .overflow-y-auto'].map((s) => page.locator(s).first())
+  expect((await head.boundingBox())!.y).toBeLessThan((await body.boundingBox())!.y - 20)
 })
 
 test('an archived session is in its project while its tab is the open one', async ({ page }) => {

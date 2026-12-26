@@ -15,9 +15,15 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
  * back would take from under them, however late the row is drawn.
  *
  * `watch` goes on the list's root, to know of both (`useBoxUsed`: the rest of the box that scrolls it); `onUsed` hears of
- * each use too (the same function at each draw).
+ * each use too (the same function at each draw). `wentTo`: the session the list was just scrolled to
+ * (`useFollowedGroup`). It is not brought into view once more: its row may still be sliding there.
  */
-export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: string | undefined, onUsed?: () => void) {
+export function useRowInView(
+  root: RefObject<HTMLElement | null>,
+  selectedKey: string | undefined,
+  onUsed?: () => void,
+  wentTo?: RefObject<string | undefined>,
+) {
   const shown = useRef<string | undefined>(undefined)
   const last = useRef(selectedKey)
   /** The list was used since the session was opened. */
@@ -32,6 +38,10 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
       // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
       usedSince.current = opening.current !== null && opening.current.key === selectedKey && opening.current.used
       opening.current = null
+    }
+    if (wentTo) {
+      if (wentTo.current === selectedKey) shown.current = selectedKey
+      wentTo.current = undefined
     }
     if (!selectedKey || shown.current === selectedKey) return
     const row = root.current?.querySelector<HTMLElement>(`[data-row="${selectedKey.replace(/["\\]/g, '\\$&')}"]`)

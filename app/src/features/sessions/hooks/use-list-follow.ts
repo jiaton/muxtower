@@ -20,13 +20,24 @@ const openerOf = (root: HTMLElement | null, key: string) =>
  * open): the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer (`onClickCapture`),
  * as far as there is room to scroll.
  *
- * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last. `memory`: where the list keeps its scroll position, set
- * here too, as the list puts it back when what it shows changes (`useScrollMemory`).
+ * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last.
+ * `memory`: where the list keeps its scroll position, set here too, as the list puts it back when what it shows changes
+ * (`useScrollMemory`). `wentTo`: told the session it went to.
  */
 export function useFollowedGroup(
   root: RefObject<HTMLElement | null>,
   tree: GroupNode[],
-  { selectedKey, follow, memory }: { selectedKey?: string; follow?: { chosen: boolean; guest?: boolean }; memory?: string },
+  {
+    selectedKey,
+    follow,
+    memory,
+    wentTo,
+  }: {
+    selectedKey?: string
+    follow?: { chosen: boolean; guest?: boolean }
+    memory?: string
+    wentTo?: RefObject<string | undefined>
+  },
 ) {
   const chosen = Boolean(follow?.chosen)
   const guest = Boolean(follow?.guest)
@@ -50,6 +61,7 @@ export function useFollowedGroup(
     const top = section.getBoundingClientRect().top - view.top
     const below = row.getBoundingClientRect().bottom - top - view.bottom // what the view would cut off of the row
     box.scrollTop += top + Math.max(0, below)
+    if (wentTo) wentTo.current = selectedKey
     if (memory !== undefined) useListMemory.setState((s) => ({ positions: { ...s.positions, [memory]: box.scrollTop } }))
   })
 

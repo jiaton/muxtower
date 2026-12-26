@@ -74,7 +74,7 @@ it('goes to a chosen tab’s session that is listed late, the list untouched', (
   expect(scrolled()).toBe(0)
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(TOP)
-  expect(brought).toEqual(['d1/late'])
+  expect(brought).toEqual([]) // it is there already
 })
 
 it.each([
@@ -105,7 +105,7 @@ const wheel = () => fireEvent.wheel(screen.getByText('one'))
 it('goes to a chosen tab’s session whose page is slow, the list untouched', () => {
   openedSlowly()
   expect(scrolled()).toBe(TOP)
-  expect(brought).toEqual(['d1/late'])
+  expect(brought).toEqual([]) // it is there already
 })
 
 it('stays where the owner went between the click on a tab and its session opening; the next opening is as ever', () => {
@@ -123,7 +123,7 @@ it('starts fresh with a tab clicked again after the list was used', () => {
     followTab('d1/late', {}, true)
   })
   expect(scrolled()).toBe(TOP)
-  expect(brought).toEqual(['d1/late'])
+  expect(brought).toEqual([]) // it is there already
 })
 
 it('starts fresh with the open session’s own tab clicked again, the session still not listed', () => {
@@ -132,7 +132,7 @@ it('starts fresh with the open session’s own tab clicked again, the session st
   followTab('d1/late', {}, true)
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(TOP)
-  expect(brought).toEqual(['d1/late'])
+  expect(brought).toEqual([]) // it is there already
 })
 
 it('moves nothing when the chosen tab’s session is opened later by a click in the list, another one opened between', () => {

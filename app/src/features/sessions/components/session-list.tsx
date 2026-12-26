@@ -335,9 +335,10 @@ export function SessionList({
   useEffect(() => {
     instant.current = null // only for the change it was set for
   })
-  const watch = useRowInView(root, selectedKey, stayHere)
+  const wentTo = useRef<string | undefined>(undefined)
+  const watch = useRowInView(root, selectedKey, stayHere, wentTo)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
-  const { lines, still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory })
+  const { lines, still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
   // Up and down from a focused row: the row above or below (rows folded away are skipped: not drawn).
