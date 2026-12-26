@@ -70,6 +70,31 @@ describe('useSessionTabsSync', () => {
     expect(useSessionTabs.getState().tabs).toEqual([makeSessionTab('d1', 's1', 'After')])
   })
 
+  it('changes no tab while they do not show; then only the session open gets one, in no tab’s place', () => {
+    const at = (sessionId: string) => ({ daemonId: 'd1', sessionId })
+    const { rerender } = renderHook(({ id, active }: { id: string; active: boolean }) => useSessionTabsSync(at(id), [], active), {
+      initialProps: { id: 's1', active: true },
+    })
+    const keys = () => useSessionTabs.getState().tabs.map((t) => t.key)
+    rerender({ id: 's1', active: false }) // the window made narrow, or the tablet turned
+    for (const id of ['s2', 's3', 's4']) rerender({ id, active: false })
+    expect(keys()).toEqual(['d1/s1'])
+    rerender({ id: 's4', active: true })
+    expect(keys()).toEqual(['d1/s1', 'd1/s4'])
+    expect(useSessionTabs.getState().activeKey).toBe('d1/s4')
+    // One that has a tab already goes to it.
+    rerender({ id: 's1', active: false })
+    rerender({ id: 's1', active: true })
+    expect(keys()).toEqual(['d1/s1', 'd1/s4'])
+    expect(useSessionTabs.getState().activeKey).toBe('d1/s1')
+  })
+
+  it('a link opened as the app starts takes no kept tab’s place', () => {
+    useSessionTabs.setState({ tabs: [makeSessionTab('d1', 's1'), makeSessionTab('d1', 's2')], activeKey: 'd1/s2' })
+    renderHook(() => useSessionTabsSync({ daemonId: 'd1', sessionId: 'linked' }, [], true))
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2', 'd1/linked'])
+  })
+
   it('preserves existing unpinned tabs and activates matching tabs when navigating from a notification', () => {
     const entries: SessionEntry[] = [
       { key: 'd1/claude-1', daemon, session: { id: 'claude-1', name: 'Claude', runtime: 'claude-code' } as Session },
