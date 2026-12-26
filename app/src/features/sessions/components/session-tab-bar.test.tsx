@@ -116,6 +116,19 @@ describe('SessionTabBar', () => {
     expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
   })
 
+  it('closes a tab while no session is open, the last one opened too, and opens no other', async () => {
+    useSessionTabs.setState({
+      enabled: true,
+      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two'), makeSessionTab('d1', 's3', 'Three')],
+      activeKey: 'd1/s1',
+    })
+    const { router } = await renderBar([entry('s1', 'One'), entry('s2', 'Two'), entry('s3', 'Three')], '/')
+    fireEvent.click(await screen.findByRole('button', { name: 'Close One' }))
+    await router.load()
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s3'])
+    expect(router.state.location.pathname).toBe('/')
+  })
+
   it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {
     useSessionTabs.setState({
       enabled: true,

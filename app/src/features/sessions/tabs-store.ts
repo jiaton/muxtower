@@ -26,7 +26,8 @@ interface SessionTabsState {
   activeKey: string | null
   setEnabled: (enabled: boolean) => void
   openTab: (target: SessionTab, opts: OpenTabOptions) => void
-  closeTab: (key: string, activeKey?: string) => CloseTabResult
+  /** `openKey`: the session on screen; without one, closing a tab opens no other. */
+  closeTab: (key: string, openKey?: string) => CloseTabResult
   togglePinTab: (key: string, fallback?: SessionTab) => void
   reorderTabs: (fromKey: string, toKey: string) => void
   syncNames: (names: ReadonlyMap<string, string>) => void
@@ -56,10 +57,9 @@ export const useSessionTabs = create<SessionTabsState>()(
           if (tabs === s.tabs && s.activeKey === target.key) return s
           return { tabs, activeKey: target.key }
         }),
-      closeTab: (key, activeKey) => {
+      closeTab: (key, openKey) => {
         const current = get()
-        const effectiveActive = activeKey ?? current.activeKey ?? undefined
-        const result = closeTabInList(current.tabs, key, effectiveActive)
+        const result = closeTabInList(current.tabs, key, openKey)
         if (result.tabs !== current.tabs) {
           clearSessionScroll(key)
           const nextActive = result.closedActive
