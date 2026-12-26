@@ -21,6 +21,10 @@ STOPPED = "the daemon is not running"
 FIRST = f"{STOPPED} (pairing starts it)"
 PAIRED = f"{STOPPED}; a device was paired here before"
 ALLOW = "starts the daemon; a paired device must allow it first (in Todo)"
+# With a hub, the latch may be from a token the hub gave out here: no device was paired, none reads this Todo.
+CLOSED = f"{STOPPED}; pairing here needs a device's confirmation"
+DIRECT = "starts the daemon; a device connected to this machine itself, not through the hub, must allow it first"
+SCAN = "scan it with the phone's camera; the code works once, 5 minutes"
 SECRET = "made-up-token"  # noqa: S105 - made up
 
 
@@ -67,7 +71,7 @@ def test_no_device_was_ever_paired(tmp_path: Path, machine: Machine, capfd: pyte
     assert said(fresh, capfd)[:3] == (Mark.OK, FIRST, ["pair", "later"]) and not fresh.state.exists()
     mark, text, keys, details = said(machine, capfd)  # it ran, and none was paired (or the owner deleted the latch)
     assert (mark, text, keys) == (Mark.OK, FIRST, ["pair", "later"])
-    assert details == ["scan it with the phone's camera; the code works once, 5 minutes", "`muxtower pair` any time"]
+    assert details == [SCAN, "`muxtower pair` any time"]
 
 
 def test_a_device_was_paired_before(machine: Machine, capfd: pytest.CaptureFixture[str]) -> None:
@@ -94,9 +98,9 @@ def test_a_machine_that_reports_to_a_hub(machine: Machine, latched: bool, capfd:
         latch(machine)
     mark, text, keys, details = said(machine, capfd)
     assert mark == Mark.OK and keys == ["later", "pair"]
-    assert text == f"{PAIRED if latched else FIRST}; this machine reports to the hub https://hub.example]0;x"
+    assert text == f"{CLOSED if latched else FIRST}; this machine reports to the hub https://hub.example]0;x"
     assert details[0] == "pair phones on the hub https://hub.example]0;x: they reach this machine there"
-    assert (details[1] == ALLOW) is latched
+    assert details[1] == (DIRECT if latched else SCAN)
 
 
 @pytest.mark.parametrize(
@@ -110,11 +114,17 @@ def test_a_machine_that_reports_to_a_hub(machine: Machine, latched: bool, capfd:
         "",
     ],
 )
-def test_a_hub_file_that_cannot_be_read(machine: Machine, written: str, capfd: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("latched", [False, True])
+def test_a_hub_file_that_cannot_be_read(
+    machine: Machine, latched: bool, written: str, capfd: pytest.CaptureFixture[str]
+) -> None:
     (machine.state / "hub.json").write_text(written)
-    mark, text, keys, _ = said(machine, capfd)
-    assert (mark, text) == (Mark.WARNING, f"{FIRST}; whether it reports to a hub is not known")
-    assert keys == ["later", "pair"]
+    if latched:
+        latch(machine)
+    mark, text, keys, details = said(machine, capfd)
+    assert mark == Mark.WARNING and keys == ["later", "pair"]
+    assert text == f"{CLOSED if latched else FIRST}; whether it reports to a hub is not known"
+    assert details == ["`muxtower pair` any time", DIRECT if latched else SCAN]
 
 
 @pytest.fixture

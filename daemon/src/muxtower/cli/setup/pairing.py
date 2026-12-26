@@ -39,9 +39,15 @@ def _hub(ctx: Context) -> str | None:
 class Stopped:
     """What the state folder of a stopped daemon says."""
 
-    paired: bool | None  # a device was ever paired here; None: not known
+    paired: bool | None  # the latch is there: pairing waits for a device; None: not known
     hub: str | None
     hub_known: bool
+
+    @property
+    def linked(self) -> bool:
+        """It reports to a hub, or may. The latch then need not mean that a device was paired here: a token
+        this machine gave out for the hub closes it too, and the owner's app shows the hub's Todo, not this one's."""
+        return bool(self.hub) or not self.hub_known
 
 
 def _stopped(ctx: Context) -> Stopped:
@@ -70,7 +76,12 @@ def _stopped_status(found: Stopped) -> Status:
     said = "the daemon is not running"
     if found.paired is None:
         return Status(Mark.WARNING, f"{said}; whether a device is paired is not known")
-    said += "; a device was paired here before" if found.paired else " (pairing starts it)"
+    if not found.paired:
+        said += " (pairing starts it)"
+    elif found.linked:
+        said += "; pairing here needs a device's confirmation"
+    else:
+        said += "; a device was paired here before"
     if not found.hub_known:
         return Status(Mark.WARNING, f"{said}; whether it reports to a hub is not known")
     return Status(Mark.OK, f"{said}; this machine reports to the hub {found.hub}" if found.hub else said)
@@ -96,9 +107,12 @@ def options(ctx: Context) -> list[Option]:
     else:
         found = _stopped(ctx)
         hub = found.hub
-        wait = bool(hub) or found.paired is not False or not found.hub_known
+        wait = found.linked or found.paired is not False
         if found.paired:
-            pair = replace(pair, detail="starts the daemon; a paired device must allow it first (in Todo)")
+            allow = "a paired device must allow it first (in Todo)"
+            if found.linked:
+                allow = "a device connected to this machine itself, not through the hub, must allow it first"
+            pair = replace(pair, detail=f"starts the daemon; {allow}")
     if hub:
         later = replace(later, detail=f"pair phones on the hub {hub}: they reach this machine there")
     return [later, pair] if wait else [pair, later]
