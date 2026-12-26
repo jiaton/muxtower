@@ -1,4 +1,4 @@
-import { act, render, renderHook } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
@@ -9,7 +9,7 @@ import { DAEMON_URL, server } from '@/test/server'
 import type { SessionEntry } from '../model/facets'
 import { makeSessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
-import { ForgetRemovedDaemonsTabs, useForgetRemovedNodesTabs } from './use-forget-removed-tabs'
+import { ForgetRemovedDaemonsTabs, ForgetRemovedNodesTabs } from './use-forget-removed-tabs'
 
 const keys = () => useSessionTabs.getState().tabs.map((t) => t.key)
 const stored = () => localStorage.getItem('muxtower.session-tabs') ?? ''
@@ -56,7 +56,7 @@ it('a computer removed from its hub takes its tabs with it, not one offline, nor
   useSessionTabs.setState({ tabs: [tab('own'), tab('laptop~a'), tab('gone~b'), tab('joined~c')] })
   const client = testClient()
   const entries = [{ key: `${hub.id}/joined~c`, daemon: hub, session: { id: 'joined~c', name: 'c' } as Session }] as SessionEntry[]
-  renderHook(() => useForgetRemovedNodesTabs(entries, true), { wrapper: wrapper(client) })
+  render(<ForgetRemovedNodesTabs entries={entries} active />, { wrapper: wrapper(client) })
   expect(keys()).toHaveLength(4) // the hub has not answered yet
   await answered(client)
   expect(keys()).toEqual([`${hub.id}/own`, `${hub.id}/laptop~a`, `${hub.id}/joined~c`])

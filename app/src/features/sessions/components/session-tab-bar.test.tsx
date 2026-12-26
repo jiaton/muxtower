@@ -1,5 +1,6 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createStore, useStore } from 'zustand'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -7,7 +8,14 @@ import { wrapper } from '@/test/render'
 import type { SessionEntry } from '../model/facets'
 import { makeSessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
+import { TabStripItem } from '@/components/ui/tab-strip'
 import { SessionTabBar } from './session-tab-bar'
+
+// The real one, its draws counted.
+vi.mock('@/components/ui/tab-strip', async (original) => {
+  const real = await original<typeof import('@/components/ui/tab-strip')>()
+  return { ...real, TabStripItem: vi.fn(real.TabStripItem) }
+})
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 
@@ -34,18 +42,21 @@ function entry(id: string, name: string, over: Partial<Session> = {}): SessionEn
 }
 
 async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', loading = false, pins?: boolean) {
+  const current = createStore(() => ({ entries }))
   const root = createRootRoute()
   const list = createRoute({
     getParentRoute: () => root,
     path: '/',
-    component: () => <SessionTabBar entries={entries} loading={loading} pins={pins} />,
+    component: function List() {
+      return <SessionTabBar entries={useStore(current).entries} loading={loading} pins={pins} />
+    },
   })
   const page = createRoute({
     getParentRoute: () => root,
     path: '/d/$daemonId/s/$sessionId',
     component: function Page() {
       const { daemonId, sessionId } = page.useParams()
-      return <SessionTabBar entries={entries} activeKey={`${daemonId}/${sessionId}`} loading={loading} pins={pins} />
+      return <SessionTabBar entries={useStore(current).entries} activeKey={`${daemonId}/${sessionId}`} loading={loading} pins={pins} />
     },
   })
   const router = createRouter({
@@ -59,7 +70,7 @@ async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', lo
     </Wrapper>,
   )
   await router.load()
-  return { router }
+  return { router, rerender: (next: SessionEntry[]) => act(() => current.setState({ entries: next })) }
 }
 
 describe('SessionTabBar', () => {
@@ -138,6 +149,24 @@ describe('SessionTabBar', () => {
     expect([...bar.querySelectorAll('[data-tab-id] a')].map((a) => a.textContent)).toEqual([live, kept])
     expect(bar.querySelector('img, script, b, strong')).toBeNull()
     expect(bar.querySelectorAll('a')).toHaveLength(2)
+  })
+
+  it('draws again only the tab left and the one opened on a switch, only the tab whose session changed, only the one added', async () => {
+    vi.mocked(TabStripItem).mockClear()
+    const names = () => vi.mocked(TabStripItem).mock.calls.map(([props]) => props.label)
+    useSessionTabs.setState({ enabled: true, tabs: ['s1', 's2', 's3', 's4'].map((id) => makeSessionTab('d1', id, id)) })
+    const entries = ['s1', 's2', 's3', 's4'].map((id) => entry(id, id))
+    const { router, rerender } = await renderBar(entries)
+    await screen.findByRole('link', { name: /s4$/ })
+    vi.mocked(TabStripItem).mockClear()
+    await act(() => router.navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: 'd1', sessionId: 's3' } }))
+    expect([...new Set(names())].sort()).toEqual(['s1', 's3'])
+    vi.mocked(TabStripItem).mockClear()
+    rerender(entries.map((e) => (e.key === 'd1/s2' ? entry('s2', 's2', { unread: true }) : { ...e, session: { ...e.session } })))
+    expect([...new Set(names())]).toEqual(['s2'])
+    vi.mocked(TabStripItem).mockClear()
+    act(() => useSessionTabs.setState((was) => ({ tabs: [...was.tabs, makeSessionTab('d1', 's5', 's5')] })))
+    expect([...new Set(names())]).toEqual(['s5'])
   })
 
   it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {

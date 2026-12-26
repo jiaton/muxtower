@@ -35,8 +35,9 @@ export function ForgetRemovedDaemonsTabs() {
 const nodeOf = (sessionId: string) => (sessionId.includes('~') ? sessionId.slice(0, sessionId.indexOf('~')) : null)
 
 /** A computer removed from its hub takes its sessions' tabs with it: the hub lists it no more, not even as offline, nor
- *  any session of it (a computer that just joined may be missing in a list read before). `active`: the tabs show. */
-export function useForgetRemovedNodesTabs(entries: SessionEntry[], active: boolean) {
+ *  any session of it (a computer that just joined may be missing in a list read before). `active`: the tabs show. A component of its own, as above: the list's page is not
+ *  drawn again for a tab. */
+export function ForgetRemovedNodesTabs({ entries, active }: { entries: SessionEntry[]; active: boolean }) {
   const tabs = useSessionTabs((s) => s.tabs)
   const hubs = usePairedDaemons().filter((d) => active && tabs.some((t) => t.daemonId === d.id && nodeOf(t.sessionId)))
   const listed = useQueries({
@@ -57,4 +58,5 @@ export function useForgetRemovedNodesTabs(entries: SessionEntry[], active: boole
       return Boolean(node && names.has(tab.daemonId) && !names.get(tab.daemonId)!.includes(node) && !shown.has(`${tab.daemonId}/${node}`))
     })
   }, [listed, entries, tabs])
+  return null
 }

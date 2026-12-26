@@ -9,12 +9,13 @@ import {
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
+  type KeyboardSensorOptions,
 } from '@dnd-kit/core'
 import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
@@ -26,6 +27,15 @@ import { useSessionTabs } from '../tabs-store'
 const DRAG_PX = 6
 const LIFT_MS = 250
 const LIFT_TOLERANCE_PX = 8
+
+/** Kept as they are: for options made anew dnd-kit gives every tab something new, and all of them draw. */
+const MOUSE = { activationConstraint: { distance: DRAG_PX } }
+const TOUCH = { activationConstraint: { delay: LIFT_MS, tolerance: LIFT_TOLERANCE_PX } }
+const KEYBOARD: KeyboardSensorOptions = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
+}
+const MODIFIERS = [restrictToHorizontalAxis]
 
 /**
  * Multi-tab bar for the right-side session pane on desktop/tablet. Shows live session status, unread/needs-you
@@ -55,52 +65,77 @@ export function SessionTabBar({
   const entryByKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries])
   const ids = useMemo(() => tabs.map((t) => t.key), [tabs])
 
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: DRAG_PX } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: LIFT_MS, tolerance: LIFT_TOLERANCE_PX } }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
-    }),
-  )
+  const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 
-  // Keep the active tab visible inside the horizontal scroll row when switching sessions.
+  // Keep the active tab visible inside the horizontal scroll row when switching sessions. Measured at the next frame,
+  // before its paint: read during the commit it forced a layout of the whole page in the middle of a switch.
   useLayoutEffect(() => {
-    const el = rowRef.current
-    const activeEl = el?.querySelector<HTMLElement>('[data-tab-active="true"]')
-    if (!el || !activeEl) return
-    const left = activeEl.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft
-    const width = activeEl.getBoundingClientRect().width
-    if (left < el.scrollLeft || left + width > el.scrollLeft + el.clientWidth) {
-      el.scrollLeft = left - el.clientWidth / 2 + width / 2
+    const show = () => {
+      const el = rowRef.current
+      const activeEl = el?.querySelector<HTMLElement>('[data-tab-active="true"]')
+      if (!el || !activeEl) return
+      const left = activeEl.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft
+      const width = activeEl.getBoundingClientRect().width
+      if (left < el.scrollLeft || left + width > el.scrollLeft + el.clientWidth) {
+        el.scrollLeft = left - el.clientWidth / 2 + width / 2
+      }
     }
+    const frame = requestAnimationFrame(show)
+    return () => cancelAnimationFrame(frame)
   }, [activeKey, tabs.length])
 
-  if (tabs.length < 2 && !(pins && tabs.some((t) => t.pinned))) return null
-
-  const handleClose = (tab: SessionTab) => {
-    const { closedActive, next } = closeTab(tab.key, activeKey)
-    if (!closedActive) return
-    if (next) {
-      void navigate({
-        to: '/d/$daemonId/s/$sessionId',
-        params: { daemonId: next.daemonId, sessionId: next.sessionId },
-        search: true,
-      })
-    } else {
-      void navigate({ to: '/', search: true })
+  // The same functions at each draw, so that a tab is drawn again only when its own state changes.
+  const openKey = useRef(activeKey)
+  useLayoutEffect(() => {
+    openKey.current = activeKey
+  }, [activeKey])
+  const onClose = useCallback(
+    (key: string) => {
+      const { closedActive, next } = closeTab(key, openKey.current)
+      if (!closedActive) return
+      if (next) {
+        void navigate({
+          to: '/d/$daemonId/s/$sessionId',
+          params: { daemonId: next.daemonId, sessionId: next.sessionId },
+          search: true,
+        })
+      } else {
+        void navigate({ to: '/', search: true })
+      }
+    },
+    [closeTab, navigate],
+  )
+  const onStep = useCallback(
+    (key: string, by: -1 | 1) => {
+      const all = useSessionTabs.getState().tabs
+      const target = all[all.findIndex((t) => t.key === key) + by]
+      if (target) reorderTabs(key, target.key)
+    },
+    [reorderTabs],
+  )
+  const onClickCapture = useCallback((e: MouseEvent) => {
+    if (performance.now() - droppedAt.current < 80) {
+      e.preventDefault()
+      droppedAt.current = Number.NEGATIVE_INFINITY
     }
-  }
+  }, [])
+
+  if (tabs.length < 2 && !(pins && tabs.some((t) => t.pinned))) return null
 
   const viewOf = (tab: SessionTab) => {
     const entry = entryByKey.get(tab.key)
     const label = entry?.session.name ?? tab.name ?? tab.sessionId
-    const icon = entry ? (
-      <StatusIcon state={entry.session.state} assistant={isAssistant(entry.session)} unread={entry.session.unread} className="size-3.5" />
-    ) : null
     const emphasis = Boolean(entry && (entry.session.unread || needsYou(entry.session)))
     const dim = Boolean(entry?.session.offline || (!entry && !loading))
-    return { label, icon, emphasis, dim }
+    // Plain values, not a drawn icon: compared by `SortableSessionTab`.
+    return {
+      label,
+      emphasis,
+      dim,
+      state: entry?.session.state,
+      assistant: Boolean(entry && isAssistant(entry.session)),
+      unread: Boolean(entry?.session.unread),
+    }
   }
 
   const liftedTab = lifted ? tabs.find((t) => t.key === lifted.id) : undefined
@@ -110,7 +145,7 @@ export function SessionTabBar({
     <TabStrip label="Open sessions" component="session tabs" scrollRef={rowRef}>
       <DndContext
         sensors={sensors}
-        modifiers={[restrictToHorizontalAxis]}
+        modifiers={MODIFIERS}
         autoScroll={{ threshold: { x: 0.15, y: 0 }, acceleration: 8 }}
         onDragStart={(e: DragStartEvent) => {
           const width = e.active.rect.current.initial?.width
@@ -126,7 +161,7 @@ export function SessionTabBar({
         }}
       >
         <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
-          {tabs.map((tab, index) => {
+          {tabs.map((tab) => {
             const view = viewOf(tab)
             return (
               <SortableSessionTab
@@ -135,22 +170,11 @@ export function SessionTabBar({
                 pinned={pins && Boolean(tab.pinned)}
                 active={tab.key === activeKey}
                 still={still}
-                label={view.label}
-                icon={view.icon}
-                emphasis={view.emphasis}
-                dim={view.dim}
-                onTogglePin={pins ? () => togglePinTab(tab.key) : undefined}
-                onClose={() => handleClose(tab)}
-                onStep={(by) => {
-                  const target = tabs[index + by]
-                  if (target) reorderTabs(tab.key, target.key)
-                }}
-                onClickCapture={(e) => {
-                  if (performance.now() - droppedAt.current < 80) {
-                    e.preventDefault()
-                    droppedAt.current = Number.NEGATIVE_INFINITY
-                  }
-                }}
+                {...view}
+                onTogglePin={pins ? togglePinTab : undefined}
+                onClose={onClose}
+                onStep={onStep}
+                onClickCapture={onClickCapture}
               />
             )
           })}
@@ -162,7 +186,7 @@ export function SessionTabBar({
               active={liftedTab.key === activeKey}
               pinned={pins && Boolean(liftedTab.pinned)}
               label={liftedView.label}
-              icon={liftedView.icon}
+              icon={iconOf(liftedView)}
               emphasis={liftedView.emphasis}
               dim={liftedView.dim}
               style={lifted?.width ? { width: lifted.width } : undefined}
@@ -174,42 +198,82 @@ export function SessionTabBar({
   )
 }
 
-function SortableSessionTab({
-  tab,
-  pinned,
-  active,
-  still,
-  label,
-  icon,
-  emphasis,
-  dim,
-  onTogglePin,
-  onClose,
-  onStep,
-  onClickCapture,
-}: {
+interface TabView {
+  label: string
+  emphasis: boolean
+  dim: boolean
+  /** Undefined: its session is not listed, and it has no icon. */
+  state?: SessionEntry['session']['state']
+  assistant: boolean
+  unread: boolean
+}
+
+const iconOf = ({ state, assistant, unread }: TabView) =>
+  state ? <StatusIcon state={state} assistant={assistant} unread={unread} className="size-3.5" /> : null
+
+type SessionTabProps = TabView & {
   tab: SessionTab
   pinned: boolean
   active: boolean
   still: boolean
-  label: string
-  icon: ReturnType<typeof StatusIcon> | null
-  emphasis: boolean
-  dim: boolean
-  onTogglePin?: () => void
-  onClose: () => void
-  onStep: (by: -1 | 1) => void
+  onTogglePin?: (key: string) => void
+  onClose: (key: string) => void
+  onStep: (key: string, by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
-}) {
+}
+
+/** Drawn again only when what it shows changes: on a session switch the tab left and the one opened. The drag's context
+ *  changes for every tab when one is opened or closed, so only this shell hears it, not the tab it moves. */
+const SortableSessionTab = memo(function SortableSessionTab(props: SessionTabProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: tab.key,
-    transition: still ? null : undefined,
+    id: props.tab.key,
+    transition: props.still ? null : undefined,
   })
+  return (
+    <TabFace
+      {...props}
+      setNodeRef={setNodeRef}
+      attributes={attributes}
+      listeners={listeners}
+      transform={DndCSS.Translate.toString(transform)}
+      transition={transition}
+      isDragging={isDragging}
+    />
+  )
+})
+
+type TabFaceProps = SessionTabProps &
+  Pick<ReturnType<typeof useSortable>, 'setNodeRef' | 'attributes' | 'listeners' | 'transition' | 'isDragging'> & {
+    transform: string | undefined
+  }
+
+/** `transition` says how a tab moves: dnd-kit gives every tab a new one when a tab is added, also where nothing moves. */
+const sameFace = (a: TabFaceProps, b: TabFaceProps) =>
+  (Object.keys(b) as (keyof TabFaceProps)[]).every((k) => a[k] === b[k] || (k === 'transition' && !a.transform && !b.transform))
+
+const TabFace = memo(function TabFace({
+  tab,
+  pinned,
+  active,
+  still,
+  onTogglePin,
+  onClose,
+  onStep,
+  onClickCapture,
+  setNodeRef,
+  attributes,
+  listeners,
+  transform,
+  transition,
+  isDragging,
+  ...view
+}: TabFaceProps) {
   const { role: _, ...described } = attributes
+  const { label, emphasis, dim } = view
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault()
-      onStep(e.key === 'ArrowLeft' ? -1 : 1)
+      onStep(tab.key, e.key === 'ArrowLeft' ? -1 : 1)
     }
   }
   return (
@@ -221,17 +285,17 @@ function SortableSessionTab({
       dim={dim}
       dragging={isDragging}
       label={label}
-      icon={icon}
+      icon={iconOf(view)}
       pinned={pinned}
-      onTogglePin={onTogglePin}
+      onTogglePin={onTogglePin && (() => onTogglePin(tab.key))}
       pinLabel={pinned ? `Unpin tab ${label}` : `Pin tab ${label}`}
-      onClose={onClose}
+      onClose={() => onClose(tab.key)}
       closeLabel={`Close ${label}`}
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}
       dragProps={{ ...described, ...listeners }}
-      style={{ transform: DndCSS.Translate.toString(transform), transition: still ? undefined : transition }}
+      style={{ transform, transition: still ? undefined : transition }}
       link={<Link to="/d/$daemonId/s/$sessionId" params={{ daemonId: tab.daemonId, sessionId: tab.sessionId }} search={true} />}
     />
   )
-}
+}, sameFace)

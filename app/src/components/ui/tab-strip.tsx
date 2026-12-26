@@ -104,7 +104,7 @@ export function TabStripItem({
     lifted
       ? cn('gap-1.5 pl-3', pinned ? 'pr-1' : 'pr-3')
       : cn(
-          'gap-1 pl-2 @[104px]/tab:gap-1.5 @[104px]/tab:pl-2.5',
+          'gap-1.5 pl-2',
           showPinAtRest && showCloseAtRest ? 'pr-11' : showPinAtRest || showCloseAtRest ? 'pr-6' : 'pr-2',
           showCloseAtRest && 'pointer-coarse:pr-10',
         ),
@@ -172,7 +172,7 @@ export function TabStripItem({
       onAuxClick={handleAuxClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'group/tab @container/tab relative flex h-9 items-center pointer-coarse:h-10 [-webkit-touch-callout:none] transition-colors',
+        'group/tab relative flex h-9 items-center pointer-coarse:h-10 [-webkit-touch-callout:none] transition-colors',
         lifted
           ? 'min-w-16 max-w-52 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
           : cn(
@@ -223,7 +223,7 @@ export function TabStripItem({
                 'flex h-5 shrink-0 items-center justify-center rounded-sm transition-opacity hover:bg-surface-muted focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
                 pinned
                   ? 'pointer-events-auto w-5 text-accent opacity-100'
-                  : 'pointer-events-none hidden w-0 overflow-hidden text-fg-muted opacity-0 @[104px]/tab:flex @[104px]/tab:group-focus-within/tab:pointer-events-auto @[104px]/tab:group-focus-within/tab:w-5 @[104px]/tab:group-focus-within/tab:opacity-70 @[104px]/tab:group-hover/tab:pointer-events-auto @[104px]/tab:group-hover/tab:w-5 @[104px]/tab:group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:@[104px]/tab:pointer-events-auto pointer-coarse:@[104px]/tab:w-5 pointer-coarse:@[104px]/tab:opacity-70',
+                  : 'pointer-events-none w-0 overflow-hidden text-fg-muted opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:w-5 pointer-coarse:opacity-70',
               )}
             >
               <Pin aria-hidden className="size-3" />

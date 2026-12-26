@@ -24,7 +24,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
-import { useForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
+import { ForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
@@ -80,7 +80,6 @@ function SessionsLayout() {
   const controlSize = useControlSize()
   const tabsActive = useTabsShown()
   useSessionTabsSync(open?.params, entries, tabsActive)
-  useForgetRemovedNodesTabs(entries, tabsActive)
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
@@ -284,6 +283,7 @@ function SessionsLayout() {
         </Pane>
       </Drawer>
       <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
+        <ForgetRemovedNodesTabs entries={entries} active={tabsActive} />
         {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} activeKey={selectedKey} loading={loading} /> : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <Outlet />
