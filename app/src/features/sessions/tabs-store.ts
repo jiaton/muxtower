@@ -1,7 +1,8 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
 import { mergeWithDefaults } from '@/lib/persist-merge'
-import { safeJSONStorage } from '@/lib/safe-storage'
+import { onResume } from '@/lib/resume'
+import { safeLocalStorage } from '@/lib/safe-storage'
 import { clearAllSessionScroll, clearSessionScroll } from '@/lib/session-scroll'
 import {
   closeTabInList,
@@ -36,6 +37,16 @@ interface SessionTabsState {
 const KEY = 'muxtower.session-tabs'
 /** Read from storage once already: read again, it is another window's change. */
 let read = false
+/** What this window last read from storage or left there. */
+let known: string | null = null
+const storage: StateStorage = {
+  ...safeLocalStorage,
+  getItem: () => (known = safeLocalStorage.getItem(KEY) as string | null),
+  setItem: (_, value) => {
+    safeLocalStorage.setItem(KEY, value)
+    known = safeLocalStorage.getItem(KEY) as string | null // the older text where the browser keeps nothing more
+  },
+}
 
 /** Per-browser multi-tab state for the right-side session pane. The windows of one browser show the same tabs, names and
  *  on/off; which session is open (`activeKey`) is each window's own. */
@@ -99,7 +110,7 @@ export const useSessionTabs = create<SessionTabsState>()(
       // Stays 1; a new field is optional. A window still on the older app reads any other version as nothing kept, and its
       // next change then erases the tabs of every window.
       version: 1,
-      storage: safeJSONStorage(),
+      storage: createJSONStorage(() => storage),
       partialize: (s) => ({ enabled: s.enabled, tabs: s.tabs, activeKey: s.activeKey }),
       merge: (persisted, current) => {
         const out = mergeWithDefaults(persisted, current)
@@ -124,6 +135,12 @@ read = true
 // By its end: the demo keeps it under a prefix. No key: storage was cleared.
 window.addEventListener('storage', (e) => {
   if (e.key === null || e.key.endsWith(KEY)) void useSessionTabs.persist.rehydrate()
+})
+// A page frozen in the background may never get that event. Only when the text is another one: a browser that keeps nothing,
+// or nothing more, has the tabs in memory alone.
+onResume(() => {
+  const now = safeLocalStorage.getItem(KEY)
+  if (now !== null && now !== known) void useSessionTabs.persist.rehydrate()
 })
 
 /** Opens or activates the session tab matching `url` (e.g. from a tapped notification) without replacing the active tab. */
