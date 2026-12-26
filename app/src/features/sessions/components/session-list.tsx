@@ -338,7 +338,7 @@ export function SessionList({
   const wentTo = useRef<string | undefined>(undefined)
   const watch = useRowInView(root, selectedKey, stayHere, wentTo)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
-  const { lines, still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
+  const { still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
   // Up and down from a focused row: the row above or below (rows folded away are skipped: not drawn).
@@ -365,7 +365,6 @@ export function SessionList({
       hideSource: context.hideSource || group.implies.source,
       showAccount: context.showAccount && !group.implies.account,
       projectTag: group.implies.role,
-      oneLine: group.id === lines || undefined,
     },
   })
   const lone = (group: GroupNode) => Boolean(ordering) && !sortable.length && group.placeKind === 'project'

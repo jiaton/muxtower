@@ -6,15 +6,11 @@ import type { SessionEntry } from '../model/facets'
 import type { RowNode } from '../model/list'
 import { useListPrefs } from '../store'
 import { SessionListRow } from './session-list-row'
-import { SessionLine } from './session-line'
 import { SideChats } from './side-chats'
 import type { RowContext } from './session-row'
 import { TREE_INDENT_REM, TreeLines } from '@/components/ui/tree-lines'
 import { RowToggle } from '@/components/ui/row-toggle'
 import { listItemPlace } from '@/components/ui/intents'
-
-/** A fork's indent under a one-line row, which has a fork's mark in place of the tree's rails. */
-const LINE_INDENT_REM = 1.25
 
 /** A slot under a row (quick actions). What it shows must depend on the entry alone: a row is drawn again
  *  only when its entry changed, not when this function did. */
@@ -33,23 +29,15 @@ interface RowProps {
 export const RowView = memo(function RowView({ node, selectedKey, context, extra }: RowProps) {
   const toggle = useListPrefs((s) => s.toggleCollapsed)
   const { entry, depth } = node
-  // Of the chosen tab's team, the open session alone is drawn in full (a side chat's: the row that holds it).
-  const line = context.oneLine && entry.key !== selectedKey && !node.sideChats?.some((e) => e.key === selectedKey)
-  const own = depth ? { ...context, nested: true } : context
-  const under = line ? null : extra?.(entry)
+  const under = extra?.(entry)
   return (
     <>
       <div
         data-row={entry.key}
         className={listItemPlace({ selected: entry.key === selectedKey })}
-        style={depth ? { paddingLeft: `${depth * (context.oneLine ? LINE_INDENT_REM : TREE_INDENT_REM)}rem` } : undefined}
+        style={depth ? { paddingLeft: `${depth * TREE_INDENT_REM}rem` } : undefined}
       >
-        <SessionListRow
-          entry={entry}
-          selected={entry.key === selectedKey}
-          context={own}
-          line={line ? <SessionLine node={node} context={own} toggleForks={() => toggle(node.forksKey)} /> : undefined}
-        >
+        <SessionListRow entry={entry} selected={entry.key === selectedKey} context={depth ? { ...context, nested: true } : context}>
           {under || node.sideChats || node.forkCount ? (
             <>
               {under}
@@ -73,7 +61,7 @@ export const RowView = memo(function RowView({ node, selectedKey, context, extra
             </>
           ) : null}
         </SessionListRow>
-        {context.oneLine ? null : <TreeLines depth={depth} rails={node.rails} last={node.last} open={node.forksOpen} />}
+        <TreeLines depth={depth} rails={node.rails} last={node.last} open={node.forksOpen} />
       </div>
       {node.forkCount ? (
         <Fold open={node.forksOpen}>

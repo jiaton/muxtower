@@ -13,12 +13,11 @@ const openerOf = (root: HTMLElement | null, key: string) =>
 /**
  * The list goes to the chosen tab's session (`useListFollow`): its project's group (and the forks it is among) unfolded,
  * the group's header at the top, then on only as far as the session's own row needs. All of it in the commit that shows
- * the session, before its paint: heights and scroll never show apart.
+ * the session, before its paint: the fold and the scroll never show apart.
  *
- * That group's sessions are a line each while one of them is open (`lines`, its id). A click on one of them changes the
- * heights above it, and so does one on any row while the chosen session is a `guest` (in its group only while it is
- * open): the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer (`onClickCapture`),
- * as far as there is room to scroll.
+ * While that session is a `guest` (in its group only while it is open), a click on another takes its row away from there:
+ * the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer (`onClickCapture`), as far
+ * as there is room to scroll.
  *
  * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last.
  * `memory`: where the list keeps its scroll position, set here too, as the list puts it back when what it shows changes
@@ -41,11 +40,9 @@ export function useFollowedGroup(
 ) {
   const chosen = Boolean(follow?.chosen)
   const guest = Boolean(follow?.guest)
-  const group = useListFollow((s) => s.group)
   const pending = useListFollow((s) => s.pending)
   const at = follow ? standing(tree, selectedKey) : null
   const goes = at !== null && pending && chosen
-  const lines = at?.group.placeKind === 'project' && (chosen || group === at.group.id) ? at.group.id : undefined
 
   useLayoutEffect(() => {
     if (!goes) return
@@ -56,7 +53,7 @@ export function useFollowedGroup(
     const section = row?.closest('section')
     const box = scrollerOf(root.current)
     if (!row || !section || !box) return
-    useListFollow.setState({ pending: false, group: at.group.id })
+    useListFollow.setState({ pending: false })
     const view = box.getBoundingClientRect()
     const top = section.getBoundingClientRect().top - view.top
     const below = row.getBoundingClientRect().bottom - top - view.bottom // what the view would cut off of the row
@@ -65,9 +62,8 @@ export function useFollowedGroup(
     if (memory !== undefined) useListMemory.setState((s) => ({ positions: { ...s.positions, [memory]: box.scrollTop } }))
   })
 
-  /** The row or side chat clicked last while a click changes the heights, where it stood in the list, and how far that is
-   *  scrolled: as it was before the heights change, for near its end the browser itself then scrolls a list that is
-   *  briefly shorter. */
+  /** The row or side chat clicked last while the open session is a guest, where it stood in the list, and how far that is
+   *  scrolled: as it was before the guest leaves, for near its end the browser itself then scrolls the shorter list. */
   const clicked = useRef<{ key: string; top: number; scrolled: number; stop: () => void } | null>(null)
   const topOf = useCallback(
     (key: string) => {
@@ -89,7 +85,7 @@ export function useFollowedGroup(
     (e: MouseEvent) => {
       clicked.current?.stop()
       clicked.current = null
-      if (e.ctrlKey || e.metaKey || e.shiftKey || !(guest || root.current?.querySelector('[data-one-line]'))) return false
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !guest) return false
       const target = e.target as Element
       const key =
         target.closest<HTMLElement>('[data-side-chat]')?.dataset.sideChat ??
@@ -105,5 +101,5 @@ export function useFollowedGroup(
     },
     [root, topOf, guest],
   )
-  return { lines, still: goes, onClickCapture }
+  return { still: goes, onClickCapture }
 }

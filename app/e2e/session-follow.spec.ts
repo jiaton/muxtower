@@ -1,5 +1,5 @@
-// The list goes with a chosen tab: what it showed put aside, the tab's project unfolded at the top with its team a line
-// each, all in one step (seen frame by frame), and a row clicked in it staying under the pointer.
+// The list goes with a chosen tab: what it showed put aside, the tab's project unfolded at the top, its rows as they are,
+// all in one step (seen frame by frame), and a row clicked in it staying under the pointer.
 import { expect, test, type Page } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
 
@@ -54,17 +54,57 @@ test('a search is put aside for the chosen tab, and one click brings it back', a
   await expect(row(page, 'shop-api').locator('[aria-current="page"]')).toBeVisible()
   await expect(list(page).getByRole('searchbox')).toHaveValue('')
   await expect(page).not.toHaveURL(/q=page/)
-  // Its team: a line each, but for the open one.
-  const team = list(page).locator('section[aria-label="acme/shop-api"]')
-  await expect(team.locator('[data-one-line]').first()).toBeVisible()
-  await expect(row(page, 'shop-api').locator('[data-one-line]')).toHaveCount(0)
-  await expect(list(page).locator('section[aria-label="acme/infra"] [data-one-line]')).toHaveCount(0)
-  // One that waits for an approval is not answered from a line.
-  await expect(team.locator('[data-one-line]').getByRole('button', { name: /^(Allow|Approve|Yes|Deny|No)/ })).toHaveCount(0)
   await list(page).getByRole('button', { name: 'Back to “page”' }).click()
   await expect(list(page).getByRole('searchbox')).toHaveValue('page')
   await expect(page).toHaveURL(/\/s\/shop-api/)
-  await expect(list(page).locator('[data-one-line]')).toHaveCount(0)
+})
+
+test('every row keeps its size and its three lines when a tab is chosen', async ({ page }) => {
+  await openWithTabs(page)
+  await settled(page)
+  const rows = () =>
+    list(page)
+      .locator('[data-row]')
+      .evaluateAll((all) =>
+        all.map((el) => [
+          el.getAttribute('data-row'),
+          Math.round(el.getBoundingClientRect().height),
+          el.querySelectorAll('[data-row-line]').length,
+        ]),
+      )
+  const before = await rows()
+  for (const id of ['shop-api', 'web-app']) {
+    await tab(page, id).click()
+    await expect(row(page, id).locator('[aria-current="page"]')).toBeVisible()
+    await settled(page)
+    expect(await rows()).toEqual(before)
+  }
+})
+
+test('a session far down a project of ten or more comes wholly into view', async ({ page }) => {
+  await openWithTabs(page, '&sessions=60')
+  await settled(page)
+  const ids = await page
+    .locator(`${group('acme/shop-api')} [data-row]`)
+    .evaluateAll((all) => all.map((el) => el.getAttribute('data-row')!.split('/')[1]!))
+  expect(ids.length).toBeGreaterThanOrEqual(10)
+  const last = ids.at(-1)!
+  await row(page, last).locator('[data-row-link]').click() // a tab of its own
+  await routeDrawn(tab(page, last))
+  for (const width of [1440, 1180])
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.emulateMedia({ colorScheme })
+      await tab(page, 'web-app').click()
+      await settled(page)
+      await expect(row(page, last)).not.toBeInViewport()
+      await tab(page, last).click()
+      await settled(page)
+      await expect(row(page, last).locator('[aria-current="page"]')).toBeVisible()
+      const [at, body] = [await row(page, last).boundingBox(), await list(page).locator('.overflow-y-auto').first().boundingBox()]
+      expect(at!.y, `${width} ${colorScheme}`).toBeGreaterThanOrEqual(body!.y)
+      expect(at!.y + at!.height, `${width} ${colorScheme}`).toBeLessThanOrEqual(body!.y + body!.height + 1)
+    }
 })
 
 test('to another project in one step: its head never drawn on its way, folded or not', async ({ page }) => {
@@ -88,38 +128,12 @@ test('to another project in one step: its head never drawn on its way, folded or
     await settled(page)
     const seen = await stop()
     expect(seen.length, `${name}: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(2) // before, and where they stay
-    expect(Math.abs(seen.at(-1)![0]! - Math.round(body!.y))).toBeLessThanOrEqual(1)
+    // The head at the top, or as far past it as the session's row needs, which then ends where the view does.
+    const [head, at] = [seen.at(-1)![0]! - body!.y, (await row(page, id).boundingBox())!]
+    if (id === 'shop-api') expect(head).toBeLessThan(-1)
+    expect(Math.abs(id === 'shop-api' ? at.y + at.height - (body!.y + body!.height) : head)).toBeLessThanOrEqual(1)
     await expect(row(page, id)).toBeInViewport({ ratio: 1 })
   }
-})
-
-/** Clicks a one-line row with the mouse: in no frame does it leave its place. */
-async function staysPut(page: Page, id: string) {
-  const top = (await row(page, id).boundingBox())!.y
-  const stop = await watch(page, [`[data-component="session list"] [data-row="demo/${id}"]`])
-  const name = (await row(page, id).locator('[data-row-name]').boundingBox())!
-  await page.mouse.click(name.x + 5, name.y + name.height / 2) // the pointer itself: `click()` may scroll first
-  await expect(row(page, id).locator('[data-one-line]')).toHaveCount(0)
-  await settled(page)
-  for (const [at] of await stop()) expect(Math.abs(at! - top), `${id}: ${at}, was ${top}`).toBeLessThanOrEqual(1)
-}
-
-test('a row clicked among the lines stays under the pointer, above the open one or below it', async ({ page }) => {
-  await openWithTabs(page)
-  await tab(page, 'shop-api').click()
-  await settled(page)
-  for (const id of ['docs', 'pm', 'docs']) await staysPut(page, id)
-})
-
-test('a row clicked at the very end of the list stays under the pointer too', async ({ page }) => {
-  await openWithTabs(page)
-  await tab(page, 'nightly-train').click()
-  await settled(page)
-  await list(page)
-    .locator('.overflow-y-auto')
-    .first()
-    .evaluate((el) => (el.scrollTop = el.scrollHeight))
-  for (const id of ['laptop~eval-report', 'nightly-train', 'laptop~eval-report']) await staysPut(page, id) // one of them below the open one
 })
 
 /** Clicks what `selector` finds with the mouse: in no frame does it leave its place. */
@@ -132,18 +146,18 @@ async function heldThere(page: Page, selector: string, opened: () => Promise<voi
   for (const [at] of await stop()) expect(Math.abs(at! - box.y), `${selector}: ${at}, was ${box.y}`).toBeLessThanOrEqual(1)
 }
 
-test('a side chat clicked under a line stays under the pointer, the line above it drawn in full', async ({ page }) => {
-  await openWithTabs(page, '&aside=release-post-fork')
+const rowAt = (id: string) => `[data-component="session list"] [data-row="demo/${id}"]`
+const opens = (page: Page, id: string) => () => expect(page).toHaveURL(new RegExp(`/s/${id}(\\?|$)`))
+
+test('a row clicked in the chosen tab’s project stays under the pointer, above the open one or below it', async ({ page }) => {
+  await openWithTabs(page)
   await tab(page, 'shop-api').click()
   await settled(page)
-  const parent = row(page, 'release-notes')
-  await parent.getByRole('button', { name: /^1 side chat/ }).click()
-  await parent.scrollIntoViewIfNeeded()
-  const chat = `[data-component="session list"] [data-row="demo/release-notes"] ul[aria-label="Side chats"] a`
-  await heldThere(page, chat, async () => {
-    await expect(page).toHaveURL(/\/s\/release-post-fork/)
-    await expect(parent.locator('[data-one-line]')).toHaveCount(0)
-  })
+  for (const id of ['docs', 'pm', 'docs']) {
+    await row(page, id).scrollIntoViewIfNeeded()
+    await expect(row(page, id)).toBeInViewport({ ratio: 1 })
+    await heldThere(page, rowAt(id), opens(page, id))
+  }
 })
 
 /** Pinned, hidden or archived as from another of the reader's devices. */
@@ -159,11 +173,10 @@ const mark = (page: Page, id: string, as: 'pin' | 'hide' | 'archive') =>
   )
 
 /** The chosen tab's session is in its group only while it is the open one: its mark keeps it out of there. */
-async function guestChosen(page: Page, as: 'pin' | 'hide' | 'archive') {
-  await mark(page, 'laptop~dotfiles', as)
-  await tab(page, 'laptop~dotfiles').click()
+async function guestChosen(page: Page, as: 'pin' | 'hide' | 'archive', id = 'laptop~dotfiles') {
+  await mark(page, id, as)
+  await tab(page, id).click()
   await settled(page)
-  await expect(list(page).locator('[data-one-line]')).toHaveCount(0) // alone in its group
 }
 
 for (const [what, as] of [
@@ -178,8 +191,31 @@ for (const [what, as] of [
     await clicked.scrollIntoViewIfNeeded()
     expect((await leaves.boundingBox())!.y).toBeLessThan((await clicked.boundingBox())!.y)
     await expect(clicked).toBeInViewport({ ratio: 1 })
-    await heldThere(page, '[data-component="session list"] [data-row="demo/tidy-up"]', () => expect(page).toHaveURL(/\/s\/tidy-up/))
+    await heldThere(page, rowAt('tidy-up'), opens(page, 'tidy-up'))
   })
+
+test('a row clicked at the very end of the list stays under the pointer when a session leaves the group above it', async ({ page }) => {
+  await openWithTabs(page)
+  await guestChosen(page, 'archive')
+  await list(page)
+    .locator('.overflow-y-auto')
+    .first()
+    .evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await settled(page)
+  const last = (await list(page).locator('[data-row]').last().getAttribute('data-row'))!.split('/')[1]!
+  await heldThere(page, rowAt(last), opens(page, last))
+})
+
+test('a side chat clicked stays under the pointer when the chosen tab’s session leaves a group above it', async ({ page }) => {
+  await openWithTabs(page, '&aside=release-post-fork')
+  await guestChosen(page, 'hide', 'web-app')
+  const parent = row(page, 'release-notes')
+  await parent.getByRole('button', { name: /^1 side chat/ }).click()
+  await parent.evaluate((el) => el.scrollIntoView({ block: 'center' })) // room to scroll back by what leaves
+  expect((await row(page, 'web-app').boundingBox())!.y).toBeLessThan((await parent.boundingBox())!.y)
+  await heldThere(page, `${rowAt('release-notes')} ul[aria-label="Side chats"] a`, opens(page, 'release-post-fork'))
+  await expect(row(page, 'web-app')).toHaveCount(0)
+})
 
 test('a row clicked at the top of the list stays under the pointer when the chosen tab’s session goes back among the pinned', async ({
   page,
@@ -192,9 +228,8 @@ test('a row clicked at the top of the list stays under the pointer when the chos
     .evaluate((el) => (el.scrollTop = 0))
   await settled(page)
   const first = await list(page).locator('[data-row]').nth(1).getAttribute('data-row')
-  await heldThere(page, `[data-component="session list"] [data-row="${first}"]`, () =>
-    expect(page).toHaveURL(new RegExp(`/s/${first!.split('/')[1]}`)),
-  )
+  const id = first!.split('/')[1]!
+  await heldThere(page, rowAt(id), opens(page, id))
 })
 
 test('the list goes to a chosen tab’s pinned session, which slides to its group meanwhile, and stays there', async ({ page }) => {

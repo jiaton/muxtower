@@ -7,14 +7,12 @@ interface ListFollow {
   /** The list has still to go to it, once it is the open session and listed. Not any more once the owner used the list
    *  meanwhile: it would move under their hand. */
   pending: boolean
-  /** The group of the list it was found in (`GroupNode.id`): its sessions stay a line each while one of them is open. */
-  group: string | null
   /** What the list showed before a tab moved it, to go back to. */
   aside: ListSearch | null
 }
 
 /** What the session list does for a chosen tab. For this visit only: never stored. */
-export const useListFollow = create<ListFollow>()(() => ({ key: null, pending: false, group: null, aside: null }))
+export const useListFollow = create<ListFollow>()(() => ({ key: null, pending: false, aside: null }))
 
 /** A tab is chosen while the list shows `search`, grouped as `grouped` says: it is put aside when the list has to change
  *  for the tab. */

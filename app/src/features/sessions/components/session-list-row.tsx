@@ -10,7 +10,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { SwipeAction, SwipeActions } from '@/components/ui/swipe-actions'
-import { cn } from '@/lib/cn'
 import type { Session } from '@/lib/api/types'
 import type { SessionEntry } from '../model/facets'
 import { makeSessionTab } from '../model/tabs'
@@ -30,14 +29,11 @@ export function SessionListRow({
   entry,
   selected,
   context,
-  line,
   children,
 }: {
   entry: SessionEntry
   selected?: boolean
   context?: RowContext
-  /** The row in one line, in place of its card. */
-  line?: ReactNode
   children?: ReactNode
 }) {
   const { daemon, session } = entry
@@ -96,18 +92,11 @@ export function SessionListRow({
           }
         }}
       >
-        {line ?? (
-          <SessionRow entry={entry} selected={selected} context={context}>
-            {children}
-          </SessionRow>
-        )}
+        <SessionRow entry={entry} selected={selected} context={context}>
+          {children}
+        </SessionRow>
         {pointed ? (
-          <div
-            className={cn(
-              line ? 'top-1' : 'top-[3.375rem]',
-              'absolute right-2 z-10 hidden opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-fine:block',
-            )}
-          >
+          <div className="absolute top-[3.375rem] right-2 hidden opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-fine:block">
             <SessionActions daemonId={daemon.id} session={session} open={open}>
               {(actions) => (
                 <DropdownMenu>

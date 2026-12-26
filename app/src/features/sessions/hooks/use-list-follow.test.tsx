@@ -7,15 +7,27 @@ import { wrapper } from '@/test/render'
 import { SessionList } from '../components/session-list'
 import { followTab, useListFollow } from '../follow-store'
 import type { SessionEntry } from '../model/facets'
+import type { Held } from '../model/list'
 import type { Group } from '../model/query'
 import { useListPrefs } from '../store'
 
 vi.mock('../components/session-list-row', () => ({
-  SessionListRow: ({ entry, line }: { entry: SessionEntry; line?: ReactNode }) => (
-    <a href={`#${entry.key}`} data-row-link data-one-line={line ? '' : undefined}>
-      {entry.session.name}
-    </a>
+  SessionListRow: ({ entry, children }: { entry: SessionEntry; children?: ReactNode }) => (
+    <>
+      <a href={`#${entry.key}`} data-row-link>
+        {entry.session.name}
+      </a>
+      {children}
+    </>
   ),
+}))
+vi.mock('../components/side-chats', () => ({
+  SideChats: ({ entries }: { entries: SessionEntry[] }) =>
+    entries.map((e) => (
+      <a key={e.key} href={`#${e.key}`} data-side-chat={e.key}>
+        {e.session.name}
+      </a>
+    )),
 }))
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
@@ -33,7 +45,7 @@ const TOP = 500 // of the kitchen's group in the list
 
 beforeEach(() => {
   useListPrefs.setState({ collapsed: [] })
-  useListFollow.setState({ key: null, pending: false, group: null, aside: null })
+  useListFollow.setState({ key: null, pending: false, aside: null })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     const top = this.matches('section[aria-label="kitchen"]') ? TOP - (document.querySelector('[data-box]')?.scrollTop ?? 0) : 0
     return { top, bottom: top } as DOMRect
@@ -53,11 +65,11 @@ afterEach(() => {
 })
 
 /** The list as its page draws it: `open` is the session shown, the tab chosen last is the store's. */
-function List({ groups, open, guest }: { groups: Group[]; open: string; guest?: boolean }) {
+function List({ groups, open, guest, held }: { groups: Group[]; open: string; guest?: boolean; held?: Held }) {
   const chosen = useListFollow((s) => s.key === `d1/${open}`)
   return (
     <div data-box style={{ overflowY: 'auto' }}>
-      <SessionList groups={groups} selectedKey={`d1/${open}`} follow={{ chosen, guest }} />
+      <SessionList groups={groups} held={held} selectedKey={`d1/${open}`} follow={{ chosen, guest }} />
     </div>
   )
 }
@@ -150,32 +162,48 @@ it('moves nothing when the chosen tab’s session is opened later by a click in 
   expect(scrolled()).toBe(0)
 })
 
-describe('a row clicked in a list without one-line rows', () => {
+describe('a row clicked while the chosen tab’s session is the open one', () => {
   const ROW = 100
   const folder = (label: string, ids: string[]): Group => ({ ...project(label, ids), key: `folder:${label}`, kind: 'folder' })
   /** Each row as high as the next, no browser that keeps the view's place by itself. */
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const at = [...document.querySelectorAll('[data-row]')].indexOf(this)
+      const at = [...document.querySelectorAll('[data-row], [data-side-chat]')].indexOf(this)
       const top = at < 0 ? 0 : at * ROW - scrolled()
       return { top, bottom: top + ROW } as DOMRect
     })
   })
-  const click = (guest: boolean) => {
+  const click = (guest: boolean, on = 'four', held?: Held) => {
     followTab('d1/guest', {}, true)
     const all = [folder('notes', ['guest']), folder('sheets', ['three', 'four'])]
-    const { rerender } = render(<List groups={all} open="guest" guest={guest} />, { wrapper: wrapper() })
+    const { rerender } = render(<List groups={all} open="guest" guest={guest} held={held} />, { wrapper: wrapper() })
     document.querySelector('[data-box]')!.scrollTop = 150
     brought = []
-    fireEvent.pointerDown(screen.getByText('four'))
-    fireEvent.click(screen.getByText('four'))
-    return (groups: Group[]) => rerender(<List groups={groups} open="four" />)
+    fireEvent.pointerDown(screen.getByText(on))
+    fireEvent.click(screen.getByText(on))
+    return (groups: Group[]) => rerender(<List groups={groups} open={on} held={held} />)
   }
 
   it('stays under the pointer when the chosen session leaves the group above it', () => {
     click(true)([folder('sheets', ['three', 'four'])])
     expect(scrolled()).toBe(150 - ROW)
     expect(brought).toEqual([])
+  })
+
+  it('stays under the pointer as a side chat too', () => {
+    const held = { sideChats: new Map([['d1/four', [entry('chat')]]]) }
+    click(true, 'chat', held)([folder('sheets', ['three', 'four'])])
+    expect(scrolled()).toBe(150 - ROW)
+    expect(brought).toEqual([])
+  })
+
+  it('stays where the reader scrolled it to before its session is open', () => {
+    const open = click(true)
+    const box = document.querySelector('[data-box]')!
+    box.scrollTop = 180
+    fireEvent.scroll(box)
+    open([folder('sheets', ['three', 'four'])])
+    expect(scrolled()).toBe(180 - ROW)
   })
 
   it('stays under the pointer when the chosen session goes back to a group further up', () => {
@@ -191,9 +219,9 @@ describe('a row clicked in a list without one-line rows', () => {
   })
 })
 
-it('listens to the list’s scrolling after a click on a one-line row only while the list is there', () => {
+it('listens to the list’s scrolling after a click on a row only while the list is there', () => {
   followTab('d1/late', {}, true)
-  const { unmount } = render(<List groups={AFTER} open="late" />, { wrapper: wrapper() })
+  const { unmount } = render(<List groups={AFTER} open="late" guest />, { wrapper: wrapper() })
   const box = document.querySelector('[data-box]')!
   const heard = [vi.spyOn(box, 'addEventListener'), vi.spyOn(box, 'removeEventListener')]
   const scrolls = () => heard.map((spy) => spy.mock.calls.filter(([type]) => type === 'scroll').map(([, listener]) => listener))
