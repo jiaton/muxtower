@@ -8,7 +8,6 @@ from pydantic import BaseModel
 from starlette.requests import HTTPConnection
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
-from muxtower.connection.registry import HINTS
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.tool import Tool
@@ -41,9 +40,10 @@ def direct(conn: HTTPConnection) -> bool:
     hosts = conn.headers.getlist("host")
     if len(hosts) != 1 or not conn.client:
         return False
+    # A separate deny rule. Changes to display labels must never change tool access.
     headers = {name.lower() for name in conn.headers}
-    if any(hint.headers & headers for hint in HINTS) or any(
-        name == "via" or name.startswith("x-forwarded-") for name in headers
+    if headers & {"forwarded", "via", "x-real-ip", "x-forwarded"} or any(
+        name.startswith(("x-forwarded-", "cf-", "tailscale-")) for name in headers
     ):
         return False
     server = conn.scope.get("server")

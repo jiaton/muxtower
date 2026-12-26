@@ -10,13 +10,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from starlette.requests import HTTPConnection
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.cli.client import DaemonError, LocalDaemon
 from muxtower.errors import Invalid
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
 from muxtower.mcp.caller import CALLER, Caller
-from muxtower.mcp.local import local_caller
+from muxtower.mcp.local import direct, local_caller
 from muxtower.mcp.tool import Tool
 from muxtower.nodes.asked import _team_tool
 from muxtower.nodes.store import Joined
@@ -153,3 +154,17 @@ def test_local_transport(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(DaemonError, match="loopback"):
         daemon.local_tool("echo_actor", Example())
     assert len(sent) == 2
+
+
+@pytest.mark.parametrize(
+    "header", ["tailscale-user-login", "tailscale-funnel-request", "cf-connecting-ip", "x-forwarded"]
+)
+def test_forwarding_evidence_can_only_deny(header: str) -> None:
+    scope = {
+        "type": "http",
+        "server": ("127.0.0.1", 8080),
+        "client": ("127.0.0.1", 1234),
+        "headers": [(b"host", b"localhost")],
+    }
+    assert direct(HTTPConnection(scope))
+    assert not direct(HTTPConnection({**scope, "headers": [(b"host", b"localhost"), (header.encode(), b"")]}))
