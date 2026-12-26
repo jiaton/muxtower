@@ -96,6 +96,8 @@ export const useSessionTabs = create<SessionTabsState>()(
     }),
     {
       name: KEY,
+      // Stays 1; a new field is optional. A window still on the older app reads any other version as nothing kept, and its
+      // next change then erases the tabs of every window.
       version: 1,
       storage: safeJSONStorage(),
       partialize: (s) => ({ enabled: s.enabled, tabs: s.tabs, activeKey: s.activeKey }),
