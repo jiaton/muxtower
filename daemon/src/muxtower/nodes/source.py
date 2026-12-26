@@ -267,24 +267,54 @@ class NodeSource(PaneInputSource):
         typed: list[str | None] | None = None,
     ) -> tuple[AgentState, str]:  # fmt: skip
         """`expected` goes to its node, which answers only that request (a node before it ignores it)."""
+        return self._approve(session_id, option, answers, expected, typed, restricted=False)
+
+    def restricted_approve(
+        self,
+        session_id: str,
+        option: str | None,
+        answers: list[list[str]] | None,
+        expected: str | None,
+        typed: list[str | None] | None,
+    ) -> tuple[AgentState, str]:
+        return self._approve(session_id, option, answers, expected, typed, restricted=True)
+
+    def _approve(
+        self,
+        session_id: str,
+        option: str | None,
+        answers: list[list[str]] | None,
+        expected: str | None,
+        typed: list[str | None] | None,
+        *,
+        restricted: bool,
+    ) -> tuple[AgentState, str]:
         params: dict[str, object] = {"option": option}
+        if not restricted:
+            params["owner"] = True
         if answers is not None:
             params["answers"] = answers
         if expected is not None:
             params["expected"] = expected
         if typed is not None:  # only where the node said `free_text`: one before it would drop these words
             params["typed"] = typed
-        result = ApprovalResult.model_validate(self._call(session_id, "approve", params))
+        method = "restricted_approve" if restricted else "approve"
+        result = ApprovalResult.model_validate(self._call(session_id, method, params))
         return result.state, result.option or ""
 
     def deny(self, session_id: str, expected: str | None = None) -> AgentState:
         params = {"expected": expected} if expected is not None else None
         return ApprovalResult.model_validate(self._call(session_id, "deny", params)).state
 
-    def send_input(self, session_id: str, body: SendInput, sender: Sender = Sender.OWNER) -> None:
+    def send_input(
+        self, session_id: str, body: SendInput, sender: Sender = Sender.OWNER, *, restricted: bool = False
+    ) -> None:
         """`sender`: whose words they are, beside the request, never in it: no client says that of its own. A node older
         than the field ignores it, and types them as the owner's."""
-        self._call(session_id, "input", {"body": body.model_dump(mode="json"), "sender": sender.value})
+        params: dict[str, Any] = {"body": body.model_dump(mode="json"), "sender": sender.value}
+        if not restricted and sender is Sender.OWNER:
+            params["owner"] = True
+        self._call(session_id, "restricted_input" if restricted else "input", params)
 
     def interrupt(self, session_id: str) -> AgentState:
         """Its turn stopped by its node (protocol 6)."""

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from muxtower import __version__
 from muxtower.concierge.service import ConciergeService
-from muxtower.errors import BoxNotKnown, Conflict, Invalid, box_not_known
+from muxtower.errors import BoxNotKnown, Conflict, Invalid, NotFound, box_not_known
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
@@ -260,7 +260,9 @@ class McpTools:
         mark = self.directory.typed_mark()
         sender = Sender.OWNER if caller.is_owner else Sender.TEAM
         try:
-            self.directory.send_input(s.id, SendInput(text=text, enter=True), sender=sender)
+            self.directory.send_input(s.id, SendInput(text=text, enter=True), sender=sender, restricted=True)
+        except NotFound as exc:  # already resolved locally, never forward a second attempt
+            raise Conflict("the target disappeared while checking its prompt") from exc
         except Conflict as exc:
             if not box_not_known(exc):
                 raise
@@ -296,7 +298,10 @@ class McpTools:
     def approve(self, args: ApproveArgs) -> str:
         s = self._target(args.session_id)
         self._not_the_owners(s)
-        result = self.directory.approve(s.id, args.option, args.answers, args.expected)
+        try:
+            result = self.directory.approve(s.id, args.option, args.answers, args.expected, restricted=True)
+        except NotFound as exc:
+            raise Conflict("the target disappeared while checking its prompt") from exc
         return f"{s.name}: answered {result.option or 'the default'}."
 
     def deny(self, args: DenyArgs) -> str:

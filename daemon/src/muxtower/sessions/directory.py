@@ -68,6 +68,7 @@ from muxtower.sessions.models import (
 from muxtower.sessions.names import AGENT, REMOTE_CONTROL, NameSeen, SessionNames
 from muxtower.sessions.naming import AgentName, as_seen, chosen
 from muxtower.sessions.owner_marks import OwnerMarks
+from muxtower.sessions.owner_prompt import SIGN_IN, TRUST_PROMPT, UNNAMED
 from muxtower.sessions.ports import (
     ClaudeProcessPort,
     ConversationLookup,
@@ -150,12 +151,6 @@ NOT_TYPED = "it could not be typed into the dialog, and is still held: look at t
 NOT_HELD = "that held message is no longer waiting"
 HELD_IN_LOGIN = "a message held during a login waits until that is over"
 PREVIEW_CHARS = 120  # of a held message, in its notice
-
-
-# What `SessionDirectory.owners_prompt` finds.
-TRUST_PROMPT = "a trust prompt is the owner's to answer"
-SIGN_IN = "a sign-in screen is the owner's to answer"
-UNNAMED = "muxtower can't tell what this dialog is; the owner answers it"
 
 
 def _preview(text: str | None) -> str | None:
@@ -731,11 +726,21 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def send_input(
         self, session_id: str, body: SendInput, *, fresh_start: bool = False, sender: Sender = Sender.OWNER,
-        into_dialog: bool = False,
+        into_dialog: bool = False, restricted: bool = False,
     ) -> None:  # fmt: skip
         """`fresh_start`: typed by a fresh start of it (`sessions/fresh_start.py`), the one thing typed meanwhile.
         `sender`: whose words they are (`TerminalService.send`). `into_dialog`: they answer the dialog on its screen,
-        as they do whenever it is known to wait on a prompt."""
+        as they do whenever it is known to wait on a prompt. A restricted message comes from an MCP tool,
+        even when its sender is the owner. Serialize it with other input through its final Enter."""
+        if restricted:
+            with self._input_lock(session_id):
+                self._send_input(session_id, body, fresh_start, sender, into_dialog, restricted)
+        else:
+            self._send_input(session_id, body, fresh_start, sender, into_dialog, restricted)
+
+    def _send_input(
+        self, session_id: str, body: SendInput, fresh_start: bool, sender: Sender, into_dialog: bool, restricted: bool
+    ) -> None:
         if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
             raise Conflict(UNDER_WAY)
         session = self.get(session_id)
@@ -761,7 +766,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
             # have switched session (/new, /sessions) without a word to the server.
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog)
+            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
             linker.typed_slash(session_id)
         elif (
             linker is not None
@@ -772,7 +777,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
             # So too after a slash command, until its server says which session works (`via_terminal`).
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog)
+            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
             linker.typed(session_id)
         elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
@@ -788,7 +793,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             # A session in tmux here: typed (or pasted) into its pane. A Claude Code one also on Remote Control
             # included: sent over Remote Control, Claude Code (2.1.3xx) takes a message for one from another
             # Claude session, asks the owner to approve it, and tells the agent it is not from its user.
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog)
+            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
         elif body.text is not None:
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
@@ -1600,7 +1605,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
 
     def approve(
         self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None,
-        typed: Typed | None = None,
+        typed: Typed | None = None, *, restricted: bool = False,
     ) -> ApprovalResult:  # fmt: skip
         if typed is not None and expected is None:  # wherever the session runs: words fit only what they answer
             raise Invalid("a typed answer needs the request it is for (`expected`)")
@@ -1621,8 +1626,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
                 self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
-                return self.approvals.approve(session_id, option, answers=answers, typed=typed, expected=expected)
-        state, picked = source.approve(session_id, option, answers, expected, typed)
+                return self.approvals.approve(
+                    session_id, option, answers=answers, typed=typed, expected=expected, restricted=restricted
+                )
+        if restricted and isinstance(source, PaneInputSource):
+            state, picked = source.restricted_approve(session_id, option, answers, expected, typed)
+        else:
+            state, picked = source.approve(session_id, option, answers, expected, typed)
         return ApprovalResult(session_id=session_id, state=state, option=picked)
 
     def fresh_start(

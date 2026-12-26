@@ -5,22 +5,26 @@ import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import InputDisabled
+from muxtower.errors import Conflict, InputDisabled, NotSent
 from muxtower.nodes.api import NodeApi
+from muxtower.nodes.asked import _team_tool
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello, answer, failure
+from muxtower.nodes.store import Joined
 from muxtower.sessions.directory import by_remote_control
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.watches import send_event
 from muxtower.terminal.models import Sender, SendInput
 from tests import screens
 from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
+from tests.test_codex_trust import codex_trust
 from tests.test_task_box import typed
 from tests.test_teams import _tool
 
@@ -82,7 +86,9 @@ class Linked:
         )
 
     def senders(self) -> list[Any]:
-        return [params.get("sender", "not said") for method, params in self.asked if method == "input"]
+        return [
+            params.get("sender", "not said") for method, params in self.asked if method in ("input", "restricted_input")
+        ]
 
 
 @pytest.fixture
@@ -122,10 +128,76 @@ def test_a_teammates_answer_to_a_question_there_still_goes(linked: Linked) -> No
     assert said.startswith("Typed into worker") and typed(linked.pane) == ["1"]
 
 
-def test_an_older_node_types_it_as_it_did(linked: Linked) -> None:
-    linked.shows(DISABLED)
-    assert linked.message("hello", protocol=10, drops="sender").startswith("Typed into worker")
-    assert len(typed(linked.pane)) == 1
+@pytest.mark.parametrize("tool", ["approve", "send_message"])
+def test_an_old_destination_is_not_asked_to_type_for_an_agent(linked: Linked, tool: str) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    args = {"option": "1"} if tool == "approve" else {"text": "1"}
+    said = linked.over(
+        lambda: _tool(TestClient(linked.hub), linked.token, tool, session_id=linked.id, **args), protocol=12
+    )
+    assert said.startswith("ERROR Update the node")
+    assert not linked.pane.sent
+    assert not any(name in ("input", "approve") for name, _ in linked.asked)
+
+
+@pytest.mark.parametrize("method", ["approve", "input", "restricted_approve", "restricted_input"])
+@pytest.mark.parametrize("owner", [None, "true", True])
+def test_only_the_explicit_device_path_can_answer_trust(linked: Linked, method: str, owner: object) -> None:
+    linked.shows(codex_trust(120))
+    params = {"session_id": linked.sid, "option": "1", "body": {"text": "1", "enter": True}}
+    if owner is not None:
+        params["owner"] = owner
+    if owner is True and method in ("approve", "input"):
+        linked.api.handle(method, params)
+        assert linked.pane.sent
+    else:
+        with pytest.raises(Conflict, match="owner's to answer"):
+            linked.api.handle(method, params)
+        assert linked.pane.sent == []
+
+
+@pytest.mark.parametrize("tool", ["approve", "send_message"])
+def test_a_node_uses_its_actual_hub_link_for_the_guard(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tool: str
+) -> None:
+    hub = make_app(state_dir=tmp_path / "node").state.hub
+    hub.store.save(Joined(url="https://hub.example", name="origin", token="t"))
+    hub.connected, hub._loop, hub.hub_protocol = True, object(), PROTOCOL
+    for version in (None, 12):
+        hub._session = SimpleNamespace(hub_protocol=version)
+        with pytest.raises(NotSent, match="update the hub"):
+            hub.team_tool(tool, {}, "worker")
+
+
+@pytest.mark.parametrize("tool", ["approve", "send_message"])
+def test_another_nodes_tool_stays_restricted_at_the_destination(
+    linked: Linked, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    before = linked.api.handle
+
+    def change(method: str, params: dict[str, Any]) -> Any:
+        if method.startswith("restricted_"):
+            linked.pane.screen = codex_trust(120)
+        return before(method, params)
+
+    monkeypatch.setattr(linked.api, "handle", change)
+    args = {"option": "1"} if tool == "approve" else {"text": "1"}
+    origin = linked.node.state.hub
+    origin.store.save(Joined(url="https://hub.example", name="origin", token="t"))
+
+    async def forward() -> None:
+        async def call(method: str, params: dict[str, Any], timeout: float) -> dict[str, str]:
+            assert method == "team_tool"
+            return {"text": await asyncio.to_thread(_team_tool, linked.hub.state.mcp, "origin", params)}
+
+        origin.connected, origin._loop, origin.hub_protocol = True, asyncio.get_running_loop(), PROTOCOL
+        origin._session = SimpleNamespace(hub_protocol=PROTOCOL, asks=SimpleNamespace(call=call))
+        await asyncio.to_thread(origin.team_tool, tool, {"session_id": linked.id, **args}, None)
+
+    with pytest.raises(Conflict, match="owner's to answer"):
+        linked.over(lambda: asyncio.run(forward()))
+    assert linked.pane.sent == []
 
 
 @pytest.mark.parametrize(

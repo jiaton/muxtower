@@ -8,6 +8,7 @@ from uuid import uuid4
 from muxtower.errors import Conflict, NotFound
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.models import UnsentInput
+from muxtower.sessions.owner_prompt import check_pane
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord
 from muxtower.terminal.typed import Look, Typed
@@ -33,7 +34,7 @@ class GivenUp(TypedMessages):
 
     # --- before the next message -----------------------------------------------------------------------------
 
-    def push(self, record: SessionRecord, runtime: Runtime) -> bool:
+    def push(self, record: SessionRecord, runtime: Runtime, *, restricted: bool = False) -> bool:
         """Blocking, `PUSH_SECONDS` at most; the caller is about to type into this pane. Its box holds text: when that
         is a message of muxtower's own given up on (`Session.unsent`), its Enter is pressed again, the box read afresh
         before each. Whether it is there no more. One still being checked is left to `check`; anything else is the
@@ -60,6 +61,8 @@ class GivenUp(TypedMessages):
             if not pressed:
                 pressed, typed.pushes = True, typed.pushes + 1
                 self._keep(record.id, typed)
+            if restricted:
+                check_pane(self.sessions, record, runtime)
             self.sessions.tmux.send_key(record.pane, config.retry_key)
             self.sleep(wait)
         if self._look(record.id, typed, runtime, self._box(runtime, record.pane)) is not Look.GONE:

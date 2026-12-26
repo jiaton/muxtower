@@ -406,6 +406,10 @@ class HubClient:
                 f"this machine is a node of the hub {joined.url if joined else ''}, which runs an older muxtower "
                 "that answers no team tools: update the hub; other machines are not listed here"
             )
+        # Use the protocol of the very link we will call, even during reconnect.
+        if method == "team_tool" and params.get("tool") in ("approve", "send_message"):
+            if not protocol.supports(session.hub_protocol or 1, "restricted_input"):
+                raise NotSent("update the hub to protect owner-only prompts before forwarding this tool")
         if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
             raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)

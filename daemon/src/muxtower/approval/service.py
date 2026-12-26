@@ -12,8 +12,9 @@ from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, KeysSent, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import INTERACTION_RULE, Menu, Runtime, Step
-from muxtower.sessions.live import ScreenState, merge, same_dialog
+from muxtower.sessions.live import ScreenState, same_dialog
 from muxtower.sessions.models import StateSource
+from muxtower.sessions.owner_prompt import check_pane, check_prompt, effective_now
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
@@ -92,17 +93,20 @@ class ApprovalService:
         return self._judged(record, runtime, self._capture(record))
 
     def _judged(
-        self, record: SessionRecord, runtime: Runtime, captured: tuple[str, int | None, bool | None]
+        self,
+        record: SessionRecord,
+        runtime: Runtime,
+        captured: tuple[str, int | None, bool | None],
+        restricted: bool = False,
     ) -> tuple[AgentState, ScreenState, StateSource]:
         text, width, cursor = captured
         now = time.monotonic()
         screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now)
         if screen.classification.unsure:
             raise Conflict(UNSURE)
-        live = self.sessions.live_of(record.id)
-        c = runtime.config
-        stale = c.busy_stale_seconds, c.busy_stale_hidden
-        effective = merge(live.hook, screen, now, *stale, failure=live.failure, turn_runs=live.turn_runs)
+        effective = effective_now(runtime, screen, self.sessions.live_of(record.id))
+        if restricted:
+            check_prompt(record, runtime, screen, effective)
         return effective.state, screen, effective.source
 
     def _runtime(self, record: SessionRecord) -> Runtime:
@@ -112,10 +116,15 @@ class ApprovalService:
         return runtime
 
     def _check(
-        self, record: SessionRecord, runtime: Runtime, captured: tuple[str, int | None, bool | None], strict: bool
+        self,
+        record: SessionRecord,
+        runtime: Runtime,
+        captured: tuple[str, int | None, bool | None],
+        strict: bool,
+        restricted: bool = False,
     ) -> tuple[AgentState, ScreenState]:
         """The dialog on the screen just captured, one to pick a choice on."""
-        state, screen = self._checked(record, runtime, self._judged(record, runtime, captured), strict)
+        state, screen = self._checked(record, runtime, self._judged(record, runtime, captured, restricted), strict)
         if screen.classification.cut:  # no choice is picked on a dialog of which it is not known what it offers
             raise Conflict(NOT_ALL_SHOWN)
         return state, screen
@@ -143,7 +152,9 @@ class ApprovalService:
         self.sessions.require_pane(record)  # again: reading the dialog, and each answer of several, takes time
         send_steps(self.sessions.tmux, record.pane, steps)
 
-    def _pick(self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str) -> None:
+    def _pick(
+        self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str, restricted: bool
+    ) -> None:
         """The keys of a choice. In a list read by its labels (a rule's `choice_label`) Enter goes only once the cursor
         is seen on it: an arrow stops at a choice the rule does not name too."""
         *arrows, enter = runtime.select_steps(menu, key)
@@ -152,12 +163,14 @@ class ApprovalService:
             return
         self._send(record, arrows)
         try:
-            self._reached(record, runtime, screen, menu, key)
+            self._reached(record, runtime, screen, menu, key, restricted)
             self._send(record, [enter])
         except Conflict as exc:  # whatever refused it: no longer before any key
             raise KeysSent(str(exc)) from exc
 
-    def _reached(self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str) -> None:
+    def _reached(
+        self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str, restricted: bool
+    ) -> None:
         """Waits until this very dialog shows the cursor on that choice, each look as the first (`_check`). A Conflict
         when it does not in time, or at once when nothing may be typed there any more."""
         labels = [option.label for option in menu.options]
@@ -167,7 +180,7 @@ class ApprovalService:
                 raise Conflict(note_of(self.sessions.live_of(record.id)))
             captured = self._capture(record)
             try:
-                _, now = self._check(record, runtime, captured, strict=True)
+                _, now = self._check(record, runtime, captured, strict=True, restricted=restricted)
             except Conflict:  # perhaps not all drawn yet
                 pass
             else:
@@ -230,12 +243,13 @@ class ApprovalService:
         team_wide: bool = True,
         typed: list[str | None] | None = None,
         expected: str | None = None,
+        restricted: bool = False,
     ) -> ApprovalResult:
         """`team_folder`: team trust answers (`teamtrust/`), only the workspace dialog naming that folder;
         `team_wide`: what it compared covers the whole repository (else only a dialog about the folder alone)."""
         record = self.sessions.record(session_id)
         runtime = self._runtime(record)
-        state, screen = self._check(record, runtime, self._capture(record), strict)
+        state, screen = self._check(record, runtime, self._capture(record), strict, restricted)
         if team_folder is not None:
             option = self._team_folder(record, runtime, screen, team_folder, team_wide)
         if screen.classification.takes_text:
@@ -254,7 +268,14 @@ class ApprovalService:
             def read() -> str:
                 return self.sessions.tmux.capture(record.pane) or ""
 
+            def press(steps: list[Step]) -> None:
+                if restricted:
+                    check_pane(self.sessions, record, runtime)
+                self._send(record, steps)
+
             def write(text: str) -> None:
+                if restricted:
+                    check_pane(self.sessions, record, runtime)
                 if self.guarded(record):
                     raise Conflict(note_of(self.sessions.live_of(record.id)))
                 self.sessions.require_pane(record)
@@ -264,7 +285,7 @@ class ApprovalService:
                 else:
                     self.sessions.tmux.send_text(record.pane, text)
 
-            answering = TerminalAnswers(runtime, read, lambda steps: self._send(record, steps), write)
+            answering = TerminalAnswers(runtime, read, press, write)
             answering.run(questions, picked, typed)
             return ApprovalResult(session_id=session_id, state=state, option="answers")
         menu = _choices(runtime, screen)
@@ -279,7 +300,7 @@ class ApprovalService:
         chosen = option or runtime.choose_option(state, menu.options, self.sessions.plan_pick())
         if chosen is None:
             raise Conflict("no approving choice on screen; pick an option")
-        self._pick(record, runtime, screen, menu, chosen)
+        self._pick(record, runtime, screen, menu, chosen, restricted)
         return ApprovalResult(session_id=session_id, state=state, option=chosen)
 
     def deny(self, session_id: str) -> ApprovalResult:

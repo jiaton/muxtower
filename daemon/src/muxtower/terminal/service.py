@@ -20,6 +20,7 @@ from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.runtimes.spec import ANSI, Runtime
 from muxtower.sessions.monitor import Monitor
+from muxtower.sessions.owner_prompt import check_pane
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
 from muxtower.slash.syntax import command_word
@@ -51,6 +52,10 @@ def _reads_as_dialog(runtime: Runtime, screen: str | None) -> bool:
     return screen is not None and runtime.has_dialogs and shown_is_dialog(runtime.classify(ANSI.sub("", screen)))
 
 
+class EnterWithheld(Conflict):
+    """Do not retry a deliberately withheld Enter as if typing had failed."""
+
+
 class TerminalService:
     def __init__(
         self, sessions: SessionService, monitor: Monitor, images: ImageDrop, attachments: AttachmentStore
@@ -74,13 +79,19 @@ class TerminalService:
         return Screen(session_id=session_id, text=text, ansi=ansi)
 
     def send(
-        self, session_id: str, body: SendInput, sender: Sender = Sender.OWNER, *, into_dialog: bool = False
+        self,
+        session_id: str,
+        body: SendInput,
+        sender: Sender = Sender.OWNER,
+        *,
+        into_dialog: bool = False,
+        restricted: bool = False,
     ) -> None:
         """`sender`: whose words they are, which decides what they may be typed at (`_check_box`). `into_dialog`: they
         answer the dialog it shows, where no input box is."""
         record = self.sessions.record(session_id)
         self.sessions.require_pane(record)
-        if record.login_terminal and sender not in (Sender.OWNER, Sender.HELD):
+        if record.login_terminal and (restricted or sender not in (Sender.OWNER, Sender.HELD)):
             raise Conflict(SIGN_IN_ONLY)  # whatever it is, a command or a key too: no agent there would take it
         checked = pasted = False
         text = ""
@@ -89,14 +100,20 @@ class TerminalService:
             text = as_sent(self._words(record, body, bool(files)))
             pasted = is_pasted(text)
             if body.dialog_rule is None:
-                self._check_box(record, body, sender, into_dialog)  # the last thing before it is typed
+                self._check_box(record, body, sender, into_dialog, restricted)
+            if restricted:  # after any waits or retries, even without a box reader or with a dialog rule
+                check_pane(self.sessions, record, self.sessions.runtime_of(record))
             if body.enter and body.dialog_rule is None:
                 # Known as muxtower's own before a key of it goes in, whatever fails on the way.
                 checked = self.submits.expect(
                     session_id, record.pane, self.sessions.runtime_of(record), text, len(body.images), files, pasted
                 )
         try:
-            self._type(record, body, files, text, pasted, checked)
+            self._type(record, body, files, text, pasted, checked, restricted)
+        except EnterWithheld:
+            if checked:
+                self.submits.withheld(session_id)
+            raise
         except Exception:
             if not checked or not self.submits.failed(session_id, self.sessions.runtime_of(record)):
                 raise
@@ -115,7 +132,7 @@ class TerminalService:
         return True
 
     def _type(self, record: SessionRecord, body: SendInput, files: list[Path], text: str, pasted: bool,
-              checked: bool) -> None:  # fmt: skip
+              checked: bool, restricted: bool) -> None:  # fmt: skip
         """The keys and pastes of one send. `text`: its words, `pasted` or typed. `checked`: it is looked after
         (`SubmitChecks`)."""
         tmux = self.sessions.tmux
@@ -137,6 +154,11 @@ class TerminalService:
                     time.sleep(pause)
                 if pasted and checked and runtime is not None:
                     self.submits.pasted(record.id, runtime)
+                if restricted:
+                    try:
+                        check_pane(self.sessions, record, runtime)
+                    except Exception as exc:
+                        raise EnterWithheld("text was typed but Enter was withheld: check the screen") from exc
                 try:
                     tmux.send_key(record.pane, "Enter")
                 except Exception:
@@ -174,7 +196,9 @@ class TerminalService:
         captured = self.sessions.tmux.capture_box(record.pane) if runtime is not None else None
         return runtime is not None and captured is not None and _reads_as_dialog(runtime, captured[0])
 
-    def _check_box(self, record: SessionRecord, body: SendInput, sender: Sender, into_dialog: bool) -> None:
+    def _check_box(
+        self, record: SessionRecord, body: SendInput, sender: Sender, into_dialog: bool, restricted: bool
+    ) -> None:
         """A message is typed only into an input box seen to be empty, as the runtime reads it (`SubmitConfig`), on
         one capture right before the keys. Refused otherwise (409), nothing typed:
         - it holds text (a draft, a message whose Enter was lost): that would be sent with it, as one. A message of
@@ -203,7 +227,11 @@ class TerminalService:
         # One already said not to be seen is not waited for again at each round of what is held for it.
         wait = sender is Sender.OWNER or (sender is Sender.TEAM and record.id not in self._unseen)
         state, screen = self._look_at_box(record, runtime, message=message, wait=wait and not unseen_ok)
-        if state is BoxState.TAKEN and sender is Sender.TEAM and self.submits.push(record, runtime):
+        if (
+            state is BoxState.TAKEN
+            and sender is Sender.TEAM
+            and self.submits.push(record, runtime, restricted=restricted)
+        ):
             state, screen = self._look_at_box(record, runtime, message=message, wait=not unseen_ok)
         if state is BoxState.TAKEN:
             raise BoxTaken(TAKEN_OR_ASKED if runtime.draft_unknown else BOX_TAKEN)

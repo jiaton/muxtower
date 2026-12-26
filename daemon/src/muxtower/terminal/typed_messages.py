@@ -86,6 +86,10 @@ class TypedMessages:
                 self.monitor.sessions_changed()
         return typed is not None
 
+    def withheld(self, session_id: str) -> None:
+        """A protected prompt appeared after typing. Never retry that Enter, even after a restart."""
+        self._drop(session_id, verdict=False)
+
     def pressed(self, session_id: str) -> None:
         """The message `expect`ed is typed and its Enter pressed (or that failed): its proof is due from now."""
         with self._lock:

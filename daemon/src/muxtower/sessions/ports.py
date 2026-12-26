@@ -322,6 +322,15 @@ class PaneInputSource(Protocol):
     """A source whose sessions run in a terminal pane elsewhere (a node's), and that acts on the agent's input
     there, after reading its screen again."""
 
+    def restricted_approve(
+        self,
+        session_id: str,
+        option: str | None,
+        answers: list[list[str]] | None,
+        expected: str | None,
+        typed: list[str | None] | None,
+    ) -> tuple[AgentState, str]: ...
+
     def accept_suggestion(self, session_id: str, text: str) -> None: ...
     def send_now(self, session_id: str) -> None: ...
     def resolve_unsent(self, session_id: str, unsent_id: str, *, send: bool) -> None: ...

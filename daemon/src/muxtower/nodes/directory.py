@@ -97,17 +97,19 @@ class HubDirectory(SessionDirectory):
 
     def send_input(
         self, session_id: str, body: SendInput, *, fresh_start: bool = False, sender: Sender = Sender.OWNER,
-        into_dialog: bool = False,
+        into_dialog: bool = False, restricted: bool = False,
     ) -> None:  # fmt: skip
         if not self._on_node(session_id):
-            return super().send_input(session_id, body, fresh_start=fresh_start, sender=sender, into_dialog=into_dialog)
+            return super().send_input(
+                session_id, body, fresh_start=fresh_start, sender=sender, into_dialog=into_dialog, restricted=restricted
+            )
         session = self.get(session_id)
         keys = session.capabilities.keys
         if session.offline or session.archived_at:
             raise Conflict(f"{session.node} is offline" if session.offline else "this session is archived")
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
-        self.nodes.send_input(session_id, body, sender)  # whole: typed into its terminal or sent as a message there
+        self.nodes.send_input(session_id, body, sender, restricted=restricted)
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
