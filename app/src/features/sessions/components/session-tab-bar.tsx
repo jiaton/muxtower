@@ -7,9 +7,11 @@ import {
   defaultDropAnimation,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
   type DragStartEvent,
   type KeyboardSensorOptions,
+  type UniqueIdentifier,
 } from '@dnd-kit/core'
 import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
@@ -36,6 +38,9 @@ const KEYBOARD: KeyboardSensorOptions = {
   keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
 }
 const MODIFIERS = [restrictToHorizontalAxis]
+const INSTRUCTIONS = {
+  draggable: 'To move a tab, press Space, then the left and right arrows, then Space to put it down, or Escape to put it back.',
+}
 
 /**
  * Multi-tab bar for the right-side session pane on desktop/tablet. Shows live session status, unread/needs-you
@@ -91,9 +96,12 @@ export function SessionTabBar({
   useLayoutEffect(() => {
     openKey.current = activeKey
   }, [activeKey])
+  const focusTab = useRef<string | null>(null)
   const onClose = useCallback(
-    (key: string) => {
-      const { closedActive, next } = closeTab(key, openKey.current)
+    (key: string, byKeyboard: boolean) => {
+      const was = useSessionTabs.getState().tabs.findIndex((t) => t.key === key)
+      const { tabs: left, closedActive, next } = closeTab(key, openKey.current)
+      if (byKeyboard) focusTab.current = (left[was] ?? left.at(-1))?.key ?? null
       if (!closedActive) return
       if (next) {
         void navigate({
@@ -107,6 +115,13 @@ export function SessionTabBar({
     },
     [closeTab, navigate],
   )
+  // Its × went with the tab a key closed: the keyboard goes on from the tab in its place.
+  useLayoutEffect(() => {
+    const key = focusTab.current
+    if (!key) return
+    focusTab.current = null
+    rowRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(key)}"] a`)?.focus()
+  }, [tabs])
   const onStep = useCallback(
     (key: string, by: -1 | 1) => {
       const all = useSessionTabs.getState().tabs
@@ -123,6 +138,18 @@ export function SessionTabBar({
   }, [])
 
   if (tabs.length < 2 && !(pins && tabs.some((t) => t.pinned))) return null
+
+  const at = (id: UniqueIdentifier) => ids.indexOf(String(id)) + 1
+  const nameOf = (id: UniqueIdentifier) => {
+    const tab = tabs.find((t) => t.key === id)
+    return tab ? viewOf(tab).label : ''
+  }
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${nameOf(active.id)}, tab ${at(active.id)} of ${ids.length}.`,
+    onDragOver: ({ active, over }) => (over && over.id !== active.id ? `Moved to place ${at(over.id)} of ${ids.length}.` : undefined),
+    onDragEnd: ({ over }) => (over ? `Put at place ${at(over.id)} of ${ids.length}.` : 'Put back.'),
+    onDragCancel: () => 'Put back where it was.',
+  }
 
   const viewOf = (tab: SessionTab) => {
     const entry = entryByKey.get(tab.key)
@@ -148,6 +175,7 @@ export function SessionTabBar({
       <DndContext
         sensors={sensors}
         modifiers={MODIFIERS}
+        accessibility={{ announcements, screenReaderInstructions: INSTRUCTIONS }}
         autoScroll={{ threshold: { x: 0.15, y: 0 }, acceleration: 8 }}
         onDragStart={(e: DragStartEvent) => {
           const width = e.active.rect.current.initial?.width
@@ -219,7 +247,7 @@ type SessionTabProps = TabView & {
   active: boolean
   still: boolean
   onTogglePin?: (key: string) => void
-  onClose: (key: string) => void
+  onClose: (key: string, byKeyboard: boolean) => void
   onStep: (key: string, by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
 }
@@ -270,7 +298,8 @@ const TabFace = memo(function TabFace({
   isDragging,
   ...view
 }: TabFaceProps) {
-  const { role: _, ...described } = attributes
+  // A link stays a link to a screen reader: only how to move it is added.
+  const { role: _role, 'aria-roledescription': _description, 'aria-pressed': _pressed, ...described } = attributes
   const { label, emphasis, dim } = view
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -291,7 +320,7 @@ const TabFace = memo(function TabFace({
       pinned={pinned}
       onTogglePin={onTogglePin && (() => onTogglePin(tab.key))}
       pinLabel={pinned ? `Unpin tab ${label}` : `Pin tab ${label}`}
-      onClose={() => onClose(tab.key)}
+      onClose={(byKeyboard) => onClose(tab.key, byKeyboard)}
       closeLabel={`Close ${label}`}
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}

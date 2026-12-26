@@ -169,6 +169,35 @@ describe('SessionTabBar', () => {
     expect([...new Set(names())]).toEqual(['s5'])
   })
 
+  it('is links to a screen reader, moved with Space and the arrows, each step said in words', async () => {
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')] })
+    await renderBar([entry('s1', 'One'), entry('s2', 'Two')])
+    const one = await screen.findByRole('link', { name: /One$/ })
+    expect(one).not.toHaveAttribute('aria-roledescription')
+    expect(one).not.toHaveAttribute('aria-pressed')
+    await waitFor(() => expect(one).toHaveAccessibleDescription(/To move a tab, press Space/)) // written after the first draw
+    one.focus()
+    fireEvent.keyDown(one, { code: 'Space', key: ' ' })
+    expect(await screen.findByText('Picked up One, tab 1 of 2.')).toBeInTheDocument()
+    await act(() => new Promise((done) => setTimeout(done, 20))) // dnd-kit listens for the next key a moment later
+    fireEvent.keyDown(document, { code: 'Escape', key: 'Escape' })
+    expect(await screen.findByText('Put back where it was.')).toBeInTheDocument()
+  })
+
+  it('after × by a key the focus is on the tab in its place; a mouse’s click moves none', async () => {
+    const tabs = ['One', 'Two', 'Three', 'Four'].map((name, i) => makeSessionTab('d1', `s${i + 1}`, name))
+    useSessionTabs.setState({ enabled: true, tabs })
+    await renderBar(tabs.map((t) => entry(t.sessionId, t.name!)))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close Two' }), { detail: 0 })
+    expect(screen.getByRole('link', { name: /Three$/ })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Close Four' }), { detail: 0 }) // the last: the one before it
+    expect(screen.getByRole('link', { name: /Three$/ })).toHaveFocus()
+    act(() => useSessionTabs.setState({ tabs }))
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.click(screen.getByRole('button', { name: 'Close Two' }), { detail: 1 })
+    expect(document.body).toHaveFocus()
+  })
+
   it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {
     useSessionTabs.setState({
       enabled: true,

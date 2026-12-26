@@ -58,8 +58,8 @@ export interface TabStripItemProps {
   pinned?: boolean
   onTogglePin?: () => void
   pinLabel?: string
-  /** Middle-click or × closes the tab. */
-  onClose?: () => void
+  /** Middle-click or × closes the tab; `byKeyboard`: the ×, pressed with a key. */
+  onClose?: (byKeyboard: boolean) => void
   closeLabel?: string
   /** Drag attributes and listeners spread onto the tab's primary trigger (not the close button). */
   dragProps?: Record<string, unknown>
@@ -138,7 +138,7 @@ export function TabStripItem({
     if (e.button !== 1 || !onClose) return
     e.preventDefault()
     e.stopPropagation()
-    onClose()
+    onClose(false)
   }
 
   const triggerProps: ComponentProps<'button'> & Record<string, unknown> = {
@@ -240,7 +240,7 @@ export function TabStripItem({
               onClick={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                onClose()
+                onClose(e.detail === 0)
               }}
               className={cn(
                 'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
