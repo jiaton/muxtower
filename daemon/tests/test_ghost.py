@@ -80,6 +80,68 @@ def test_grey_by_colour_is_typed_as_shipped_and_a_ghost_where_declared(
     assert greys.typed_text(screen(line), (2, BOX_ROW)) == ""
 
 
+# tmux writes a style where it changes, not again on each line (made up, as `capture-pane -e` of tmux 3.4 writes one).
+CARRIED = {
+    "over the box's own lines": screen(GLYPH + "\x1b[2mwrite a test for the date", "  parser and run it").replace(
+        f"it\n{RULE}", f"it\n\x1b[0m{RULE}"
+    ),
+    "opened by the box's sign": screen("\x1b[2m❯\u00a0write a test for the date", "  parser and run it\x1b[0m"),
+    "opened above the box and never closed": screen("❯\u00a0write a test", "  and run it").replace("●", "\x1b[2m●"),
+    "after a curly underline above": screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace(
+        "●", "\x1b[4:3m\x1b[58:2::1:2:3m●"
+    ),
+    "after a link above": screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace(
+        "●", "\x1b]8;;https://example.com\x1b\\●\x1b]8;;\x1b\\"
+    ),
+}
+
+
+def is_ghost(shown: str, cursor: tuple[int, int] | None = (2, BOX_ROW), carried: bool = True) -> bool:
+    """The box's two lines in `shown`, read for a faint ghost."""
+    return ghost_only(GhostConfig(), shown.split("\n"), BOX_ROW, 2, BOX_ROW + 1, cursor, carried=carried)
+
+
+@pytest.mark.parametrize("shown", CARRIED.values(), ids=CARRIED.keys())
+def test_a_style_goes_on_from_line_to_line_where_that_is_asked(shown: str) -> None:
+    assert is_ghost(shown)
+    assert not is_ghost(shown, None) and not is_ghost(shown, (12, BOX_ROW + 1))
+    assert not is_ghost(shown, carried=False)
+
+
+@pytest.mark.parametrize("shown", CARRIED.values(), ids=CARRIED.keys())
+def test_a_ghost_of_submit_opens_each_line_plain(claude: Runtime, greys: Runtime, shown: str) -> None:
+    """A draft of several lines can be drawn faint with its whole box, its cursor at its start: it holds the box."""
+    assert claude.typed_text(shown, (2, BOX_ROW)) and greys.typed_text(shown, (2, BOX_ROW))
+
+
+ENDED = {
+    "closed at the end of its first line": screen(GLYPH + "\x1b[2mwrite a test\x1b[0m", "  and run it"),
+    "its faintness closed at the end of its first line": screen(GLYPH + "\x1b[2mwrite a test\x1b[22m", "  and run it"),
+    "opened above the box, closed before it": screen("❯\u00a0write a test", "  and run it").replace(
+        "●", "\x1b[2m●\x1b[0m"
+    ),
+    "opened above the box, closed by its sign": screen("\x1b[0m❯\u00a0write a test", "  and run it").replace(
+        "●", "\x1b[2m●"
+    ),
+    "reverse video opened above the box": screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace(
+        "●", "\x1b[7m●"
+    ),
+    "a style above it that cannot be read": screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace(
+        "●", "\x1b[38;9;1m●"
+    ),
+    "another that cannot be read": screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace("●", "\x1b[38:2m●"),
+}
+
+
+@pytest.mark.parametrize("shown", ENDED.values(), ids=ENDED.keys())
+def test_a_style_that_ended_or_is_not_known_is_no_ghosts(shown: str) -> None:
+    assert not is_ghost(shown)
+
+
+def test_a_style_that_cannot_be_read_counts_until_the_next_reset() -> None:
+    assert is_ghost(screen(GLYPH + "\x1b[2mwrite a test", "  and run it").replace("●", "\x1b[38;9;1m●\x1b[0m"))
+
+
 TYPED = {
     "plain": GLYPH + "write a test\x1b[7m \x1b[0m",
     "plain with a ghost tail": GLYPH + "write\x1b[38;5;246m a test for the date parser\x1b[39m",
