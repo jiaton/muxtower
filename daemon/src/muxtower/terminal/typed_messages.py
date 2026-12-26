@@ -72,7 +72,7 @@ class TypedMessages:
             self._seq += 1
             if checked:
                 typed = Typed(
-                    pane, expected, images, math.inf, key, prefix=prefix, seq=self._seq, retryable=not restricted
+                    pane, expected, images, math.inf, key, prefix=prefix, seq=self._seq, persist=not restricted
                 )
                 if pasted:  # tmux pastes each new line as a carriage return, and the agent counts each of those
                     typed.lines, typed.chars = text.count("\n") + text.count("\r"), len(text)
@@ -97,10 +97,14 @@ class TypedMessages:
         with self._lock:
             typed = self._typed.get(session_id)
             if typed is not None and typed.since == math.inf:
-                if not typed.retryable:
-                    typed.retryable = True
-                    self._keep(session_id, typed)
                 typed.since = self.clock()
+                if not typed.persist:
+                    typed.persist = True
+                    try:
+                        self._keep(session_id, typed)
+                    except Exception:  # noqa: BLE001 - Enter may already have delivered it
+                        typed.persist = False
+                        logger.warning("delivery check kept in memory only and will be lost on restart")
 
     def pasted(self, session_id: str, runtime: Runtime) -> None:
         """Blocking. It was just pasted, its Enter not pressed yet: how the box shows it is learnt now, while nothing
@@ -191,7 +195,8 @@ class TypedMessages:
             if current is None or (typed is not None and current is not typed):
                 return
             del self._typed[session_id]
-        self._forget(session_id)
+        if current.persist:
+            self._forget(session_id)
         self._tell(current, verdict)  # proved, gone from the box, or let go (an unsent one was told already)
         if current.unsent is not None:
             self.monitor.sessions_changed()
@@ -213,7 +218,7 @@ class TypedMessages:
 
     def _keep(self, session_id: str, typed: Typed) -> None:
         # A restricted Enter still awaiting its check cannot be replayed on restart. File paths are never kept.
-        if typed.retryable and self.store is not None and not typed.prefix:
+        if typed.persist and self.store is not None and not typed.prefix:
             self.store.save(typed.stored(session_id))
 
     def _forget(self, session_id: str) -> None:

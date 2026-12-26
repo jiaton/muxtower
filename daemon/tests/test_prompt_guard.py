@@ -234,3 +234,40 @@ def test_a_checked_message_can_still_retry_a_lost_enter_after_restart(app: FastA
     clock.now += 10
     submits.check()
     assert pane.sent == [("text", "hello"), ("key", "Enter"), ("key", "Enter")]
+
+
+@pytest.mark.parametrize("delivered", [True, False])
+def test_a_save_failure_after_enter_keeps_the_delivery_check_in_memory(
+    app: FastAPI, tmux: FakeTmux, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, delivered: bool
+) -> None:
+    import sqlite3
+
+    from muxtower.terminal.models import SendInput
+    from tests.test_submit import Clock, box
+
+    pane = tmux.add_pane("default", "work", "claude")
+    pane.screen = box("")
+    app.state.monitor.tick()
+    [session] = app.state.directory.list()
+    submits = app.state.terminal.submits
+    clock = Clock()
+    submits.clock = clock
+    calls = []
+
+    def unavailable(row):
+        calls.append(list(pane.sent))
+        raise sqlite3.OperationalError("sensitive storage detail")
+
+    monkeypatch.setattr(submits.store, "save", unavailable)
+    app.state.directory.send_input(session.id, SendInput(text="hello", enter=True), restricted=True)
+    assert calls == [[("text", "hello"), ("key", "Enter")]]
+    assert "restart" in caplog.text and "sensitive storage detail" not in caplog.text
+    typed = submits._typed[session.id]
+    assert typed.since == clock.now
+    pane.screen = box("" if delivered else "hello")
+    for _ in range(3):
+        clock.now += 10
+        submits.check()
+    assert typed.told.is_set() and typed.went is delivered
+    assert (submits.unsent(session.id) is None) is delivered
+    assert pane.sent.count(("key", "Enter")) == (1 if delivered else 3)
