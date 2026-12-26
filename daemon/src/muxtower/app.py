@@ -726,6 +726,7 @@ def create_app(
     flags = FlagTools(directory, lambda: bus.publish("sessions", None))
     mcp.concierge_tools = {t.name: t for t in [*InboxTools(inbox).tools(), *flags.tools()]}
     mcp.is_node = lambda: hub_store.load() is not None
+    mcp.standalone = hub_store.standalone
 
     def versions_here() -> str:
         """muxtower's version here and on each node joined here (MCP `versions`, for an agent's own token)."""

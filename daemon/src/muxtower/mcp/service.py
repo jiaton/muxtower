@@ -141,6 +141,7 @@ class McpTools:
         # Tools for the concierge alone (the Inbox): no other caller lists or calls them. Set by the app.
         self.local_tools: dict[str, Tool] = {}  # never available to node dispatch
         self.concierge_tools: dict[str, Tool] = {}
+        self.standalone: Callable[[], bool] = lambda: False  # local tools need a confirmed absence of membership
         self.is_node: Callable[[], bool] = lambda: False
         # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
         self.versions_here: Callable[[], str] = lambda: f"{hub} (this machine) {__version__}"
@@ -150,7 +151,7 @@ class McpTools:
             self.local_tools[tool.name] = guarded(tool, self._local_allowed)
 
     def _local_allowed(self, caller: Caller) -> bool:
-        return eligible(caller) and not self._starting(caller) and not self.is_concierge(caller) and not self.is_node()
+        return eligible(caller) and not self._starting(caller) and not self.is_concierge(caller) and self.standalone()
 
     def versions(self, _: VersionsArgs) -> str:
         """For an agent that checks what runs where (a PM before a release): no token but its session's."""
@@ -173,7 +174,7 @@ class McpTools:
         tools = [t for t in self.tools.values() if ordinary or not t.sessions_only]
         if concierge:
             tools.extend(self.concierge_tools.values())
-        elif eligible(caller) and not self.is_node():
+        elif self.local_tools and self._local_allowed(caller):
             tools.extend(self.local_tools.values())
         return tools
 

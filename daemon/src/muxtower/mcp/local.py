@@ -2,8 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
-from ipaddress import ip_address
-from urllib.parse import urlsplit
+from ipaddress import IPv4Address, IPv6Address, ip_address
 
 from pydantic import BaseModel
 from starlette.requests import HTTPConnection
@@ -17,6 +16,26 @@ from muxtower.mcp.tool import Tool
 REFUSAL = "use the CLI or an ordinary session directly on the hub over loopback, without a proxy"
 
 
+def _loopback_host(value: str) -> bool:
+    """Parse an authority only. URL parsing can silently discard delimiters, user info or control characters."""
+    if value.startswith("["):
+        name, close, suffix = value[1:].partition("]")
+        if not close or "%" in name or not IPv6Address(name).is_loopback:
+            return False
+        if not suffix:
+            return True
+        if not suffix.startswith(":"):
+            return False
+        port = suffix[1:]
+    else:
+        name, colon, port = value.partition(":")
+        if name.lower() != "localhost" and not IPv4Address(name).is_loopback:
+            return False
+        if not colon:
+            return True
+    return 1 <= len(port) <= 5 and port.isascii() and port.isdigit() and 0 < int(port) <= 65535
+
+
 def direct(conn: HTTPConnection) -> bool:
     """The socket peer (uvicorn proxy headers off), even on a wildcard listener. Headers can only veto."""
     hosts = conn.headers.getlist("host")
@@ -27,15 +46,13 @@ def direct(conn: HTTPConnection) -> bool:
         name == "via" or name.startswith("x-forwarded-") for name in headers
     ):
         return False
+    server = conn.scope.get("server")
+    if not server or not isinstance(server[0], str):
+        return False
     try:
-        peer = ip_address(conn.client.host)
-        host = urlsplit("//" + hosts[0])
-        name = host.hostname
-        if not name or host.username is not None or host.path or host.query or host.fragment:
-            return False
-        if host.port == 0 or "%" in name or hosts[0].endswith(":"):
-            return False
-        return peer.is_loopback and (name == "localhost" or ip_address(name).is_loopback)
+        return (
+            ip_address(conn.client.host).is_loopback and ip_address(server[0]).is_loopback and _loopback_host(hosts[0])
+        )
     except ValueError:
         return False
 

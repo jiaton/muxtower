@@ -1,12 +1,11 @@
 """Transport for tools restricted to the local hub. No proxy, redirect, retry or credential fallback."""
 
 import http.client
-import json
 import os
 from ipaddress import ip_address
-from typing import Literal
+from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializeAsAny
 
 from muxtower.builders import local_cli_token
 from muxtower.config import Settings
@@ -27,6 +26,21 @@ def _token(settings: Settings) -> str:
     if not session or session[0] != os.environ.get(SESSION_ENV, session[0]):
         raise LocalError("missing or mismatched session credential; use the session's own MCP connection")
     return token
+
+
+Args = TypeVar("Args", bound=BaseModel)
+
+
+class _Params(BaseModel, Generic[Args]):
+    name: str
+    arguments: SerializeAsAny[Args]
+
+
+class _Request(BaseModel, Generic[Args]):
+    jsonrpc: Literal["2.0"] = "2.0"
+    id: Literal[1] = 1
+    method: Literal["tools/call"] = "tools/call"
+    params: _Params[Args]
 
 
 class _Text(BaseModel):
@@ -61,14 +75,8 @@ def local_tool(settings: Settings, name: str, arguments: BaseModel, timeout: flo
     if address is None or not address.is_loopback or "%" in host:
         raise LocalError("the daemon must listen on loopback; no credential sent")
     token = _token(settings)
-    body = json.dumps(
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": arguments.model_dump(mode="json")},
-        }
-    )
+    params = _Params(name=name, arguments=arguments)
+    body = _Request(params=params).model_dump_json().encode()
     connection = http.client.HTTPConnection(str(address), settings.port, timeout=timeout)
     try:
         connection.request(

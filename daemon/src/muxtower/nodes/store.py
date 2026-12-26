@@ -44,6 +44,11 @@ class HubStore:
                 self._failing = True
             return self.last
 
+    def standalone(self) -> bool:
+        """For hub-only local tools even a cached absence is insufficient when the file cannot be read."""
+        with self._lock:
+            return self.load() is None and not self.unread and not self._failing
+
     def _known(self, joined: Joined | None) -> None:
         self.last, self.unread, self._failing = joined, False, False
 
