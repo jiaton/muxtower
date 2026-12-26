@@ -17,12 +17,14 @@ import { useSidebarPull } from '@/features/sessions/hooks/use-sidebar-pull'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { NewSessionButton } from '@/features/sessions/components/new-session-button'
 import { SessionList } from '@/features/sessions/components/session-list'
+import { SessionTabBar } from '@/features/sessions/components/session-tab-bar'
 import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
 import { entryKey, isAssistant } from '@/features/sessions/model/facets'
@@ -37,6 +39,7 @@ import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/us
 import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { cn } from '@/lib/cn'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
@@ -71,8 +74,12 @@ function SessionsLayout() {
     shouldThrow: false,
     select: (m) => ({ params: m.params }),
   })
+  const inboxOpen = Boolean(useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }))
   const panes = usePanes(Boolean(open))
   const controlSize = useControlSize()
+  const tabsEnabled = useSessionTabs((s) => s.enabled)
+  const tabsActive = tabsEnabled && panes.split
+  useSessionTabsSync(open?.params, entries, tabsActive)
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
@@ -221,6 +228,7 @@ function SessionsLayout() {
                     places,
                     folders: folderSplitsOf(entries, places),
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
+                    tabs: tabsActive,
                   }}
                   extra={({ daemon, session }) =>
                     session.needs_attention && session.pending ? (
@@ -274,8 +282,11 @@ function SessionsLayout() {
           ) : null}
         </Pane>
       </Drawer>
-      <div className={cn('min-h-0 min-w-0 flex-1', open ? 'flex' : 'hidden md:flex')}>
-        <Outlet />
+      <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
+        {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} activeKey={selectedKey} loading={loading} /> : null}
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <Outlet />
+        </div>
       </div>
     </div>
   )
