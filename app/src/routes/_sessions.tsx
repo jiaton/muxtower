@@ -24,6 +24,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { useForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
@@ -79,6 +80,7 @@ function SessionsLayout() {
   const controlSize = useControlSize()
   const tabsActive = useTabsShown()
   useSessionTabsSync(open?.params, entries, tabsActive)
+  useForgetRemovedNodesTabs(entries, tabsActive)
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)

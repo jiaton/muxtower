@@ -151,6 +151,16 @@ for (const [name, viewport, shown] of [
   })
 }
 
+test('the tabs of a machine this browser no longer has are gone from its storage, names too', async ({ page }) => {
+  const kept = JSON.parse(TWO_TABS)
+  kept.state.tabs.push({ key: 'removed/s1', daemonId: 'removed', sessionId: 's1', name: 'Quarterly plan' })
+  await page.addInitScript((tabs) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', tabs), JSON.stringify(kept))
+  await openDemo(page, '?keep#/')
+  const stored = () => page.evaluate(() => localStorage.getItem('muxtower.session-tabs') ?? '')
+  await expect.poll(stored).not.toContain('Quarterly plan')
+  expect(await stored()).toContain('shop-api')
+})
+
 test('desktop: many open tabs shrink to fit the bar instead of overflowing horizontally', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })
