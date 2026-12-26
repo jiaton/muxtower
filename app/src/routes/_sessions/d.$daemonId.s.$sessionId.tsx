@@ -43,7 +43,7 @@ import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
-import { useSessionTabs } from '@/features/sessions/tabs-store'
+import { useTabsShown } from '@/features/sessions/tabs-room'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
@@ -214,8 +214,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const nowChip = !queuedShown && (session.queue === 'ready' || session.queue === 'draft')
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
-  const { listInDrawer, readingIn, split } = usePanes(true)
-  const canPinTab = useSessionTabs((s) => s.enabled) && split
+  const { listInDrawer, readingIn } = usePanes(true)
+  const canPinTab = useTabsShown()
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)

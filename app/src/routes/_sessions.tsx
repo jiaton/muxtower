@@ -39,7 +39,7 @@ import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/us
 import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
-import { useSessionTabs } from '@/features/sessions/tabs-store'
+import { useTabsShown } from '@/features/sessions/tabs-room'
 import { cn } from '@/lib/cn'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
@@ -77,8 +77,7 @@ function SessionsLayout() {
   const inboxOpen = Boolean(useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }))
   const panes = usePanes(Boolean(open))
   const controlSize = useControlSize()
-  const tabsEnabled = useSessionTabs((s) => s.enabled)
-  const tabsActive = tabsEnabled && panes.split
+  const tabsActive = useTabsShown()
   useSessionTabsSync(open?.params, entries, tabsActive)
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer

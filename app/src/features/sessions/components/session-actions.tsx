@@ -28,9 +28,9 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
-import { SPLIT_QUERY } from '@/lib/use-media-query'
 import { entryKey } from '../model/facets'
 import { useNewSessionRequest } from '../store'
+import { tabsShown } from '../tabs-room'
 import { useSessionTabs } from '../tabs-store'
 import { ContinueDialog } from './continue-dialog'
 import { FreshStartDialog } from './fresh-start-dialog'
@@ -109,8 +109,7 @@ export function SessionActions({
     if (!open) return then
     return () => {
       const store = useSessionTabs.getState()
-      const split = typeof window !== 'undefined' && Boolean(window.matchMedia?.(SPLIT_QUERY).matches)
-      if (store.enabled && split && store.tabs.some((t) => t.key === sessionKey)) {
+      if (tabsShown() && store.tabs.some((t) => t.key === sessionKey)) {
         const { next } = store.closeTab(sessionKey, sessionKey)
         if (next) {
           void navigate({

@@ -14,6 +14,7 @@ import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
+import { useTabRoom } from '@/features/sessions/tabs-room'
 import { openSessionTabForUrl } from '@/features/sessions/tabs-store'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
@@ -99,7 +100,8 @@ function RootLayout() {
   // A boolean: the shell draws again only when a session opens or closes, not on each switch between two.
   const sessionOpen = Boolean(useMatch({ from: '/_sessions/d/$daemonId/s/$sessionId', shouldThrow: false, select: () => true }))
   const panes = usePanes(sessionOpen)
-  useNotificationClicks((url) => void openSessionTabForUrl(url, panes.split))
+  const tabRoom = useTabRoom()
+  useNotificationClicks((url) => void openSessionTabForUrl(url, tabRoom))
   useLayoutShortcut(panes.split)
   const open = useLayoutDrawer((s) => s.open)
   const setOpen = useLayoutDrawer((s) => s.setOpen)

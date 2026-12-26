@@ -129,12 +129,27 @@ test('desktop: single click replaces active tab; Ctrl+click, middle-click and me
   await page.context().close()
 })
 
-test('phone: hides the session tab bar', async ({ browser }) => {
-  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 390, height: 844 }, hasTouch: true })
-  await messageBox(page, { prompt: true })
-  await expect(tabBar(page)).toHaveCount(0)
-  await page.context().close()
+// Two tabs kept from a wide window, so that only the room for them decides.
+const TWO_TABS = JSON.stringify({
+  state: { enabled: true, tabs: ['web-app', 'shop-api'].map((sessionId) => ({ daemonId: 'demo', sessionId })), activeKey: 'demo/web-app' },
+  version: 1,
 })
+for (const [name, viewport, shown] of [
+  ['a phone upright', { width: 390, height: 844 }, 0],
+  ['a phone sideways', { width: 932, height: 430 }, 0],
+  ['a tablet upright', { width: 820, height: 1180 }, 0],
+  ['a tablet sideways', { width: 1180, height: 820 }, 1],
+] as const) {
+  test(`${name}: ${shown ? 'the tab bar' : 'no tab bar'}`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true })
+    const page = await context.newPage()
+    await page.addInitScript((kept) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', kept), TWO_TABS)
+    await openDemo(page, '?keep#/d/demo/s/web-app')
+    await messageBox(page, { prompt: true })
+    await expect(tabBar(page)).toHaveCount(shown)
+    await context.close()
+  })
+}
 
 test('desktop: many open tabs shrink to fit the bar instead of overflowing horizontally', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
