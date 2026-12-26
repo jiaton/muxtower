@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
 
-const IDS = ['web-app', 'shop-api', 'docs', 'old-1', 'nightly-train']
+const IDS = ['web-app', 'shop-api', 'docs', 'old-1', 'nightly-train', 'laptop~dotfiles']
 const list = (page: Page) => page.locator('[data-component="session list"]')
 const row = (page: Page, id: string) => list(page).locator(`[data-row="demo/${id}"]`)
 const tab = (page: Page, id: string) => page.locator(`[data-tab-id="demo/${id}"]`).getByRole('link')
@@ -144,6 +144,53 @@ test('a side chat clicked under a line stays under the pointer, the line above i
     await expect(page).toHaveURL(/\/s\/release-post-fork/)
     await expect(parent.locator('[data-one-line]')).toHaveCount(0)
   })
+})
+
+/** The chosen tab's session is in its group only while it is the open one: its mark keeps it out of there. */
+async function guestChosen(page: Page, mark: 'pin' | 'hide' | 'archive') {
+  await page.evaluate(
+    (path) =>
+      fetch(`https://daemon.demo.invalid/v1/sessions/laptop~dotfiles/${path}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer demo', 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+    mark,
+  )
+  await tab(page, 'laptop~dotfiles').click()
+  await settled(page)
+  await expect(list(page).locator('[data-one-line]')).toHaveCount(0) // alone in its group
+}
+
+for (const [what, mark] of [
+  ['pinned', 'pin'],
+  ['hidden', 'hide'],
+  ['archived', 'archive'],
+] as const)
+  test(`a row clicked stays under the pointer when the chosen tab’s ${what} session leaves the group above it`, async ({ page }) => {
+    await openWithTabs(page)
+    await guestChosen(page, mark)
+    const [leaves, clicked] = [row(page, 'laptop~dotfiles'), row(page, 'tidy-up')]
+    await clicked.scrollIntoViewIfNeeded()
+    expect((await leaves.boundingBox())!.y).toBeLessThan((await clicked.boundingBox())!.y)
+    await expect(clicked).toBeInViewport({ ratio: 1 })
+    await heldThere(page, '[data-component="session list"] [data-row="demo/tidy-up"]', () => expect(page).toHaveURL(/\/s\/tidy-up/))
+  })
+
+test('a row clicked at the top of the list stays under the pointer when the chosen tab’s session goes back among the pinned', async ({
+  page,
+}) => {
+  await openWithTabs(page)
+  await guestChosen(page, 'pin')
+  await list(page)
+    .locator('.overflow-y-auto')
+    .first()
+    .evaluate((el) => (el.scrollTop = 0))
+  await settled(page)
+  const first = await list(page).locator('[data-row]').nth(1).getAttribute('data-row')
+  await heldThere(page, `[data-component="session list"] [data-row="${first}"]`, () =>
+    expect(page).toHaveURL(new RegExp(`/s/${first!.split('/')[1]}`)),
+  )
 })
 
 test('an archived session is in its project while its tab is the open one', async ({ page }) => {

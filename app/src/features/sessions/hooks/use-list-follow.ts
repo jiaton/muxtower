@@ -16,8 +16,9 @@ const openerOf = (root: HTMLElement | null, key: string) =>
  * the session, before its paint: heights and scroll never show apart.
  *
  * That group's sessions are a line each while one of them is open (`lines`, its id). A click on one of them changes the
- * heights above it: the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer
- * (`onClickCapture`), as far as there is room to scroll.
+ * heights above it, and so does one on any row while the chosen session is a `guest` (in its group only while it is
+ * open): the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer (`onClickCapture`),
+ * as far as there is room to scroll.
  *
  * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last. `memory`: where the list keeps its scroll position, set
  * here too, as the list puts it back when what it shows changes (`useScrollMemory`).
@@ -25,9 +26,10 @@ const openerOf = (root: HTMLElement | null, key: string) =>
 export function useFollowedGroup(
   root: RefObject<HTMLElement | null>,
   tree: GroupNode[],
-  { selectedKey, follow, memory }: { selectedKey?: string; follow?: { chosen: boolean }; memory?: string },
+  { selectedKey, follow, memory }: { selectedKey?: string; follow?: { chosen: boolean; guest?: boolean }; memory?: string },
 ) {
   const chosen = Boolean(follow?.chosen)
+  const guest = Boolean(follow?.guest)
   const group = useListFollow((s) => s.group)
   const pending = useListFollow((s) => s.pending)
   const at = follow ? standing(tree, selectedKey) : null
@@ -51,7 +53,7 @@ export function useFollowedGroup(
     if (memory !== undefined) useListMemory.setState((s) => ({ positions: { ...s.positions, [memory]: box.scrollTop } }))
   })
 
-  /** The row or side chat clicked last while the group's rows are lines, where it stood in the list, and how far that is
+  /** The row or side chat clicked last while a click changes the heights, where it stood in the list, and how far that is
    *  scrolled: as it was before the heights change, for near its end the browser itself then scrolls a list that is
    *  briefly shorter. */
   const clicked = useRef<{ key: string; top: number; scrolled: number; stop: () => void } | null>(null)
@@ -75,7 +77,7 @@ export function useFollowedGroup(
     (e: MouseEvent) => {
       clicked.current?.stop()
       clicked.current = null
-      if (e.ctrlKey || e.metaKey || e.shiftKey || !root.current?.querySelector('[data-one-line]')) return false
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !(guest || root.current?.querySelector('[data-one-line]'))) return false
       const target = e.target as Element
       const key =
         target.closest<HTMLElement>('[data-side-chat]')?.dataset.sideChat ??
@@ -89,7 +91,7 @@ export function useFollowedGroup(
       clicked.current = at
       return true
     },
-    [root, topOf],
+    [root, topOf, guest],
   )
   return { lines, still: goes, onClickCapture }
 }

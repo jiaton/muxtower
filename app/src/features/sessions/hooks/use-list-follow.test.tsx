@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -53,11 +53,11 @@ afterEach(() => {
 })
 
 /** The list as its page draws it: `open` is the session shown, the tab chosen last is the store's. */
-function List({ groups, open }: { groups: Group[]; open: string }) {
+function List({ groups, open, guest }: { groups: Group[]; open: string; guest?: boolean }) {
   const chosen = useListFollow((s) => s.key === `d1/${open}`)
   return (
     <div data-box style={{ overflowY: 'auto' }}>
-      <SessionList groups={groups} selectedKey={`d1/${open}`} follow={{ chosen }} />
+      <SessionList groups={groups} selectedKey={`d1/${open}`} follow={{ chosen, guest }} />
     </div>
   )
 }
@@ -148,6 +148,47 @@ it('moves nothing when the chosen tab’s session is opened later by a click in 
   press('late')
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(0)
+})
+
+describe('a row clicked in a list without one-line rows', () => {
+  const ROW = 100
+  const folder = (label: string, ids: string[]): Group => ({ ...project(label, ids), key: `folder:${label}`, kind: 'folder' })
+  /** Each row as high as the next, no browser that keeps the view's place by itself. */
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = [...document.querySelectorAll('[data-row]')].indexOf(this)
+      const top = at < 0 ? 0 : at * ROW - scrolled()
+      return { top, bottom: top + ROW } as DOMRect
+    })
+  })
+  const click = (guest: boolean) => {
+    followTab('d1/guest', {}, true)
+    const all = [folder('notes', ['guest']), folder('sheets', ['three', 'four'])]
+    const { rerender } = render(<List groups={all} open="guest" guest={guest} />, { wrapper: wrapper() })
+    document.querySelector('[data-box]')!.scrollTop = 150
+    brought = []
+    fireEvent.pointerDown(screen.getByText('four'))
+    fireEvent.click(screen.getByText('four'))
+    return (groups: Group[]) => rerender(<List groups={groups} open="four" />)
+  }
+
+  it('stays under the pointer when the chosen session leaves the group above it', () => {
+    click(true)([folder('sheets', ['three', 'four'])])
+    expect(scrolled()).toBe(150 - ROW)
+    expect(brought).toEqual([])
+  })
+
+  it('stays under the pointer when the chosen session goes back to a group further up', () => {
+    click(true)([folder('first', ['guest', 'new']), folder('sheets', ['three', 'four'])])
+    expect(scrolled()).toBe(150 + ROW)
+    expect(brought).toEqual([])
+  })
+
+  it('comes into view as ever when the chosen session is at home in its group', () => {
+    click(false)([folder('notes', ['guest']), folder('sheets', ['three', 'four'])])
+    expect(scrolled()).toBe(150)
+    expect(brought).toEqual(['d1/four'])
+  })
 })
 
 it('listens to the list’s scrolling after a click on a one-line row only while the list is there', () => {

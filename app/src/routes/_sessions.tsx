@@ -137,6 +137,7 @@ function SessionsLayout() {
   // elsewhere (pinned).
   const openEntry = chosen ? entries.find((e) => e.key === selectedKey) : undefined
   const listed = openEntry && !visible.includes(openEntry) ? [...visible, openEntry] : visible
+  const guest = Boolean(openEntry && (openEntry.session.pinned || !visible.includes(openEntry)))
   const { shown: unfolded, sideChats } = foldSideChats(listed)
   const { shown, forks } = foldForks(unfolded)
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
@@ -223,7 +224,7 @@ function SessionsLayout() {
                 <SessionList
                   groups={groups}
                   held={{ sideChats, forks }}
-                  follow={following ? { chosen } : undefined}
+                  follow={following ? { chosen, guest } : undefined}
                   memory={listKey}
                   ordering={
                     query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined

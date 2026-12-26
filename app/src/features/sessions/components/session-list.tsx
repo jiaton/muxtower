@@ -295,9 +295,9 @@ export function SessionList({
   follow,
   memory,
 }: {
-  /** Given, the list goes with a chosen tab (`useFollowedGroup`); `chosen`: the open session's is the one chosen last. It
-   *  keeps its scroll position as `memory`. */
-  follow?: { chosen: boolean }
+  /** Given, the list goes with a chosen tab (`useFollowedGroup`); `chosen`: the open session's is the one chosen last;
+   *  `guest`: that session is in its group only while it is the open one. It keeps its scroll position as `memory`. */
+  follow?: { chosen: boolean; guest?: boolean }
   memory?: string
   groups: Group[]
   /** The owner's order of projects: given, project groups are put in order by hand (`ProjectSort`). */
