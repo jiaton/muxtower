@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { forgetNodeTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
 import { check, unwrap } from '@/lib/api/client'
 import { issuedCode } from '@/lib/api/pair-code'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
@@ -10,11 +11,13 @@ export function useRemoveNode(daemonId: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (name: string) => check(await client!.DELETE('/v1/nodes/{name}', { params: { path: { name } } })),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: (_, name) => {
+      forgetNodeTabs(daemonId, name)
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'nodes') }),
         queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
-      ]),
+      ])
+    },
   })
 }
 

@@ -153,6 +153,20 @@ test('two windows of one browser show the same tabs, on and off; what is open st
   await one.context().close()
 })
 
+test('a computer removed from its hub takes its tabs and names with it, the tabs switched off too', async ({ page }) => {
+  const kept = JSON.parse(TWO_TABS)
+  kept.state.enabled = false
+  kept.state.tabs.push(
+    { daemonId: 'demo', sessionId: 'attic~s1', name: 'Quarterly plan' },
+    { daemonId: 'demo', sessionId: 'laptop~s1', name: 'On the laptop' },
+  )
+  await page.addInitScript((tabs) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', tabs), JSON.stringify(kept))
+  await openDemo(page, '?keep#/d/demo/s/docs')
+  const stored = () => page.evaluate(() => localStorage.getItem('muxtower.session-tabs') ?? '')
+  await expect.poll(stored).not.toContain('Quarterly plan')
+  expect(await stored()).toContain('On the laptop')
+})
+
 test('desktop: many tabs scroll sideways, the open one wide enough to read and in view', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })

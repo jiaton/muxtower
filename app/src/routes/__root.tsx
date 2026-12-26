@@ -14,7 +14,7 @@ import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
-import { ForgetRemovedDaemonsTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
+import { ForgetRemovedDaemonsTabs, ForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
 import { useTabRoom } from '@/features/sessions/tabs-room'
 import { openSessionTabForUrl } from '@/features/sessions/tabs-store'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
@@ -136,6 +136,7 @@ function RootLayout() {
       <SettledNotifications />
       <ReadyMark />
       <ForgetRemovedDaemonsTabs />
+      <ForgetRemovedNodesTabs />
       <NavigationBar />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (

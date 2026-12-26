@@ -24,7 +24,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
-import { ForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
+import { NodesOfTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
 import { NEW_TAB_WAYS } from '@/features/sessions/model/tabs'
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
@@ -284,7 +284,7 @@ function SessionsLayout() {
         </Pane>
       </Drawer>
       <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
-        <ForgetRemovedNodesTabs entries={entries} active={tabsActive} />
+        <NodesOfTabs active={tabsActive} />
         {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} open={open?.params} loading={loading} /> : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <Outlet />
