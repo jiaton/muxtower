@@ -21,11 +21,20 @@ describe('useSessionTabsSync', () => {
     useSessionTabs.setState({ enabled: true, tabs: [], activeKey: null })
   })
 
-  it('opens on first session, replaces active on normal switch, and keeps explicit new tabs', () => {
+  it('a plain click opens a tab of its own, and goes to the one a session has', () => {
+    const { rerender } = renderHook(({ id }: { id: string }) => useSessionTabsSync({ daemonId: 'd1', sessionId: id }, [], true), {
+      initialProps: { id: 's1' },
+    })
+    for (const id of ['s2', 's3', 's1']) rerender({ id })
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2', 'd1/s3'])
+    expect(useSessionTabs.getState().activeKey).toBe('d1/s1')
+  })
+
+  it('set to replace: opens on first session, replaces active on normal switch, and keeps explicit new tabs', () => {
     const entries = [makeEntry('s1', 'One'), makeEntry('s2', 'Two'), makeEntry('s3', 'Three')]
     const { rerender } = renderHook(
       ({ open, list, active }: { open: { daemonId: string; sessionId: string } | undefined; list: SessionEntry[]; active: boolean }) =>
-        useSessionTabsSync(open, list, active),
+        useSessionTabsSync(open, list, active, 'replace'),
       {
         initialProps: {
           open: { daemonId: 'd1', sessionId: 's1' } as { daemonId: string; sessionId: string } | undefined,
@@ -72,9 +81,12 @@ describe('useSessionTabsSync', () => {
 
   it('changes no tab while they do not show; then only the session open gets one, in no tab’s place', () => {
     const at = (sessionId: string) => ({ daemonId: 'd1', sessionId })
-    const { rerender } = renderHook(({ id, active }: { id: string; active: boolean }) => useSessionTabsSync(at(id), [], active), {
-      initialProps: { id: 's1', active: true },
-    })
+    const { rerender } = renderHook(
+      ({ id, active }: { id: string; active: boolean }) => useSessionTabsSync(at(id), [], active, 'replace'),
+      {
+        initialProps: { id: 's1', active: true },
+      },
+    )
     const keys = () => useSessionTabs.getState().tabs.map((t) => t.key)
     rerender({ id: 's1', active: false }) // the window made narrow, or the tablet turned
     for (const id of ['s2', 's3', 's4']) rerender({ id, active: false })
@@ -91,7 +103,7 @@ describe('useSessionTabsSync', () => {
 
   it('a link opened as the app starts takes no kept tab’s place', () => {
     useSessionTabs.setState({ tabs: [makeSessionTab('d1', 's1'), makeSessionTab('d1', 's2')], activeKey: 'd1/s2' })
-    renderHook(() => useSessionTabsSync({ daemonId: 'd1', sessionId: 'linked' }, [], true))
+    renderHook(() => useSessionTabsSync({ daemonId: 'd1', sessionId: 'linked' }, [], true, 'replace'))
     expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2', 'd1/linked'])
   })
 
@@ -102,7 +114,7 @@ describe('useSessionTabsSync', () => {
       { key: 'd1/ag-3', daemon, session: { id: 'ag-3', name: 'Antigravity', runtime: 'antigravity' } as Session },
     ]
     const { rerender } = renderHook(
-      ({ open }: { open: { daemonId: string; sessionId: string } | undefined }) => useSessionTabsSync(open, entries, true),
+      ({ open }: { open: { daemonId: string; sessionId: string } | undefined }) => useSessionTabsSync(open, entries, true, 'replace'),
       { initialProps: { open: { daemonId: 'd1', sessionId: 'claude-1' } as { daemonId: string; sessionId: string } | undefined } },
     )
     expect(useSessionTabs.getState().tabs).toEqual([makeSessionTab('d1', 'claude-1', 'Claude')])

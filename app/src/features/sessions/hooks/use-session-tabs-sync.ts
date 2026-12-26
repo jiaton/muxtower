@@ -1,18 +1,23 @@
 import { useEffect, useRef } from 'react'
 import { entryKey, type SessionEntry } from '../model/facets'
-import { makeSessionTab } from '../model/tabs'
+import { makeSessionTab, PLAIN_CLICK } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 /**
  * Keeps the persisted session tab bar synchronized with the active session route and live session names:
- * - Normal navigation replaces the active tab (even after switching folders/scopes in the sidebar);
- *   only explicit new-tab actions (`openTab(..., { mode: 'new' })`) append another tab.
+ * - A session opened by a plain click, or by any other way in the app, gets a tab as `plain` says (`PLAIN_CLICK`); one
+ *   that has a tab goes to it.
  * - While the tabs do not show (a narrow window, a phone, switched off) opening a session changes none of them. Once
  *   they show, also at the app's start (a link, a reload), the session open then gets a tab of its own if it has
  *   none: it was not opened from a tab, so it takes no tab's place.
  * - Live session renames propagate into cached tab titles without triggering redundant renders.
  */
-export function useSessionTabsSync(open: { daemonId: string; sessionId: string } | undefined, entries: SessionEntry[], active: boolean) {
+export function useSessionTabsSync(
+  open: { daemonId: string; sessionId: string } | undefined,
+  entries: SessionEntry[],
+  active: boolean,
+  plain = PLAIN_CLICK,
+) {
   const namesRef = useRef<Map<string, string>>(new Map())
   const showing = useRef(false)
   const daemonId = open?.daemonId
@@ -31,6 +36,6 @@ export function useSessionTabsSync(open: { daemonId: string; sessionId: string }
     if (!active || !daemonId || !sessionId) return
     const key = entryKey(daemonId, sessionId)
     const liveName = namesRef.current.get(key)
-    useSessionTabs.getState().openTab(makeSessionTab(daemonId, sessionId, liveName), { mode: justShown ? 'new' : 'replace' })
-  }, [active, daemonId, sessionId])
+    useSessionTabs.getState().openTab(makeSessionTab(daemonId, sessionId, liveName), { mode: justShown ? 'new' : plain })
+  }, [active, daemonId, sessionId, plain])
 }

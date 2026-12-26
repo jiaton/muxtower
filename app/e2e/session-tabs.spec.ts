@@ -1,7 +1,7 @@
-// Multi-tab session bar on desktop/tablet: replace on click, open in new tab via Ctrl/Meta+click,
-// middle-click or row menu, drag-to-reorder, persistence across reloads, browser setting toggle, and hidden on phones.
+// The bar of session tabs, on wide screens: a click opens a tab or goes to the one there is, reorder, close, a reload,
+// the switch in Settings, its room by device, and its sizes for a finger.
 import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { demoReady, openDemo, routeDrawn } from './demo'
 import { messageBox } from './message-box'
 
 const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Open sessions' })
@@ -10,122 +10,63 @@ const tabIds = (page: Page) =>
     .locator('[data-tab-id]')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')))
 
-test('desktop: single click replaces active tab; Ctrl+click, middle-click and menu open new tabs; persists, reorders, closes and toggles off', async ({
-  browser,
-}) => {
-  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
+test('desktop: a click opens a tab or goes to the one a session has; tabs are kept, reorder, close and switch off', async ({ browser }) => {
+  const page = await openDemo(browser, '?keep#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })
-  // Only one session is open: tab bar stays hidden until 2+ tabs exist.
-  await expect(tabBar(page)).toHaveCount(0)
+  await expect(tabBar(page)).toHaveCount(0) // one session: no bar yet
+  const row = (id: string) => page.locator(`[data-component="session list"] [data-row="demo/${id}"] [data-row-link]`).first()
 
-  const rows = page.locator('[data-component="session list"] [data-row-link]')
-  const second = rows.nth(1)
-  const third = rows.nth(2)
-  const fourth = rows.nth(3)
-  await expect(fourth).toBeVisible()
-
-  // Single click replaces the active tab in place (still only 1 tab, so tab bar remains hidden).
-  await second.click()
-  await expect(tabBar(page)).toHaveCount(0)
-
-  // Switching to another folder/project in the sidebar and clicking a session still replaces the current tab (no extra tab opened).
-  await page
-    .getByRole('navigation', { name: 'Sessions' })
-    .getByRole('link', { name: /^acme\/shop-api/ })
-    .first()
-    .click()
-  await page.locator('[data-component="session list"] [data-row-link]').first().click()
-  await expect(tabBar(page)).toHaveCount(0)
-  await page
-    .getByRole('navigation', { name: 'Sessions' })
-    .getByRole('link', { name: /^All sessions/ })
-    .click()
-  await expect(fourth).toBeVisible()
-  await second.click()
-  await expect(tabBar(page)).toHaveCount(0)
-
-  // Pin the single open tab in one click from the session header: the tab bar appears and the next single-click opens a new tab instead of replacing it.
-  await page.getByRole('button', { name: 'Pin tab', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Unpin tab', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(tabBar(page)).toBeVisible()
-  await expect.poll(() => tabIds(page)).toHaveLength(1)
-  const [firstId] = await tabIds(page)
-
-  // Single-clicking another session now opens it as a second tab alongside the pinned tab.
-  await third.click()
-  await expect.poll(() => tabIds(page)).toHaveLength(2)
-
-  // Unpin the first tab directly from its pin button in the tab bar.
-  const firstTabEl = tabBar(page).locator('[data-tab-id]').first()
-  await firstTabEl.getByRole('button', { name: /^Unpin tab / }).click()
-  await expect(firstTabEl.getByRole('button', { name: /^Pin tab / })).toHaveAttribute('aria-pressed', 'false')
-
-  // Middle-click opens a third tab alongside them.
-  await fourth.click({ button: 'middle' })
-  await expect.poll(() => tabIds(page)).toHaveLength(3)
-
-  // Row menu "Open in new tab" opens another tab (or focuses existing).
-  await rows.first().click({ button: 'right' })
+  await row('shop-api').click()
+  await expect.poll(() => tabIds(page)).toEqual(['demo/web-app', 'demo/shop-api'])
+  await row('docs').click({ button: 'middle' })
+  await row('plan-launch').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Open in new tab' }).click()
-  const beforeReload = await tabIds(page)
-  expect(beforeReload.length).toBeGreaterThanOrEqual(3)
-  expect(beforeReload).toContain(firstId)
+  const four = ['demo/web-app', 'demo/shop-api', 'demo/docs', 'demo/plan-launch']
+  await expect.poll(() => tabIds(page)).toEqual(four)
+  await row('shop-api').click()
+  await expect(tabBar(page).locator('[data-tab-active]')).toHaveAttribute('data-tab-id', 'demo/shop-api')
+  expect(await tabIds(page)).toEqual(four)
 
-  // Persisted to localStorage in order (note: the demo entry intentionally clears storage on page reload).
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('muxtower.session-tabs') ?? '{}'))
-  expect(persisted.state?.enabled).toBe(true)
-  expect(persisted.state?.tabs?.map((t: { key: string }) => t.key)).toEqual(beforeReload)
+  await page.reload()
+  await demoReady(page)
+  await expect.poll(() => tabIds(page)).toEqual(four)
 
-  // Drag the last (active, fully visible) tab left onto the previous tab to reorder.
-  const count = beforeReload.length
-  const dragTab = tabBar(page)
-    .locator('[data-tab-id]')
-    .nth(count - 1)
-  const targetTab = tabBar(page)
-    .locator('[data-tab-id]')
-    .nth(count - 2)
-  const aBox = (await dragTab.boundingBox())!
-  const bBox = (await targetTab.boundingBox())!
-  await page.mouse.move(aBox.x + aBox.width / 2, aBox.y + aBox.height / 2)
+  // Dragged onto the tab before it.
+  const at = async (id: string) => (await tabBar(page).locator(`[data-tab-id="${id}"]`).boundingBox())!
+  const from = await at('demo/shop-api')
+  const to = await at('demo/web-app')
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
   await page.mouse.down()
-  await page.mouse.move(aBox.x + aBox.width / 2 - 12, aBox.y + aBox.height / 2, { steps: 3 })
-  await page.mouse.move(bBox.x + bBox.width / 4, bBox.y + bBox.height / 2, { steps: 10 })
+  await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 })
+  await page.mouse.move(to.x + to.width / 4, to.y + to.height / 2, { steps: 10 })
   await page.mouse.up()
-  await expect.poll(async () => (await tabIds(page))[count - 2]).toBe(beforeReload[count - 1])
+  await expect.poll(() => tabIds(page)).toEqual(['demo/shop-api', 'demo/web-app', 'demo/docs', 'demo/plan-launch'])
   await expect(page.locator('.cursor-grabbing')).toHaveCount(0)
 
-  // Close tabs down to 1: the tab bar hides once only a single tab remains.
-  const countBeforeClose = (await tabIds(page)).length
-  await tabBar(page)
-    .locator('[data-tab-active="true"]')
-    .getByRole('button', { name: /^Close / })
-    .click()
-  await expect.poll(async () => (await tabIds(page)).length).toBe(countBeforeClose - 1)
-  while ((await tabBar(page).count()) > 0 && (await tabIds(page)).length > 1) {
-    await tabBar(page)
-      .locator('[data-tab-active="true"]')
+  // Closed: the tab that slides into its place opens. With one left there is no bar.
+  const close = () =>
+    tabBar(page)
+      .locator('[data-tab-active]')
       .getByRole('button', { name: /^Close / })
       .click()
-    await expect.poll(async () => ((await tabBar(page).count()) ? (await tabIds(page)).length : 1)).toBeLessThan(countBeforeClose)
-    if ((await tabBar(page).count()) === 0) break
+  for (const next of ['web-app', 'docs', 'plan-launch']) {
+    await close()
+    await expect(page).toHaveURL(new RegExp(`/s/${next}`))
   }
   await expect(tabBar(page)).toHaveCount(0)
 
-  // Open a second tab again, then disable in Settings › Sessions › Open sessions in tabs.
-  await third.click({ modifiers: ['Control'] })
+  await row('shop-api').click()
   await expect(tabBar(page)).toBeVisible()
   await page.getByRole('link', { name: /^Settings/ }).click()
   await page.getByRole('link', { name: /^Sessions/ }).click()
   const toggle = page.getByRole('switch', { name: 'Open sessions in tabs' })
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await routeDrawn(toggle)
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
-
   await page.getByRole('link', { name: /^All/ }).click()
-  await page.locator('[data-component="session list"] [data-row-link]').first().click()
-  await expect(page.locator('section:has(textarea) header h1')).toBeVisible()
+  await row('docs').click()
+  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
   await expect(tabBar(page)).toHaveCount(0)
-
   await page.context().close()
 })
 

@@ -20,6 +20,10 @@ export interface OpenTabOptions {
   activeKey?: string
 }
 
+/** What a plain click on a session does to the tabs: a tab of its own, or in the open tab's place (`replace`). A session
+ *  that has a tab goes to it either way. The one place that decides it. */
+export const PLAIN_CLICK: OpenTabOptions['mode'] = 'new'
+
 export interface CloseTabResult {
   tabs: SessionTab[]
   closedActive: boolean
