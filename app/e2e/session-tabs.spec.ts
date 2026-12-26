@@ -77,8 +77,8 @@ for (const [name, click] of [
     const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
     const row = page.locator('[data-component="session list"] [data-row="demo/shop-api"] [data-row-link]').first()
     await routeDrawn(row)
-    // Asked of the click itself, not of the page it opens: the headless browser now and then opens none (a click left alone
-    // on a link, seen on the app without tabs too).
+    // Asked of the click itself, not of the page it opens: that one does open, but Playwright's list of pages now and then
+    // misses it in the headless browser.
     await page.evaluate(() => {
       for (const type of ['click', 'auxclick'])
         addEventListener(type, (e) => {

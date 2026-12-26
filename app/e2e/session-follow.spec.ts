@@ -8,14 +8,14 @@ const list = (page: Page) => page.locator('[data-component="session list"]')
 const row = (page: Page, id: string) => list(page).locator(`[data-row="demo/${id}"]`)
 const tab = (page: Page, id: string) => page.locator(`[data-tab-id="demo/${id}"]`).getByRole('link')
 
-async function openWithTabs(page: Page) {
+async function openWithTabs(page: Page, knobs = '') {
   await page.setViewportSize({ width: 1440, height: 900 })
   const tabs = IDS.map((sessionId) => ({ daemonId: 'demo', sessionId }))
   await page.addInitScript(
     (kept) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', kept),
     JSON.stringify({ state: { enabled: true, tabs, activeKey: null }, version: 1 }),
   )
-  await openDemo(page, '?keep#/d/demo/s/docs')
+  await openDemo(page, `?keep${knobs}#/d/demo/s/docs`)
   await routeDrawn(tab(page, 'web-app'))
 }
 
@@ -120,6 +120,30 @@ test('a row clicked at the very end of the list stays under the pointer too', as
     .first()
     .evaluate((el) => (el.scrollTop = el.scrollHeight))
   for (const id of ['laptop~eval-report', 'nightly-train', 'laptop~eval-report']) await staysPut(page, id) // one of them below the open one
+})
+
+/** Clicks what `selector` finds with the mouse: in no frame does it leave its place. */
+async function heldThere(page: Page, selector: string, opened: () => Promise<void>) {
+  const box = (await page.locator(selector).boundingBox())!
+  const stop = await watch(page, [selector])
+  await page.mouse.click(box.x + 40, box.y + box.height / 2)
+  await opened()
+  await settled(page)
+  for (const [at] of await stop()) expect(Math.abs(at! - box.y), `${selector}: ${at}, was ${box.y}`).toBeLessThanOrEqual(1)
+}
+
+test('a side chat clicked under a line stays under the pointer, the line above it drawn in full', async ({ page }) => {
+  await openWithTabs(page, '&aside=release-post-fork')
+  await tab(page, 'shop-api').click()
+  await settled(page)
+  const parent = row(page, 'release-notes')
+  await parent.getByRole('button', { name: /^1 side chat/ }).click()
+  await parent.scrollIntoViewIfNeeded()
+  const chat = `[data-component="session list"] [data-row="demo/release-notes"] ul[aria-label="Side chats"] a`
+  await heldThere(page, chat, async () => {
+    await expect(page).toHaveURL(/\/s\/release-post-fork/)
+    await expect(parent.locator('[data-one-line]')).toHaveCount(0)
+  })
 })
 
 test('an archived session is in its project while its tab is the open one', async ({ page }) => {

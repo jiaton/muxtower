@@ -92,6 +92,7 @@ export function SideChatList({
             search={true}
             replace={replace}
             aria-current={entry.key === selectedKey ? 'page' : undefined}
+            data-side-chat={entry.key}
             onClick={onClick(entry)}
             onMouseDown={onMouseDown}
             onAuxClick={onAuxClick(entry)}

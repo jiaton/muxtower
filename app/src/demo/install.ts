@@ -62,6 +62,8 @@ export function installDemo() {
   // `?bare=<id>`: that session has no conversation yet, only its terminal (an agent just started, e2e).
   const bare = (s: Session): Session =>
     s.id === query.get('bare') ? { ...s, capabilities: { ...s.capabilities, conversation: false } } : s
+  // `?aside=<id>`: that fork is a side chat of the session it was forked from (e2e).
+  const aside = (s: Session): Session => (s.id === query.get('aside') ? { ...s, side_chat: true } : s)
   // `&late` with `?prompt=`: the prompt's options are not read yet, until `window.muxtowerOptions()`.
   const optionsLate = (s: Session): Session =>
     query.has('late') && s.id === promptKnob(query)?.id && s.pending ? { ...s, pending: { ...s.pending, options: [] } } : s
@@ -70,7 +72,7 @@ export function installDemo() {
   const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({
     ...s,
     items: thoughts && s.session.id === 'plan-launch' ? thoughtful(thoughts, s.items) : s.items,
-    session: optionsLate(bare({ ...s.session, ...knobFields(query, s.session.id) })),
+    session: optionsLate(aside(bare({ ...s.session, ...knobFields(query, s.session.id) }))),
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
