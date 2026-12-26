@@ -18,9 +18,8 @@ test('desktop: a click opens a tab or goes to the one a session has; tabs are ke
 
   await row('shop-api').click()
   await expect.poll(() => tabIds(page)).toEqual(['demo/web-app', 'demo/shop-api'])
-  await row('docs').click({ button: 'middle' })
-  await row('plan-launch').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Open in new tab' }).click()
+  await row('docs').click()
+  await row('plan-launch').click()
   const four = ['demo/web-app', 'demo/shop-api', 'demo/docs', 'demo/plan-launch']
   await expect.poll(() => tabIds(page)).toEqual(four)
   await row('shop-api').click()
@@ -69,6 +68,25 @@ test('desktop: a click opens a tab or goes to the one a session has; tabs are ke
   await expect(tabBar(page)).toHaveCount(0)
   await page.context().close()
 })
+
+for (const [name, click] of [
+  ['Ctrl/Cmd+click', { modifiers: ['ControlOrMeta'] }],
+  ['a middle click', { button: 'middle' }],
+] as const)
+  test(`${name} on a row is the browser’s own, and the row’s menu has no "Open in new tab"`, async ({ browser }) => {
+    const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
+    const row = page.locator('[data-component="session list"] [data-row="demo/shop-api"] [data-row-link]').first()
+    await routeDrawn(row)
+    const [opened] = await Promise.all([page.context().waitForEvent('page'), row.click(click as Parameters<typeof row.click>[0])])
+    expect(opened.url()).toContain('/s/shop-api')
+    await page.bringToFront()
+    await expect(page).toHaveURL(/\/s\/docs/)
+    await expect(tabBar(page)).toHaveCount(0)
+    await row.click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: /Pin/ })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Open in new tab' })).toHaveCount(0)
+    await page.context().close()
+  })
 
 // Two tabs kept from a wide window, so that only the room for them decides.
 const TWO_TABS = JSON.stringify({
@@ -139,7 +157,7 @@ test('desktop: many tabs scroll sideways, the open one wide enough to read and i
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })
   const rows = page.locator('[data-component="session list"] [data-row-link]')
-  for (let i = 0; i < 8; i++) await rows.nth(i).click({ modifiers: ['Control'] })
+  for (let i = 0; i < 8; i++) await rows.nth(i).click()
   await expect.poll(async () => (await tabIds(page)).length).toBeGreaterThanOrEqual(8)
 
   const measured = () =>

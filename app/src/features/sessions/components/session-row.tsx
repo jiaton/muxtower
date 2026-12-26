@@ -53,7 +53,7 @@ export interface RowContext {
   places?: Belongings
   /** Each session's folder name against its siblings' (`folderSplitsOf`): the part they share gives way first. */
   folders?: (entry: SessionEntry) => FolderSplit | null
-  /** Multi-tab mode active on a wide screen: Cmd/Ctrl+click and middle-click open a new session tab. */
+  /** Cmd/Ctrl+click, a middle click and the menu open a new session tab (`NEW_TAB_WAYS`, while the tabs show). */
   tabs?: boolean
 }
 

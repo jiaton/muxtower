@@ -23,7 +23,11 @@ export interface OpenTabOptions {
 
 /** What a plain click on a session does to the tabs: a tab of its own, or in the open tab's place (`replace`). A session
  *  that has a tab goes to it either way. The one place that decides it. */
-export const PLAIN_CLICK: OpenTabOptions['mode'] = 'new'
+export const PLAIN_CLICK = 'new' as OpenTabOptions['mode']
+
+/** Whether Ctrl/Cmd+click, a middle click and a row's "Open in new tab" open a session tab: only where a plain click does
+ *  not already. Otherwise those clicks are the browser's own (a browser tab), and the menu has no such item. */
+export const NEW_TAB_WAYS = PLAIN_CLICK === 'replace'
 
 /** Whether a tab can be pinned, so that no click takes its place. Not offered while a plain click opens a tab of its own;
  *  what the browser kept as pinned stays so, unseen. */

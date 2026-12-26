@@ -25,6 +25,7 @@ import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { ForgetRemovedNodesTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
+import { NEW_TAB_WAYS } from '@/features/sessions/model/tabs'
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
@@ -228,7 +229,7 @@ function SessionsLayout() {
                     places,
                     folders: folderSplitsOf(entries, places),
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
-                    tabs: tabsActive,
+                    tabs: tabsActive && NEW_TAB_WAYS,
                   }}
                   extra={({ daemon, session }) =>
                     session.needs_attention && session.pending ? (
