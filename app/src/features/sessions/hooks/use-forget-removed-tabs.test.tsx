@@ -39,6 +39,14 @@ it('so does one unpaired, and one removed while the app was closed', () => {
   expect(stored()).not.toMatch(/Garden|Quarterly plan/)
 })
 
+it('keeps the tab of a daemon another window just paired', () => {
+  useDaemonsStore.setState({ daemons: [daemon('home')] })
+  render(<ForgetRemovedDaemonsTabs />)
+  localStorage.setItem('muxtower.daemons', JSON.stringify({ state: { daemons: [daemon('home'), daemon('new')] }, version: 1 }))
+  act(() => useSessionTabs.setState({ tabs: [makeSessionTab('home', 's1'), makeSessionTab('new', 's2')] }))
+  expect(keys()).toEqual(['home/s1', 'new/s2'])
+})
+
 it('writes nothing while every tab’s daemon is there', () => {
   useDaemonsStore.setState({ daemons: [daemon('home')] })
   useSessionTabs.setState({ enabled: false, tabs: [makeSessionTab('home', 's1', 'Garden')] })

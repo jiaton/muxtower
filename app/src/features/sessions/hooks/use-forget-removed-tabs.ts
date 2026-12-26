@@ -3,7 +3,9 @@ import { useQueries } from '@tanstack/react-query'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
 import { hubPlace } from '@/lib/daemons/fallback'
 import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
+import type { Daemon } from '@/lib/daemons/types'
 import { daemonKey } from '@/lib/query'
+import { safeLocalStorage } from '@/lib/safe-storage'
 import type { SessionEntry } from '../model/facets'
 import type { SessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
@@ -12,6 +14,16 @@ import { useSessionTabs } from '../tabs-store'
 function forget(gone: (tab: SessionTab) => boolean) {
   const { tabs, closeTab } = useSessionTabs.getState()
   for (const tab of tabs) if (gone(tab)) closeTab(tab.key)
+}
+
+/** The daemons paired in storage now: another window may have added one, and a tab on it, that this one does not know. */
+function storedPaired(): string[] {
+  try {
+    const { state } = JSON.parse(safeLocalStorage.getItem('muxtower.daemons') as string) as { state: { daemons: Daemon[] } }
+    return state.daemons.filter((d) => d.token !== null).map((d) => d.id)
+  } catch {
+    return [] // nothing kept, or nothing to be read
+  }
 }
 
 /** Mounted once (root layout): a daemon removed or unpaired takes its sessions' tabs with it, the tabs switched off or
@@ -27,7 +39,9 @@ export function ForgetRemovedDaemonsTabs() {
   useEffect(() => {
     if (!useDaemonsStore.persist.hasHydrated()) return // not yet read back: no daemon is gone
     const ids = new Set(paired.split(','))
-    forget((tab) => !ids.has(tab.daemonId))
+    if (useSessionTabs.getState().tabs.every((tab) => ids.has(tab.daemonId))) return
+    const stored = new Set(storedPaired())
+    forget((tab) => !ids.has(tab.daemonId) && !stored.has(tab.daemonId))
   }, [paired, tabs])
   return null
 }

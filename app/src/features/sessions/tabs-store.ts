@@ -33,7 +33,12 @@ interface SessionTabsState {
   syncNames: (names: ReadonlyMap<string, string>) => void
 }
 
-/** Per-browser multi-tab state for the right-side session pane. */
+const KEY = 'muxtower.session-tabs'
+/** Read from storage once already: read again, it is another window's change. */
+let read = false
+
+/** Per-browser multi-tab state for the right-side session pane. The windows of one browser show the same tabs, names and
+ *  on/off; which session is open (`activeKey`) is each window's own. */
 export const useSessionTabs = create<SessionTabsState>()(
   persist(
     (set, get) => ({
@@ -90,7 +95,7 @@ export const useSessionTabs = create<SessionTabsState>()(
         }),
     }),
     {
-      name: 'muxtower.session-tabs',
+      name: KEY,
       version: 1,
       storage: safeJSONStorage(),
       partialize: (s) => ({ enabled: s.enabled, tabs: s.tabs, activeKey: s.activeKey }),
@@ -98,18 +103,26 @@ export const useSessionTabs = create<SessionTabsState>()(
         const out = mergeWithDefaults(persisted, current)
         const raw = persisted && typeof persisted === 'object' ? (persisted as Record<string, unknown>) : {}
         const tabs = sanitizeTabs(raw.tabs)
-        const activeKey =
+        const lastOpen =
           typeof raw.activeKey === 'string' && tabs.some((t) => t.key === raw.activeKey) ? raw.activeKey : (tabs.at(-1)?.key ?? null)
         return {
           ...out,
           enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
           tabs,
-          activeKey,
+          activeKey: read ? current.activeKey : lastOpen,
         }
       },
     },
   ),
 )
+
+read = true
+
+// Written whole at each change, so every window works on the list as it is now, never on the one it started with.
+// By its end: the demo keeps it under a prefix. No key: storage was cleared.
+window.addEventListener('storage', (e) => {
+  if (e.key === null || e.key.endsWith(KEY)) void useSessionTabs.persist.rehydrate()
+})
 
 /** Opens or activates the session tab matching `url` (e.g. from a tapped notification) without replacing the active tab. */
 export function openSessionTabForUrl(url: string, room: boolean, base = import.meta.env.BASE_URL): boolean {

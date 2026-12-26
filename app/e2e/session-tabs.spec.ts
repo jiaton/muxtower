@@ -102,6 +102,39 @@ test('the tabs of a machine this browser no longer has are gone from its storage
   expect(await stored()).toContain('shop-api')
 })
 
+test('two windows of one browser show the same tabs, on and off; what is open stays each one’s own', async ({ browser }) => {
+  const one = await openDemo(browser, '?keep#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
+  const row = (id: string) => one.locator(`[data-component="session list"] [data-row="demo/${id}"] [data-row-link]`).first()
+  await routeDrawn(row('shop-api'))
+  await row('shop-api').click()
+  await expect.poll(() => tabIds(one)).toEqual(['demo/docs', 'demo/shop-api'])
+  const two = await openDemo(await one.context().newPage(), '?keep#/d/demo/s/docs')
+  const marked = (page: Page) => tabBar(page).locator('[data-tab-active]')
+  await expect.poll(() => tabIds(two)).toEqual(['demo/docs', 'demo/shop-api'])
+
+  // Opened in one: there in the other, whose page and marked tab stay.
+  await row('plan-launch').click()
+  await expect.poll(() => tabIds(two)).toEqual(['demo/docs', 'demo/shop-api', 'demo/plan-launch'])
+  await expect(marked(two)).toHaveAttribute('data-tab-id', 'demo/docs')
+  await expect(two).toHaveURL(/\/s\/docs/)
+
+  // Closed in the other, the one open here: gone from both, this page stays.
+  await tabBar(two).locator('[data-tab-id="demo/plan-launch"]').click({ button: 'middle' })
+  await expect.poll(() => tabIds(one)).toEqual(['demo/docs', 'demo/shop-api'])
+  await expect(marked(one)).toHaveCount(0)
+  await expect(one).toHaveURL(/\/s\/plan-launch/)
+
+  // Switched off in one: off in the other.
+  await two.getByRole('link', { name: /^Settings/ }).click()
+  await two.getByRole('link', { name: /^Sessions/ }).click()
+  const toggle = two.getByRole('switch', { name: 'Open sessions in tabs' })
+  await routeDrawn(toggle)
+  await toggle.click()
+  await expect(tabBar(one)).toHaveCount(0)
+  await expect(one).toHaveURL(/\/s\/plan-launch/)
+  await one.context().close()
+})
+
 test('desktop: many tabs scroll sideways, the open one wide enough to read and in view', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })
