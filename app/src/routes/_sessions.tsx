@@ -284,7 +284,7 @@ function SessionsLayout() {
       </Drawer>
       <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
         <ForgetRemovedNodesTabs entries={entries} active={tabsActive} />
-        {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} activeKey={selectedKey} loading={loading} /> : null}
+        {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} open={open?.params} loading={loading} /> : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <Outlet />
         </div>

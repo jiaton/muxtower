@@ -68,6 +68,15 @@ describe('session tabs model', () => {
     expect(syncTabNames(list, new Map([[b.key, 'Beta Renamed']]))).toEqual([a, { ...b, name: 'Beta Renamed' }])
   })
 
+  it('keeps a session reached beside its hub at its place on the hub, twins kept before as one', () => {
+    expect(makeSessionTab('hub~laptop', 's1')).toEqual({ key: 'hub/laptop~s1', daemonId: 'hub', sessionId: 'laptop~s1' })
+    const twins = [
+      { daemonId: 'hub', sessionId: 'laptop~s1' },
+      { daemonId: 'hub~laptop', sessionId: 's1' },
+    ]
+    expect(sanitizeTabs(twins).map((t) => t.key)).toEqual(['hub/laptop~s1'])
+  })
+
   it('appends a new tab instead of replacing when the active tab is pinned', () => {
     const pinnedA = { ...a, pinned: true }
     expect(openTabInList([pinnedA], b, { mode: 'replace', activeKey: a.key })).toEqual([pinnedA, b])

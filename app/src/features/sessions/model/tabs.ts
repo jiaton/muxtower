@@ -1,9 +1,10 @@
 import { arrayMove } from '@dnd-kit/sortable'
+import { hubPlace } from '@/lib/daemons/fallback'
 import { entryKey } from './facets'
 
 /** One open session tab in the right-hand session pane. */
 export interface SessionTab {
-  /** Stable key: `entryKey(daemonId, sessionId)`. */
+  /** Stable key: `tabKey(daemonId, sessionId)`. */
   key: string
   daemonId: string
   sessionId: string
@@ -35,9 +36,16 @@ export interface CloseTabResult {
   next: SessionTab | null
 }
 
-/** Builds a tab descriptor from its daemon and session identifiers. */
+/** The one identity of a session's tab: its place on its hub, also while the hub is away and the app reaches the session's
+ *  computer directly. Every tab is made, looked up, marked and closed by it. */
+export function tabKey(daemonId: string, sessionId: string): string {
+  const place = hubPlace(daemonId, sessionId)
+  return entryKey(place.daemonId, place.sessionId)
+}
+
+/** Builds a tab descriptor from its daemon and session identifiers, at its hub's place (`tabKey`). */
 export function makeSessionTab(daemonId: string, sessionId: string, name?: string): SessionTab {
-  return { key: entryKey(daemonId, sessionId), daemonId, sessionId, ...(name ? { name } : {}) }
+  return { key: tabKey(daemonId, sessionId), ...hubPlace(daemonId, sessionId), ...(name ? { name } : {}) }
 }
 
 /** Extracts `{ daemonId, sessionId }` from an app session URL (e.g. a tapped notification), or `null`. */
@@ -77,14 +85,11 @@ export function sanitizeTabs(raw: unknown): SessionTab[] {
       pinned?: unknown
     }
     if (typeof daemonId !== 'string' || !daemonId || typeof sessionId !== 'string' || !sessionId) continue
-    const key = entryKey(daemonId, sessionId)
-    if (seen.has(key)) continue
-    seen.add(key)
+    const tab = makeSessionTab(daemonId, sessionId, typeof name === 'string' ? name : undefined)
+    if (seen.has(tab.key)) continue
+    seen.add(tab.key)
     out.push({
-      key,
-      daemonId,
-      sessionId,
-      ...(typeof name === 'string' && name ? { name } : {}),
+      ...tab,
       ...(pinned === true ? { pinned: true } : {}),
     })
   }

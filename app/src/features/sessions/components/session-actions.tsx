@@ -28,7 +28,7 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
-import { entryKey } from '../model/facets'
+import { tabKey } from '../model/tabs'
 import { useNewSessionRequest } from '../store'
 import { tabsShown } from '../tabs-room'
 import { useSessionTabs } from '../tabs-store'
@@ -104,7 +104,7 @@ export function SessionActions({
     'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
   >(null)
   const ids = { daemonId, sessionId: session.id }
-  const sessionKey = entryKey(daemonId, session.id)
+  const sessionKey = tabKey(daemonId, session.id)
   const toList = (then: () => void) => void navigate({ to: '/', search: true }).then(then)
   /** Off the page first, and its tab with it: the tab beside it opens, or the list. */
   const leaving = (then: () => void) => {

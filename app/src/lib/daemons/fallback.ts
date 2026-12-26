@@ -80,6 +80,13 @@ export function withDirect(daemons: Daemon[], hub: Daemon, found: DirectNode[]):
   return [...kept, ...direct]
 }
 
+/** The place a session keeps whether its hub answers or not: on its hub, `<node>~<id>`, also for the daemon the app reaches
+ *  its computer by meanwhile (`<hub>~<node>`, as `withDirect` names it, gone from the store or not). */
+export function hubPlace(daemonId: string, sessionId: string): { daemonId: string; sessionId: string } {
+  const at = daemonId.indexOf('~')
+  return at < 0 ? { daemonId, sessionId } : { daemonId: daemonId.slice(0, at), sessionId: `${daemonId.slice(at + 1)}~${sessionId}` }
+}
+
 /** Where a session listed by a hub as `<node>~<id>` is while that hub is down, and back: the same session. */
 export function directPlace(daemons: Daemon[], daemonId: string, sessionId: string, down: Record<string, number>) {
   const daemon = daemons.find((d) => d.id === daemonId)

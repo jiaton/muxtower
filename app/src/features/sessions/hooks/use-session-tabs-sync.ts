@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { entryKey, type SessionEntry } from '../model/facets'
-import { makeSessionTab, PLAIN_CLICK } from '../model/tabs'
+import type { SessionEntry } from '../model/facets'
+import { makeSessionTab, PLAIN_CLICK, tabKey } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 /**
@@ -25,7 +25,7 @@ export function useSessionTabsSync(
 
   useEffect(() => {
     const next = new Map<string, string>()
-    for (const entry of entries) next.set(entry.key, entry.session.name)
+    for (const entry of entries) next.set(tabKey(entry.daemon.id, entry.session.id), entry.session.name)
     namesRef.current = next
     if (active && next.size) useSessionTabs.getState().syncNames(next)
   }, [active, entries])
@@ -34,8 +34,7 @@ export function useSessionTabsSync(
     const justShown = active && !showing.current
     showing.current = active
     if (!active || !daemonId || !sessionId) return
-    const key = entryKey(daemonId, sessionId)
-    const liveName = namesRef.current.get(key)
+    const liveName = namesRef.current.get(tabKey(daemonId, sessionId))
     useSessionTabs.getState().openTab(makeSessionTab(daemonId, sessionId, liveName), { mode: justShown ? 'new' : plain })
   }, [active, daemonId, sessionId, plain])
 }

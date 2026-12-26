@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { createDaemonClient, unwrap } from '@/lib/api/client'
+import { hubPlace } from '@/lib/daemons/fallback'
 import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
 import type { SessionEntry } from '../model/facets'
@@ -52,7 +53,12 @@ export function ForgetRemovedNodesTabs({ entries, active }: { entries: SessionEn
   useEffect(() => {
     if (!listed) return
     const names = new Map(listed.split('\n').map((line) => JSON.parse(line) as [string, string[]]))
-    const shown = new Set(entries.map((e) => `${e.daemon.id}/${nodeOf(e.session.id)}`))
+    const shown = new Set(
+      entries.map((e) => {
+        const at = hubPlace(e.daemon.id, e.session.id)
+        return `${at.daemonId}/${nodeOf(at.sessionId)}`
+      }),
+    )
     forget((tab) => {
       const node = nodeOf(tab.sessionId)
       return Boolean(node && names.has(tab.daemonId) && !names.get(tab.daemonId)!.includes(node) && !shown.has(`${tab.daemonId}/${node}`))

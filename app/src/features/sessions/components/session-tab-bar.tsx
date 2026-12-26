@@ -21,7 +21,7 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
 import { isAssistant, type SessionEntry } from '../model/facets'
-import { TAB_PINS, type SessionTab } from '../model/tabs'
+import { TAB_PINS, tabKey, type SessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 const DRAG_PX = 6
@@ -43,15 +43,17 @@ const MODIFIERS = [restrictToHorizontalAxis]
  */
 export function SessionTabBar({
   entries,
-  activeKey,
+  open,
   loading = false,
   pins = TAB_PINS,
 }: {
   entries: SessionEntry[]
-  activeKey?: string
+  /** The session on screen. */
+  open?: { daemonId: string; sessionId: string }
   loading?: boolean
   pins?: boolean
 }) {
+  const activeKey = open && tabKey(open.daemonId, open.sessionId)
   const navigate = useNavigate()
   const tabs = useSessionTabs((s) => s.tabs)
   const closeTab = useSessionTabs((s) => s.closeTab)
@@ -62,7 +64,7 @@ export function SessionTabBar({
   const [lifted, setLifted] = useState<{ id: string; width?: number } | null>(null)
   const droppedAt = useRef(Number.NEGATIVE_INFINITY)
 
-  const entryByKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries])
+  const entryByKey = useMemo(() => new Map(entries.map((e) => [tabKey(e.daemon.id, e.session.id), e])), [entries])
   const ids = useMemo(() => tabs.map((t) => t.key), [tabs])
 
   const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))

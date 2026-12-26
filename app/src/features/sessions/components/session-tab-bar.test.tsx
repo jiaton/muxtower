@@ -56,7 +56,7 @@ async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', lo
     path: '/d/$daemonId/s/$sessionId',
     component: function Page() {
       const { daemonId, sessionId } = page.useParams()
-      return <SessionTabBar entries={useStore(current).entries} activeKey={`${daemonId}/${sessionId}`} loading={loading} pins={pins} />
+      return <SessionTabBar entries={useStore(current).entries} open={{ daemonId, sessionId }} loading={loading} pins={pins} />
     },
   })
   const router = createRouter({
