@@ -1,10 +1,17 @@
 """Step 4: pair a phone: `muxtower pair` itself (its QR code, its confirmation when a device was paired before),
 then waiting until the scan pairs a device. Only a device paired after the code was made counts, so one paired
-another way meanwhile is not taken for this scan."""
+another way meanwhile is not taken for this scan.
+
+With the daemon stopped, two files in its state folder say what matters: the pairing latch, which alone decides
+whether pairing waits for a paired device (`auth/latch.py`), and the hub this machine joined. Only looked at; never the
+database, which cannot be read as it lies there (a stop leaves the last writes in its WAL)."""
 
 import argparse
+import json
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from muxtower.auth.latch import LATCH_FILE
 from muxtower.cli.client import DaemonError
 from muxtower.cli.pair import cmd_pair
 from muxtower.cli.setup.steps import Context, Mark, Option, Outcome, Status, Step, clean
@@ -28,9 +35,50 @@ def _hub(ctx: Context) -> str | None:
     return clean(hub["url"]) if isinstance(hub, dict) and hub.get("url") else None
 
 
+@dataclass(frozen=True)
+class Stopped:
+    """What the state folder of a stopped daemon says."""
+
+    paired: bool | None  # a device was ever paired here; None: not known
+    hub: str | None
+    hub_known: bool
+
+
+def _stopped(ctx: Context) -> Stopped:
+    folder = ctx.settings.state_dir
+    paired: bool | None = True
+    try:
+        (folder / LATCH_FILE).stat()  # not `exists`, which newer Pythons answer with no where they may not look
+    except FileNotFoundError:
+        paired = False
+    except OSError:
+        paired = None
+    hub: str | None = None
+    hub_known = True
+    try:
+        url = json.loads((folder / "hub.json").read_text())["url"]  # nothing else of it is said: it holds a token
+        hub = clean(url) if isinstance(url, str) else ""
+        hub_known = bool(hub)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, KeyError, TypeError):
+        hub_known = False
+    return Stopped(paired, hub, hub_known)
+
+
+def _stopped_status(found: Stopped) -> Status:
+    said = "the daemon is not running"
+    if found.paired is None:
+        return Status(Mark.WARNING, f"{said}; whether a device is paired is not known")
+    said += "; a device was paired here before" if found.paired else " (pairing starts it)"
+    if not found.hub_known:
+        return Status(Mark.WARNING, f"{said}; whether it reports to a hub is not known")
+    return Status(Mark.OK, f"{said}; this machine reports to the hub {found.hub}" if found.hub else said)
+
+
 def current(ctx: Context) -> Status:
     if not ctx.daemon.running():
-        return Status(Mark.OK, "the daemon is not running (pairing starts it)")
+        return _stopped_status(_stopped(ctx))
     devices = _devices(ctx)
     if devices is None:
         return Status(Mark.WARNING, "the daemon did not say which devices are paired")
@@ -43,11 +91,17 @@ def options(ctx: Context) -> list[Option]:
     pair = Option("pair", "Show the QR code", "scan it with the phone's camera; the code works once, 5 minutes")
     later = Option("later", "Not now", "`muxtower pair` any time")
     if ctx.daemon.running():
-        if hub := _hub(ctx):
-            return [Option("later", "Not now", f"pair phones on the hub {hub}: they reach this machine there"), pair]
-        if _devices(ctx):
-            return [later, pair]
-    return [pair, later]
+        hub = _hub(ctx)
+        wait = bool(hub or _devices(ctx))
+    else:
+        found = _stopped(ctx)
+        hub = found.hub
+        wait = bool(hub) or found.paired is not False or not found.hub_known
+        if found.paired:
+            pair = replace(pair, detail="starts the daemon; a paired device must allow it first (in Todo)")
+    if hub:
+        later = replace(later, detail=f"pair phones on the hub {hub}: they reach this machine there")
+    return [later, pair] if wait else [pair, later]
 
 
 def _created(device: dict[str, str]) -> datetime | None:
