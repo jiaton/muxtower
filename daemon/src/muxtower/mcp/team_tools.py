@@ -30,7 +30,7 @@ INSTRUCTIONS = f"""\
 muxtower runs the owner's coding agent sessions, on this machine and others, and lets them work as a team.
 - First call my_team: it says who you are (your session, role and project) and who else works on your
   project, with each one's role, device, state, folder and branch.
-- When my_team lists a team playbook, call read_playbook once per conversation and again for each new version.
+- When my_team lists a team playbook, call read_playbook once per conversation and on each new version.
   {GUIDANCE}
 - No role yet? Ask the owner what you are for, or set the one they just gave you (set_role). A teammate
   without one can be given one the same way (set_role with its session_id).
