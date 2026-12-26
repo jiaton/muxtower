@@ -77,8 +77,17 @@ for (const [name, click] of [
     const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
     const row = page.locator('[data-component="session list"] [data-row="demo/shop-api"] [data-row-link]').first()
     await routeDrawn(row)
-    const [opened] = await Promise.all([page.context().waitForEvent('page'), row.click(click as Parameters<typeof row.click>[0])])
-    expect(opened.url()).toContain('/s/shop-api')
+    // Asked of the click itself, not of the page it opens: the headless browser now and then opens none (a click left alone
+    // on a link, seen on the app without tabs too).
+    await page.evaluate(() => {
+      for (const type of ['click', 'auxclick'])
+        addEventListener(type, (e) => {
+          const link = (e.target as Element).closest('a')
+          document.documentElement.dataset.clicked = `${link?.getAttribute('href')} ${e.defaultPrevented ? 'taken' : 'left alone'}`
+        })
+    })
+    await row.click(click as Parameters<typeof row.click>[0])
+    await expect(page.locator('html')).toHaveAttribute('data-clicked', /\/s\/shop-api.* left alone$/)
     await page.bringToFront()
     await expect(page).toHaveURL(/\/s\/docs/)
     await expect(tabBar(page)).toHaveCount(0)
