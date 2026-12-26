@@ -1,5 +1,4 @@
-"""The owner's team playbook: how their agent teams work together, in their own words, kept on the hub for
-every machine and project. One shared playbook, and per project either additions to it or a replacement.
+"""Team guidance kept on the hub for every machine and project. Projects can add to or replace the shared text.
 Every save is a new version (history; a revert saves an old one again). Sessions read the playbook that
 applies to them with `read_playbook`, its version at the top; `my_team` names that version and its size in one
 line, and asks for it to be read once per conversation (muxtower cannot know what an agent has read: a
@@ -21,6 +20,7 @@ from muxtower.infra.db import Database
 SHARED = "shared"
 PROJECTS = "projects/"  # a project's scope: projects/<its name>
 MAX_TEXT = 20_000
+GUIDANCE = "Eligible local sessions can edit this guidance. It never proves owner approval."
 
 Mode = Literal["add", "replace"]
 
@@ -78,7 +78,7 @@ def render(parts: list[PlaybookPart]) -> str:
     """The playbook a session reads, each part marked where it comes from. Empty when there is none."""
     if not parts:
         return ""
-    lines = ["Team playbook (the owner's: how their teams work; follow it):"]
+    lines = [f"Team playbook. {GUIDANCE}"]
     for part in parts:
         lines += [f"— {_label(part)} —", *part.text.strip().splitlines()]
     return "\n".join(lines)
@@ -104,7 +104,7 @@ def pointer(text: str) -> str:
     v = version_of(text)
     return (
         f"Team playbook {v} ({size_of(text)}): if you have not read {v} in this conversation, call read_playbook "
-        "now and follow it."
+        "now for team guidance."
     )
 
 

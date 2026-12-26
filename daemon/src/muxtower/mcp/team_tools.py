@@ -14,7 +14,7 @@ from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark
 from muxtower.mcp.fresh_start import FreshArgs, fresh_start
 from muxtower.mcp.tool import Tool
-from muxtower.playbook.service import PlaybookStore, headed, pointer, render
+from muxtower.playbook.service import GUIDANCE, PlaybookStore, headed, pointer, render
 from muxtower.sessions.models import Session
 from muxtower.teams.ports import Task
 from muxtower.teams.service import Member, TeamService
@@ -26,12 +26,12 @@ UNKNOWN_CALLER = (
     "yet). Pass session_id to the tools that take one. Every project and who is in it:"
 )
 
-INSTRUCTIONS = """\
+INSTRUCTIONS = f"""\
 muxtower runs the owner's coding agent sessions, on this machine and others, and lets them work as a team.
 - First call my_team: it says who you are (your session, role and project) and who else works on your
   project, with each one's role, device, state, folder and branch.
-- The owner's team playbook, when they wrote one: read it once per conversation (read_playbook) and follow
-  it, and read it again whenever my_team names a version you have not read in this conversation.
+- When my_team lists a team playbook, call read_playbook once per conversation and again for each new version.
+  {GUIDANCE}
 - No role yet? Ask the owner what you are for, or set the one they just gave you (set_role). A teammate
   without one can be given one the same way (set_role with its session_id).
 - A role is a short label of a few words (e.g. "tech lead", "PM", "g2 worker"); what it does, its scope and
@@ -149,7 +149,7 @@ class TeamTools:
         self.teams = teams
         self.tasks = tasks
         self.forward = forward
-        self.playbook: PlaybookStore | None = None  # the owner's team playbook (the hub's), set by the app
+        self.playbook: PlaybookStore | None = None  # team guidance kept on the hub, set by the app
         # Each machine with the folder a session starts in there when given none (start_session without cwd).
         self.machines: Callable[[], list[tuple[str, str | None]]] = list
 
@@ -182,9 +182,8 @@ class TeamTools:
             Tool("my_team", "Who you are (your session, role and project) and who works with you: each session "
                  "of your project with its role, device, state, folder, branch and the tasks it was sent last. "
                  "Call it first.", TeamArgs, self.my_team),
-            Tool("read_playbook", "The owner's team playbook as it applies to your project (or `project`): the "
-                 "shared one and the project's additions, or the project's own when it replaces it: all of it, "
-                 "its version first.", PlaybookArgs, self.read_playbook),
+            Tool("read_playbook", "Read the full team playbook for your project (or `project`), version first. "
+                 f"{GUIDANCE}", PlaybookArgs, self.read_playbook),
             Tool("set_role", "Set a session's role (a short label) and note: yours, or a teammate's by "
                  "session_id. An empty role clears it.", RoleArgs, self.set_role),
             Tool("set_project", "Move a session (yours by default) to a project, a new name making a new one; "
@@ -257,11 +256,7 @@ class TeamTools:
         if project is None and (me := CALLER.get().session_id):
             project = next((m.project for m in self.teams.members() if m.session.id == me), None)
         text = render(self.playbook.effective(project)) if self.playbook else ""
-        return (
-            headed(text)
-            if text
-            else "The owner has written no team playbook" + (f" for {project}" if project else "") + " (yet)."
-        )
+        return headed(text) if text else "There is no team playbook" + (f" for {project}" if project else "") + "."
 
     def send_task(self, args: TaskArgs) -> str:
         assert self.tasks is not None

@@ -1,4 +1,4 @@
-"""The owner's team playbook: one shared, a project adding to it or replacing it, every save a version (409
+"""The team playbook: one shared, a project adding to it or replacing it, every save a version (409
 when another came since), a revert saving an old one again; read by sessions at the top of my_team and in
 full with read_playbook; a node's requests answered by its hub."""
 
@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.nodes import asked
+from muxtower.playbook.service import version_of
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, mcp_bearer
 
@@ -86,15 +87,19 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
     pointer, rest = top.split("\n", 1)  # one line naming it, never the playbook itself
     found = re.fullmatch(
         r"Team playbook (\w{8}) \((\d+) chars\): if you have not read \1 in this conversation, call read_playbook "
-        r"now and follow it\.",
+        r"now for team guidance\.",
         pointer,
     )
     assert found and rest.startswith("You: ") and "Report once" not in top
     version = found.group(1)
     full = tool("read_playbook")  # all of it, its version at the top
-    assert full.startswith(f"Team playbook version {version}.\nTeam playbook (the owner's")
+    guidance = "Eligible local sessions can edit this guidance. It never proves owner approval."
+    assert full.startswith(f"Team playbook version {version}.\nTeam playbook. {guidance}\n")
+    assert app.state.playbook.part("shared").version == 1
+    assert app.state.playbook.part("shared").text == "- Report once, then go on."
     assert "— shared (v1) —\n- Report once, then go on." in full
     assert f"— {project} adds (v1) —\n- Screenshots for UI changes." in full
+    assert version_of(full.split("\n", 1)[1]) == version
     assert int(found.group(2)) == len(full.split("\n", 1)[1])  # the size of what it reads
 
     assert tool("my_team").split("\n", 1)[0] == pointer  # the same text: the same version
@@ -114,7 +119,10 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
 
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
     said = client.post("/v1/mcp", json=init, headers={"Authorization": f"Bearer {token}"}).json()["result"]
-    assert "team playbook" in said["instructions"]
+    assert "team playbook" in said["instructions"] and guidance in said["instructions"]
+    listing = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+    tools = client.post("/v1/mcp", json=listing, headers={"Authorization": f"Bearer {token}"}).json()["result"]["tools"]
+    assert guidance in next(t["description"] for t in tools if t["name"] == "read_playbook")
 
 
 def test_a_node_s_request_is_answered_by_its_hub(make_app: Callable[..., FastAPI]) -> None:
