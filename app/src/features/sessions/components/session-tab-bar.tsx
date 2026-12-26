@@ -17,7 +17,7 @@ import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
@@ -44,7 +44,7 @@ const INSTRUCTIONS = {
 
 /**
  * Multi-tab bar for the right-side session pane on desktop/tablet. Shows live session status, unread/needs-you
- * emphasis, middle-click / × closing, and drag-to-reorder (plus Alt+←/→ from the keyboard).
+ * emphasis, middle-click / × closing, and drag-to-reorder (Space and the arrows from the keyboard; Alt+←/→ stay the browser's Back and Forward).
  */
 export function SessionTabBar({
   entries,
@@ -122,14 +122,6 @@ export function SessionTabBar({
     focusTab.current = null
     rowRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(key)}"] a`)?.focus()
   }, [tabs])
-  const onStep = useCallback(
-    (key: string, by: -1 | 1) => {
-      const all = useSessionTabs.getState().tabs
-      const target = all[all.findIndex((t) => t.key === key) + by]
-      if (target) reorderTabs(key, target.key)
-    },
-    [reorderTabs],
-  )
   const onClickCapture = useCallback((e: MouseEvent) => {
     if (performance.now() - droppedAt.current < 80) {
       e.preventDefault()
@@ -203,7 +195,6 @@ export function SessionTabBar({
                 {...view}
                 onTogglePin={pins ? togglePinTab : undefined}
                 onClose={onClose}
-                onStep={onStep}
                 onClickCapture={onClickCapture}
               />
             )
@@ -248,7 +239,6 @@ type SessionTabProps = TabView & {
   still: boolean
   onTogglePin?: (key: string) => void
   onClose: (key: string, byKeyboard: boolean) => void
-  onStep: (key: string, by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
 }
 
@@ -288,7 +278,6 @@ const TabFace = memo(function TabFace({
   still,
   onTogglePin,
   onClose,
-  onStep,
   onClickCapture,
   setNodeRef,
   attributes,
@@ -301,12 +290,6 @@ const TabFace = memo(function TabFace({
   // A link stays a link to a screen reader: only how to move it is added.
   const { role: _role, 'aria-roledescription': _description, 'aria-pressed': _pressed, ...described } = attributes
   const { label, emphasis, dim } = view
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      e.preventDefault()
-      onStep(tab.key, e.key === 'ArrowLeft' ? -1 : 1)
-    }
-  }
   return (
     <TabStripItem
       ref={setNodeRef}
@@ -323,7 +306,6 @@ const TabFace = memo(function TabFace({
       onClose={(byKeyboard) => onClose(tab.key, byKeyboard)}
       closeLabel={`Close ${label}`}
       onClickCapture={onClickCapture}
-      onKeyDown={onKeyDown}
       dragProps={{ ...described, ...listeners }}
       style={{ transform, transition: still ? undefined : transition }}
       link={<Link to="/d/$daemonId/s/$sessionId" params={{ daemonId: tab.daemonId, sessionId: tab.sessionId }} search={true} />}

@@ -65,7 +65,6 @@ export interface TabStripItemProps {
   dragProps?: Record<string, unknown>
   /** Swallows the click fired right after finishing a drag. */
   onClickCapture?: (e: MouseEvent) => void
-  onKeyDown?: (e: KeyboardEvent) => void
   style?: CSSProperties
   'data-tab-id'?: string
 }
@@ -93,7 +92,6 @@ export function TabStripItem({
   closeLabel,
   dragProps,
   onClickCapture,
-  onKeyDown,
   style,
   'data-tab-id': tabId,
 }: TabStripItemProps) {
@@ -147,10 +145,7 @@ export function TabStripItem({
     title: title ?? label,
     'aria-current': active ? 'page' : undefined,
     onDragStart: (e: DragEvent) => e.preventDefault(),
-    onKeyDown: (e: KeyboardEvent) => {
-      onKeyDown?.(e)
-      if (!e.defaultPrevented) dragKeyDown?.(e)
-    },
+    onKeyDown: dragKeyDown,
     className: triggerClass,
   }
 

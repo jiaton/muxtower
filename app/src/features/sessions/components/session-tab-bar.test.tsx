@@ -198,18 +198,11 @@ describe('SessionTabBar', () => {
     expect(document.body).toHaveFocus()
   })
 
-  it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {
-    useSessionTabs.setState({
-      enabled: true,
-      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')],
-    })
-    await renderBar([entry('s1', 'One'), entry('s2', 'Two')], '/d/d1/s/s1')
-
-    const one = await screen.findByRole('link', { name: /One/ })
-    fireEvent.keyDown(one, { key: 'ArrowRight', altKey: true })
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s1'])
-
-    fireEvent.keyDown(one, { key: 'ArrowLeft', altKey: true })
+  it('leaves Alt+← and Alt+→ to the browser: its Back and Forward', async () => {
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')] })
+    await renderBar([entry('s1', 'One'), entry('s2', 'Two')])
+    const one = await screen.findByRole('link', { name: /One$/ })
+    for (const key of ['ArrowRight', 'ArrowLeft']) expect(fireEvent.keyDown(one, { key, code: key, altKey: true })).toBe(true)
     expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2'])
   })
 
