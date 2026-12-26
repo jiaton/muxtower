@@ -40,7 +40,7 @@ import { foldSideChats } from '@/features/sessions/model/side-chats'
 import { narrows, parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
-import { chipMembers } from '@/features/sessions/model/chip-groups'
+import { chipMembers, withoutDeletedChip } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { useTabsShown } from '@/features/sessions/tabs-room'
@@ -127,7 +127,9 @@ function SessionsLayout() {
   )
   const kept = keptEntries(entries, visible, opened, query)
 
-  const following = tabsActive && query.group === 'project' && !narrows(search)
+  const knownChips = chipGroupsKnown ? chipGroups : null
+  const shownSearch = withoutDeletedChip(search, knownChips)
+  const following = tabsActive && query.group === 'project' && !narrows(shownSearch)
   const chosen = useListFollow((s) => following && open !== undefined && s.key === tabKey(open.params.daemonId, open.params.sessionId))
   if (!daemons.length) return <Onboarding />
 
@@ -212,7 +214,7 @@ function SessionsLayout() {
                 onChoose={chooseChip}
               />
               <ScopeChip query={query} search={search} />
-              {tabsActive ? <ListAside chips={chipGroups} search={search} shown={following} /> : null}
+              {tabsActive ? <ListAside chips={knownChips} search={shownSearch} shown={following} /> : null}
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />

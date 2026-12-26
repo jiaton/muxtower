@@ -6,6 +6,7 @@ import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { forgetAside, useListFollow } from '../follow-store'
 import { EVERYTHING, narrows, wordsOf, type ListSearch } from '../model/search'
+import { withoutDeletedChip, type ChipGroup } from '../model/chip-groups'
 import { DEFAULT_GROUP, groupOf } from '../model/query'
 import { useListPrefs } from '../store'
 
@@ -15,13 +16,15 @@ export function ListAside({
   search,
   shown,
 }: {
-  chips: readonly { id: string; name: string }[]
+  /** The second row's groups; null while not known. */
+  chips: ChipGroup[] | null
   /** What the list shows now; `shown`: that is what a tab makes it show. */
   search: ListSearch
   shown: boolean
 }) {
   const navigate = useNavigate()
-  const aside = useListFollow((s) => s.aside)
+  const kept = useListFollow((s) => s.aside)
+  const aside = kept && withoutDeletedChip(kept, chips)
   const saved = useListPrefs((s) => s.group)
   // Narrowed again since, in another way: the old one is no longer where to go back to.
   const other = aside !== null && narrows(search) && JSON.stringify(aside) !== JSON.stringify(search)
@@ -29,7 +32,9 @@ export function ListAside({
     if (other) forgetAside()
   }, [other])
   if (!aside || !shown) return null
-  const words = wordsOf(aside, aside.group ?? groupOf(saved) ?? DEFAULT_GROUP, chips)
+  const group = aside.group ?? groupOf(saved) ?? DEFAULT_GROUP
+  if (group === 'project' && !narrows(aside)) return null // its chip is deleted: what is left of it is what shows
+  const words = wordsOf(aside, group, chips ?? [])
   const back = () => {
     forgetAside()
     void navigate({ to: '.', search: (kept) => ({ ...kept, ...EVERYTHING, group: undefined, ...aside }) })

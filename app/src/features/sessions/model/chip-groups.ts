@@ -7,6 +7,7 @@ import { inProjectOrder } from './project-order'
  */
 import { OTHER, OTHER_PLACE, chipKeyOf, belongingsOf, type Belongings } from './belongs'
 import { placeOf, roleKeyOf, type SessionEntry } from './facets'
+import type { ListSearch } from './search'
 import { needsYou } from '@/lib/needs-you'
 
 export { OTHER }
@@ -88,6 +89,10 @@ export function chipMembers(id: string | undefined, groups: ChipGroup[]): ChipMe
   const group = groups.find((g) => g.id === id)
   return group ? { projects: group.projects, sessions: group.sessions ?? [], roles: group.roles ?? [] } : null
 }
+
+/** A search without a group since deleted, which narrows the list to nothing any more. `groups`: null while not known. */
+export const withoutDeletedChip = (search: ListSearch, groups: ChipGroup[] | null): ListSearch =>
+  search.chip && groups && !chipMembers(search.chip, groups) ? { ...search, chip: undefined } : search
 
 /** Whether a chip holds a session: its project whole, its role (in any project), or the session itself. */
 export function inChip(entry: SessionEntry, chip: ChipMembers, places: Belongings): boolean {
