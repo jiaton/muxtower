@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { wrapper } from '@/test/render'
 import { APP_LAYOUT } from '../model/app-layout'
 import { pageModel } from '../model/page-model'
 import { SETTINGS_SLIDE } from '../model/slide'
@@ -14,6 +15,9 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
+beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })))
+afterEach(() => vi.unstubAllGlobals())
+
 const categories = pageModel(
   { machine: 'hub', layout: APP_LAYOUT, settings: [] },
   [{ key: 'device.live_mic', group: 'voice.live', label: 'Microphone', help: 'What Live listens with.' }],
@@ -25,6 +29,7 @@ it('shows the categories until there is a query, then what it finds and where; E
     <SettingsSearch categories={categories}>
       <p>the categories</p>
     </SettingsSearch>,
+    { wrapper: wrapper() },
   )
   const box = screen.getByRole('searchbox', { name: 'Search settings' })
   expect(screen.getByText('the categories')).toBeInTheDocument()

@@ -2,7 +2,7 @@ import { ink, look } from '@/components/ui/intents'
 import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { AccountUsage } from '@/features/plan-usage/components/account-usage'
 import { OtherAccounts } from '@/features/plan-usage/components/other-accounts'
-import { accountsOf, loginsOf, otherAccountsOf } from '@/features/plan-usage/model/plan-usage'
+import { accountsOf, isReported, loginsOf, otherAccountsOf } from '@/features/plan-usage/model/plan-usage'
 import { usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useNow } from '@/lib/use-now'
 
@@ -14,7 +14,7 @@ export function PlanAccounts() {
   const threshold = usePlanUsagePrefs((s) => s.threshold)
   const now = useNow()
   const data = usage.data
-  if (!data) return null
+  if (!isReported(data)) return null
   if (!data.enabled) return <p className={ink.hint}>Plan usage is off: no machine checks.</p>
   const accounts = accountsOf(data)
   const others = otherAccountsOf(data)

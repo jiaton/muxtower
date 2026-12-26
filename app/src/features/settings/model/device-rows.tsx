@@ -9,6 +9,7 @@ import { SettingRow, type SettingScope } from '@/components/ui/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { pushSupport, usePushEnabled, useSetPushDone, useTogglePush } from '@/features/push/api/use-push'
 import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
+import { isRead } from '@/features/plan-usage/model/plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useChipSwitchPrefs } from '@/features/sessions/store'
 import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
@@ -102,7 +103,8 @@ const PUSH_DONE: DeviceRowSpec = {
   label: 'Also when an agent finishes',
   help: 'A quieter one when a session finishes its task.',
 }
-const THRESHOLD: DeviceRowSpec = {
+/** Drawn only while plan usage is read (`isRead`). */
+export const THRESHOLD: DeviceRowSpec = {
   key: 'device.plan_threshold',
   group: 'notifications.plan_usage',
   label: 'Highlight from',
@@ -182,7 +184,7 @@ export const DEVICE_ROWS: DeviceRow[] = [
       const threshold = usePlanUsagePrefs((s) => s.threshold)
       const setThreshold = usePlanUsagePrefs((s) => s.setThreshold)
       // Nothing to highlight while the hub reads no plan (off, or a hub without it).
-      if (!usePlanUsage().data?.enabled) return null
+      if (!isRead(usePlanUsage().data)) return null
       // Beside the hub's switch it says "this device"; alone, its label does.
       const label = scope ? THRESHOLD.label : `${THRESHOLD.label} (this device)`
       return (

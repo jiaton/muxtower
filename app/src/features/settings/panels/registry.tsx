@@ -24,6 +24,7 @@ import { JoinPanel, MachinesPanel } from './machines'
 import { DevicesPanel, LockedPanel, UsagePanel } from './misc'
 import { PlanAccounts } from './plan-accounts'
 import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
+import { isReported } from '@/features/plan-usage/model/plan-usage'
 import { VoiceCommands, useVoiceCommandsSummary } from './voice-commands'
 
 /** What a panel is drawn with: the hubs this device drives (the first is the one whose settings the page shows),
@@ -56,6 +57,8 @@ export interface Panel {
   titled?: boolean
   /** Of one hub (its own resources): drawn on that hub's machine page too, for it. */
   hub?: boolean
+  /** It shows the hubs' own: nothing without one (as a `hub` one). */
+  hubs?: boolean
   /** Whether it has anything to show (a sub-page's row is left out otherwise). */
   useShown?: () => boolean
   Component: ComponentType<PanelProps>
@@ -103,7 +106,7 @@ const DRAWN: Omit<Panel, 'page'>[] = [
     words: 'plan usage accounts Claude Codex subscriptions limits windows',
     Component: PlanAccounts,
     // A hub that reports no plan usage (older): no accounts to list.
-    useShown: () => usePlanUsage().data !== undefined,
+    useShown: () => isReported(usePlanUsage().data),
   },
   {
     id: 'search-status',
@@ -150,7 +153,7 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   },
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },
-  { id: 'devices', title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
+  { id: 'devices', hubs: true, title: 'Paired devices', words: 'devices phones browsers paired revoke QR code', Component: DevicesPanel },
   {
     id: 'history',
     hub: true,
@@ -176,7 +179,7 @@ const DRAWN: Omit<Panel, 'page'>[] = [
   { id: 'diagnostics', title: 'Diagnostics', words: 'diagnostics errors web usage memory', titled: true, Component: DiagnosticsPanel },
   // Drawn with the diagnostics, in its fold; here for its words.
   { id: 'push-log', title: 'Push log', words: 'push log notifications received', Component: () => null },
-  { id: 'usage', title: 'Machine usage', words: 'usage CPU memory screen capture', Component: UsagePanel },
+  { id: 'usage', hubs: true, title: 'Machine usage', words: 'usage CPU memory screen capture', Component: UsagePanel },
   { id: 'locked', hub: true, title: 'Set by the config file', words: 'config file locked set', Component: LockedPanel },
 ]
 

@@ -1,22 +1,27 @@
 import { Download } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { installOption } from '../model/install'
+import { installOption, type InstallOption } from '../model/install'
 import { promptInstall, useInstallStore } from '../store'
 import { ink } from '@/components/ui/intents'
 
 const standalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 const brands = () => (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands.map((b) => b.brand)
 
-/** Offers what this browser can do to put muxtower on the home screen (see `installOption`); nothing
- *  when it runs installed already. */
-export function InstallApp({ titled = true }: { titled?: boolean }) {
+/** What there is to say about installing the app here (null: nothing). */
+export function useInstall(): 'installed' | InstallOption {
   const canPrompt = useInstallStore((s) => s.prompt !== null)
   const installed = useInstallStore((s) => s.installed)
   const running = standalone()
-  const option = installOption({ standalone: running, canPrompt, userAgent: navigator.userAgent, brands: brands() })
+  if (installed && !running) return 'installed'
+  return installOption({ standalone: running, canPrompt, userAgent: navigator.userAgent, brands: brands() })
+}
 
-  if (installed && !running) return <Section titled={titled}>Installed. Open muxtower from the home screen or the app list.</Section>
+/** Offers what this browser can do to put muxtower on the home screen (see `installOption`); nothing
+ *  when it runs installed already. */
+export function InstallApp({ titled = true }: { titled?: boolean }) {
+  const option = useInstall()
+  if (option === 'installed') return <Section titled={titled}>Installed. Open muxtower from the home screen or the app list.</Section>
   if (option === 'prompt')
     return (
       <Section

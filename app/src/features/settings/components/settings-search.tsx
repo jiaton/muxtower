@@ -4,9 +4,9 @@ import { ink, look } from '@/components/ui/intents'
 import { Input } from '@/components/ui/input'
 import { navItemClass } from '@/components/ui/nav'
 import type { PageCategory } from '../model/page-model'
-import { search, searchIndex, type SearchEntry } from '../model/search'
+import { search, type SearchEntry } from '../model/search'
 import { SETTINGS_SLIDE } from '../model/slide'
-import { panel } from '../panels/registry'
+import { useSearchEntries } from '../model/use-search-entries'
 
 /** Where a result goes: a sub-page's panel to its page; a row, or a panel drawn in a group, to its category,
  *  landing on it (`focus`: the row, or the group). */
@@ -25,7 +25,7 @@ export function destination(e: SearchEntry) {
 export function SettingsSearch({ categories, children }: { categories: PageCategory[]; children: ReactNode }) {
   const [query, setQuery] = useState('')
   const navigate = useNavigate()
-  const entries = useMemo(() => searchIndex(categories, panel), [categories])
+  const entries = useSearchEntries(categories)
   const found = useMemo(() => search(entries, query), [entries, query])
   const go = (e: SearchEntry) => {
     setQuery('')

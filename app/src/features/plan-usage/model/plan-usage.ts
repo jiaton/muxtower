@@ -22,6 +22,12 @@ export const isDefault = (account: PlanAccount) => account.default !== false
 
 const allOf = (usage: PlanUsage | undefined) => (usage?.enabled ? (usage.accounts ?? []) : [])
 
+/** Whether the hub reports plan usage at all, on or off (an older one does not): Settings lists its accounts then. */
+export const isReported = (usage: PlanUsage | undefined): usage is PlanUsage => usage !== undefined
+
+/** Whether there are plans to highlight: this device's threshold is a setting then. */
+export const isRead = (usage: PlanUsage | undefined) => usage?.enabled === true
+
 /** What the app shows: the Default logins' accounts while it is on, none while off. */
 export const accountsOf = (usage: PlanUsage | undefined) => allOf(usage).filter(isDefault)
 
