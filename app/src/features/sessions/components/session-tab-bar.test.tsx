@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -33,19 +33,19 @@ function entry(id: string, name: string, over: Partial<Session> = {}): SessionEn
   }
 }
 
-async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', loading = false) {
+async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', loading = false, pins?: boolean) {
   const root = createRootRoute()
   const list = createRoute({
     getParentRoute: () => root,
     path: '/',
-    component: () => <SessionTabBar entries={entries} loading={loading} />,
+    component: () => <SessionTabBar entries={entries} loading={loading} pins={pins} />,
   })
   const page = createRoute({
     getParentRoute: () => root,
     path: '/d/$daemonId/s/$sessionId',
     component: function Page() {
       const { daemonId, sessionId } = page.useParams()
-      return <SessionTabBar entries={entries} activeKey={`${daemonId}/${sessionId}`} loading={loading} />
+      return <SessionTabBar entries={entries} activeKey={`${daemonId}/${sessionId}`} loading={loading} pins={pins} />
     },
   })
   const router = createRouter({
@@ -155,13 +155,23 @@ describe('SessionTabBar', () => {
     expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2'])
   })
 
-  it('shows a single pinned tab and toggles pin state from the tab button', async () => {
+  it('shows nothing of pins: a tab kept as pinned looks like any other, and alone it brings no bar', async () => {
+    const pinned = { ...makeSessionTab('d1', 's1', 'One'), pinned: true }
+    useSessionTabs.setState({ enabled: true, tabs: [pinned] })
+    await renderBar([entry('s1', 'One')])
+    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
+    act(() => useSessionTabs.setState({ tabs: [pinned, makeSessionTab('d1', 's2', 'Two')] }))
+    expect(await screen.findByRole('navigation', { name: 'Open sessions' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /pin tab/i })).toBeNull()
+  })
+
+  it('with pins offered, shows a single pinned tab and toggles pin state from the tab button', async () => {
     useSessionTabs.setState({
       enabled: true,
       tabs: [{ ...makeSessionTab('d1', 's1', 'Pinned One'), pinned: true }],
       activeKey: 'd1/s1',
     })
-    await renderBar([entry('s1', 'Pinned One')], '/d/d1/s/s1')
+    await renderBar([entry('s1', 'Pinned One')], '/d/d1/s/s1', false, true)
 
     const unpinBtn = await screen.findByRole('button', { name: 'Unpin tab Pinned One' })
     expect(unpinBtn).toHaveAttribute('aria-pressed', 'true')

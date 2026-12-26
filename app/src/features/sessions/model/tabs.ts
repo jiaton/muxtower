@@ -24,6 +24,10 @@ export interface OpenTabOptions {
  *  that has a tab goes to it either way. The one place that decides it. */
 export const PLAIN_CLICK: OpenTabOptions['mode'] = 'new'
 
+/** Whether a tab can be pinned, so that no click takes its place. Not offered while a plain click opens a tab of its own;
+ *  what the browser kept as pinned stays so, unseen. */
+export const TAB_PINS: boolean = false
+
 export interface CloseTabResult {
   tabs: SessionTab[]
   closedActive: boolean

@@ -121,7 +121,7 @@ const SESSION_TABS: DeviceRowSpec = {
   key: 'device.session_tabs',
   group: 'sessions.list',
   label: 'Open sessions in tabs',
-  help: 'Show a tab bar above the session pane on wide screens once two tabs are open (or one is pinned). A click on a session opens it in a tab, or goes to the tab it has.',
+  help: 'Show a tab bar above the session pane on wide screens once two are open. A click on a session opens it in a tab, or goes to the tab it has.',
 }
 const MIC: DeviceRowSpec = {
   key: 'device.live_mic',

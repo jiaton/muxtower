@@ -20,7 +20,7 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
 import { isAssistant, type SessionEntry } from '../model/facets'
-import type { SessionTab } from '../model/tabs'
+import { TAB_PINS, type SessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 const DRAG_PX = 6
@@ -31,7 +31,17 @@ const LIFT_TOLERANCE_PX = 8
  * Multi-tab bar for the right-side session pane on desktop/tablet. Shows live session status, unread/needs-you
  * emphasis, middle-click / × closing, and drag-to-reorder (plus Alt+←/→ from the keyboard).
  */
-export function SessionTabBar({ entries, activeKey, loading = false }: { entries: SessionEntry[]; activeKey?: string; loading?: boolean }) {
+export function SessionTabBar({
+  entries,
+  activeKey,
+  loading = false,
+  pins = TAB_PINS,
+}: {
+  entries: SessionEntry[]
+  activeKey?: string
+  loading?: boolean
+  pins?: boolean
+}) {
   const navigate = useNavigate()
   const tabs = useSessionTabs((s) => s.tabs)
   const closeTab = useSessionTabs((s) => s.closeTab)
@@ -66,7 +76,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
     }
   }, [activeKey, tabs.length])
 
-  if (tabs.length < 2 && !tabs.some((t) => t.pinned)) return null
+  if (tabs.length < 2 && !(pins && tabs.some((t) => t.pinned))) return null
 
   const handleClose = (tab: SessionTab) => {
     const { closedActive, next } = closeTab(tab.key, activeKey)
@@ -122,13 +132,14 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
               <SortableSessionTab
                 key={tab.key}
                 tab={tab}
+                pinned={pins && Boolean(tab.pinned)}
                 active={tab.key === activeKey}
                 still={still}
                 label={view.label}
                 icon={view.icon}
                 emphasis={view.emphasis}
                 dim={view.dim}
-                onTogglePin={() => togglePinTab(tab.key)}
+                onTogglePin={pins ? () => togglePinTab(tab.key) : undefined}
                 onClose={() => handleClose(tab)}
                 onStep={(by) => {
                   const target = tabs[index + by]
@@ -149,7 +160,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
             <TabStripItem
               lifted
               active={liftedTab.key === activeKey}
-              pinned={Boolean(liftedTab.pinned)}
+              pinned={pins && Boolean(liftedTab.pinned)}
               label={liftedView.label}
               icon={liftedView.icon}
               emphasis={liftedView.emphasis}
@@ -165,6 +176,7 @@ export function SessionTabBar({ entries, activeKey, loading = false }: { entries
 
 function SortableSessionTab({
   tab,
+  pinned,
   active,
   still,
   label,
@@ -177,13 +189,14 @@ function SortableSessionTab({
   onClickCapture,
 }: {
   tab: SessionTab
+  pinned: boolean
   active: boolean
   still: boolean
   label: string
   icon: ReturnType<typeof StatusIcon> | null
   emphasis: boolean
   dim: boolean
-  onTogglePin: () => void
+  onTogglePin?: () => void
   onClose: () => void
   onStep: (by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
@@ -209,9 +222,9 @@ function SortableSessionTab({
       dragging={isDragging}
       label={label}
       icon={icon}
-      pinned={Boolean(tab.pinned)}
+      pinned={pinned}
       onTogglePin={onTogglePin}
-      pinLabel={tab.pinned ? `Unpin tab ${label}` : `Pin tab ${label}`}
+      pinLabel={pinned ? `Unpin tab ${label}` : `Pin tab ${label}`}
       onClose={onClose}
       closeLabel={`Close ${label}`}
       onClickCapture={onClickCapture}
