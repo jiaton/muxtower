@@ -187,6 +187,17 @@ class TeamService:
             source = ("git" if not same else found.source) if record.project_auto and found else "set"
         return Member(session, record.role, record.note, record.project, source, found)
 
+    def told_source(self, session: Session, worked_out: str | None = None) -> str | None:
+        """Where its project comes from, only to be said (nothing decides by it): as kept, else as its node told.
+        `worked_out`: `Member.project_source`, for a project neither kept nor told; "unread": its folder's name
+        stands in for one, as git has not said yet. None: not known."""
+        record = self.kept(session.id)
+        if record is not None and record.project is not None:
+            return record.project_source if record.project_auto else "set"
+        if session.project:
+            return session.project_source
+        return "unread" if worked_out == "folder" else worked_out
+
     @staticmethod
     def _elsewhere(session: Session) -> Checkout | None:
         """Its project worked out without git here: from what git said where it runs, else its folder's name.

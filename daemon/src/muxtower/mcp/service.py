@@ -197,17 +197,22 @@ class McpTools:
             raise Invalid(NOT_THE_CONCIERGE)
         return session
 
+    def _line(self, s: Session, note_chars: int = 40) -> str:
+        if self.teams is not None:  # as kept: the listing guesses the source of a row that has none (`decorate.py`)
+            s = s.model_copy(update={"project_source": self.teams.told_source(s)})
+        return line(s, self.hub, note_chars)
+
     def list_sessions(self, args: ListArgs) -> str:
         # The concierge is listed (marked, `describe.named`) for the others to find, but not to itself.
         concierge = self.concierge.session_id if self.concierge else None
         hide = concierge if concierge and CALLER.get().session_id == concierge else None
         sessions = [s for s in self.directory.list() if s.id != hide and (args.all or s.listing is Listing.LISTED)]
         sessions.sort(key=lambda s: (not s.needs_attention, -s.updated_at.timestamp()))
-        return "\n".join(line(s, self.hub) for s in sessions) or "No sessions."
+        return "\n".join(self._line(s) for s in sessions) or "No sessions."
 
     def read_session(self, args: ReadArgs) -> str:
         s = self._target(args.session_id)
-        out = [line(s, self.hub, note_chars=NOTE_CHARS)]
+        out = [self._line(s, note_chars=NOTE_CHARS)]
         if s.state == AgentState.ERROR:
             out.append(f"TURN FAILED: {failure_said(s)}: {(s.pending.detail if s.pending else None) or '-'}")
         elif s.needs_attention and s.pending:

@@ -83,6 +83,20 @@ def reached(s: Session, hub: str) -> str:
     return "the Claude account's Remote Control"
 
 
+# What is said of where a project comes from (`TeamService.told_source`). A source that is not here was not told
+# (an older node, a row kept before sources were): the name stands alone, never a guess.
+PROJECT_FROM = {
+    "set": "set on purpose", "git remote": "from git", "git root": "from git", "folder": "from its folder",
+    "unread": "only its folder's name so far",
+}  # fmt: skip
+
+
+def project_said(name: str, source: str | None) -> str:
+    """A project with where it comes from, so an agent does not take a folder's name for a project someone set."""
+    said = PROJECT_FROM.get(source or "")
+    return f"{name} ({said})" if said else name
+
+
 def line(s: Session, hub: str, note_chars: int = 40) -> str:
     """One session in a line; its role's note cut to `note_chars` (read_session, one session: all of it)."""
     said = (s.summary.detail or s.summary.recent or "") if s.summary else ""
@@ -102,7 +116,7 @@ def line(s: Session, hub: str, note_chars: int = 40) -> str:
         where += f" · {'side chat' if s.side_chat else 'fork'} of {s.fork_of}"
     note = f" — {_short(s.team_note, note_chars)}" if s.team_note else ""
     role = f"role: {s.team_role}{note}" if s.team_role else "no role"
-    team = f"{role} · project {s.project}" if s.project else role
+    team = f"{role} · project {project_said(s.project, s.project_source)}" if s.project else role
     via = f"via {reached(s, hub)}"
     return f"{s.id} · {named(s)} · {team} · @{device(s)} · {harness(s)} · {via} · {where} · {state} · {said}"
 

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
-from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark
+from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark, project_said
 from muxtower.mcp.fresh_start import FreshArgs, fresh_start
 from muxtower.mcp.tool import Tool
 from muxtower.playbook.service import GUIDANCE, PlaybookStore, headed, pointer, render
@@ -122,8 +122,11 @@ def _writing(m: Member) -> list[str]:
     ]
 
 
-def _project(m: Member) -> str:
-    return m.project + ("" if m.project_source == "set" else f" (from its {m.project_source})")
+def _project(m: Member, source: str | None) -> str:
+    """The caller's own project: as `project_said`, with which of git's names it is."""
+    return (
+        f"{m.project} (from its {source})" if source in ("git remote", "git root") else project_said(m.project, source)
+    )
 
 
 def _tasks(tasks: list[Task], receiver: Session | None = None) -> str:
@@ -233,7 +236,10 @@ class TeamTools:
         recent = self.tasks.recent([m.session.id for m in [mine, *others]]) if self.tasks else {}
         playbook = pointer(render(self.playbook.effective(mine.project))) if self.playbook else ""
         out = [playbook] if playbook else []
-        out += [f"You: {_who(mine)} · project {_project(mine)}", *_writing(mine)]
+        out += [
+            f"You: {_who(mine)} · project {_project(mine, self.teams.told_source(mine.session, mine.project_source))}",
+            *_writing(mine),
+        ]
         if mine.session.id in recent:
             out.append(_tasks(recent[mine.session.id], mine.session))
         if not mine.role:

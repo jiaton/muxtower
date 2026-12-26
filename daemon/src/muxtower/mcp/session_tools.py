@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
+from muxtower.mcp.describe import project_said
 from muxtower.mcp.sender import caller_label, head
 from muxtower.mcp.tool import Tool
 from muxtower.nodes.labels import MachineLabels
@@ -69,8 +70,9 @@ class StartArgs(BaseModel):
     note: str | None = Field(default=None, description="what it does, its scope and rules")
     project: str | None = Field(
         default=None,
-        description="default: yours; another: its exact name as list_sessions shows it (any other spelling: a new "
-        "project). Its folder's own project (git, or the folder's name) stays automatic unless set elsewhere",
+        description="left out: yours, or, if yours is only its folder's name, the new folder's own. A name (exact, as "
+        "list_sessions shows it; else a new project) is set on purpose, unless the folder works it out itself and it "
+        "is not set elsewhere",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
     model: str | None = Field(
@@ -450,11 +452,12 @@ class SessionTools:
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its project was not set ({exc}): set_project")
         try:
-            m = teams.member(created)
+            m = teams.find(created.id)  # as listed: `created` may not say yet that its folder is here, for git to read
         except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
             notes.append(f"its team could not be read ({exc}): my_team")
             return "", notes
-        return f" Role: {m.role or 'none yet'}; project {m.project}.", notes
+        project = project_said(m.project, teams.told_source(m.session, m.project_source))
+        return f" Role: {m.role or 'none yet'}; project {project}.", notes
 
     def rename_session(self, args: RenameArgs) -> str:
         session = self.directory.update(args.session_id, UpdateSession(name=args.name))

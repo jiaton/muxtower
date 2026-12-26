@@ -27,10 +27,12 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # fresh_start adds 476 characters for ordinary sessions and one instruction line (66).
 # add_todo adds 281 characters for ordinary sessions only.
 # start_session's `model` and `effort`, with when to give them, add 157 characters to it and to everyone's.
-EVERYONES_BUDGET = 12478
-CONCIERGES_BUDGET = 18107
+# start_session's `project` says what giving a name does, and whose project leaving it out gives: 33 more characters
+# (17 on everyone's and the concierge's budgets, which had 16 left).
+EVERYONES_BUDGET = 12495
+CONCIERGES_BUDGET = 18124
 INSTRUCTIONS_BUDGET = 2640
-START_SESSION_BUDGET = 1908
+START_SESSION_BUDGET = 1941
 LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub
 
 

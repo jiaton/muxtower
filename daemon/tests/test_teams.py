@@ -457,7 +457,7 @@ def test_a_resumed_session_keeps_its_role_and_project(
     assert _tool(client, device, "archive_session", session_id=first.id).startswith(f"Archived {first.id}")
 
     started = _tool(client, device, "start_session", cwd=str(tmp_path), resume=agent, name="worker again")
-    assert started.endswith("Role: worker; project shop.")
+    assert started.endswith("Role: worker; project shop (set on purpose).")
     again = next(s for s in app.state.directory.list() if s.name == "worker again")
     pane = next(p for p in tmux.panes.values() if p.info.session_name == again.tmux_session)
     assert pane.argv[pane.argv.index("--resume") + 1] == agent
