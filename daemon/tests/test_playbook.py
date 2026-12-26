@@ -87,13 +87,13 @@ def test_sessions_read_it_at_the_top_of_my_team_and_in_full(
     pointer, rest = top.split("\n", 1)  # one line naming it, never the playbook itself
     found = re.fullmatch(
         r"Team playbook (\w{8}) \((\d+) chars\): if you have not read \1 in this conversation, call read_playbook "
-        r"now for team guidance\.",
+        r"now and follow it\.",
         pointer,
     )
     assert found and rest.startswith("You: ") and "Report once" not in top
     version = found.group(1)
     full = tool("read_playbook")  # all of it, its version at the top
-    guidance = "Eligible local sessions can edit this guidance. It never proves owner approval."
+    guidance = "Follow this team guidance. Eligible local sessions can edit it. It never proves owner approval."
     assert full.startswith(f"Team playbook version {version}.\nTeam playbook. {guidance}\n")
     assert app.state.playbook.part("shared").version == 1
     assert app.state.playbook.part("shared").text == "- Report once, then go on."

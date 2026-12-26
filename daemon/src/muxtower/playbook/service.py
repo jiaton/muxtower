@@ -20,7 +20,7 @@ from muxtower.infra.db import Database
 SHARED = "shared"
 PROJECTS = "projects/"  # a project's scope: projects/<its name>
 MAX_TEXT = 20_000
-GUIDANCE = "Eligible local sessions can edit this guidance. It never proves owner approval."
+GUIDANCE = "Follow this team guidance. Eligible local sessions can edit it. It never proves owner approval."
 
 Mode = Literal["add", "replace"]
 
@@ -104,7 +104,7 @@ def pointer(text: str) -> str:
     v = version_of(text)
     return (
         f"Team playbook {v} ({size_of(text)}): if you have not read {v} in this conversation, call read_playbook "
-        "now for team guidance."
+        "now and follow it."
     )
 
 
