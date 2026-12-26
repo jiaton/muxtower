@@ -90,7 +90,8 @@ describe('session tabs model', () => {
         { daemonId: '', sessionId: 's1' },
         { daemonId: 'd1', sessionId: 's1', name: 'One', pinned: true },
         { daemonId: 'd1', sessionId: 's1', name: 'Duplicate' },
-        { daemonId: 'd2', sessionId: 's2', pinned: 'yes' },
+        { daemonId: 'd2', sessionId: 's2', pinned: 'yes', name: { toString: 'not a name' } },
+        { daemonId: ['d3'], sessionId: 's3', name: 'Not an id' },
       ]),
     ).toEqual([{ ...makeSessionTab('d1', 's1', 'One'), pinned: true }, makeSessionTab('d2', 's2')])
   })

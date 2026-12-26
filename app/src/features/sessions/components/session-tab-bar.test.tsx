@@ -129,6 +129,17 @@ describe('SessionTabBar', () => {
     expect(router.state.location.pathname).toBe('/')
   })
 
+  it('shows a name as plain text whatever it holds, a kept one and a live one', async () => {
+    const kept = '<img src=x onerror="alert(1)"> **bold** [link](https://example.test)'
+    const live = '<script>alert(2)</script> &lt;b&gt;'
+    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'Old'), makeSessionTab('d1', 's2', kept)] })
+    await renderBar([entry('s1', live)])
+    const bar = await screen.findByRole('navigation', { name: 'Open sessions' })
+    expect([...bar.querySelectorAll('[data-tab-id] a')].map((a) => a.textContent)).toEqual([live, kept])
+    expect(bar.querySelector('img, script, b, strong')).toBeNull()
+    expect(bar.querySelectorAll('a')).toHaveLength(2)
+  })
+
   it('reorders tabs with Alt+ArrowRight and Alt+ArrowLeft from the keyboard', async () => {
     useSessionTabs.setState({
       enabled: true,
