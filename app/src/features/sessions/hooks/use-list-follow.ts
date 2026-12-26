@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { useListFollow } from '../follow-store'
 import { standing, type GroupNode } from '../model/list'
 import { useListMemory, useListPrefs } from '../store'
@@ -65,6 +65,7 @@ export function useFollowedGroup(
     const now = topOf(was.key)
     if (now) now.box.scrollTop = was.scrolled + now.top - was.top
   }, [selectedKey, topOf])
+  useEffect(() => () => clicked.current?.stop(), [])
   const onClickCapture = useCallback(
     (e: MouseEvent) => {
       clicked.current?.stop()

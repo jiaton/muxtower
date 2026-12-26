@@ -91,3 +91,16 @@ it('moves nothing when the chosen tab’s session is opened later by a click in 
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(0)
 })
+
+it('listens to the list’s scrolling after a click on a one-line row only while the list is there', () => {
+  followTab('d1/late', {}, true)
+  const { unmount } = render(<List groups={AFTER} open="late" />, { wrapper: wrapper() })
+  const box = document.querySelector('[data-box]')!
+  const heard = [vi.spyOn(box, 'addEventListener'), vi.spyOn(box, 'removeEventListener')]
+  const scrolls = () => heard.map((spy) => spy.mock.calls.filter(([type]) => type === 'scroll').map(([, listener]) => listener))
+  fireEvent.click(screen.getByText('other'))
+  expect(scrolls()).toEqual([[expect.any(Function)], []])
+  unmount()
+  const [added, removed] = scrolls()
+  expect(removed).toContain(added![0]) // beside what others in the list listened with
+})
