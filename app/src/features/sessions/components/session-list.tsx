@@ -336,7 +336,7 @@ export function SessionList({
   })
   const watch = useRowInView(root, selectedKey)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
-  const { lines, still } = useFollowedGroup(root, tree, { selectedKey, follow, memory })
+  const { lines, still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
   // Up and down from a focused row: the row above or below (rows folded away are skipped: not drawn).
@@ -388,7 +388,16 @@ export function SessionList({
   )
 
   return (
-    <div ref={root} className="flex flex-col" {...watch} onKeyDown={onKeyDown}>
+    <div
+      ref={root}
+      className="flex flex-col"
+      {...watch}
+      onClickCapture={(e) => {
+        watch.onClickCapture(e)
+        if (onClickCapture(e)) watch.onPointerDownCapture() // held under the pointer, so not brought into view
+      }}
+      onKeyDown={onKeyDown}
+    >
       {ordering && sortable.length ? (
         <ProjectSort
           ids={sortable}

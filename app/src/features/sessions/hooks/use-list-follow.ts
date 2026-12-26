@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
 import { useListFollow } from '../follow-store'
 import { standing, type GroupNode } from '../model/list'
 import { useListMemory, useListPrefs } from '../store'
@@ -11,7 +11,9 @@ const rowOf = (root: HTMLElement | null, key: string) => root?.querySelector<HTM
  * the group's header at the top, then on only as far as the session's own row needs. All of it in the commit that shows
  * the session, before its paint: heights and scroll never show apart.
  *
- * That group's sessions are a line each while one of them is open (`lines`, its id).
+ * That group's sessions are a line each while one of them is open (`lines`, its id). A click on one of them changes the
+ * heights above it: the list scrolls by as much, so that the row clicked stays under the pointer (`onClickCapture`), as
+ * far as there is room to scroll.
  *
  * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last. `memory`: where the list keeps its scroll position, set
  * here too, as the list puts it back when what it shows changes (`useScrollMemory`).
@@ -45,5 +47,40 @@ export function useFollowedGroup(
     if (memory !== undefined) useListMemory.setState((s) => ({ positions: { ...s.positions, [memory]: box.scrollTop } }))
   })
 
-  return { lines, still: goes }
+  /** The row clicked last while the group's rows are lines, where it stood in the list, and how far that is scrolled: as it
+   *  was before the heights change, for near its end the browser itself then scrolls a list that is briefly shorter. */
+  const clicked = useRef<{ key: string; top: number; scrolled: number; stop: () => void } | null>(null)
+  const topOf = useCallback(
+    (key: string) => {
+      const [row, box] = [rowOf(root.current, key), scrollerOf(root.current)]
+      return row && box ? { box, top: row.getBoundingClientRect().top + box.scrollTop } : null
+    },
+    [root],
+  )
+  useLayoutEffect(() => {
+    const was = clicked.current
+    was?.stop()
+    clicked.current = null
+    if (!was || was.key !== selectedKey) return
+    const now = topOf(was.key)
+    if (now) now.box.scrollTop = was.scrolled + now.top - was.top
+  }, [selectedKey, topOf])
+  const onClickCapture = useCallback(
+    (e: MouseEvent) => {
+      clicked.current?.stop()
+      clicked.current = null
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !root.current?.querySelector('[data-one-line]')) return false
+      const key = (e.target as Element).closest('[data-row-link]')?.closest<HTMLElement>('[data-row]')?.dataset.row
+      const found = key ? topOf(key) : null
+      if (!key || !found) return false
+      const { box, top } = found
+      const at = { key, top, scrolled: box.scrollTop, stop: () => box.removeEventListener('scroll', onScroll) }
+      const onScroll = () => (at.scrolled = box.scrollTop) // the owner's, until the session is open
+      box.addEventListener('scroll', onScroll, { passive: true })
+      clicked.current = at
+      return true
+    },
+    [root, topOf],
+  )
+  return { lines, still: goes, onClickCapture }
 }

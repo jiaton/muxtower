@@ -1,5 +1,5 @@
 // The list goes with a chosen tab: what it showed put aside, the tab's project unfolded at the top with its team a line
-// each, all in one step (seen frame by frame).
+// each, all in one step (seen frame by frame), and a row clicked in it staying under the pointer.
 import { expect, test, type Page } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
 
@@ -91,6 +91,35 @@ test('to another project in one step: its head never drawn on its way, folded or
     expect(Math.abs(seen.at(-1)![0]! - Math.round(body!.y))).toBeLessThanOrEqual(1)
     await expect(row(page, id)).toBeInViewport({ ratio: 1 })
   }
+})
+
+/** Clicks a one-line row with the mouse: in no frame does it leave its place. */
+async function staysPut(page: Page, id: string) {
+  const top = (await row(page, id).boundingBox())!.y
+  const stop = await watch(page, [`[data-component="session list"] [data-row="demo/${id}"]`])
+  const name = (await row(page, id).locator('[data-row-name]').boundingBox())!
+  await page.mouse.click(name.x + 5, name.y + name.height / 2) // the pointer itself: `click()` may scroll first
+  await expect(row(page, id).locator('[data-one-line]')).toHaveCount(0)
+  await settled(page)
+  for (const [at] of await stop()) expect(Math.abs(at! - top), `${id}: ${at}, was ${top}`).toBeLessThanOrEqual(1)
+}
+
+test('a row clicked among the lines stays under the pointer, above the open one or below it', async ({ page }) => {
+  await openWithTabs(page)
+  await tab(page, 'shop-api').click()
+  await settled(page)
+  for (const id of ['docs', 'pm', 'docs']) await staysPut(page, id)
+})
+
+test('a row clicked at the very end of the list stays under the pointer too', async ({ page }) => {
+  await openWithTabs(page)
+  await tab(page, 'nightly-train').click()
+  await settled(page)
+  await list(page)
+    .locator('.overflow-y-auto')
+    .first()
+    .evaluate((el) => (el.scrollTop = el.scrollHeight))
+  for (const id of ['laptop~eval-report', 'nightly-train', 'laptop~eval-report']) await staysPut(page, id) // one of them below the open one
 })
 
 test('an archived session is in its project while its tab is the open one', async ({ page }) => {
