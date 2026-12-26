@@ -79,7 +79,7 @@ it('asks an older hub only once as new marks scroll into view', async () => {
   expect(requests).toBe(1)
 })
 
-describe('a first request for the logos that failed', () => {
+describe('a request for the logos that failed', () => {
   const LOGOS = { enabled: true, logos: { sample: { shape: '0', icon: 'vendor', presentation: 'color' } } }
 
   /** A hub whose answer to the logos' request can change, rows that mount one after another, and a clock moved by hand. */
@@ -97,7 +97,7 @@ describe('a first request for the logos that failed', () => {
     let mounted = 0
     const row = () => <AgentMark key={mounted++} agent="Example" mark={{ daemonId, id: '0', runtime: 'sample' }} />
     const { container, rerender } = render(row(), { wrapper: wrapper() })
-    const settled = () => waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
+    const settled = () => waitFor(() => expect(container.querySelector('[data-mask-icon], img')).not.toBeNull())
     return {
       hub,
       container,
@@ -137,6 +137,51 @@ describe('a first request for the logos that failed', () => {
       expect(hub.requests).toBe(minute)
       later(31)
     }
+  })
+
+  describe('after the logos had loaded', () => {
+    /** The logos are there; more than a minute later the hub no longer answers as it did, and a row that mounts finds out. */
+    async function lost(failure: () => Response) {
+      const all = rows(() => HttpResponse.json(LOGOS))
+      await waitFor(() => expect(all.container.querySelector('img')).not.toBeNull())
+      all.hub.answer = failure
+      all.later(61)
+      await all.mount()
+      await waitFor(() => expect(all.hub.requests).toBe(2))
+      return all
+    }
+
+    it.each(Object.entries(away))('is asked once a minute at most, the logos kept, while the hub %s', async (_, failure) => {
+      const { hub, container, later, mount } = await lost(failure)
+      for (let minute = 1; minute <= 3; minute++) {
+        for (let i = 0; i < 6; i++) {
+          await mount()
+          expect(container.querySelector('img')).not.toBeNull()
+          later(5)
+        }
+        expect(hub.requests).toBe(1 + minute)
+        later(31)
+      }
+      hub.answer = () => HttpResponse.json(LOGOS)
+      await mount()
+      expect(hub.requests).toBe(5)
+      later(30)
+      await mount() // answered again: fresh for a minute, as ever
+      expect(hub.requests).toBe(5)
+      later(31)
+      await mount()
+      expect(hub.requests).toBe(6)
+    })
+
+    it('is not asked again after a refusal, the logos kept', async () => {
+      const { hub, container, later, mount } = await lost(() => new HttpResponse('Sign in', { status: 403 }))
+      for (let i = 0; i < 3; i++) {
+        later(3600)
+        await mount()
+      }
+      expect(hub.requests).toBe(2)
+      expect(container.querySelector('img')).not.toBeNull()
+    })
   })
 
   it.each([
