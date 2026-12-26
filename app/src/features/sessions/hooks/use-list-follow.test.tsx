@@ -39,7 +39,18 @@ beforeEach(() => {
     return { top, bottom: top } as DOMRect
   })
 })
-afterEach(() => vi.restoreAllMocks())
+let brought: string[] = []
+const was = Element.prototype.scrollIntoView
+beforeEach(() => {
+  brought = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    brought.push(this.getAttribute('data-row') ?? '')
+  }
+})
+afterEach(() => {
+  Element.prototype.scrollIntoView = was
+  vi.restoreAllMocks()
+})
 
 /** The list as its page draws it: `open` is the session shown, the tab chosen last is the store's. */
 function List({ groups, open }: { groups: Group[]; open: string }) {
@@ -63,6 +74,7 @@ it('goes to a chosen tab’s session that is listed late, the list untouched', (
   expect(scrolled()).toBe(0)
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(TOP)
+  expect(brought).toEqual(['d1/late'])
 })
 
 it.each([
@@ -70,11 +82,13 @@ it.each([
   ['a finger', (row: HTMLElement) => fireEvent.touchMove(row)],
   ['the pointer', (row: HTMLElement) => fireEvent.pointerDown(row)],
   ['a key', (row: HTMLElement) => fireEvent.keyDown(row, { key: 'ArrowDown' })],
+  ['its scrollbar', () => fireEvent.pointerDown(document.querySelector('[data-box]')!)],
 ])('stays where the owner went with %s before the chosen tab’s session is listed', (_, use) => {
   const { rerender } = chosenEarly()
   use(screen.getByText('one'))
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(0)
+  expect(brought).toEqual([])
 })
 
 it('moves nothing when the chosen tab’s session is opened later by a click in the list, another one opened between', () => {
