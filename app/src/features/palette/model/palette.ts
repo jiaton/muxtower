@@ -5,6 +5,7 @@ import { listingOf } from '@/lib/api/listing'
 import { rank, searchTerms } from '@/features/sessions/model/match'
 
 export const SHOWN = 8 // sessions offered at a time
+export const SETTINGS_SHOWN = 5
 
 export function paletteSessions(entries: SessionEntry[], query: string, recent: string[], now = Date.now()): SessionEntry[] {
   const live = entries.filter((e) => listingOf(e.session) !== 'archived')
@@ -20,6 +21,12 @@ export interface Command {
   label: string
   keys?: string
   run: () => void
+}
+
+/** What the settings are searched for: what is typed; nothing for a facet search, as commands. */
+export function settingsQuery(query: string): string {
+  const terms = searchTerms(query)
+  return terms.roles.length || terms.projects.length ? '' : terms.text
 }
 
 /** Commands whose name has every typed word in it (none typed: all of them); none for a facet search. */

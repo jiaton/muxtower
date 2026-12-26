@@ -23,10 +23,12 @@ import { useAttachPickers } from '@/lib/attach-picker'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { ago } from '@/lib/time'
 import type { Session } from '@/lib/api/types'
-import { matchCommands, paletteSessions, type Command } from '../model/palette'
+import type { FoundSetting } from '@/features/settings/components/found-settings'
+import { matchCommands, paletteSessions, settingsQuery, type Command } from '../model/palette'
 import { useTextSearch, type SearchHit } from '../api/use-text-search'
 import { useJump } from '@/features/conversation/jump'
 import { usePalette, useRecentSessions, useShortcutSheet } from '../store'
+import { PaletteSettings, SettingItem } from './palette-settings'
 import { ShortcutSheet } from './shortcut-sheet'
 import { needsYou } from '@/lib/needs-you'
 
@@ -115,6 +117,8 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const scopedNodes = useNodeNames(scoped[0]?.daemon.id ?? '')
   const sessions = useMemo(() => (open ? paletteSessions(entries, query, recent) : []), [open, entries, query, recent])
   const text = useTextSearch(query, open)
+  const [settings, setSettings] = useState<FoundSetting[]>([])
+  const forSettings = open ? settingsQuery(query) : ''
   const jump = useJump((s) => s.go)
   const byKey = useMemo(() => new Map(entries.map((e) => [e.key, e])), [entries])
   const places = belongingsOf(entries)
@@ -215,18 +219,32 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
       label: 'Commands',
       items: matchCommands(commands, query).map((c) => ({ id: `cmd:${c.id}`, label: c.label, keys: c.keys, onSelect: c.run })),
     },
+    // Last: they come a moment after the rest, and move none of it.
+    {
+      id: 'settings',
+      label: 'Settings',
+      items: settings.map((s) => ({
+        id: `setting:${s.id}`,
+        label: `${s.label}, ${s.where}`,
+        children: <SettingItem label={s.label} where={s.where} />,
+        onSelect: () => void navigate(s.to),
+      })),
+    },
   ]
   return (
-    <CommandPalette
-      open={open}
-      onOpenChange={setOpen}
-      query={query}
-      onQueryChange={setQuery}
-      sections={sections}
-      label="Go to a session or a command"
-      placeholder="Sessions, role:pm, project:…, or a command"
-      empty="Nothing matches."
-    />
+    <>
+      {forSettings ? <PaletteSettings query={forSettings} onFound={setSettings} /> : null}
+      <CommandPalette
+        open={open}
+        onOpenChange={setOpen}
+        query={query}
+        onQueryChange={setQuery}
+        sections={sections}
+        label="Go to a session or a command"
+        placeholder="Sessions, role:pm, project:…, or a command"
+        empty="Nothing matches."
+      />
+    </>
   )
 }
 
