@@ -844,6 +844,23 @@ class SessionService:
         """Where harnesses keep the files they write for a session's hooks, named after its id."""
         return self.config.state_dir / "hooks"
 
+    def launch_check(self, session_id: str, hook_token: str) -> Callable[[], bool]:
+        """Recheck this exact launch inside a caller's transaction, without retaining its bearer."""
+        repo, expected = self.repo, _hash(hook_token)
+
+        def current() -> bool:
+            record = repo.get(session_id)
+            return (
+                record is not None
+                and record.source == SessionSource.LAUNCHED
+                and not record.login_terminal
+                and record.interrupted_at is None
+                and record.hook_token_hash is not None
+                and secrets.compare_digest(record.hook_token_hash, expected)
+            )
+
+        return current
+
     def holds_token(self, session_id: str, hook_token: str) -> bool:
         """Whether `hook_token` is the one this session was started with."""
         record = self.repo.get(session_id)

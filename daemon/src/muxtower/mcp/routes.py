@@ -47,7 +47,13 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
             # The concierge is known by its session alone (`McpTools.is_concierge`), named so in the audit.
             concierge = request.app.state.concierge
             is_concierge = concierge is not None and concierge.session_id == parsed[0]
-            return Caller("concierge" if is_concierge else f"session {parsed[0]}", parsed[0], direct=direct(request))
+            local = direct(request)
+            return Caller(
+                "concierge" if is_concierge else f"session {parsed[0]}",
+                parsed[0],
+                direct=local,
+                current_launch=request.app.state.sessions.launch_check(*parsed) if local and not is_concierge else None,
+            )
         # Never compared with a token, as it is no guess: one marked so must not have been one.
         literal = unexpanded(presented)
         if not literal and (device := verified(request, tokens, presented)):

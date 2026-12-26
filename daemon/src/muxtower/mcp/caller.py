@@ -1,8 +1,9 @@
 """Who is calling a tool: a device (its token's name), or one of the sessions muxtower started, which reach
 it with their own token (`session.<id>.<hook token>`, written into their MCP config when they start)."""
 
+from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from muxtower.hooks.ports import SESSION_TOKEN_PREFIX
 
@@ -18,6 +19,7 @@ class Caller:
     # agent's too, so it is never the owner's, and has none of a device's exemptions (`is_owner`).
     cli: bool = False
     direct: bool = False  # unforwarded loopback HTTP request, never set by a node
+    current_launch: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
 
     @property
     def is_owner(self) -> bool:

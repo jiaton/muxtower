@@ -62,7 +62,11 @@ class PlaybookTools:
 
     def _author(self, scope: str) -> str:
         caller = local_caller()
-        if caller.session_id and scope != SHARED:
+        if not caller.session_id:
+            return caller.actor  # the local CLI
+        if caller.current_launch is None or not caller.current_launch():
+            raise Invalid("use the current MCP credential of an uninterrupted local agent session")
+        if scope != SHARED:
             project = self.project(caller.session_id)
             if not project or scope != PROJECTS + project:
                 raise Invalid("use your current registered project exactly; check my_team and reload the part")
