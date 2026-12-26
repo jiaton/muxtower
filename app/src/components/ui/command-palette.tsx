@@ -52,28 +52,33 @@ export function CommandPalette({
   empty?: ReactNode
 }) {
   const items = sections.flatMap((s) => s.items)
-  const [active, setActive] = useState(0)
+  // The row the highlight was moved to, by its id, for this query: rows that come later leave it there. The first
+  // row until it is moved, or when that row is gone.
+  const [moved, setMoved] = useState<{ id: string; query: string } | null>(null)
   const listId = useId()
   const list = useRef<HTMLDivElement>(null)
   // Where focus goes back to: taken as it opens (while rendering, before its box takes focus).
   const [returnTo, setReturnTo] = useState<{ open: boolean; to: HTMLElement | null }>({ open: false, to: null })
   if (returnTo.open !== open) {
     const now = document.activeElement
+    setMoved(null)
     setReturnTo({ open, to: open ? (returnTarget() ?? (now instanceof HTMLElement && now !== document.body ? now : null)) : returnTo.to })
   }
   useBackLayer(open, () => onOpenChange(false))
-  const shape = items.map((i) => i.id).join('\n')
-  useEffect(() => setActive(0), [shape])
+  if (moved && moved.query !== query) setMoved(null)
+  const at = Math.max(moved?.query === query ? items.findIndex((i) => i.id === moved.id) : 0, 0)
   useEffect(() => {
-    list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView?.({ block: 'nearest' })
-  }, [active])
-  const at = Math.min(active, Math.max(items.length - 1, 0))
+    list.current?.querySelector<HTMLElement>(`[data-index="${at}"]`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [at])
   const pick = (item: PaletteItem | undefined) => {
     if (!item) return
     onOpenChange(false)
     item.onSelect()
   }
-  const move = (to: number) => items.length && setActive((to + items.length) % items.length)
+  const move = (to: number) => {
+    const item = items[(to + items.length) % items.length]
+    if (item) setMoved({ id: item.id, query })
+  }
   let index = -1
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -139,7 +144,7 @@ export function CommandPalette({
                         aria-selected={i === at}
                         aria-label={item.label}
                         title={item.label}
-                        onPointerMove={() => i !== at && setActive(i)}
+                        onPointerMove={() => i !== at && move(i)}
                         onClick={() => pick(item)}
                         className={cn(
                           'flex min-h-10 cursor-default items-center gap-2 rounded-md px-2 py-1.5',

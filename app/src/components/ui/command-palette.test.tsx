@@ -76,3 +76,61 @@ it('says so when nothing matches; a phone gets it the width of the screen, at th
   const dialog = screen.getByRole('dialog')
   expect(dialog.className).toMatch(/inset-x-0 top-0/)
 })
+
+it('rows that come later leave the highlight on the row it was moved to, wherever they land; typing on starts from the top', () => {
+  const onPick = vi.fn()
+  const item = (id: string) => ({ id, label: id, onSelect: () => onPick(id) })
+  const at = (query: string, first: string[], last: string[] = [], open = true) => (
+    <CommandPalette
+      open={open}
+      onOpenChange={() => {}}
+      query={query}
+      onQueryChange={() => {}}
+      sections={[
+        { id: 'a', label: 'First', items: first.map(item) },
+        { id: 'b', label: 'Last', items: last.map(item) },
+      ]}
+      label="Go to"
+    />
+  )
+  const marked = () => screen.getByRole('option', { selected: true }).textContent
+  const { rerender } = render(at('v', ['one', 'two', 'three']))
+  const box = screen.getByRole('combobox')
+  fireEvent.keyDown(box, { key: 'ArrowDown' })
+  rerender(at('v', ['one', 'two', 'three'], ['late'])) // below it
+  expect(marked()).toBe('two')
+  rerender(at('v', ['found', 'one', 'two', 'three'], ['late'])) // above it
+  expect(marked()).toBe('two')
+  expect(box).toHaveAttribute('aria-activedescendant', screen.getByRole('option', { selected: true }).id)
+  fireEvent.keyDown(box, { key: 'ArrowDown' }) // on from where it is
+  expect(marked()).toBe('three')
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(onPick).toHaveBeenCalledWith('three')
+  rerender(at('v', ['found', 'one'], ['late'])) // gone: the first
+  expect(marked()).toBe('found')
+  rerender(at('v', ['found', 'one', 'two']))
+  fireEvent.pointerMove(screen.getByRole('option', { name: 'two' }))
+  rerender(at('vo', ['one', 'two'])) // another query
+  expect(marked()).toBe('one')
+  fireEvent.keyDown(box, { key: 'ArrowDown' })
+  rerender(at('vo', ['one', 'two'], [], false))
+  rerender(at('vo', ['one', 'two'])) // opened again
+  expect(marked()).toBe('one')
+})
+
+it('a highlight never moved stays on the first row', () => {
+  const item = (id: string) => ({ id, label: id, onSelect: () => {} })
+  const at = (ids: string[]) => (
+    <CommandPalette
+      open
+      onOpenChange={() => {}}
+      query="v"
+      onQueryChange={() => {}}
+      sections={[{ id: 'a', label: 'First', items: ids.map(item) }]}
+      label="Go to"
+    />
+  )
+  const { rerender } = render(at(['two']))
+  rerender(at(['one', 'two']))
+  expect(screen.getByRole('option', { selected: true })).toHaveTextContent('one')
+})
