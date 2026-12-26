@@ -105,6 +105,8 @@ export function SessionActions({
   >(null)
   const ids = { daemonId, sessionId: session.id }
   const sessionKey = entryKey(daemonId, session.id)
+  const toList = (then: () => void) => void navigate({ to: '/', search: true }).then(then)
+  /** Off the page first, and its tab with it: the tab beside it opens, or the list. */
   const leaving = (then: () => void) => {
     if (!open) return then
     return () => {
@@ -120,9 +122,12 @@ export function SessionActions({
           return
         }
       }
-      void navigate({ to: '/', search: true }).then(then)
+      toList(then)
     }
   }
+  // To the list, its tab kept: it is only read later.
+  const unread = () => markRead.mutate({ ...ids, read: false })
+  const markUnread = () => (open ? toList(unread) : unread())
   const onDeleted = () => {
     const store = useSessionTabs.getState()
     if (!open) store.closeTab(sessionKey)
@@ -178,7 +183,7 @@ export function SessionActions({
     const live: SessionAction[] = [
       session.unread
         ? { id: 'read', label: 'Read', icon: MailOpen, tone: 'accent', run: () => markRead.mutate({ ...ids, read: true }) }
-        : { id: 'read', label: 'Unread', icon: Mail, tone: 'accent', run: leaving(() => markRead.mutate({ ...ids, read: false })) },
+        : { id: 'read', label: 'Unread', icon: Mail, tone: 'accent', run: markUnread },
       session.pinned
         ? { id: 'pin', label: 'Unpin', icon: PinOff, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: false }) }
         : { id: 'pin', label: 'Pin', icon: Pin, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: true }) },

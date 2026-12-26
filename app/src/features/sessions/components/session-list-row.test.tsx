@@ -1,13 +1,23 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { HOLD_MS } from '@/components/ui/press'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { SessionListRow } from './session-list-row'
 import { makeSessionTab } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
+
+/** A desktop's wide window, where the tabs show. */
+function wideWindow() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.startsWith('(min-width'),
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+}
+afterEach(() => vi.unstubAllGlobals())
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 const session = {
@@ -92,12 +102,18 @@ describe('SessionListRow', () => {
 })
 
 describe('the open session’s row', () => {
-  it('marked unread from its menu, it leaves the session first, then marks it (being shown would read it again)', async () => {
+  it.each([
+    ['', false],
+    [', its tab kept', true],
+  ])('marked unread from its menu, it leaves the session first, then marks it (being shown would read it again)%s', async (_, tabs) => {
+    if (tabs) wideWindow()
     const { Outlet, createRoute } = await import('@tanstack/react-router')
     const { http, HttpResponse } = await import('msw')
     const { addDaemon } = await import('@/test/render')
     const { DAEMON_URL, server } = await import('@/test/server')
     const hub = addDaemon()
+    const open = tabs ? [makeSessionTab(hub.id, 's1'), makeSessionTab(hub.id, 's2')] : []
+    useSessionTabs.setState({ enabled: true, tabs: open })
     const order: string[] = []
     server.use(
       http.post(`${DAEMON_URL}/v1/sessions/s1/read`, async ({ request }) => {
@@ -131,6 +147,7 @@ describe('the open session’s row', () => {
     fireEvent.contextMenu(await screen.findByRole('link'), { clientX: 40, clientY: 12 })
     fireEvent.click(await screen.findByRole('menuitem', { name: /unread/i }))
     await vi.waitFor(() => expect(order).toEqual(['read {"read":false} at /']))
+    expect(useSessionTabs.getState().tabs).toEqual(open)
   })
 })
 
