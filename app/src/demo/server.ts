@@ -384,7 +384,7 @@ function freshStart(world: World, id: string): Response {
   if (!session.capabilities.fresh_start) return refuse(409, 'its runtime cannot start a fresh conversation here')
   if (session.state !== 'idle' || session.needs_attention) return refuse(409, 'it is at work or waiting on you: wait until it is idle')
   const lines = [
-    'Your conversation was cleared to save cost.',
+    'Your conversation was cleared for a fresh start.',
     session.team_role ? `Your role: ${session.team_role}.` : null,
     "Call read_playbook and follow your team's playbook before carrying on.",
     `Your previous conversation is in /home/dev/.claude/projects/demo/${id}.jsonl (search it, don't read it whole), if you need detail.`,

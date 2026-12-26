@@ -90,14 +90,35 @@ def test_the_handover_leaves_out_the_role_line_without_a_role_and_the_team_line_
     with_one = with_role(DEFAULT_MESSAGE, "API developer")
     said = finish(with_one, "/srv/acme/conv-a.jsonl", team_tools=True)
     assert said == (
-        "Your conversation was cleared to save cost. Your role: API developer. Call read_playbook and follow your "
+        "Your conversation was cleared for a fresh start. Your role: API developer. Call read_playbook and follow your "
         "team's playbook before carrying on. Your previous conversation is in /srv/acme/conv-a.jsonl (search it, "
         "don't read it whole), if you need detail."
     )
     bare = finish(with_role(DEFAULT_MESSAGE, None), None, team_tools=False)
-    assert bare == "Your conversation was cleared to save cost."  # no role, no tools, no earlier file: one line left
+    # No role, no tools, no earlier file: one line left, true whoever asked for it.
+    assert bare == "Your conversation was cleared for a fresh start."
     assert "\n" not in said  # one line: a newline could send it early
     assert "read_playbook" not in finish(without_playbook(with_one), None, team_tools=True)  # the project has none
+
+
+def test_a_text_the_owner_saved_stays_theirs_when_the_default_changes(
+    make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
+) -> None:
+    """Only a saved text is stored, never the default: one equal to an earlier default is told from it, and kept."""
+    earlier = DEFAULT_MESSAGE.replace("for a fresh start", "to save cost")
+    assert earlier != DEFAULT_MESSAGE
+
+    def shown(app: FastAPI) -> tuple[str, str]:
+        views = TestClient(app).get("/v1/settings", headers=auth).json()["settings"]
+        return next((v["source"], v["value"]) for v in views if v["key"] == "fresh_start.message")
+
+    app = make_app()
+    auth = _auth(app)
+    assert shown(app) == ("default", DEFAULT_MESSAGE)
+    saved = {"values": {"fresh_start.message": earlier}}
+    assert TestClient(app).patch("/v1/settings", json=saved, headers=auth).is_success
+    again = make_app()  # the daemon started again, on the same database
+    assert shown(again) == ("app", earlier) and again.state.directory.fresh_start_message() == earlier
 
 
 # --- the action ----------------------------------------------------------------------------------------------------

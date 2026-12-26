@@ -266,12 +266,12 @@ describe('the prompt cache', () => {
     const posted: string[] = []
     server.use(
       http.get(`${DAEMON_URL}/v1/sessions/s1/fresh-start`, () =>
-        HttpResponse.json({ session_id: 's1', message: 'Your conversation was cleared to save cost. Your role: TL.' }),
+        HttpResponse.json({ session_id: 's1', message: 'Your conversation was cleared for a fresh start. Your role: TL.' }),
       ),
       http.post(`${DAEMON_URL}/v1/sessions/s1/fresh-start`, () => {
         posted.push('s1')
         return HttpResponse.json(
-          { session_id: 's1', message: 'Your conversation was cleared to save cost. Your role: TL.' },
+          { session_id: 's1', message: 'Your conversation was cleared for a fresh start. Your role: TL.' },
           { status: 202 },
         )
       }),
@@ -283,7 +283,7 @@ describe('the prompt cache', () => {
     expect(cache).toHaveTextContent('Fresh start is cheaper')
     fireEvent.click(within(cache).getByRole('button', { name: 'Fresh start' }))
     const confirm = await screen.findByRole('alertdialog')
-    expect(await within(confirm).findByText('Your conversation was cleared to save cost. Your role: TL.')).toBeInTheDocument()
+    expect(await within(confirm).findByText('Your conversation was cleared for a fresh start. Your role: TL.')).toBeInTheDocument()
     expect(posted).toEqual([])
     const go = within(confirm).getByRole('button', { name: /Start fresh/ })
     await waitFor(() => expect(go).toBeEnabled())

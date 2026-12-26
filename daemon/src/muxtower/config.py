@@ -333,7 +333,7 @@ class SessionSettings(BaseModel):
         return wanted if os.path.isdir(wanted) else home
 
 
-DEFAULT_FRESH_START_MESSAGE = """Your conversation was cleared to save cost.
+DEFAULT_FRESH_START_MESSAGE = """Your conversation was cleared for a fresh start.
 Your role: {role}.
 Call read_playbook and follow your team's playbook before carrying on.
 Your previous conversation is in {previous} (search it, don't read it whole), if you need detail."""
