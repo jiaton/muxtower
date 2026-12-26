@@ -230,6 +230,12 @@ def test_a_session_started_on_a_node_with_its_folders_own_project_stays_automati
         assert (in_repo.project, in_repo.project_source) == ("acme/shop", "git remote")
         kept = teams.kept(in_repo.session.id)
         assert (kept.project, kept.project_auto) == ("acme/shop", True)  # follows git, not set
+        # Said to be git's once its node reports the session's git, as it does by itself.
+        until = time.monotonic() + 10
+        while (told := teams.told_source(hub.app.state.directory.get(in_repo.session.id))) is None:
+            assert time.monotonic() < until
+            time.sleep(0.05)
+        assert told == "git remote"
 
         loose = start(str(notes), "notes")
         assert (loose.project, loose.project_source) == ("notes", "folder")  # a folder stays a folder

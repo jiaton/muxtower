@@ -86,7 +86,7 @@ def reached(s: Session, hub: str) -> str:
 # What is said of where a project comes from (`TeamService.told_source`). A source that is not here was not told
 # (an older node, a row kept before sources were): the name stands alone, never a guess.
 PROJECT_FROM = {
-    "set": "set on purpose", "git remote": "from git", "git root": "from git", "folder": "from its folder",
+    "set": "set", "git remote": "from git", "git root": "from git", "folder": "from its folder",
     "unread": "only its folder's name so far",
 }  # fmt: skip
 

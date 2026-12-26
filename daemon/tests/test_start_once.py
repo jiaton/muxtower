@@ -145,8 +145,6 @@ class Teams:
         role = self.role[0] if self.role else None
         return SimpleNamespace(session=None, role=role, project=self.project or "crawler", project_source="set")
 
-    find = member
-
     def told_source(self, _: Any, worked_out: str) -> str:
         return worked_out
 

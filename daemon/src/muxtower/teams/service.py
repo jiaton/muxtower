@@ -190,10 +190,17 @@ class TeamService:
     def told_source(self, session: Session, worked_out: str | None = None) -> str | None:
         """Where its project comes from, only to be said (nothing decides by it): as kept, else as its node told.
         `worked_out`: `Member.project_source`, for a project neither kept nor told; "unread": its folder's name
-        stands in for one, as git has not said yet. None: not known."""
+        stands in for one, as git has not said yet. None: not known, as for one kept as git's (`join` takes it from
+        another session while git does not answer) that the session's own git does not say too."""
         record = self.kept(session.id)
         if record is not None and record.project is not None:
-            return record.project_source if record.project_auto else "set"
+            if not record.project_auto:
+                return "set"
+            if record.project_source in ("git remote", "git root"):
+                own = self._elsewhere(session)
+                if own is None or (own.project, own.source) != (record.project, record.project_source):
+                    return None
+            return record.project_source
         if session.project:
             return session.project_source
         return "unread" if worked_out == "folder" else worked_out

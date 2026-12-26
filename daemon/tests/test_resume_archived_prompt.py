@@ -93,7 +93,7 @@ def test_its_name_role_note_project_and_notifications_are_set(lead: tuple[FastAP
         StartArgs(resume=sid, name="api again", role="api worker", note="the payment client", project="acme",
                   notify="needs")
     )  # fmt: skip
-    assert "Role: api worker; project acme (set on purpose)." in text and "NOTE" not in text
+    assert "Role: api worker; project acme (set)." in text and "NOTE" not in text
     session = app.state.directory.get(sid)
     assert session.name == "api again" and session.notify == "needs"
     member = app.state.teams.member(session)

@@ -71,8 +71,8 @@ class StartArgs(BaseModel):
     project: str | None = Field(
         default=None,
         description="left out: yours, or, if yours is only its folder's name, the new folder's own. A name (exact, as "
-        "list_sessions shows it; else a new project) is set on purpose, unless the folder works it out itself and it "
-        "is not set elsewhere",
+        "list_sessions shows it; else a new project) is set, unless the folder works it out itself and it is not set "
+        "elsewhere",
     )
     permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
     model: str | None = Field(
@@ -452,7 +452,7 @@ class SessionTools:
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
                 notes.append(f"its project was not set ({exc}): set_project")
         try:
-            m = teams.find(created.id)  # as listed: `created` may not say yet that its folder is here, for git to read
+            m = teams.member(created)  # not as listed: that may wait for git, seconds each time
         except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
             notes.append(f"its team could not be read ({exc}): my_team")
             return "", notes
