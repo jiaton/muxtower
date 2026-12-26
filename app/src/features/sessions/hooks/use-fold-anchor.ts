@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import { FOLD_MS } from '@/components/ui/fold'
 
-function scrollerOf(el: HTMLElement | null): HTMLElement | null {
+export function scrollerOf(el: HTMLElement | null): HTMLElement | null {
   for (let at = el?.parentElement ?? null; at; at = at.parentElement) {
     const { overflowY } = getComputedStyle(at)
     if (overflowY === 'auto' || overflowY === 'scroll') return at
