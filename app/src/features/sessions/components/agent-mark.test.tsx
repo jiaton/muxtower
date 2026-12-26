@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { AgentMark } from './agent-mark'
@@ -9,6 +9,9 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d
 
 beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:http://app.example/mark')
+})
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 it('names the agent, unless its name is written beside it', () => {
@@ -74,6 +77,79 @@ it('asks an older hub only once as new marks scroll into view', async () => {
     await waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
   }
   expect(requests).toBe(1)
+})
+
+describe('a first request for the logos that failed', () => {
+  const LOGOS = { enabled: true, logos: { sample: { shape: '0', icon: 'vendor', presentation: 'color' } } }
+
+  /** A hub whose answer to the logos' request can change, rows that mount one after another, and a clock moved by hand. */
+  function rows(first: () => Response) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const { id: daemonId } = addDaemon()
+    const hub = { answer: first, requests: 0 }
+    server.use(
+      http.get(DAEMON_URL + '/v1/runtimes/marks', () => {
+        hub.requests++
+        return hub.answer()
+      }),
+      http.get(DAEMON_URL + '/v1/runtimes/icons/:id', () => new HttpResponse(SVG, { headers: { 'Content-Type': 'image/svg+xml' } })),
+    )
+    let mounted = 0
+    const row = () => <AgentMark key={mounted++} agent="Example" mark={{ daemonId, id: '0', runtime: 'sample' }} />
+    const { container, rerender } = render(row(), { wrapper: wrapper() })
+    const settled = () => waitFor(() => expect(container.querySelector('[data-mask-icon]')).not.toBeNull())
+    return {
+      hub,
+      container,
+      later: (seconds: number) => vi.setSystemTime(Date.now() + seconds * 1000),
+      /** A new row comes into view; whatever it asks has been answered when this ends. */
+      mount: async () => {
+        rerender(row())
+        await settled()
+        await act(() => new Promise((done) => setTimeout(done, 20)))
+      },
+      settled,
+    }
+  }
+
+  const away = { 'cannot be reached': () => HttpResponse.error(), 'is failing': () => HttpResponse.json({}, { status: 503 }) }
+
+  it.each(Object.entries(away))('is asked again by a row mounted a minute later, when the hub %s', async (_, failure) => {
+    const { hub, container, later, mount, settled } = rows(failure)
+    await settled()
+    await waitFor(() => expect(hub.requests).toBe(1))
+    await mount()
+    hub.answer = () => HttpResponse.json(LOGOS)
+    later(61)
+    await mount()
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
+    expect(hub.requests).toBe(2)
+  })
+
+  it.each(Object.entries(away))('is asked once a minute at most, however many rows mount, while the hub %s', async (_, failure) => {
+    const { hub, later, mount, settled } = rows(failure)
+    await settled()
+    for (let minute = 1; minute <= 3; minute++) {
+      for (let i = 0; i < 6; i++) {
+        await mount()
+        later(5)
+      }
+      expect(hub.requests).toBe(minute)
+      later(31)
+    }
+  })
+
+  it.each([
+    ['an older hub does not know it', () => HttpResponse.json({}, { status: 404 })],
+    ['a gate in front refused it', () => new HttpResponse('Sign in', { status: 403 })],
+  ])('is not asked again later when %s', async (_, refusal) => {
+    const { hub, later, mount, settled } = rows(refusal)
+    await settled()
+    await mount()
+    later(3600)
+    await mount()
+    expect(hub.requests).toBe(1)
+  })
 })
 
 it.each(['color', 'mask', 'legacy', undefined] as const)('draws a %s vendor logo at tile and compact sizes', async (presentation) => {
