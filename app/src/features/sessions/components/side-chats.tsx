@@ -29,9 +29,35 @@ export function SideChats({
   tabs?: boolean
   replace?: boolean
 }) {
-  const navigate = useNavigate()
   const [open, setOpen] = useState(() => entries.some((e) => e.key === selectedKey))
   const unread = entries.filter((e) => e.session.unread).length // still seen when folded
+  return (
+    <div>
+      <RowToggle
+        icon={<MessageSquareText />}
+        label={`${entries.length} side chat${entries.length === 1 ? '' : 's'}`}
+        unread={unread}
+        open={open}
+        onToggle={() => setOpen(!open)}
+      />
+      {open ? <SideChatList entries={entries} selectedKey={selectedKey} tabs={tabs} replace={replace} /> : null}
+    </div>
+  )
+}
+
+/** Side chats, each a short line on a rule, opening that side chat. */
+export function SideChatList({
+  entries,
+  selectedKey,
+  tabs = false,
+  replace,
+}: {
+  entries: SessionEntry[]
+  selectedKey?: string
+  tabs?: boolean
+  replace?: boolean
+}) {
+  const navigate = useNavigate()
   const openInNewTab = (entry: SessionEntry) => {
     useSessionTabs.getState().openTab(makeSessionTab(entry.daemon.id, entry.session.id, entry.session.name), { mode: 'new' })
     void navigate({
@@ -57,39 +83,28 @@ export function SideChats({
     openInNewTab(entry)
   }
   return (
-    <div>
-      <RowToggle
-        icon={<MessageSquareText />}
-        label={`${entries.length} side chat${entries.length === 1 ? '' : 's'}`}
-        unread={unread}
-        open={open}
-        onToggle={() => setOpen(!open)}
-      />
-      {open ? (
-        <ul aria-label="Side chats" className={`${look.rule.left} flex flex-col`}>
-          {entries.map((entry) => (
-            <li key={entry.key}>
-              <Link
-                to="/d/$daemonId/s/$sessionId"
-                params={{ daemonId: entry.daemon.id, sessionId: entry.session.id }}
-                search={true}
-                replace={replace}
-                aria-current={entry.key === selectedKey ? 'page' : undefined}
-                onClick={onClick(entry)}
-                onMouseDown={onMouseDown}
-                onAuxClick={onAuxClick(entry)}
-                className={cn(treeLink({ selected: entry.key === selectedKey }), ink.body, 'flex items-center gap-2 py-1.5 pr-2 pl-3')}
-              >
-                <StatusIcon state={entry.session.state} unread={entry.session.unread} className="size-3.5 shrink-0" />
-                <span className={cn('min-w-0 flex-1 truncate', entry.session.unread ? ink.strong : ink.quiet)}>{aboutOf(entry)}</span>
-                <time className={`${ink.count} ${ink.meta} shrink-0`} dateTime={entry.session.updated_at}>
-                  {ago(entry.session.updated_at)}
-                </time>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </div>
+    <ul aria-label="Side chats" className={`${look.rule.left} flex flex-col`}>
+      {entries.map((entry) => (
+        <li key={entry.key}>
+          <Link
+            to="/d/$daemonId/s/$sessionId"
+            params={{ daemonId: entry.daemon.id, sessionId: entry.session.id }}
+            search={true}
+            replace={replace}
+            aria-current={entry.key === selectedKey ? 'page' : undefined}
+            onClick={onClick(entry)}
+            onMouseDown={onMouseDown}
+            onAuxClick={onAuxClick(entry)}
+            className={cn(treeLink({ selected: entry.key === selectedKey }), ink.body, 'flex items-center gap-2 py-1.5 pr-2 pl-3')}
+          >
+            <StatusIcon state={entry.session.state} unread={entry.session.unread} className="size-3.5 shrink-0" />
+            <span className={cn('min-w-0 flex-1 truncate', entry.session.unread ? ink.strong : ink.quiet)}>{aboutOf(entry)}</span>
+            <time className={`${ink.count} ${ink.meta} shrink-0`} dateTime={entry.session.updated_at}>
+              {ago(entry.session.updated_at)}
+            </time>
+          </Link>
+        </li>
+      ))}
+    </ul>
   )
 }

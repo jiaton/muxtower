@@ -11,6 +11,8 @@ const rowOf = (root: HTMLElement | null, key: string) => root?.querySelector<HTM
  * the group's header at the top, then on only as far as the session's own row needs. All of it in the commit that shows
  * the session, before its paint: heights and scroll never show apart.
  *
+ * That group's sessions are a line each while one of them is open (`lines`, its id).
+ *
  * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last. `memory`: where the list keeps its scroll position, set
  * here too, as the list puts it back when what it shows changes (`useScrollMemory`).
  */
@@ -20,9 +22,11 @@ export function useFollowedGroup(
   { selectedKey, follow, memory }: { selectedKey?: string; follow?: { chosen: boolean }; memory?: string },
 ) {
   const chosen = Boolean(follow?.chosen)
+  const group = useListFollow((s) => s.group)
   const pending = useListFollow((s) => s.pending)
   const at = follow ? standing(tree, selectedKey) : null
   const goes = at !== null && pending && chosen
+  const lines = at?.group.placeKind === 'project' && (chosen || group === at.group.id) ? at.group.id : undefined
 
   useLayoutEffect(() => {
     if (!goes) return
@@ -33,7 +37,7 @@ export function useFollowedGroup(
     const section = row?.closest('section')
     const box = scrollerOf(root.current)
     if (!row || !section || !box) return
-    useListFollow.setState({ pending: false })
+    useListFollow.setState({ pending: false, group: at.group.id })
     const view = box.getBoundingClientRect()
     const top = section.getBoundingClientRect().top - view.top
     const below = row.getBoundingClientRect().bottom - top - view.bottom // what the view would cut off of the row
@@ -41,5 +45,5 @@ export function useFollowedGroup(
     if (memory !== undefined) useListMemory.setState((s) => ({ positions: { ...s.positions, [memory]: box.scrollTop } }))
   })
 
-  return goes
+  return { lines, still: goes }
 }

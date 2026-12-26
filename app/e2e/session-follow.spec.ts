@@ -1,5 +1,5 @@
-// The list goes with a chosen tab: what it showed put aside, the tab's project unfolded at the top, all in one step (seen
-// frame by frame).
+// The list goes with a chosen tab: what it showed put aside, the tab's project unfolded at the top with its team a line
+// each, all in one step (seen frame by frame).
 import { expect, test, type Page } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
 
@@ -54,15 +54,24 @@ test('a search is put aside for the chosen tab, and one click brings it back', a
   await expect(row(page, 'shop-api').locator('[aria-current="page"]')).toBeVisible()
   await expect(list(page).getByRole('searchbox')).toHaveValue('')
   await expect(page).not.toHaveURL(/q=page/)
+  // Its team: a line each, but for the open one.
+  const team = list(page).locator('section[aria-label="acme/shop-api"]')
+  await expect(team.locator('[data-one-line]').first()).toBeVisible()
+  await expect(row(page, 'shop-api').locator('[data-one-line]')).toHaveCount(0)
+  await expect(list(page).locator('section[aria-label="acme/infra"] [data-one-line]')).toHaveCount(0)
+  // One that waits for an approval is not answered from a line.
+  await expect(team.locator('[data-one-line]').getByRole('button', { name: /^(Allow|Approve|Yes|Deny|No)/ })).toHaveCount(0)
   await list(page).getByRole('button', { name: 'Back to “page”' }).click()
   await expect(list(page).getByRole('searchbox')).toHaveValue('page')
   await expect(page).toHaveURL(/\/s\/shop-api/)
+  await expect(list(page).locator('[data-one-line]')).toHaveCount(0)
 })
 
 test('to another project in one step: its head never drawn on its way, folded or not', async ({ page }) => {
   await openWithTabs(page)
   await tab(page, 'shop-api').click()
   await settled(page)
+  const body = await list(page).locator('.overflow-y-auto').first().boundingBox()
   for (const [id, name, fold] of [
     ['web-app', 'acme/web-app', false],
     ['shop-api', 'acme/shop-api', false],
@@ -79,6 +88,7 @@ test('to another project in one step: its head never drawn on its way, folded or
     await settled(page)
     const seen = await stop()
     expect(seen.length, `${name}: ${JSON.stringify(seen)}`).toBeLessThanOrEqual(2) // before, and where they stay
+    expect(Math.abs(seen.at(-1)![0]! - Math.round(body!.y))).toBeLessThanOrEqual(1)
     await expect(row(page, id)).toBeInViewport({ ratio: 1 })
   }
 })

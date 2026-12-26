@@ -55,6 +55,8 @@ export interface RowContext {
   folders?: (entry: SessionEntry) => FolderSplit | null
   /** Cmd/Ctrl+click, a middle click and the menu open a new session tab (`NEW_TAB_WAYS`, while the tabs show). */
   tabs?: boolean
+  /** The chosen tab's team: every session a line (`SessionLine`), but the one open. */
+  oneLine?: boolean
 }
 
 /** One line of Markdown as plain text: no emphasis marks, code ticks or heading hashes. */
@@ -74,7 +76,7 @@ const placeFit = (folder: FolderSplit | null): readonly FitRank[] => [
 ]
 
 /** What the agent is asking, or else what it did last, in one line. */
-function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
+export function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
   const pending = session.needs_attention ? session.pending : null
   if (pending?.kind === DIALOG_KIND) {
     const reason = dialogReason(runtimeLabel(session))
