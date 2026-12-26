@@ -108,6 +108,7 @@ from muxtower.notify.service import PushService
 from muxtower.notify.webpush_sender import WebPushSender, subject
 from muxtower.origins import OriginPolicy
 from muxtower.playbook.service import PlaybookStore
+from muxtower.playbook.tools import PlaybookTools
 from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
@@ -429,7 +430,8 @@ def create_app(
     terminal.submits.input_lock = directory.input_lock
     sessions.prompt_submitted = terminal.submits.submitted
 
-    teams = TeamService(directory, SqliteTeamRepository(db), transcript_of=directory.local.transcript_of)
+    team_repo = SqliteTeamRepository(db)
+    teams = TeamService(directory, team_repo, transcript_of=directory.local.transcript_of)
     teams.ask_place = lambda node, cwd: node_sessions.call(node, "place", {"cwd": cwd}, 10.0)
     remote_places = RemotePlaces(teams, nodes)  # projects of sessions whose folder is on another machine
     writes = WriteTracker(lambda: settings.writes.window_minutes, teams.checkouts)
@@ -837,6 +839,8 @@ def create_app(
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook
+        edits = PlaybookTools(playbook, team_repo.registered_project, lambda: bus.publish("playbook", None))
+        mcp.register_local(edits.tools())
         team_tools.machines = lambda: [
             (machine_labels.shown(daemon_name), settings.sessions.folder()),
             *((machine_labels.shown(n.name), n.default_folder) for n in nodes.infos()),

@@ -10,7 +10,6 @@ made up.
 A node keeps none: it asks its hub (`nodes/asked.py`)."""
 
 import hashlib
-import threading
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -117,7 +116,10 @@ def headed(text: str) -> str:
 class PlaybookStore:
     def __init__(self, db: Database) -> None:
         self.db = db
-        self._lock = threading.Lock()
+
+    def part(self, scope: str) -> PlaybookPart:
+        """The exact editable part, even when empty. Only a missing scope has version zero."""
+        return self._part(_check(scope))
 
     def _part(self, scope: str) -> PlaybookPart:
         with self.db.connect() as conn:
@@ -153,7 +155,7 @@ class PlaybookStore:
     def put(self, scope: str, body: PutPlaybook, author: str) -> PlaybookPart:
         """Saves a new version; Conflict when another was saved since `base_version`."""
         scope = _check(scope)
-        with self._lock:
+        with self.db.transaction():
             now = self._part(scope)
             if body.base_version != now.version:
                 raise Conflict(
@@ -180,10 +182,10 @@ class PlaybookStore:
 
     def revert(self, scope: str, version: int, author: str) -> PlaybookPart:
         """Saves an old version again, as the newest (nothing is rewritten)."""
-        old = next((v for v in self.versions(scope) if v.version == version), None)
-        if old is None:
-            raise NotFound(f"no version {version} of the {scope} playbook")
-        with self._lock:
+        with self.db.transaction():
+            old = next((v for v in self.versions(scope) if v.version == version), None)
+            if old is None:
+                raise NotFound(f"no version {version} of the {scope} playbook")
             now = self._part(scope)
             return self._save(scope, old.text, old.mode, now.version + 1, author, f"reverted to v{version}")
 

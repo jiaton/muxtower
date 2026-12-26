@@ -30,6 +30,15 @@ class Empty(BaseModel):
     pass
 
 
+def _refused(tools: Any, caller: Caller) -> None:
+    token = CALLER.set(caller)
+    try:
+        with pytest.raises(Invalid, match="loopback"):
+            tools.local_tools["echo_actor"].run(Empty())
+    finally:
+        CALLER.reset(token)
+
+
 def test_local_registry(app: FastAPI, auth: dict[str, str]) -> None:
     tools = app.state.mcp
     tools.register_local([Tool("echo_actor", "who", Empty, lambda _: local_caller().actor)])
@@ -58,9 +67,7 @@ def test_local_registry(app: FastAPI, auth: dict[str, str]) -> None:
         check("127.0.0.1", bearer | {header: ""})
     with pytest.raises(Invalid, match="no team tool"):
         _team_tool(tools, "build-box", {"tool": "echo_actor", "owner": True})
-    CALLER.set(Caller(CLI_TOKEN_NAME, device=True, cli=True))
-    with pytest.raises(Invalid, match="loopback"):
-        tools.local_tools["echo_actor"].run(Empty())
+    _refused(tools, Caller(CLI_TOKEN_NAME, device=True, cli=True))
     for host in ("localhost:", "localhost?", "127.0.0.1#", "127.0.0.1/", "[::1]x", "[::1]:1:2", "localhost:65536"):
         check("127.0.0.1", bearer | {"Host": host})
     remote = TestClient(app, base_url="http://192.0.2.1", client=("127.0.0.1", 1234))
@@ -70,9 +77,7 @@ def test_local_registry(app: FastAPI, auth: dict[str, str]) -> None:
     store.path.parent.mkdir(parents=True, exist_ok=True)
     store.path.write_text("broken")
     check("127.0.0.1", bearer)
-    CALLER.set(Caller(CLI_TOKEN_NAME, device=True, cli=True, direct=True))
-    with pytest.raises(Invalid, match="loopback"):
-        tools.local_tools["echo_actor"].run(Empty())
+    _refused(tools, Caller(CLI_TOKEN_NAME, device=True, cli=True, direct=True))
     store.save(Joined("https://app.example", "build-box", "synthetic"))
     check("127.0.0.1", bearer)
     store.clear()
@@ -99,9 +104,7 @@ def test_local_session(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
         )
         app.state.concierge = tools.concierge
         assert "error" in client.post("/v1/mcp", headers=headers, json=packet).json()
-        CALLER.set(Caller(f"session {made.id}", made.id, direct=True))
-        with pytest.raises(Invalid):
-            tools.local_tools["echo_actor"].run(Empty())
+        _refused(tools, Caller(f"session {made.id}", made.id, direct=True))
 
 
 def test_local_transport(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:

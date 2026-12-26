@@ -14,6 +14,24 @@ Sessions can work as a team. Each has a **role** (a short label of a few words, 
 
 Agents set this up themselves with MCP; you can set a session's role and project from the app (Team). More: [design.md › Teams](design.md#teams).
 
+## Edit the playbook on the hub
+
+Use the hub's local terminal or a managed session there. Read the exact part first. The JSON gives its text, mode and integer version, even when the last edit cleared the text. Only a part never saved has version 0. The short hash in `my_team` identifies the combined text a session reads and cannot be used to save an edit.
+
+```sh
+muxtower playbook get projects/acme/web
+# If get returned version 3 and mode add, save the complete edited text.
+muxtower playbook put projects/acme/web --base-version 3 --mode add --file rules.md --note "Update review steps"
+```
+
+Use `--file -` for UTF-8 on stdin. Every save replaces the entire part. For a project, `add` puts its text after the shared part. With `replace`, the project ignores the shared part even if the project text is empty. **Editing `shared` affects every team that inherits it.** Use `muxtower playbook get shared` and specify `shared` and `--mode add` when saving it.
+
+In MCP, call `get_playbook_part(scope)` and then `write_playbook(scope, text, mode, base_version, note?)`. Pass the integer version you read. If another edit won, read again and reconcile the changes. If the reply was lost, check the current version and history before trying again. The app keeps each version and can restore an earlier one as a new version.
+
+The local CLI credential can name one project explicitly or edit shared. In a managed session the command uses the session's MCP credential and refuses to switch credentials if it is missing or rejected. An ordinary local session can explicitly edit shared or its current registered project. A folder name alone does not qualify. Membership can change with `set_project`, so this check helps prevent accidental edits. Roles and playbook instructions grant no permissions.
+
+These tools require an up-to-date hub listening on loopback. Use a direct loopback connection with a loopback Host. A node, a paired device token or a request with forwarding headers cannot use them. A transparent tunnel or proxy that appears entirely local and presents a valid local credential is indistinguishable from a local caller. Keep those credentials private and configure proxies to include forwarding headers. A process running as your OS user can read the CLI credential. See [Security](security.md).
+
 ## Todo
 
 Open **Todo** to review tasks across projects. Set a due date for a push reminder, or choose a session or project role to take the task now or when it falls due. If the session or role is gone when the task falls due, the hub leaves it open and notifies you.
