@@ -25,6 +25,14 @@ class SqliteTeamRepository:
             for r in rows
         }
 
+    def registered_project(self, session_id: str) -> str | None:
+        """Read in the same transaction as a scoped edit, even during a move or rename."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT project, project_source FROM session_team WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return str(row["project"]) if row and row["project"] and row["project_source"] != "folder" else None
+
     def save(self, record: TeamRecord) -> None:
         with self.db.connect() as conn:
             conn.execute(

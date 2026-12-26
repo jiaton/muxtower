@@ -18,6 +18,7 @@ from muxtower.errors import Conflict, Forbidden, Invalid, NotFound, TooLarge, Un
 from muxtower.infra.audit import AuditLog
 from muxtower.infra.tmux import TmuxError
 from muxtower.mcp.caller import CALLER, Caller, parse_session_token
+from muxtower.mcp.local import direct
 from muxtower.mcp.service import McpTools
 from muxtower.mcp.team_tools import INSTRUCTIONS
 from muxtower.security.middleware import mark
@@ -46,12 +47,12 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
             # The concierge is known by its session alone (`McpTools.is_concierge`), named so in the audit.
             concierge = request.app.state.concierge
             is_concierge = concierge is not None and concierge.session_id == parsed[0]
-            return Caller("concierge" if is_concierge else f"session {parsed[0]}", parsed[0])
+            return Caller("concierge" if is_concierge else f"session {parsed[0]}", parsed[0], direct=direct(request))
         # Never compared with a token, as it is no guess: one marked so must not have been one.
         literal = unexpanded(presented)
         if not literal and (device := verified(request, tokens, presented)):
             # A device, whatever its name, never the concierge; the `muxtower` command's token is its own kind.
-            return Caller(device.name, device=True, cli=is_cli(device))
+            return Caller(device.name, device=True, cli=is_cli(device), direct=is_cli(device) and direct(request))
         if literal:  # the owner's own agent, its config not expanded: no credential, no guess
             mark(request.scope, NotAGuess.NO_CREDENTIAL)
             if not getattr(request.app.state, "mcp_unexpanded_told", False):
@@ -86,7 +87,7 @@ def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
 
 
 async def _call(tools: McpTools, params: dict[str, Any], caller: Caller, audit: AuditLog) -> dict[str, Any]:
-    tool = tools.find(str(params.get("name")), caller)
+    tool = await asyncio.to_thread(tools.find, str(params.get("name")), caller)
     if tool is None:
         raise KeyError(params.get("name"))
     args = tool.args.model_validate(params.get("arguments") or {})
@@ -128,7 +129,7 @@ async def _handle(message: Any, tools: McpTools, caller: Caller, audit: AuditLog
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [t.schema() for t in tools.listed(caller)]}
+        result = {"tools": [t.schema() for t in await asyncio.to_thread(tools.listed, caller)]}
     elif method == "tools/call":
         try:
             result = await _call(tools, params, caller, audit)

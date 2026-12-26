@@ -9,7 +9,10 @@ import urllib.error
 import urllib.request
 from typing import Any, Protocol
 
+from pydantic import BaseModel
+
 from muxtower.builders import local_cli_token
+from muxtower.cli.local import LocalError, local_tool
 from muxtower.config import Settings
 from muxtower.hooks.ports import MCP_TOKEN_ENV
 from muxtower.infra.tmux import STARTED_INSIDE_CLAUDE
@@ -61,6 +64,12 @@ class LocalDaemon:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.url = settings.local_url
+
+    def local_tool(self, name: str, arguments: BaseModel) -> str:
+        try:
+            return local_tool(self.settings, name, arguments, REQUEST_SECONDS)
+        except LocalError as exc:
+            raise DaemonError(str(exc)) from exc
 
     def request(
         self, method: str, path: str, body: Any = None, timeout: float = REQUEST_SECONDS, as_session: bool = False

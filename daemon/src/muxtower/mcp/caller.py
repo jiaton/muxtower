@@ -17,6 +17,7 @@ class Caller:
     # The `muxtower` command's token (`auth.ports.CLI_TOKEN_NAME`): any process of the owner's can read it, an
     # agent's too, so it is never the owner's, and has none of a device's exemptions (`is_owner`).
     cli: bool = False
+    direct: bool = False  # unforwarded loopback HTTP request, never set by a node
 
     @property
     def is_owner(self) -> bool:

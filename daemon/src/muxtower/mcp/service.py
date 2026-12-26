@@ -11,6 +11,7 @@ from muxtower.concierge.service import ConciergeService
 from muxtower.errors import BoxNotKnown, Conflict, Invalid, NotFound, box_not_known
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
+from muxtower.mcp.local import eligible, guarded
 from muxtower.mcp.reach import events_everywhere, listing_everywhere, reaching, starting_anywhere
 from muxtower.mcp.sender import HEAD, caller_label, headed
 from muxtower.mcp.session_tools import SessionTools
@@ -138,10 +139,18 @@ class McpTools:
         tools = [replace(t, run=everywhere[t.name](t)) if t.name in everywhere else t for t in tools]
         self.tools = {t.name: t for t in tools}
         # Tools for the concierge alone (the Inbox): no other caller lists or calls them. Set by the app.
+        self.local_tools: dict[str, Tool] = {}  # never available to node dispatch
         self.concierge_tools: dict[str, Tool] = {}
         self.is_node: Callable[[], bool] = lambda: False
         # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
         self.versions_here: Callable[[], str] = lambda: f"{hub} (this machine) {__version__}"
+
+    def register_local(self, tools: list[Tool]) -> None:
+        for tool in tools:
+            self.local_tools[tool.name] = guarded(tool, self._local_allowed)
+
+    def _local_allowed(self, caller: Caller) -> bool:
+        return eligible(caller) and not self._starting(caller) and not self.is_concierge(caller) and not self.is_node()
 
     def versions(self, _: VersionsArgs) -> str:
         """For an agent that checks what runs where (a PM before a release): no token but its session's."""
@@ -164,11 +173,15 @@ class McpTools:
         tools = [t for t in self.tools.values() if ordinary or not t.sessions_only]
         if concierge:
             tools.extend(self.concierge_tools.values())
+        elif eligible(caller) and not self.is_node():
+            tools.extend(self.local_tools.values())
         return tools
 
     def find(self, name: str, caller: Caller) -> Tool | None:
         if self._starting(caller):
             return None
+        if tool := self.local_tools.get(name):
+            return tool if self._local_allowed(caller) else None
         if tool := self.tools.get(name):
             if tool.sessions_only and (not caller.session_id or self.is_concierge(caller)):
                 return None
