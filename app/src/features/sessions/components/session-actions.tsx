@@ -128,11 +128,12 @@ export function SessionActions({
   // To the list, its tab kept: it is only read later.
   const unread = () => markRead.mutate({ ...ids, read: false })
   const markUnread = () => (open ? toList(unread) : unread())
-  const onDeleted = () => {
-    // Where the tabs do not show, `leaving` leaves them as they are; switched off, they are not touched at all.
+  /** Its tab goes too, from its own page as from its row; `leaving` closes the open one's where the tabs show. Switched
+   *  off, the tabs are not touched at all. */
+  const putAway = (then: () => void) => () => {
     const { enabled, closeTab } = useSessionTabs.getState()
     if (enabled && !(open && tabsShown())) closeTab(sessionKey)
-    leaving(() => {})()
+    leaving(then)()
   }
 
   const remove: SessionAction = { id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', run: () => setDialog('delete') }
@@ -220,7 +221,7 @@ export function SessionActions({
     live.push(
       session.hidden
         ? { id: 'hide', label: 'Show', icon: Eye, tone: 'neutral', run: () => hide.mutate({ ...ids, hidden: false }) }
-        : { id: 'hide', label: 'Hide', icon: EyeOff, tone: 'neutral', run: leaving(() => hide.mutate({ ...ids, hidden: true })) },
+        : { id: 'hide', label: 'Hide', icon: EyeOff, tone: 'neutral', run: putAway(() => hide.mutate({ ...ids, hidden: true })) },
     )
     if (session.capabilities.archive) live.push(archive)
     // What it is doing now, stopped (its source's way, else its runtime's keys); the session goes on. A daemon
@@ -249,12 +250,12 @@ export function SessionActions({
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'archive' && session.capabilities.archive_ends === false ? (
-        <HideInsteadDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={leaving(() => {})} />
+        <HideInsteadDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={putAway(() => {})} />
       ) : dialog === 'archive' ? (
         <ArchiveDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'delete' ? (
-        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={onDeleted} />
+        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={putAway(() => {})} />
       ) : null}
     </>
   )

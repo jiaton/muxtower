@@ -198,6 +198,20 @@ describe('a session a restart interrupted', () => {
   })
 })
 
+describe('a session hidden from its row', () => {
+  it.each([
+    ['puts its tab away, the other tabs as they are', true, ['d1/s2']],
+    ['touches no tab while they are switched off', false, ['d1/s1', 'd1/s2']],
+  ])('%s', async (_, enabled, left) => {
+    wideWindow()
+    useSessionTabs.setState({ enabled, tabs: [makeSessionTab('d1', 's1'), makeSessionTab('d1', 's2')], activeKey: null })
+    const row = await renderRow()
+    fireEvent.contextMenu(row, { clientX: 40, clientY: 12 })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Hide/ }))
+    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(left)
+  })
+})
+
 describe('multi-tab opening actions on a session row', () => {
   it('offers Open in new tab in its menu and opens on Cmd/Ctrl+click and middle-click when tabs are active', async () => {
     const { Outlet, createRoute } = await import('@tanstack/react-router')
