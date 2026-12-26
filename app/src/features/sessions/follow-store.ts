@@ -25,4 +25,10 @@ export function stayHere(): void {
   if (useListFollow.getState().pending) useListFollow.setState({ pending: false })
 }
 
+/** This session is opened from the list itself: if its tab was the one chosen last, that counts no more. What was put
+ *  aside for it stays to go back to. */
+export function endChoice(key: string): void {
+  if (useListFollow.getState().key === key) useListFollow.setState({ key: null, pending: false })
+}
+
 export const forgetAside = () => useListFollow.setState({ aside: null })

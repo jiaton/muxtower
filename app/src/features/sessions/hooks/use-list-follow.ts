@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type MouseEvent, type RefObject } from 'react'
-import { useListFollow } from '../follow-store'
+import { endChoice, useListFollow } from '../follow-store'
 import { standing, type GroupNode } from '../model/list'
 import { useListMemory, useListPrefs } from '../store'
 import { scrollerOf } from './use-fold-anchor'
@@ -17,7 +17,8 @@ const openerOf = (root: HTMLElement | null, key: string) =>
  *
  * While that session is a `guest` (in its group only while it is open), a click on another takes its row away from there:
  * the list scrolls by as much, so that the row (or side chat) clicked stays under the pointer (`onClickCapture`), as far
- * as there is room to scroll.
+ * as there is room to scroll. And a click that opens the chosen session itself, from its row and not its tab, ends the
+ * choice: the session stays where it was clicked, among the pinned say.
  *
  * `follow`: given while the list shows what a chosen tab makes it show; `chosen`, the open session's was the last.
  * `memory`: where the list keeps its scroll position, set here too, as the list puts it back when what it shows changes
@@ -85,12 +86,13 @@ export function useFollowedGroup(
     (e: MouseEvent) => {
       clicked.current?.stop()
       clicked.current = null
-      if (e.ctrlKey || e.metaKey || e.shiftKey || !guest) return false
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return false
       const target = e.target as Element
       const key =
         target.closest<HTMLElement>('[data-side-chat]')?.dataset.sideChat ??
         target.closest('[data-row-link]')?.closest<HTMLElement>('[data-row]')?.dataset.row
-      const found = key ? topOf(key) : null
+      if (key && key !== selectedKey) endChoice(key)
+      const found = key && guest ? topOf(key) : null
       if (!key || !found) return false
       const { box, top } = found
       const at = { key, top, scrolled: box.scrollTop, stop: () => box.removeEventListener('scroll', onScroll) }
@@ -99,7 +101,7 @@ export function useFollowedGroup(
       clicked.current = at
       return true
     },
-    [root, topOf, guest],
+    [root, topOf, guest, selectedKey],
   )
   return { still: goes, onClickCapture }
 }

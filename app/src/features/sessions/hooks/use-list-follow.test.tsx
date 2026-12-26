@@ -219,6 +219,28 @@ describe('a row clicked while the chosen tab’s session is the open one', () =>
   })
 })
 
+describe('the chosen tab’s own row or side chat', () => {
+  const held = { sideChats: new Map([['d1/other', [entry('chat')]]]) }
+  const press = (id: string, open: string, how = {}) => {
+    followTab(`d1/${id}`, { q: 'soup' }, true)
+    render(<List groups={AFTER} open={open} held={held} />, { wrapper: wrapper() })
+    fireEvent.click(screen.getByText(id), how)
+    return useListFollow.getState()
+  }
+
+  it.each(['late', 'chat'])('ends the choice when it is what opens the session (%s); the way back stays', (id) => {
+    expect(press(id, 'one')).toMatchObject({ key: null, pending: false, aside: { q: 'soup' } })
+  })
+
+  it.each(['late', 'chat'])('keeps the choice while it is the open one (%s)', (id) => {
+    expect(press(id, id).key).toBe(`d1/${id}`)
+  })
+
+  it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }])('keeps the choice when it opens elsewhere (%o)', (how) => {
+    expect(press('late', 'one', how).key).toBe('d1/late')
+  })
+})
+
 it('listens to the list’s scrolling after a click on a row only while the list is there', () => {
   followTab('d1/late', {}, true)
   const { unmount } = render(<List groups={AFTER} open="late" guest />, { wrapper: wrapper() })

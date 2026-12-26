@@ -136,11 +136,12 @@ test('to another project in one step: its head never drawn on its way, folded or
   }
 })
 
-/** Clicks what `selector` finds with the mouse: in no frame does it leave its place. */
-async function heldThere(page: Page, selector: string, opened: () => Promise<void>) {
+/** Clicks what `selector` finds with the mouse (or presses Enter on it): in no frame does it leave its place. */
+async function heldThere(page: Page, selector: string, opened: () => Promise<void>, how: 'click' | 'Enter' = 'click') {
   const box = (await page.locator(selector).boundingBox())!
   const stop = await watch(page, [selector])
-  await page.mouse.click(box.x + 40, box.y + box.height / 2)
+  if (how === 'click') await page.mouse.click(box.x + 40, box.y + box.height / 2)
+  else await page.locator(`${selector} [data-row-link]`).press('Enter')
   await opened()
   await settled(page)
   for (const [at] of await stop()) expect(Math.abs(at! - box.y), `${selector}: ${at}, was ${box.y}`).toBeLessThanOrEqual(1)
@@ -213,7 +214,9 @@ test('a side chat clicked stays under the pointer when the chosen tab’s sessio
   await parent.getByRole('button', { name: /^1 side chat/ }).click()
   await parent.evaluate((el) => el.scrollIntoView({ block: 'center' })) // room to scroll back by what leaves
   expect((await row(page, 'web-app').boundingBox())!.y).toBeLessThan((await parent.boundingBox())!.y)
-  await heldThere(page, `${rowAt('release-notes')} ul[aria-label="Side chats"] a`, opens(page, 'release-post-fork'))
+  const chat = `${rowAt('release-notes')} ul[aria-label="Side chats"] a`
+  await heldThere(page, chat, opens(page, 'release-post-fork'))
+  await expect(page.locator(chat)).toHaveAttribute('aria-current', 'page')
   await expect(row(page, 'web-app')).toHaveCount(0)
 })
 
@@ -231,6 +234,58 @@ test('a row clicked at the top of the list stays under the pointer when the chos
   const id = first!.split('/')[1]!
   await heldThere(page, rowAt(id), opens(page, id))
 })
+
+const HOME = 'personal/dotfiles' // the project of `laptop~dotfiles`, far down the list
+const at = (page: Page, name: string, id = 'laptop~dotfiles') => page.locator(`${group(name)} [data-row="demo/${id}"]`)
+
+for (const how of ['click', 'Enter'] as const)
+  test(`a pinned session opened from its row (${how}) stays there, though its tab was chosen before`, async ({ page }) => {
+    await openWithTabs(page)
+    await guestChosen(page, 'pin')
+    await expect(at(page, HOME)).toBeVisible()
+    await row(page, 'tidy-up').locator('[data-row-link]').click()
+    await opens(page, 'tidy-up')()
+    await expect(at(page, HOME)).toHaveCount(0) // back among the pinned
+    await settled(page)
+    await row(page, 'laptop~dotfiles').scrollIntoViewIfNeeded()
+    await settled(page)
+    await heldThere(page, rowAt('laptop~dotfiles'), opens(page, 'laptop~dotfiles'), how)
+    await expect(at(page, HOME)).toHaveCount(0)
+    // Its tab brings the list to its project as ever.
+    for (const id of ['web-app', 'laptop~dotfiles']) {
+      await tab(page, id).click()
+      await settled(page)
+    }
+    await expect(at(page, HOME)).toBeInViewport({ ratio: 1 })
+  })
+
+test('a click on the chosen tab’s own row, open already, leaves it in its project', async ({ page }) => {
+  await openWithTabs(page)
+  await guestChosen(page, 'pin')
+  await heldThere(page, rowAt('laptop~dotfiles'), opens(page, 'laptop~dotfiles'))
+  await expect(at(page, HOME)).toBeInViewport({ ratio: 1 })
+})
+
+for (const [view, as] of [
+  ['Hidden', 'hide'],
+  ['Archived', 'archive'],
+] as const)
+  test(`a session opened from its row in the ${view} view stays there, though its tab was chosen before`, async ({ page }) => {
+    await openWithTabs(page)
+    await guestChosen(page, as)
+    await tab(page, 'web-app').click()
+    await settled(page)
+    await page.getByRole('link', { name: new RegExp(`^${view}`) }).click()
+    await expect(row(page, 'web-app')).toHaveCount(0)
+    if (as === 'archive')
+      await page
+        .locator(`${group(HOME)} h3 [aria-expanded="false"]`)
+        .first()
+        .click() // its groups start folded
+    await settled(page)
+    await heldThere(page, rowAt('laptop~dotfiles'), opens(page, 'laptop~dotfiles'))
+    await expect(list(page).getByRole('heading', { name: view, level: 1 })).toBeVisible()
+  })
 
 test('the list goes to a chosen tab’s pinned session, which slides to its group meanwhile, and stays there', async ({ page }) => {
   await openWithTabs(page)
