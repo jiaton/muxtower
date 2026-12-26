@@ -160,7 +160,9 @@ def test_under_a_retained_queue_the_owner_is_told_and_nothing_is_pressed(
     [record] = app.state.sessions.repo.list()
     with pytest.raises(Conflict):
         app.state.approvals.approve(record.id, "1")
-    app.state.approvals.deny(record.id)
+    assert app.state.directory.get(record.id).pending.can_deny is False
+    with pytest.raises(Conflict, match="no key declines"):
+        app.state.approvals.deny(record.id)
     assert not pane.sent
 
 
