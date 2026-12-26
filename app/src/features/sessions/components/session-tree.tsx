@@ -42,7 +42,12 @@ export const RowView = memo(function RowView({ node, selectedKey, context, extra
             <>
               {under}
               {node.sideChats ? (
-                <SideChats entries={node.sideChats} selectedKey={selectedKey} tabs={context.tabs} replace={context.replace} />
+                <SideChats
+                  entries={node.sideChats}
+                  selectedKey={selectedKey}
+                  tabs={context.tabs}
+                  replace={context.tabs ? context.replace : undefined}
+                />
               ) : null}
               {node.forkCount ? (
                 <RowToggle

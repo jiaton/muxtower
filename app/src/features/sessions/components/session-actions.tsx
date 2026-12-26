@@ -129,8 +129,9 @@ export function SessionActions({
   const unread = () => markRead.mutate({ ...ids, read: false })
   const markUnread = () => (open ? toList(unread) : unread())
   const onDeleted = () => {
-    const store = useSessionTabs.getState()
-    if (!open) store.closeTab(sessionKey)
+    // Where the tabs do not show, `leaving` leaves them as they are; switched off, they are not touched at all.
+    const { enabled, closeTab } = useSessionTabs.getState()
+    if (enabled && !(open && tabsShown())) closeTab(sessionKey)
     leaving(() => {})()
   }
 
