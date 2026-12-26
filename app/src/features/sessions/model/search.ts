@@ -1,5 +1,5 @@
 /** The session list's URL search params ↔ its query. Defaults are left out of the URL. */
-import { DEFAULT_GROUP, VIEWS, groupOf, type GroupBy, type SessionQuery, type View } from './query'
+import { DEFAULT_GROUP, GROUP_LABEL, VIEW_LABEL, VIEWS, groupOf, type GroupBy, type SessionQuery, type View } from './query'
 
 export interface ListSearch {
   view?: View
@@ -108,4 +108,39 @@ export function isCurrentScope(search: ListSearch, scope: Scope): boolean {
     search.project === scope.project &&
     view === 'all'
   )
+}
+
+/** The search of All sessions, nothing left out, as params to go to. */
+export const EVERYTHING = {
+  view: undefined,
+  device: undefined,
+  folder: undefined,
+  agent: undefined,
+  source: undefined,
+  account: undefined,
+  project: undefined,
+  q: undefined,
+  chip: undefined,
+} satisfies Omit<ListSearch, 'group'>
+
+/** Whether the list shows less than All sessions (its grouping hides none). */
+export const narrows = (search: ListSearch): boolean => (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).some((k) => search[k])
+
+/** A search in a few words, for the way back to it: what it is narrowed to, else how it is grouped. `chips`: the second
+ *  row's groups, by name. */
+export function wordsOf(search: ListSearch, group: GroupBy, chips: readonly { id: string; name: string }[]): string {
+  const { view, chip, project, device, folder, agent, source, account, q } = search
+  const chipName = chip?.startsWith('p:') ? chip.slice(2) : chips.find((c) => c.id === chip)?.name
+  const parts = [
+    view && view !== 'all' ? VIEW_LABEL[view] : undefined,
+    chipName,
+    project,
+    device,
+    folder?.split('/').at(-1),
+    agent,
+    source,
+    account,
+    q ? `“${q}”` : undefined,
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : `${VIEW_LABEL.all}, by ${GROUP_LABEL[group].toLowerCase()}`
 }

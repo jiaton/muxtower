@@ -4,7 +4,7 @@ import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from './facets'
 import { facetsOf, needingYou } from './counts'
 import { foldForks } from './forks'
-import { buildList, foldKey, heldIn, shownRows, type GroupNode, type SectionNode } from './list'
+import { standing, buildList, foldKey, heldIn, shownRows, type GroupNode, type SectionNode } from './list'
 import type { Group } from './query'
 
 const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
@@ -103,4 +103,24 @@ describe('buildList', () => {
     expect(draft!.forks[0]).toMatchObject({ depth: 2, last: true, rails: [true] }) // plan's rail goes on past it
     expect(budget).toMatchObject({ depth: 1, last: true })
   })
+})
+
+it('says where a session stands: a fork under its ancestors, a side chat by the row that holds it', () => {
+  const at = (id: string) => ({ key: id, daemon: { id: 'd' }, session: { id, name: id, state: 'idle' } }) as unknown as SessionEntry
+  const [one, fork, deep, chat] = ['one', 'fork', 'deep', 'chat'].map(at) as [SessionEntry, SessionEntry, SessionEntry, SessionEntry]
+  const tree = buildList(
+    [{ key: 'project:a', label: 'a', kind: 'project', entries: [one], implies: {} }],
+    {
+      forks: new Map([
+        ['one', [fork]],
+        ['fork', [deep]],
+      ]),
+      sideChats: new Map([['fork', [chat]]]),
+    },
+    { scope: 'project', collapsed: [] },
+  )
+  const rows = (key: string) => standing(tree, key)?.rows.map((r) => r.key)
+  expect([rows('one'), rows('deep'), rows('chat')]).toEqual([['one'], ['one', 'fork', 'deep'], ['one', 'fork']])
+  expect(standing(tree, 'one')?.group.id).toBe('project:a')
+  expect([standing(tree, 'gone'), standing(tree, undefined)]).toEqual([null, null])
 })

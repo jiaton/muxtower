@@ -28,6 +28,7 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
+import { useChooseTab } from '../hooks/use-choose-tab'
 import { tabKey } from '../model/tabs'
 import { useNewSessionRequest } from '../store'
 import { tabsShown } from '../tabs-room'
@@ -92,6 +93,7 @@ export function SessionActions({
   children: (actions: SessionAction[]) => ReactNode
 }) {
   const navigate = useNavigate()
+  const choose = useChooseTab()
   const markRead = useMarkRead()
   const hide = useHideSession()
   const pin = usePinSession()
@@ -114,11 +116,7 @@ export function SessionActions({
       if (tabsShown() && store.tabs.some((t) => t.key === sessionKey)) {
         const { next } = store.closeTab(sessionKey, sessionKey)
         if (next) {
-          void navigate({
-            to: '/d/$daemonId/s/$sessionId',
-            params: { daemonId: next.daemonId, sessionId: next.sessionId },
-            search: true,
-          }).then(then)
+          void choose(next).then(then)
           return
         }
       }

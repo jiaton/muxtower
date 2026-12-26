@@ -20,12 +20,14 @@ import { SessionList } from '@/features/sessions/components/session-list'
 import { SessionTabBar } from '@/features/sessions/components/session-tab-bar'
 import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
+import { useListFollow } from '@/features/sessions/follow-store'
+import { ListAside } from '@/features/sessions/components/list-aside'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { NodesOfTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
-import { NEW_TAB_WAYS } from '@/features/sessions/model/tabs'
+import { NEW_TAB_WAYS, tabKey } from '@/features/sessions/model/tabs'
 import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
@@ -35,7 +37,7 @@ import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
 import { foldForks } from '@/features/sessions/model/forks'
 import { foldSideChats } from '@/features/sessions/model/side-chats'
-import { parseListSearch, toQuery } from '@/features/sessions/model/search'
+import { narrows, parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
 import { chipMembers } from '@/features/sessions/model/chip-groups'
@@ -125,14 +127,20 @@ function SessionsLayout() {
   )
   const kept = keptEntries(entries, visible, opened, query)
 
+  const following = tabsActive && query.group === 'project' && !narrows(search)
+  const chosen = useListFollow((s) => following && open !== undefined && s.key === tabKey(open.params.daemonId, open.params.sessionId))
   if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
   // forks are listed under the session they were forked from.
-  const { shown: unfolded, sideChats } = foldSideChats(visible)
+  // The chosen tab's session is in its project's group too when this list leaves it out (archived, hidden) or has it
+  // elsewhere (pinned).
+  const openEntry = chosen ? entries.find((e) => e.key === selectedKey) : undefined
+  const listed = openEntry && !visible.includes(openEntry) ? [...visible, openEntry] : visible
+  const { shown: unfolded, sideChats } = foldSideChats(listed)
   const { shown, forks } = foldForks(unfolded)
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
-  const groups = [...groupEntries(shown, query.group, projectOrder, places), ...keptGroups(kept)]
+  const groups = [...groupEntries(shown, query.group, projectOrder, places, openEntry?.key), ...keptGroups(kept)]
   const count = visible.filter((e) => !isAssistant(e.session)).length
   const { title, short, within } = queryTitle(query)
   const counted = `${count} session${count === 1 ? '' : 's'}`
@@ -203,6 +211,7 @@ function SessionsLayout() {
                 onChoose={chooseChip}
               />
               <ScopeChip query={query} search={search} />
+              {tabsActive ? <ListAside chips={chipGroups} search={search} shown={following} /> : null}
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />
@@ -214,6 +223,8 @@ function SessionsLayout() {
                 <SessionList
                   groups={groups}
                   held={{ sideChats, forks }}
+                  follow={following ? { chosen } : undefined}
+                  memory={listKey}
                   ordering={
                     query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
                   }
@@ -232,7 +243,9 @@ function SessionsLayout() {
                     tabs: tabsActive && NEW_TAB_WAYS,
                   }}
                   extra={({ daemon, session }) =>
-                    session.needs_attention && session.pending ? (
+                    query.view === 'all' && (session.archived_at || session.hidden) ? (
+                      <span className={look.tag}>{session.archived_at ? 'Archived' : 'Hidden'}</span> // here for its tab
+                    ) : session.needs_attention && session.pending ? (
                       <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={session.pending} />
                     ) : null
                   }

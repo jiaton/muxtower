@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Fold } from '@/components/ui/fold'
 import { cn } from '@/lib/cn'
 import { useFoldAnchor } from '../hooks/use-fold-anchor'
+import { useFollowedGroup } from '../hooks/use-list-follow'
 import { useRowInView } from '../hooks/use-row-in-view'
 import { useRowMoves } from '../hooks/use-row-moves'
 import { buildList, type GroupNode, type Held, type RowNode, type SectionNode } from '../model/list'
@@ -290,7 +291,13 @@ export function SessionList({
   foldedFirst = false,
   held = {},
   ordering,
+  follow,
+  memory,
 }: {
+  /** Given, the list goes with a chosen tab (`useFollowedGroup`); `chosen`: the open session's is the one chosen last. It
+   *  keeps its scroll position as `memory`. */
+  follow?: { chosen: boolean }
+  memory?: string
   groups: Group[]
   /** The owner's order of projects: given, project groups are put in order by hand (`ProjectSort`). */
   ordering?: ProjectOrdering
@@ -329,6 +336,7 @@ export function SessionList({
   })
   const watch = useRowInView(root, selectedKey)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
+  const still = useFollowedGroup(root, tree, { selectedKey, follow, memory })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
   // Up and down from a focused row: the row above or below (rows folded away are skipped: not drawn).
@@ -361,7 +369,7 @@ export function SessionList({
   const body = (group: GroupNode, sort?: HeaderSort) => (
     <>
       <GroupHeader node={group} toggle={toggle} sort={sort} lone={!sort && lone(group)} />
-      <Fold open={!group.folded} still={instant.current === group.key}>
+      <Fold open={!group.folded} still={still || instant.current === group.key}>
         <Children nodes={group.children} drawn={drawnOf(group)} />
       </Fold>
     </>

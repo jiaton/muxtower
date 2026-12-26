@@ -220,3 +220,22 @@ export function shownRows(nodes: (GroupNode | SectionNode | RowNode)[]): RowNode
     return node.folded ? [] : shownRows(node.children)
   })
 }
+
+/** Where a session stands in the list: its group, and the rows down to the one that shows it (a fork's ancestors first; a
+ *  side chat is shown by the row that holds it). Null: not listed. */
+export function standing(tree: GroupNode[], key: string | undefined): { group: GroupNode; rows: RowNode[] } | null {
+  if (!key) return null
+  const down = (rows: RowNode[]): RowNode[] | null => {
+    for (const row of rows) {
+      if (row.key === key || row.sideChats?.some((e) => e.key === key)) return [row]
+      const under = down(row.forks)
+      if (under) return [row, ...under]
+    }
+    return null
+  }
+  for (const group of tree) {
+    const rows = down(group.children.flatMap((child) => (child.kind === 'row' ? [child] : heldIn(child))))
+    if (rows) return { group, rows }
+  }
+  return null
+}

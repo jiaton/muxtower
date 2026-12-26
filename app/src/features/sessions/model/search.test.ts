@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { isCurrentScope, parseListSearch, scopeSearch, toQuery } from './search'
+import { GROUP_LABEL } from './query'
+import { isCurrentScope, narrows, parseListSearch, scopeSearch, toQuery, wordsOf } from './search'
 
 it('keeps only known values from the URL', () => {
   expect(parseListSearch({ view: 'needs', group: 'source', device: 'hub', q: ' x ', extra: 1 })).toEqual({
@@ -69,4 +70,13 @@ it('keeps an agent scope in the URL, apart from the others', () => {
   expect(isCurrentScope(search, { agent: 'Codex' })).toBe(true)
   expect(isCurrentScope(search, { view: 'all' })).toBe(false)
   expect(isCurrentScope({ agent: 'Codex', device: 'hub' }, { agent: 'Codex' })).toBe(false)
+})
+
+it('says in a few words what a list put aside showed', () => {
+  const chips = [{ id: 'g1', name: 'Ops' }]
+  expect(wordsOf({ view: 'unread', q: 'page' }, 'project', chips)).toBe('Unread · “page”')
+  expect(wordsOf({ chip: 'g1', project: 'acme/web' }, 'project', chips)).toBe('Ops · acme/web')
+  expect(wordsOf({ chip: 'p:acme/web', device: 'nas', folder: '/home/me/web' }, 'project', chips)).toBe('acme/web · nas · web')
+  expect(wordsOf({ group: 'device' }, 'device', chips)).toBe(`All sessions, by ${GROUP_LABEL.device.toLowerCase()}`)
+  expect([narrows({ group: 'device' }), narrows({ q: 'x' }), narrows({ view: undefined })]).toEqual([false, true, false])
 })

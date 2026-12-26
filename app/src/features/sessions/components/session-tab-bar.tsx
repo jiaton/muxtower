@@ -24,6 +24,7 @@ import { TabStrip, TabStripItem } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
 import { isAssistant, type SessionEntry } from '../model/facets'
 import { TAB_PINS, tabKey, type SessionTab } from '../model/tabs'
+import { useChooseTab } from '../hooks/use-choose-tab'
 import { useSessionTabs } from '../tabs-store'
 
 const DRAG_PX = 6
@@ -60,6 +61,7 @@ export function SessionTabBar({
 }) {
   const activeKey = open && tabKey(open.daemonId, open.sessionId)
   const navigate = useNavigate()
+  const choose = useChooseTab()
   const tabs = useSessionTabs((s) => s.tabs)
   const closeTab = useSessionTabs((s) => s.closeTab)
   const togglePinTab = useSessionTabs((s) => s.togglePinTab)
@@ -104,16 +106,12 @@ export function SessionTabBar({
       if (byKeyboard) focusTab.current = (left[was] ?? left.at(-1))?.key ?? null
       if (!closedActive) return
       if (next) {
-        void navigate({
-          to: '/d/$daemonId/s/$sessionId',
-          params: { daemonId: next.daemonId, sessionId: next.sessionId },
-          search: true,
-        })
+        void choose(next)
       } else {
         void navigate({ to: '/', search: true })
       }
     },
-    [closeTab, navigate],
+    [closeTab, navigate, choose],
   )
   // Its × went with the tab a key closed: the keyboard goes on from the tab in its place.
   useLayoutEffect(() => {
@@ -194,6 +192,7 @@ export function SessionTabBar({
                 still={still}
                 {...view}
                 onTogglePin={pins ? togglePinTab : undefined}
+                onChoose={choose}
                 onClose={onClose}
                 onClickCapture={onClickCapture}
               />
@@ -238,6 +237,7 @@ type SessionTabProps = TabView & {
   active: boolean
   still: boolean
   onTogglePin?: (key: string) => void
+  onChoose: (tab: SessionTab) => void
   onClose: (key: string, byKeyboard: boolean) => void
   onClickCapture: (e: MouseEvent) => void
 }
@@ -277,6 +277,7 @@ const TabFace = memo(function TabFace({
   active,
   still,
   onTogglePin,
+  onChoose,
   onClose,
   onClickCapture,
   setNodeRef,
@@ -308,7 +309,18 @@ const TabFace = memo(function TabFace({
       onClickCapture={onClickCapture}
       dragProps={{ ...described, ...listeners }}
       style={{ transform, transition: still ? undefined : transition }}
-      link={<Link to="/d/$daemonId/s/$sessionId" params={{ daemonId: tab.daemonId, sessionId: tab.sessionId }} search={true} />}
+      link={
+        <Link
+          to="/d/$daemonId/s/$sessionId"
+          params={{ daemonId: tab.daemonId, sessionId: tab.sessionId }}
+          search={true}
+          onClick={(e) => {
+            if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return // a drag's end, or the browser's own
+            e.preventDefault()
+            onChoose(tab)
+          }}
+        />
+      }
     />
   )
 }, sameFace)

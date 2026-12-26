@@ -303,11 +303,14 @@ export function groupEntries(
   by: GroupBy,
   projectOrder: readonly string[] = [],
   places: Belongings = belongingsOf(entries),
+  /** A pinned session shown in its own group all the same (the chosen tab's). */
+  unpinned?: string,
 ): Group[] {
+  const isPinned = (e: SessionEntry) => Boolean(e.session.pinned) && e.key !== unpinned
   const sorted = [...entries].sort(compareEntries)
   const assistant = sorted.filter((e) => isAssistant(e.session))
-  const pinned = sorted.filter((e) => !isAssistant(e.session) && e.session.pinned)
-  const rest = sorted.filter((e) => !isAssistant(e.session) && !e.session.pinned)
+  const pinned = sorted.filter((e) => !isAssistant(e.session) && isPinned(e))
+  const rest = sorted.filter((e) => !isAssistant(e.session) && !isPinned(e))
   const groups: Group[] = [
     ...(assistant.length ? [{ key: 'assistant', label: 'Concierge', entries: assistant, implies: {} }] : []),
     ...(pinned.length ? [{ key: 'pinned', label: 'Pinned', entries: pinned, implies: {} }] : []),
