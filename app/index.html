@@ -77,7 +77,7 @@
               : Promise.resolve()
           cleared.catch(function () {}).then(function () { location.reload() })
         }
-        // Optional lazy assets have a source-text fallback. Leave vite's error uncancelled so
+        // Optional lazy assets (`lib/optional-import.ts`) have a fallback. Leave vite's error uncancelled so
         // a failed stylesheet rejects the import too, instead of drawing unstyled math.
         function optionalMath(message) {
           return /\/assets\/katex-render-[\w-]+\.(js|css)\b/.test(message)
@@ -85,16 +85,18 @@
         addEventListener('error', function (e) {
           var t = e.target
           var url = t && (t.tagName === 'SCRIPT' ? t.src : t.tagName === 'LINK' && /stylesheet|modulepreload/.test(t.rel) ? t.href : '')
+          // While an optional import loads, a chunk's failed preload is left to the import that needs it: it fails too.
+          if (t && t.rel === 'modulepreload' && window.optionalImports && window.optionalImports.size) return
           if (url && url.indexOf(OWN) === 0 && !optionalMath(url)) recover()
         }, true)
         // A page's code, fetched when it is first opened (vite's lazy chunks).
         addEventListener('vite:preloadError', function (e) {
           // Safari may omit the URL. Let the import reject, then compare the exact error
-          // MathFormula caught. An unrelated chunk failing at the same time still recovers.
-          var pending = window.mathImport
-          if (pending && e.payload) {
+          // an optional import caught. An unrelated chunk failing at the same time still recovers.
+          var pending = Array.from(window.optionalImports || [])
+          if (pending.length && e.payload) {
             setTimeout(function () {
-              if (pending.error !== e.payload) recover()
+              if (!pending.some(function (p) { return p.error === e.payload })) recover()
             }, 0)
             return
           }

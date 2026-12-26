@@ -13,8 +13,9 @@ const realLocal = globalThis.localStorage
 type Listener = (e: { payload?: Error; target?: unknown; preventDefault: () => void }) => void
 
 /** One page load: the inline script, then (for the demo) its entry's storage swap. Returns what fails on
- *  that page: a lazy chunk (`vite:preloadError`), or the script at `src`; reloads are counted in `reloads`. */
-async function load(demo: boolean, reloads: { count: number }, src?: string) {
+ *  that page: a lazy chunk (`vite:preloadError`), or the script at `src`; reloads are
+ *  counted in `reloads`. `link` fails as the page loads. */
+async function load(demo: boolean, reloads: { count: number }, src?: string, link?: object) {
   for (const [name, real] of [
     ['sessionStorage', realSession],
     ['localStorage', realLocal],
@@ -30,6 +31,7 @@ async function load(demo: boolean, reloads: { count: number }, src?: string) {
     vi.resetModules()
     await import('./demo/reset')
   }
+  if (link) listeners.get('error')?.({ target: link, preventDefault: () => {} })
   const fail = listeners.get(src ? 'error' : 'vite:preloadError')
   if (!fail) throw new Error('no listener')
   return (payload?: Error) => {
@@ -42,12 +44,12 @@ async function load(demo: boolean, reloads: { count: number }, src?: string) {
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
-  delete window.mathImport
+  delete window.optionalImports
   realSession.clear()
   document.body.innerHTML = ''
 })
 afterEach(() => {
-  delete window.mathImport
+  delete window.optionalImports
   Object.defineProperty(globalThis, 'sessionStorage', { value: realSession, configurable: true })
   Object.defineProperty(globalThis, 'localStorage', { value: realLocal, configurable: true })
 })
@@ -101,17 +103,17 @@ it('a failing script of our own reloads at most twice; a third-party one (a bloc
 })
 
 it.each(['Unable to preload CSS for https://example.test/demo/assets/katex-render-abc.css', 'Importing a module script failed.'])(
-  'lets optional math reject without reloading for %s',
+  'lets an optional import reject without reloading for %s',
   async (message) => {
     const reloads = { count: 0 }
     ;(await load(false, reloads, 'https://example.test/demo/assets/katex-render-abc.js'))()
     const fail = await load(false, reloads)
     const pending: { error?: Error } = {}
-    window.mathImport = pending
+    window.optionalImports = new Set([{}, pending]) // another under way
     const error = new Error(message)
     expect(fail(error)).not.toHaveBeenCalled()
     pending.error = error
-    delete window.mathImport
+    window.optionalImports.clear()
     await settle()
     expect(reloads.count).toBe(0)
   },
@@ -120,8 +122,23 @@ it.each(['Unable to preload CSS for https://example.test/demo/assets/katex-rende
 it('recovers a different chunk failing during the optional import even with the same error message', async () => {
   const reloads = { count: 0 }
   const fail = await load(false, reloads)
-  window.mathImport = { error: new Error('Importing a module script failed.') }
+  window.optionalImports = new Set([{ error: new Error('Importing a module script failed.') }])
   fail(new Error('Importing a module script failed.'))
   await settle()
   expect(reloads.count).toBe(1)
+})
+
+it("a chunk's failed preload recovers, but while an optional import loads: that says itself what failed", async () => {
+  const reloads = { count: 0 }
+  const link = (rel: string) => ({ tagName: 'LINK', rel, href: 'https://example.test/demo/assets/registry-abc.js' })
+  window.optionalImports = new Set([{}])
+  await load(false, reloads, undefined, link('modulepreload'))
+  expect(reloads.count).toBe(0)
+  await load(false, reloads, undefined, link('stylesheet'))
+  await settle()
+  expect(reloads.count).toBe(1)
+  window.optionalImports.clear()
+  await load(false, reloads, undefined, link('modulepreload'))
+  await settle()
+  expect(reloads.count).toBe(2)
 })
