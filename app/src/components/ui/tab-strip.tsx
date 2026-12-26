@@ -5,9 +5,9 @@ import { cn } from '@/lib/cn'
 import { ScrollRow } from './scroll-row'
 
 /**
- * A horizontal strip of tabs at the top of a pane: tabs shrink proportionally to fit the available width
- * down to a readable minimum (`min-w-16`), and fall back to sideways scrolling (`ScrollRow`) only once the
- * bar is full beyond that floor.
+ * A horizontal strip of tabs at the top of a pane: tabs shrink to fit the available width down to a minimum
+ * (`min-w-24`; the open one `min-w-56`, so that a long name can be read), and fall back to sideways scrolling
+ * (`ScrollRow`) only once the bar is full beyond that floor.
  */
 export function TabStrip({
   label,
@@ -72,7 +72,8 @@ export interface TabStripItemProps {
 
 /**
  * One tab in a `TabStrip`: shows a status icon, truncated name, and close button (`×` or middle-click).
- * The active tab sits on the pane's ground with an accent underline; inactive tabs brighten on hover.
+ * The active tab sits on the pane's ground with an accent underline; inactive tabs brighten on hover. For a finger
+ * the tab and its × are 40 px, so only the active tab has one: beside a name in a narrow tab there is no room.
  */
 export function TabStripItem({
   ref,
@@ -105,6 +106,7 @@ export function TabStripItem({
       : cn(
           'gap-1 pl-2 @[104px]/tab:gap-1.5 @[104px]/tab:pl-2.5',
           showPinAtRest && showCloseAtRest ? 'pr-11' : showPinAtRest || showCloseAtRest ? 'pr-6' : 'pr-2',
+          showCloseAtRest && 'pointer-coarse:pr-10',
         ),
     emphasis ? 'font-semibold text-fg' : active ? 'font-medium text-fg' : 'font-normal',
   )
@@ -170,11 +172,12 @@ export function TabStripItem({
       onAuxClick={handleAuxClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'group/tab @container/tab relative flex h-9 items-center [-webkit-touch-callout:none] transition-colors',
+        'group/tab @container/tab relative flex h-9 items-center pointer-coarse:h-10 [-webkit-touch-callout:none] transition-colors',
         lifted
           ? 'min-w-16 max-w-52 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
           : cn(
-              'min-w-16 max-w-52 flex-1 basis-0 border-r border-border',
+              'flex-1 basis-0 border-r border-border',
+              active ? 'max-w-64 min-w-56' : 'max-w-52 min-w-24',
               active
                 ? "bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
                 : 'bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
@@ -196,7 +199,7 @@ export function TabStripItem({
       {!lifted && (onTogglePin || onClose) ? (
         <div
           className={cn(
-            'pointer-events-none absolute top-0 right-0 bottom-0 flex items-center pr-1',
+            'pointer-events-none absolute top-0 right-0 bottom-0 flex items-center pr-1 pointer-coarse:pr-0',
             showPinAtRest || showCloseAtRest
               ? cn('bg-gradient-to-l from-75% to-transparent pl-2', active ? 'from-bg' : 'from-surface group-hover/tab:from-surface-muted')
               : 'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
@@ -242,8 +245,8 @@ export function TabStripItem({
               className={cn(
                 'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
                 active
-                  ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100'
-                  : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:w-5 pointer-coarse:opacity-70',
+                  ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100 pointer-coarse:size-10'
+                  : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:hidden',
               )}
             >
               <X aria-hidden className="size-3.5" />

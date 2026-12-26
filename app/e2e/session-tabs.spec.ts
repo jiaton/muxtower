@@ -161,41 +161,49 @@ test('the tabs of a machine this browser no longer has are gone from its storage
   expect(await stored()).toContain('shop-api')
 })
 
-test('desktop: many open tabs shrink to fit the bar instead of overflowing horizontally', async ({ browser }) => {
+test('desktop: many tabs scroll sideways, the open one wide enough to read and in view', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
   await messageBox(page, { prompt: true })
-
-  // Open 8 tabs via Ctrl+click across the session list (enough that fixed-width 208px tabs would overflow by >600px).
   const rows = page.locator('[data-component="session list"] [data-row-link]')
-  const available = Math.min(8, await rows.count())
-  expect(available).toBeGreaterThanOrEqual(7)
-  for (let i = 0; i < available; i++) {
-    await rows.nth(i).click({ modifiers: ['Control'] })
-  }
-  await expect(tabBar(page)).toBeVisible()
-  await expect.poll(async () => (await tabIds(page)).length).toBeGreaterThanOrEqual(7)
+  for (let i = 0; i < 8; i++) await rows.nth(i).click({ modifiers: ['Control'] })
+  await expect.poll(async () => (await tabIds(page)).length).toBeGreaterThanOrEqual(8)
 
-  const metrics = await tabBar(page).evaluate((nav) => {
-    const scroller = nav.querySelector<HTMLElement>('[data-scroll-row]')!
-    const widths = [...nav.querySelectorAll<HTMLElement>('[data-tab-id]')].map((el) => Math.round(el.getBoundingClientRect().width))
-    return {
-      clientWidth: Math.round(scroller.clientWidth),
-      scrollWidth: Math.round(scroller.scrollWidth),
-      widths,
-    }
-  })
+  const measured = () =>
+    tabBar(page).evaluate((nav) => {
+      const bar = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
+      const widths = [...nav.querySelectorAll('[data-tab-id]:not([data-tab-active])')].map((el) => el.getBoundingClientRect().width)
+      const open = nav.querySelector('[data-tab-active]')!.getBoundingClientRect()
+      return { narrowest: Math.min(...widths), open: open.width, inView: open.left >= bar.left - 1 && open.right <= bar.right + 1 }
+    })
+  await expect.poll(async () => (await measured()).inView).toBe(true)
+  expect((await measured()).narrowest).toBeGreaterThanOrEqual(96)
+  expect((await measured()).open).toBeGreaterThanOrEqual(224)
 
-  // Every tab shrank cleanly below the 208px max width and fits with zero horizontal overflow.
-  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
-  expect(Math.max(...metrics.widths)).toBeLessThan(180)
-  expect(Math.min(...metrics.widths)).toBeGreaterThanOrEqual(64)
-  await expect(tabBar(page).getByRole('button', { name: 'Scroll left' })).toHaveCount(0)
-  await expect(tabBar(page).getByRole('button', { name: 'Scroll right' })).toHaveCount(0)
-
-  // Clicking the first shrunk tab still activates it cleanly without accidental close/pin.
+  // The first tab, scrolled out of view, opens and comes into view.
   const firstId = (await tabIds(page))[0]!
   await tabBar(page).locator(`[data-tab-id="${firstId}"] a`).click()
   await expect(tabBar(page).locator(`[data-tab-id="${firstId}"]`)).toHaveAttribute('data-tab-active', 'true')
-
+  await expect.poll(async () => (await measured()).inView).toBe(true)
   await page.context().close()
+})
+
+test('a finger: each tab is 40 px high, the open one has a 40 px × of its own, and a tap on it closes the tab', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  await page.addInitScript((kept) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', kept), TWO_TABS)
+  await openDemo(page, '?keep#/d/demo/s/web-app')
+  const links = tabBar(page).getByRole('link')
+  await expect(links).toHaveCount(2)
+  for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+  const close = tabBar(page).getByRole('button', { name: /^Close / })
+  await expect(close.filter({ visible: true })).toHaveCount(1)
+  const box = (await close.filter({ visible: true }).boundingBox())!
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40)
+  // Its name ends before the ×.
+  const name = (await tabBar(page).locator('[data-tab-active] a span').last().boundingBox())!
+  expect(name.x + name.width).toBeLessThanOrEqual(box.x + 1)
+  await close.filter({ visible: true }).tap()
+  await expect(tabBar(page)).toHaveCount(0) // one tab left: no bar
+  await expect(page).toHaveURL(/\/s\/shop-api/)
+  await context.close()
 })
