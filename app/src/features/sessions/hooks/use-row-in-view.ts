@@ -1,17 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type RefObject } from 'react'
+import { scrollerOf } from './use-fold-anchor'
+
+/** The keys that scroll what was pressed last. */
+const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
 
 /**
  * The open session's row (`selectedKey`) comes into view when it changes (a click, Back or Forward, a key, a
  * notification), once per selection and as soon as its row is drawn (the list may still be loading); only when it is
  * off screen (`nearest`: no jump when it already shows), a sticky header's room kept above it (the row's scroll margin).
  *
- * Not when the reader used the list after the click that opened it: the selection comes only once the session's page
- * has loaded, and by then they may have scrolled on or opened a menu, which a jump back would take from under them.
- * `watch` goes on the list's root, to know of both; `onUsed` hears of each use too (the same function at each draw).
+ * Not when the reader used the list since: after it was opened, or after the click in the list that opened it (the
+ * selection comes only once the session's page has loaded). They may have scrolled on or opened a menu, which a jump
+ * back would take from under them, however late the row is drawn.
+ *
+ * `watch` goes on the list's root, to know of both (`useBoxUsed`: the rest of the box that scrolls it); `onUsed` hears of
+ * each use too (the same function at each draw).
  */
 export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: string | undefined, onUsed?: () => void) {
   const shown = useRef<string | undefined>(undefined)
   const last = useRef(selectedKey)
+  /** The list was used since the session was opened. */
+  const usedSince = useRef(false)
   /** The row clicked last, and whether the list was used since; until its session is the open one, or another is. */
   const opening = useRef<{ key: string; used: boolean } | null>(null)
 
@@ -20,21 +29,22 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
       last.current = selectedKey
       shown.current = undefined // another selection: its row is brought again, whatever was open in between
       // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
-      if (opening.current?.key !== selectedKey) opening.current = null
+      usedSince.current = opening.current !== null && opening.current.key === selectedKey && opening.current.used
+      opening.current = null
     }
     if (!selectedKey || shown.current === selectedKey) return
     const row = root.current?.querySelector<HTMLElement>(`[data-row="${selectedKey.replace(/["\\]/g, '\\$&')}"]`)
     if (!row) return
     shown.current = selectedKey
-    const left = opening.current?.key === selectedKey && opening.current.used
-    opening.current = null
-    if (!left) row.scrollIntoView?.({ block: 'nearest' })
+    if (!usedSince.current) row.scrollIntoView?.({ block: 'nearest' })
   })
 
   const used = useCallback(() => {
+    usedSince.current = true
     if (opening.current) opening.current.used = true
     onUsed?.()
   }, [onUsed])
+  useBoxUsed(root, used)
   return useMemo(
     () => ({
       onClickCapture: (e: MouseEvent) => {
@@ -49,4 +59,43 @@ export function useRowInView(root: RefObject<HTMLElement | null>, selectedKey: s
     }),
     [used],
   )
+}
+
+/**
+ * Tells of what the list's root does not hear: its uses on the rest of the box that scrolls it. A press on its scrollbar
+ * is one on the box itself, and the only sign of a drag but the scrolling, which alone says nothing: the app scrolls the
+ * list too, and so does a changed layout. So a scroll counts only while the scrollbar is held. A key that scrolls the
+ * list goes to the page's body when what was pressed last, in the list, takes no focus.
+ */
+function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void) {
+  useEffect(() => {
+    const box = scrollerOf(root.current)
+    if (!box) return
+    let pressed = false // the last press was in the box
+    let held = false // its scrollbar is
+    const onPress = (e: Event) => {
+      pressed = e.target instanceof Node && box.contains(e.target)
+      held = e.target === box
+      if (pressed) used()
+    }
+    const onKey = (e: Event) => {
+      if (pressed && e.target === document.body && SCROLL_KEYS.includes((e as KeyboardEvent).key)) used()
+    }
+    const onScroll = () => held && used()
+    const letGo = () => (held = false)
+    const heard: [EventTarget, string, (e: Event) => void][] = [
+      [window, 'pointerdown', onPress],
+      [window, 'pointerup', letGo],
+      [window, 'pointercancel', letGo],
+      [window, 'keydown', onKey],
+      [box, 'wheel', used],
+      [box, 'touchmove', used],
+      [box, 'scroll', onScroll],
+    ]
+    const how = { capture: true, passive: true }
+    for (const [on, type, listener] of heard) on.addEventListener(type, listener, how)
+    return () => {
+      for (const [on, type, listener] of heard) on.removeEventListener(type, listener, how)
+    }
+  }, [root, used])
 }
