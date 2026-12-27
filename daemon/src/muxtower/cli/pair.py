@@ -98,6 +98,7 @@ def cmd_join(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         if not confirmed(daemon, daemon.request("DELETE", "/v1/hub")):
             return 1
         print("left the hub; remove this node there too (Settings › Machines) to drop its sessions")
+        print("From now on `muxtower pair` waits for a paired device here again, if one was ever paired.")
         return 0
     code = args.code or input("pairing code from the hub: ").strip()
     status = daemon.request("POST", "/v1/hub", {"url": args.join, "code": code})

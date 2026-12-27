@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -15,6 +14,7 @@ from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, NotFound
 from muxtower.infra.audit import AuditLog
+from muxtower.nodes.direct import TOKEN_PREFIX
 
 router = APIRouter(prefix="/v1", tags=["devices"])
 
@@ -55,14 +55,26 @@ def confirms(tokens: TokenService) -> int:
     return len(tokens.list()) + (1 if "shared" in tokens.extra else 0)
 
 
+def own_devices(tokens: TokenService) -> int:
+    """Those paired here: not the keys the hub's devices got for this computer, whose app shows the hub's Todo."""
+    return confirms(tokens) - sum(t.name.startswith(TOKEN_PREFIX) for t in tokens.list())
+
+
 def waits(request: Request, device: DeviceToken, action: CliAction, what: str, do: Callable[[], object],
           code: str | None = None) -> JSONResponse | None:  # fmt: skip
     """The command, once a device was ever paired here (`auth/latch.py`): asked of the owner, 202 with how
-    to follow it; None: go on now (a device's own call, or no device was ever paired)."""
-    latch: PairingLatch = request.app.state.pairing_latch
-    if not is_cli(device) or not latch.closed:
+    to follow it; None: go on now (a device's own call, or no device was ever paired). A computer that joined a hub,
+    and that none has joined, never waits: the hub is told instead (of joining another by `join_hub`)."""
+    if not is_cli(device):
         return None
-    if not confirms(request.app.state.tokens):
+    state = request.app.state
+    latch: PairingLatch = state.pairing_latch
+    joined = state.hub.store.now() is not None
+    if (joined and not state.nodes.all()) or not latch.closed or (latch.opened and action is CliAction.PAIR_CODE):
+        if joined and action is not CliAction.JOIN_HUB:
+            state.command_notices.at_once(action)
+        return None
+    if not own_devices(state.tokens):
         raise Conflict(locked_out(latch.path))
     confirmations: CliConfirmations = request.app.state.cli_confirmations
     asked = confirmations.ask(action, what, do, code)
@@ -97,11 +109,7 @@ def claim_pair_code(body: ClaimRequest, request: Request, pairing: Pairing, audi
     result, made_by = pairing.claim(body.code, body.device_name, request.app.state.client_address.of(request))
     audit.record(result.device_name, "paired", detail="via CLI" if made_by == CLI_TOKEN_NAME else None)
     latch: PairingLatch = request.app.state.pairing_latch
-    if not latch.closed:  # the first device: told once that it was paired without a confirmation
-        latch.close()
-        request.app.state.tell_owner(
-            "Paired without a confirmation", latch.first_pairing(result.device_name, datetime.now(UTC))
-        )
+    latch.close()
     return result
 
 
