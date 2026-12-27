@@ -112,7 +112,7 @@ def deps(pyproject: Path) -> str:
         if found is None:
             raise Refused(f"dependency not understood: {spec!r}")
         # brew knows no ranges, and takes the newest: one held below a version goes in as the version it was tested with
-        held = f"=={locked[found[1].partition('[')[0].lower()]}" if "<" in spec else ""
+        held = f"=={locked[found[1].partition('[')[0].lower()]}" if "<" in spec.partition(";")[0] else ""
         names.append(found[1] + held)
     return ",".join(names)
 
