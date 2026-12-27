@@ -119,8 +119,8 @@ def hub_status(_: CurrentDevice, hub: HubDep) -> HubStatus:
 
 @router.post("/hub", response_model=HubStatus, responses=ASKS)
 async def join_hub(body: JoinHub, request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
-    """Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
-    device's confirmation (202)."""
+    """Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's may wait for
+    a device's confirmation (202)."""
 
     def join(accepted: Callable[[], None] = lambda: None) -> HubStatus:
         status = hub.join(body.url, body.code, accepted)
@@ -137,7 +137,7 @@ async def join_hub(body: JoinHub, request: Request, device: CurrentDevice, hub: 
 @router.delete("/hub", status_code=204, response_model=None, responses=ASKS)
 def leave_hub(request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
     """Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
-    command's waits for a device's confirmation (202)."""
+    command's may wait for a device's confirmation (202)."""
 
     def leave() -> None:
         hub.leave()

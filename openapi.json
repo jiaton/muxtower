@@ -11939,7 +11939,7 @@
     },
     "/v1/devices/{name}": {
       "delete": {
-        "description": "Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).",
+        "description": "Revokes a device here and on the nodes. The command's may wait for a device's confirmation (202).",
         "operationId": "revoke_device_v1_devices__name__delete",
         "parameters": [
           {
@@ -12098,7 +12098,7 @@
     },
     "/v1/hub": {
       "delete": {
-        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower\ncommand's waits for a device's confirmation (202).",
+        "description": "Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower\ncommand's may wait for a device's confirmation (202).",
         "operationId": "leave_hub_v1_hub_delete",
         "responses": {
           "202": {
@@ -12143,7 +12143,7 @@
         ]
       },
       "post": {
-        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a\ndevice's confirmation (202).",
+        "description": "Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's may wait for\na device's confirmation (202).",
         "operationId": "join_hub_v1_hub_post",
         "requestBody": {
           "content": {
@@ -12767,7 +12767,7 @@
     },
     "/v1/pair/codes": {
       "post": {
-        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a\ndevice's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429).",
+        "description": "A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's may wait for a\ndevice's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429).",
         "operationId": "create_pair_code_v1_pair_codes_post",
         "responses": {
           "200": {

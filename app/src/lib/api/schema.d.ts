@@ -350,7 +350,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke Device
-         * @description Revokes a device here and on the nodes. The command's waits for a device's confirmation (202).
+         * @description Revokes a device here and on the nodes. The command's may wait for a device's confirmation (202).
          */
         delete: operations["revoke_device_v1_devices__name__delete"];
         options?: never;
@@ -432,14 +432,14 @@ export interface paths {
         put?: never;
         /**
          * Join Hub
-         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
-         *     device's confirmation (202).
+         * @description Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's may wait for
+         *     a device's confirmation (202).
          */
         post: operations["join_hub_v1_hub_post"];
         /**
          * Leave Hub
          * @description Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
-         *     command's waits for a device's confirmation (202).
+         *     command's may wait for a device's confirmation (202).
          */
         delete: operations["leave_hub_v1_hub_delete"];
         options?: never;
@@ -691,7 +691,7 @@ export interface paths {
         put?: never;
         /**
          * Create Pair Code
-         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
+         * @description A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's may wait for a
          *     device's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429).
          */
         post: operations["create_pair_code_v1_pair_codes_post"];

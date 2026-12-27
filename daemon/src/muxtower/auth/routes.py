@@ -84,7 +84,7 @@ def waits(request: Request, device: DeviceToken, action: CliAction, what: str, d
 
 @router.post("/pair/codes", response_model=PairCode, responses=ASKS)
 def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, audit: Audit) -> Any:
-    """A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's waits for a
+    """A paired device (or the CLI) asks for a one-time code to hand to a new device. The command's may wait for a
     device's confirmation (202): the code it shows works once allowed. So many a minute and an hour per token (429)."""
     pairing.take_code(device.name)  # before `waits`: the command's ask makes a Todo item and a push
     code = new_code()
@@ -164,7 +164,7 @@ def list_devices(device: CurrentDevice, tokens: Tokens) -> list[Device]:
 # Takes every path below /devices/: a route added there has to stand before it.
 @router.delete("/devices/{name:any_text}", status_code=204, response_model=None, responses=ASKS)
 def revoke_device(name: str, request: Request, device: CurrentDevice, tokens: Tokens, audit: Audit) -> Any:
-    """Revokes a device here and on the nodes. The command's waits for a device's confirmation (202)."""
+    """Revokes a device here and on the nodes. The command's may wait for a device's confirmation (202)."""
     if not tokens.exists(name):
         raise NotFound(f"no device named {name!r}")
 
