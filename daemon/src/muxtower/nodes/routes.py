@@ -4,6 +4,7 @@ daemon joins a hub (`/hub`)."""
 
 import asyncio
 import logging
+from collections.abc import Callable
 from functools import partial
 from typing import Annotated, Any
 
@@ -15,6 +16,7 @@ from muxtower.agents.account_models import AccountInfo
 from muxtower.auth.confirm import CliAction
 from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, is_cli
 from muxtower.auth.failed import FailedTokens
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.presented import offered_protocols, subprotocol_token
 from muxtower.auth.routes import ASKS, Audit, waits
 from muxtower.errors import Conflict
@@ -54,9 +56,9 @@ HubDep = Annotated[HubClient, Depends(_hub)]
 def claim_node(body: NodeClaim, request: Request, nodes: NodesDep, audit: Audit) -> NodeClaimResult:
     """Public: a daemon redeems a pairing code made here to join as a node. Its token opens its link
     and nothing else."""
-    request.app.state.pairing.redeem(body.code, request.app.state.client_address.of(request))
+    made_by = request.app.state.pairing.redeem(body.code, request.app.state.client_address.of(request))
     name, token = nodes.claim(body.name)
-    audit.record(name, "node-joined")
+    audit.record(name, "node-joined", detail="via CLI" if made_by == CLI_TOKEN_NAME else None)
     return NodeClaimResult(token=token, name=name, hub_name=request.app.state.daemon_name)
 
 
@@ -117,23 +119,25 @@ def hub_status(_: CurrentDevice, hub: HubDep) -> HubStatus:
 
 @router.post("/hub", response_model=HubStatus, responses=ASKS)
 async def join_hub(body: JoinHub, request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
-    """Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's waits for a
-    device's confirmation (202)."""
+    """Joins this daemon to a hub as a node, with a pairing code made on the hub. The muxtower command's may wait for
+    a device's confirmation (202)."""
 
-    def join() -> HubStatus:
-        status = hub.join(body.url, body.code)
+    def join(accepted: Callable[[], None] = lambda: None) -> HubStatus:
+        status = hub.join(body.url, body.code, accepted)
         audit.record(device.name, "hub-joined", detail=body.url)
         return status
 
     if (asked := waits(request, device, CliAction.JOIN_HUB, f"join the hub at {body.url}", join)) is not None:
         return asked
+    if is_cli(device) and hub.store.now() is not None:  # the hub before is told, once the new one took the code
+        return await asyncio.to_thread(join, partial(request.app.state.command_notices.at_once, CliAction.JOIN_HUB))
     return await asyncio.to_thread(join)
 
 
 @router.delete("/hub", status_code=204, response_model=None, responses=ASKS)
 def leave_hub(request: Request, device: CurrentDevice, hub: HubDep, audit: Audit) -> Any:
     """Stops reporting to the hub; the hub still lists this node (offline) until it is removed there. The muxtower
-    command's waits for a device's confirmation (202)."""
+    command's may wait for a device's confirmation (202)."""
 
     def leave() -> None:
         hub.leave()

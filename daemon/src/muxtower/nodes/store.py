@@ -44,6 +44,12 @@ class HubStore:
                 self._failing = True
             return self.last
 
+    def now(self) -> Joined | None:
+        """The hub it joined, read just now: none where the file cannot be read, whatever was last read."""
+        with self._lock:
+            joined = self.load()
+            return None if self._failing else joined
+
     def standalone(self) -> bool:
         """For hub-only local tools even a cached absence is insufficient when the file cannot be read."""
         with self._lock:

@@ -42,9 +42,7 @@ def _inbox(app: FastAPI) -> list[str]:
     return [item.text for item in app.state.inbox.inbox().items]
 
 
-def test_a_fresh_install_pairs_at_once_and_tells_its_first_device_once(
-    make_app: Callable[..., FastAPI], tmp_path: Path
-) -> None:
+def test_a_fresh_install_pairs_at_once(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
     app = make_app()
     client = TestClient(app)
     latch = tmp_path / "state" / LATCH_FILE
@@ -53,14 +51,10 @@ def test_a_fresh_install_pairs_at_once_and_tells_its_first_device_once(
     assert made.status_code == 200, made.text  # no device yet: nothing could confirm
     assert _claim(client, made.json()["code"], "phone").status_code == 200
     assert latch.exists() and latch.stat().st_mode & 0o777 == 0o600
-    [told] = [t for t in _inbox(app) if "without a confirmation" in t]
-    assert told.startswith("phone was paired at ") and "no device was paired here yet" in told
     audit = app.state.audit
     with audit.db.connect() as conn:
         rows = conn.execute("SELECT actor, detail FROM audit_log WHERE action = 'paired'").fetchall()
     assert [tuple(r) for r in rows] == [("phone", "via CLI")]
-    _paired(app, client, "tablet")  # a device's own code, the next one: not told again, not "via CLI"
-    assert len([t for t in _inbox(app) if "without a confirmation" in t]) == 1
 
 
 def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
@@ -169,8 +163,6 @@ def test_with_every_device_gone_the_latch_holds_and_says_how_to_recover(
     made = command_client(recovered).post("/v1/pair/codes")
     assert made.status_code == 200
     assert _claim(client, made.json()["code"], "new-phone").status_code == 200
-    [told] = [t for t in _inbox(recovered) if t.startswith("new-phone was paired")]
-    assert "without a confirmation" in told and "was gone, though devices had been paired here before" in told
 
 
 def test_an_install_from_before_the_latch_is_latched_for_its_devices(

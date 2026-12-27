@@ -2,13 +2,17 @@
 serve`'s and `pair`'s warning, and in the error of a session that cannot start."""
 
 import argparse
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from muxtower.app import create_app
 from muxtower.cli import pair
+from muxtower.config import load_settings
 from muxtower.infra.requirements import install_hint, tmux_missing
+from muxtower.infra.tmux import TmuxCli
 from tests.fakes import FakeTmux
 
 
@@ -34,15 +38,32 @@ def test_the_command_fits_the_platform_and_its_package_manager(platform: str, ma
 def test_nothing_is_said_when_tmux_is_there() -> None:
     assert tmux_missing(True) is None
     said = tmux_missing(False, "linux", lambda name: "/usr/bin/apt-get" if name == "apt-get" else None)
-    assert said == "tmux is not installed: sessions can't start here. Install it: sudo apt install tmux"
+    assert (
+        said == "tmux is not installed or cannot be found: sessions can't start here. Install it: sudo apt install tmux"
+    )
 
 
 def test_a_start_refuses_with_it(client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Any) -> None:
     tmux.missing = {"tmux"}
     started = client.post("/v1/sessions", headers=auth, json={"runtime": "claude", "cwd": str(tmp_path)})
     assert (
-        started.status_code == 409 and "tmux is not installed: sessions can't start here. Install it: " in started.text
+        started.status_code == 409
+        and "tmux is not installed or cannot be found: sessions can't start here. Install it: " in started.text
     )
+
+
+@pytest.mark.parametrize("ran_before", [False, True])
+def test_the_daemon_starts_and_answers_without_it(tmp_path: Path, ran_before: bool) -> None:
+    own = {"state_dir": tmp_path / "state", "config_dir": tmp_path / "config", "serve_ui": False}
+    settings = load_settings(config_file=tmp_path / "none.toml", env={}, overrides=own)
+    if ran_before:
+        create_app(settings, tmux=FakeTmux(), run_loops=False)
+    assert (settings.state_dir / "muxtower.db").exists() is ran_before
+    app = create_app(settings, tmux=TmuxCli("no-such-tmux"), run_loops=False)
+    _, token = app.state.tokens.create("phone")
+    phone = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    for path in ("/v1/health", "/v1/sessions", "/v1/settings"):
+        assert phone.get(path).status_code == 200, path
 
 
 def test_pair_warns_first_when_tmux_is_not_on_the_path(
@@ -53,7 +74,9 @@ def test_pair_warns_first_when_tmux_is_not_on_the_path(
     monkeypatch.setattr(pair.shutil, "which", lambda name: None)
     with pytest.raises(RuntimeError):
         pair.cmd_pair(args, daemon)  # type: ignore[arg-type]
-    assert capsys.readouterr().err.startswith("warning: tmux is not installed: sessions can't start here. Install it: ")
+    assert capsys.readouterr().err.startswith(
+        "warning: tmux is not installed or cannot be found: sessions can't start here. Install it: "
+    )
     monkeypatch.setattr(pair.shutil, "which", lambda name: f"/usr/bin/{name}")
     with pytest.raises(RuntimeError):
         pair.cmd_pair(args, daemon)  # type: ignore[arg-type]

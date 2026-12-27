@@ -7,6 +7,8 @@ from collections.abc import Callable
 
 Which = Callable[[str], str | None]
 
+NOT_FOUND = "tmux is not installed or cannot be found"
+
 # How to install tmux, first match wins: (platforms, a package manager found on the PATH, the command). The last
 # rows need no manager. One table, so a new way (a Homebrew tap's formula) is a row.
 INSTALL_HINTS: list[tuple[frozenset[str], str | None, str]] = [
@@ -35,4 +37,4 @@ def tmux_missing(installed: bool, platform: str = sys.platform, which: Which = s
     """None when tmux is on the PATH muxtower runs with; else what to say, with the command that installs it."""
     if installed:
         return None
-    return f"tmux is not installed: sessions can't start here. Install it: {install_hint(platform, which)}"
+    return f"{NOT_FOUND}: sessions can't start here. Install it: {install_hint(platform, which)}"

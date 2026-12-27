@@ -22,7 +22,7 @@ Open the daemon's address on your phone and enter the code. The daemon cannot kn
 
 For the app to install on the phone and send notifications, the daemon needs an HTTPS address: [your own domain](#your-own-domain-reachable-from-anywhere) behind any reverse proxy or tunnel, or, quickest, [Tailscale](#quickest-tailscale) with one more command, `muxtower expose tailscale`, before `muxtower pair`.
 
-Once a device is paired, `muxtower pair` (and `--join`, `--leave`, `--revoke`) waits for you to allow it in Todo on that device (a push takes you there): an agent on this machine can run the command too. Lost every device? Stop the daemon, delete `<state>/pairing-latch` (`~/.local/state/muxtower/pairing-latch` by default), start it, then `muxtower pair` ([Security](security.md)).
+Once a device is paired, `muxtower pair` (and `--join`, `--leave`, `--revoke`) waits for you to allow it in Todo on that device (a push takes you there): an agent on this machine can run the command too. On a computer joined to a hub it does not wait, and the hub gets a notice. Lost every device? Stop the daemon, `echo open > <state>/pairing-latch` (`~/.local/state/muxtower/pairing-latch` by default), start it, then `muxtower pair` within the hour ([Security](security.md)).
 
 Start the daemon from a normal terminal, not from inside Claude Code: what it starts there keeps that session's sandbox (on macOS, logins then can't reach the Keychain) and its provider settings. `muxtower run` won't start a daemon there, `muxtower serve` warns, and if muxtower's tmux server was started there, `tmux -L muxtower kill-server` (it ends muxtower's sessions) starts it afresh.
 
@@ -35,7 +35,7 @@ Detach with the usual tmux keys (`Ctrl-b d`); the agent keeps running. Agents yo
 | `muxtower` | status: is the daemon running, its live sessions and which need you (archived and hidden ones are only counted, in one line); sessions a restart interrupted are listed below, to start again (all, some, or not now) |
 | `muxtower run AGENT [ARGS…]` | start an agent (`claude`, `codex`, …) in a managed tmux session; `-d` to stay detached, `-n` to name it. On macOS, in Documents, Desktop, Downloads or iCloud Drive, macOS may block an agent muxtower's background service starts: there it runs in a tmux server started from your terminal ([below](#folders-macos-may-block)) |
 | `muxtower attach [NAME]` | open a live session in this terminal, never an archived one (a hidden one only when named; one a restart interrupted is started again first) |
-| `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node; `--leave` stops |
+| `muxtower pair` | add a device with a one-time code (and a QR code when the address is known: `--url` or `public_url`). `--revoke NAME` removes one. `--join HUB --code CODE` joins this daemon to another as a node: join only computers you trust like the hub, as their agents can work with its sessions; `--leave` stops |
 | `muxtower setup` | set this machine up, in plain questions: tmux and agents, a background service, how the phone connects (LAN or Tailscale), pairing; again later to change one |
 | `muxtower expose` | show the configured primary, LAN and public addresses |
 | `muxtower expose lan` | serve the daemon on this machine's private LAN addresses, on networks you approve, following network changes (no restart) |
@@ -208,6 +208,8 @@ Installed with Homebrew, the hub never updates itself from the app (brew owns it
 **Being told about a newer release.** Once a day the hub asks PyPI's public JSON (`https://pypi.org/pypi/muxtower/json`) which releases exist, with a plain GET that sends nothing about you; when PyPI has a newer one, it also reads the project's list of releases marked important (`https://muxtower.dev/important-releases.json`). Without internet it stays silent. When it is worth saying, a quiet line shows under the hub in the app's Settings › Machines ("0.1.229 is available · you have 0.1.201 · how to update"), with a small dot on the Settings entry; never a notification. It is worth saying when the release you run came out at least 7 days ago, or at once when a newer release fixes a security or data-loss problem. *How to update* shows the command for the way this install was made (pipx, uv tool, pip or uv pip, Homebrew, read from the install itself; otherwise each of them) and links to the release history. × hides it on every device for 7 days, or until a newer important release. Turn it off with `updates.check = false` (Settings → Updates). A daemon run from a source checkout never asks.
 
 Computers joined to a hub never ask: they follow their hub's version as `hub.update` says ([More than one computer](multi-machine.md)), so update the hub and they come along.
+
+**From 0.1.404**, on a computer joined to a hub, `muxtower pair`, `--join`, `--leave` and `--revoke` no longer wait for a paired device: whoever can run commands as you there, your agents included, can use them. The hub gets a notice.
 
 **From 0.1.403** the `muxtower` command talks to its daemon over a private socket on the same machine, and there is no `cli-token` file. Normal use needs no step. If a command says it is older than the daemon, update that install, or open a new terminal.
 

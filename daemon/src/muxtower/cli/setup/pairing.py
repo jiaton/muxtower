@@ -2,8 +2,8 @@
 then waiting until the scan pairs a device. Only a device paired after the code was made counts, so one paired
 another way meanwhile is not taken for this scan.
 
-With the daemon stopped, two files in its state folder say what matters: the pairing latch, which alone decides
-whether pairing waits for a paired device (`auth/latch.py`), and the hub this machine joined. Only looked at; never the
+With the daemon stopped, two files in its state folder say what matters: the pairing latch (`auth/latch.py`) and the
+hub this machine joined, which together decide whether pairing waits for a paired device. Only looked at; never the
 database, which cannot be read as it lies there (a stop leaves the last writes in its WAL)."""
 
 import argparse
@@ -11,7 +11,7 @@ import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from muxtower.auth.latch import LATCH_FILE
+from muxtower.auth.latch import LATCH_FILE, OPEN
 from muxtower.cli.client import DaemonError
 from muxtower.cli.pair import cmd_pair
 from muxtower.cli.setup.steps import Context, Mark, Option, Outcome, Status, Step, clean
@@ -39,14 +39,14 @@ def _hub(ctx: Context) -> str | None:
 class Stopped:
     """What the state folder of a stopped daemon says."""
 
-    paired: bool | None  # the latch is there: pairing waits for a device; None: not known
+    paired: bool | None  # the latch is closed; None: not known
     hub: str | None
     hub_known: bool
 
     @property
     def linked(self) -> bool:
-        """It reports to a hub, or may. The latch then need not mean that a device was paired here: a token
-        this machine gave out for the hub closes it too, and the owner's app shows the hub's Todo, not this one's."""
+        """It reports to a hub, or may. Pairing then waits only if a computer joined this one, which no file here says,
+        and the owner's app shows the hub's Todo, not this one's."""
         return bool(self.hub) or not self.hub_known
 
 
@@ -54,7 +54,7 @@ def _stopped(ctx: Context) -> Stopped:
     folder = ctx.settings.state_dir
     paired: bool | None = True
     try:
-        (folder / LATCH_FILE).stat()  # not `exists`, which newer Pythons answer with no where they may not look
+        paired = (folder / LATCH_FILE).read_text(errors="replace").strip() != OPEN
     except FileNotFoundError:
         paired = False
     except OSError:
@@ -79,7 +79,7 @@ def _stopped_status(found: Stopped) -> Status:
     if not found.paired:
         said += " (pairing starts it)"
     elif found.linked:
-        said += "; pairing here needs a device's confirmation"
+        said += "; pairing here may need a device's confirmation"
     else:
         said += "; a device was paired here before"
     if not found.hub_known:
@@ -111,7 +111,7 @@ def options(ctx: Context) -> list[Option]:
         if found.paired:
             allow = "a paired device must allow it first (in Todo)"
             if found.linked:
-                allow = "a device connected to this machine itself, not through the hub, must allow it first"
+                allow = "a device connected to this machine itself, not through the hub, may have to allow it first"
             pair = replace(pair, detail=f"starts the daemon; {allow}")
     if hub:
         later = replace(later, detail=f"pair phones on the hub {hub}: they reach this machine there")

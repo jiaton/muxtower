@@ -21,9 +21,9 @@ STOPPED = "the daemon is not running"
 FIRST = f"{STOPPED} (pairing starts it)"
 PAIRED = f"{STOPPED}; a device was paired here before"
 ALLOW = "starts the daemon; a paired device must allow it first (in Todo)"
-# With a hub, the latch may be from a token the hub gave out here: no device was paired, none reads this Todo.
-CLOSED = f"{STOPPED}; pairing here needs a device's confirmation"
-DIRECT = "starts the daemon; a device connected to this machine itself, not through the hub, must allow it first"
+# With a hub, whether it waits is for the daemon to say: not where no computer joined this one, which no file tells.
+CLOSED = f"{STOPPED}; pairing here may need a device's confirmation"
+DIRECT = "starts the daemon; a device connected to this machine itself, not through the hub, may have to allow it first"
 SCAN = "scan it with the phone's camera; the code works once, 5 minutes"
 SECRET = "made-up-token"  # noqa: S105 - made up
 
@@ -79,6 +79,12 @@ def test_a_device_was_paired_before(machine: Machine, capfd: pytest.CaptureFixtu
     mark, text, keys, details = said(machine, capfd)
     assert (mark, text, keys) == (Mark.OK, PAIRED, ["later", "pair"])
     assert details == ["`muxtower pair` any time", ALLOW]
+
+
+def test_the_owner_wrote_open_to_pair_again(machine: Machine, capfd: pytest.CaptureFixture[str]) -> None:
+    (machine.state / LATCH_FILE).write_text("open\n")
+    mark, text, keys, details = said(machine, capfd)
+    assert (mark, text, keys, details[0]) == (Mark.OK, FIRST, ["pair", "later"], SCAN)
 
 
 def test_enter_starts_nothing_where_a_device_was_paired(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> None:

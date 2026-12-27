@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from muxtower.infra import secret_env
+from muxtower.infra.requirements import NOT_FOUND, install_hint
 from muxtower.terminal.ports import TERMINAL_SERVER, LaunchMarks, PaneInfo, PaneRef
 
 logger = logging.getLogger("muxtower.tmux")
@@ -231,6 +232,8 @@ class TmuxCli:
             # this one is answered to clients and logged.
             raise TmuxTimeout(f"tmux {args[0]}: no answer in {TIMEOUT_SECONDS:g} s") from None
         except OSError as exc:
+            if isinstance(exc, FileNotFoundError) and not self.installed():
+                raise TmuxError(f"{NOT_FOUND}. Install it: {install_hint()}") from exc
             raise TmuxError(f"tmux {args[0]}: {exc}") from exc
         if check and result.returncode != 0:
             raise TmuxError(result.stderr.strip() or f"tmux {args[0]} failed")

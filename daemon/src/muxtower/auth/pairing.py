@@ -6,11 +6,13 @@ import hashlib
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from muxtower.auth.device_name import allowed_name
 from muxtower.auth.limits import Windows
 from muxtower.auth.models import ClaimResult, PairCode
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.service import TokenService
 from muxtower.config import PairingMode, PairingSettings
 from muxtower.errors import Invalid, Unauthorized
@@ -48,6 +50,9 @@ class PairingService:
         self.tokens = tokens
         self.settings = settings
         self.daemon_name = daemon_name
+        # A code the command made is used: whether its others end with it (`auth/latch.py`), and the word to the owner.
+        self.ends_others: Callable[[], bool] = lambda: False
+        self.command_code_used: Callable[[], None] = lambda: None
         self._attempts = Windows(60, CLAIMS_PER_MINUTE)
         self._codes = (Windows(3600, CODES_PER_HOUR), Windows(60, CODES_PER_MINUTE))
         self._codes_lock = threading.Lock()
@@ -94,9 +99,14 @@ class PairingService:
                 (now, _hash(code), now),
             ).rowcount
             made = conn.execute("SELECT created_by FROM pair_codes WHERE code_hash = ?", (_hash(code),)).fetchone()
+            by_command = bool(used) and made[0] == CLI_TOKEN_NAME
+            if by_command and self.ends_others():
+                conn.execute("DELETE FROM pair_codes WHERE created_by = ? AND used_at IS NULL", (CLI_TOKEN_NAME,))
         if not used:
             kind = FailureKind.PAIR_CODE if normalize(code) else NotAGuess.NO_CREDENTIAL
             raise Unauthorized("pairing code is wrong, used, or expired", kind)
+        if by_command:
+            self.command_code_used()  # before what redeems it gets its key
         return str(made[0]) if made else ""
 
     def claim(self, code: str, device_name: str, client: str) -> tuple[ClaimResult, str]:

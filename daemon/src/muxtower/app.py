@@ -30,10 +30,11 @@ from muxtower.attachments.store import AttachmentStore
 from muxtower.auth.confirm import CliConfirmations
 from muxtower.auth.failed import FailedTokens
 from muxtower.auth.latch import LATCH_FILE, PairingLatch
+from muxtower.auth.notices import CommandNotices
 from muxtower.auth.pairing import PairingService
 from muxtower.auth.request_source import OwnAddresses
 from muxtower.auth.requests import PairRequests
-from muxtower.auth.routes import confirms
+from muxtower.auth.routes import confirms, own_devices
 from muxtower.auth.stream_cookie import StreamCookieSigner
 from muxtower.builders import (
     build_asr,
@@ -230,9 +231,9 @@ def create_app(
 
     def concierge_can_run(runtime: Runtime) -> bool:
         """Installed where tmux starts agents, and signed in: a runtime automatic picks for the concierge."""
-        return sessions.tmux.finds(settings.tmux_socket, runtime.config.binary) is not None and signed_in(
-            runtime.config
-        )
+        tmux = sessions.tmux  # asked first whether it is there: `finds` runs it
+        found = tmux.installed() and tmux.finds(settings.tmux_socket, runtime.config.binary) is not None
+        return found and signed_in(runtime.config)
 
     def concierge_default() -> bool:
         """On a hub where a runtime that can host the concierge can run it (a fresh install's default; an upgraded
@@ -711,9 +712,17 @@ def create_app(
 
     # What the muxtower command asks that a device confirms, once one was ever paired here (`auth/latch.py`).
     pairing_latch = PairingLatch(
-        settings.state_dir / LATCH_FILE, lambda: confirms(tokens), lambda: audit.ever("paired")
+        settings.state_dir / LATCH_FILE, lambda: own_devices(tokens), lambda: audit.ever("paired")
     )
     pairing = PairingService(db, tokens, settings.pairing, daemon_name)
+    pairing.ends_others = pairing_latch.end_open
+
+    def known_as() -> str:
+        joined = hub_store.load()
+        return joined.name if joined else daemon_name
+
+    command_notices = CommandNotices(tell_owner, hub.add_todo, known_as)
+    pairing.command_code_used = command_notices.code_used
     # Pairing by request: a device paired here allows it, and its code here is made by that device.
     pair_requests = PairRequests(
         settings.pairing.requests, lambda: confirms(tokens) > 0,
@@ -881,7 +890,8 @@ def create_app(
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push,
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
-        pairing_latch=pairing_latch, cli_confirmations=cli_confirmations, tell_owner=tell_owner, lan=lan,
+        pairing_latch=pairing_latch, command_notices=command_notices, cli_confirmations=cli_confirmations,
+        tell_owner=tell_owner, lan=lan,
         connection=connection, session_frames=SessionFrames(),
         stream_cookies=StreamCookieSigner(settings.state_dir), client_address=client_address,
         failed_tokens=FailedTokens(client_address, settings.failed_tokens),

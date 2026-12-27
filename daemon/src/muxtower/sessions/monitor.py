@@ -21,6 +21,7 @@ from muxtower.hooks.file_events import FILE_HOOKS, TRANSCRIPT, FileEvent, read_e
 from muxtower.infra.bus import EventBus
 from muxtower.infra.pane_reads import process_snapshot
 from muxtower.infra.procfs import one_parent_table
+from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
@@ -101,6 +102,7 @@ class Monitor(Reconciler):
         self._sessions_changed = threading.Event()
         # Set by the app: what runs after each tick (messages held for a prompt go in, typed ones checked as sent).
         self.after_tick: list[Callable[[], None]] = []
+        self._no_tmux = False  # said once that tmux is gone from this machine
         self.screen_feed = ScreenFeed()  # shared with the hub's node screens (app.py)
         self.cwds = TranscriptCwds()  # where each agent works now, read once per version of its transcript
 
@@ -227,9 +229,20 @@ class Monitor(Reconciler):
         # One reading for both: `reconcile` looks for each agent under its pane (`left_running.py`). Not around
         # `after_tick`: its checks before input read the processes afresh.
         with one_parent_table():
-            result = TickResult(sessions_changed=self.reconcile())
-            now = time.monotonic()
-            slowest = self._look(result, now, time.time())
+            try:
+                result = TickResult(sessions_changed=self.reconcile())
+                now = time.monotonic()
+                slowest = self._look(result, now, time.time())
+            except TmuxError:
+                if self.service.tmux.installed():  # asked only now: a tick that works never pays for it
+                    raise
+                if not self._no_tmux:
+                    logger.warning("tmux is not there: every session stays as last seen until it is")
+                self._no_tmux = True
+                return TickResult()
+        if self._no_tmux:
+            self._no_tmux = False
+            logger.info("tmux is there again: sessions are read again")
 
         self.cwds.forget({t for live in self.service.live.values() if (t := live.transcript)})
         self.timings.append(TickTiming(now, time.perf_counter() - started, slowest))

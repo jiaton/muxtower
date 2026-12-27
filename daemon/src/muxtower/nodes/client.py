@@ -13,7 +13,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, get_args
 
 import httpx
@@ -110,8 +110,9 @@ class HubClient:
             update_how=self.updater.how, update_error=self.updater.failed(),
         )  # fmt: skip
 
-    def join(self, url: str, code: str) -> HubStatus:
-        """Redeems a pairing code made on the hub for this node's own token, then links."""
+    def join(self, url: str, code: str, accepted: Callable[[], None] = lambda: None) -> HubStatus:
+        """Redeems a pairing code made on the hub for this node's own token, then links. `accepted`: run once the hub
+        took the code, with the hub before still joined."""
         url = url.rstrip("/")
         try:
             response = httpx.post(
@@ -131,6 +132,7 @@ class HubClient:
             claimed = NodeClaimResult.model_validate(response.json())
         except ValueError as exc:  # pydantic's ValidationError is one too
             raise Unavailable("the hub's answer was not a node token; is a gate in front of it?") from exc
+        accepted()
         self.error = None
         self.store.save(Joined(url=url, name=claimed.name, token=claimed.token))
         self._forget_told()  # before this answers: what the hub before said is not this one's
@@ -419,6 +421,16 @@ class HubClient:
             if "unknown method" in str(exc):
                 raise Unavailable(f"the hub runs an older muxtower that does not answer {method}: update it") from exc
             raise
+
+    def add_todo(self, text: str, timeout: float = 1.5) -> None:
+        """An item in the hub's Todo, over the link there is now: neither a link nor the hub is waited for longer. Due
+        a day ago, so the hub pushes it at once, whatever the clock here says."""
+        session, loop = self._session, self._loop
+        if session is None or loop is None or not self.status().connected:
+            raise NotSent(self.link_down())
+        item = {"text": text, "due": (datetime.now(UTC) - timedelta(days=1)).isoformat()}
+        asked = session.asks.call("inbox", {"op": "add", "body": item}, timeout)
+        asyncio.run_coroutine_threadsafe(asked, loop).result(timeout)
 
     def team_tool(self, tool: str, arguments: dict[str, Any], session_id: str | None) -> str | None:
         """A team tool one of this node's sessions called, answered by the hub (which sees every session);

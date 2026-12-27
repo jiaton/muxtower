@@ -415,7 +415,8 @@ def test_add_todo_uses_the_hubs_project_and_store(hub: tuple[FastAPI, str], tmp_
     client = TestClient(node)
     link = Running(node.state.hub.run_loop())
     try:
-        name = node.state.hub.join(url, server.state.pairing.create_code(CLI_TOKEN_NAME).code).name
+        server.state.tokens.create("phone")  # its code: the use of one the command made is a Todo item itself
+        name = node.state.hub.join(url, server.state.pairing.create_code("phone").code).name
         remote = f"{name}~{sid}"
         _until(lambda: server.state.directory.find(remote))
         server.state.teams.set_project(remote, "acme/shop")
