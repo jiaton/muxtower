@@ -86,7 +86,8 @@ export interface TabStripItemProps {
 /**
  * One tab in a `TabStrip`: a status icon, its name and an ×. The active tab sits on the
  * pane's ground with an accent underline; inactive tabs brighten on hover. Under a finger there is no ×: a
- * second tap on a tab just chosen would hit it.
+ * second tap on a tab just chosen would hit it. Nothing here fades: a fade that a switch starts has the strip styled
+ * and painted again at each frame (with 30 tabs, all that opening a long conversation sets off: 152 ms with it, 116 without).
  */
 export function TabStripItem({
   ref,
@@ -159,7 +160,7 @@ export function TabStripItem({
       onMouseDown={(e) => e.button === 0 && dragMouseDown?.(e)} // the other buttons are the browser's
       onTouchStart={dragTouchStart as ComponentProps<'div'>['onTouchStart']}
       className={cn(
-        'group/tab relative flex items-center [-webkit-touch-callout:none] transition-colors',
+        'group/tab relative flex items-center [-webkit-touch-callout:none]',
         height,
         lifted
           ? 'max-w-52 min-w-28 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
@@ -198,7 +199,7 @@ export function TabStripItem({
             onTouchStart={(e) => e.stopPropagation()}
             onClick={(e) => onRemove(e.detail === 0)}
             className={cn(
-              'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
+              'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
               active
                 ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100'
                 : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100',
