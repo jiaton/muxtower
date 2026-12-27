@@ -1,8 +1,8 @@
 // Dragging the docked navigation sidebar and session list handles resizes them smoothly, keeps adjacent
 // panes flush with no gap, persists across reloads, and resets on double-click.
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { openDemo, routeDrawn } from './demo'
+import { openDemo, routeDrawn, test } from './demo'
 import { messageBox } from './message-box'
 
 async function dragBy(page: Page, handle: Locator, dx: number) {

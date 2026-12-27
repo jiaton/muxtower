@@ -2,8 +2,8 @@
 // for a finger, whatever the width (`SMALL_HIT` in components/ui/button.tsx), and their hit boxes reach no other control. On the
 // demo's made-up hub: `?queued=<id>` (a working session with its queue in use: Send now in the composer's toolbar,
 // and under a message sent meanwhile), `?fail=input` (a message that fails on its way: Retry).
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect, type Browser, type Locator, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 import { messageBox } from './message-box'
 import { settled } from './settled'
 

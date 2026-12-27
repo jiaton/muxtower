@@ -1,7 +1,7 @@
 // A page opened or loaded again at a session: its row stands whole in the list, and stays there, however late the owner's
 // order of projects and the chips over the list come; a list the reader used meanwhile is left where they are.
-import { expect, test, type Page } from '@playwright/test'
-import { demoReady, openDemo } from './demo'
+import { expect, type Page } from '@playwright/test'
+import { demoReady, openDemo, test } from './demo'
 import { holdBack } from './hold-back'
 
 const PHONE = { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }

@@ -1,7 +1,7 @@
 // The New session dialog's model and effort, in a real browser: the agent's default first, a pick named beside
 // "Advanced" once that is closed, and none to pick where the extra arguments set it already.
-import { expect, test } from '@playwright/test'
-import { openDemo } from './demo'
+import { expect } from '@playwright/test'
+import { openDemo, test } from './demo'
 
 for (const [name, context] of [
   ['desktop', { viewport: { width: 1280, height: 800 } }],

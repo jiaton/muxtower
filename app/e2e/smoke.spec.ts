@@ -2,8 +2,8 @@
 // the list, send it a message, answer an agent's permission prompt; on a phone, open the list's drawer and the
 // sidebar over it. What each step does in detail is vitest's (the composer, the prompt's card, the drawers);
 // this only says the pieces still work together.
-import { expect, test } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 import { messageBox } from './message-box'
 
 test('desktop: open a session from the list, send a message, answer a permission prompt', async ({ browser }) => {

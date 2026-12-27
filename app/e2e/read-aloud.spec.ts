@@ -1,8 +1,8 @@
 // Read aloud on a hub with no voice, as the demo's: the ways to ask for it say why nothing is said and lead to
 // the setting, and the browser's own voice is never used. What lower tests cannot see: the notice in the real
 // page (in view, over the footer, on a phone too) and Settings opened on that setting.
-import { expect, test, type Browser, type Page } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect, type Browser, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 
 const WHY = 'Read aloud needs a voice, and none is set up on the hub.'
 

@@ -1,6 +1,6 @@
 // New session in a folder that is missing, in a real browser: it asks first, and Create makes it and starts there.
-import { chromium, expect, test } from '@playwright/test'
-import { openDemo } from './demo'
+import { chromium, expect } from '@playwright/test'
+import { openDemo, test } from './demo'
 
 for (const [name, context] of [
   ['desktop', { viewport: { width: 1280, height: 800 } }],

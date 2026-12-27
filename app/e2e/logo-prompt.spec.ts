@@ -3,8 +3,8 @@
 // (first-visit-prompt.test.tsx); here the real page: it shows, a Dismiss survives a reload (`?keep`: the demo
 // keeps its storage), and Download asks the hub's existing fetch (`PUT /v1/runtimes/marks`, answered in the page
 // by the demo, which keeps each body in `window.muxtowerMarksPuts`).
-import { expect, test, type Browser } from '@playwright/test'
-import { demoReady, openDemo } from './demo'
+import { expect, type Browser } from '@playwright/test'
+import { demoReady, openDemo, test } from './demo'
 
 const PROMPT = 'Vendor logos are on, but none are downloaded yet.'
 const SHOTS = process.env.MUXTOWER_E2E_SHOTS

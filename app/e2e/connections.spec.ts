@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { expect, type Page } from '@playwright/test'
+import { openDemo, test } from './demo'
 
 // How this device reaches each daemon (Settings › This device) on the demo's daemons, one for each badge (`?paths`), at
 // a phone's width (touch) and a desktop's: badges, a public path open with its hops, turning Funnel off, nothing past

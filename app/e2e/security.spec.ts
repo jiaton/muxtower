@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 
 // A security incident on the demo's Todo list (`?security=all`: open, ended, and one on the joined computer) and
 // the security history it links to, laid out in a real browser at a phone's width (touch) and a desktop's: the

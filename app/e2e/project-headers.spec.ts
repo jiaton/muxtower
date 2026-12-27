@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 
 // A project's header in the list (grouped by project) is not drawn again when another session opens: what it does
 // (put in order by its handle or its menu, folded, a new session by its "+") still does it, after some were opened.

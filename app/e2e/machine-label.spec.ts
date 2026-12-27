@@ -1,7 +1,7 @@
 // A machine renamed on its Settings page is shown by its new name on its sessions' rows; its name stays the key
 // (the session's id and link). What the rename does in detail is vitest's and the daemon's.
-import { expect, test } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 
 test('a machine renamed in Settings is shown so on its sessions', async ({ browser }) => {
   const page = await openDemo(browser, '', { viewport: { width: 1280, height: 800 } }) // the demo's hub lives in the page: moved about in the app, never reloaded

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
+import { expect, test as base, type Browser, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { READY_ATTRIBUTE } from '../src/lib/use-ready-mark'
 
 // Where the demo build is served for this run: playwright.config.ts picks the port (a free pair, or
@@ -26,13 +26,25 @@ export const COLD_LOAD_MS = 30_000
  *  not the test's own work, whose budget stays as it was. No timeout (0: `--debug`, `PWDEBUG`, `--timeout=0`)
  *  stays none. */
 async function coldLoad(wait: (timeout: number) => Promise<unknown>) {
-  const info = test.info()
+  const info = base.info()
   const budget = info.timeout
   if (budget) info.setTimeout(budget + COLD_LOAD_MS) // room for the wait, however much of its budget the body has used
   const start = Date.now()
   await wait(COLD_LOAD_MS)
   if (budget) info.setTimeout(budget + (Date.now() - start)) // then only what the wait took
 }
+
+/** Playwright's `test`, for a spec that opens pages of its own in the `browser` (`openDemo(browser, …)`): each is closed as
+ *  its test ends. Left open, they stay with the worker's browser, at work and in memory, until its last test. */
+export const test = base.extend<{ ownPagesClosed: void }>({
+  ownPagesClosed: [
+    async ({ browser }, use) => {
+      await use()
+      await Promise.all(browser.contexts().map((context) => context.close()))
+    },
+    { auto: true },
+  ],
+})
 
 /** Until the page in it is drawn: the shell with the hub's first sessions in (`useReadyMark`, `<html
  *  data-app-ready>`). Also after a `page.reload()`. */

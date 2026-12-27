@@ -1,7 +1,7 @@
 // A chosen tab chooses the group of projects its session is in: the group's chip and the session's row both in view, in one
 // step, with a mouse, a finger or a key.
-import { expect, test, type Page } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 import { holdBack } from './hold-back'
 
 const UNFOLDED = { viewport: { width: 832, height: 838 }, screen: { width: 832, height: 838 }, hasTouch: true, isMobile: true }

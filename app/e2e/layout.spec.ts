@@ -3,9 +3,9 @@
 // and on a phone the list's drawer and the sidebar over it open, by button and by swipe, and close one level at
 // a time. The layouts' rules themselves (which a width offers, Alt+F, the saved one kept, the drawer's history,
 // the page a push drawer moved put back) are vitest's: lib/layout-prefs, lib/layout-drawer, ui/push-drawer.
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import { expect, type Browser, type Locator, type Page } from '@playwright/test'
 import type { Session } from '../src/lib/api/types'
-import { openDemo } from './demo'
+import { openDemo, test } from './demo'
 import { messageBox } from './message-box'
 
 async function start(browser: Browser, width: number, height: number, touch = false) {

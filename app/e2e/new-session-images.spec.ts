@@ -1,8 +1,8 @@
 // The New session dialog's first message with pictures, in a real browser: pasted and picked (drawn here, none
 // kept in the repo), one removed; the session started says its first message waits for its agent, and has it once
 // sent. The demo's agent never gets ready here (`?ready=never`), so nothing hangs on how fast its page loads.
-import { expect, test } from '@playwright/test'
-import { openDemo, routeDrawn } from './demo'
+import { expect } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
 
 for (const [name, context] of [
   ['desktop', { viewport: { width: 1280, height: 800 } }],
