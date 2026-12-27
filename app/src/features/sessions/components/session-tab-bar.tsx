@@ -17,21 +17,18 @@ import {
 import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
-import { useIsMutating } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem, TabStripSkeleton } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
-import { PIN, usePinSession } from '../api/use-session-marks'
-import { useChooseTab } from '../hooks/use-choose-tab'
+import { usePinSession } from '../api/use-session-marks'
 import { useOpenTabInView } from '../hooks/use-open-tab-in-view'
 import { dropClick, usePutBack } from '../hooks/use-tab-drag'
-import type { ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
 import { movedTo } from '../model/project-order'
-import { hear, orderTabs, orderToKeep, tabKey, tabPlaces, type Heard, type Tabs } from '../model/tabs'
+import { tabKey, tabPlaces, type Tabs } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 const DRAG_PX = 6
@@ -57,27 +54,26 @@ const INSTRUCTIONS = {
 export function SessionTabBar({
   entries,
   tabs,
+  order,
+  ids,
   open,
   loading = false,
-  projectOrder,
-  orderKnown,
-  groups,
+  onChoose: choose,
 }: {
   entries: SessionEntry[]
   /** The pinned ones among them (`tabsOf`). */
   tabs: Tabs
+  /** Their order (`useTabOrder`): of all this browser keeps, and of the tabs themselves. */
+  order: string[]
+  ids: string[]
   /** The session on screen. */
   open?: { daemonId: string; sessionId: string }
   /** Some of the sessions are still to come. */
   loading?: boolean
-  /** The owner's order of projects, and whether it is known yet. */
-  projectOrder: string[]
-  orderKnown: boolean
-  /** The owner's groups of projects (none while not known): a chosen tab chooses the one its session is in. */
-  groups: ChipGroup[]
+  /** A tab chosen (`useChooseTab`): the same function at each draw. */
+  onChoose: (key: string) => void
 }) {
   const activeKey = open && tabKey(open.daemonId, open.sessionId)
-  const choose = useChooseTab(entries, groups)
   const { mutate: pin } = usePinSession()
   const kept = useSessionTabs((s) => s.order)
   const setOrder = useSessionTabs((s) => s.setOrder)
@@ -87,21 +83,7 @@ export function SessionTabBar({
   const putBack = usePutBack(rowRef, lifted !== null && !lifted.byKey)
   const [waited, setWaited] = useState(false)
 
-  const order = useMemo(() => orderTabs(kept, entries, projectOrder), [kept, entries, projectOrder])
-  const ids = useMemo(() => order.filter((key) => tabs.has(key)), [order, tabs])
   const places = useMemo(() => tabPlaces(tabs, entries), [tabs, entries])
-  // Kept once all that decides the first order is here, and no pin is on its way: one put back keeps its place. Not on a
-  // change of the order itself: that was this window's drag, or another window (`orderToKeep`).
-  const pinning = useIsMutating({ mutationKey: PIN }) > 0
-  const heard = useRef<Heard>(new Map())
-  useEffect(() => {
-    if (loading || !orderKnown || pinning) return
-    const before = heard.current
-    heard.current = hear(before, entries)
-    const next = orderToKeep(useSessionTabs.getState().order, before, heard.current, entries, projectOrder)
-    if (next) setOrder(next)
-  }, [loading, orderKnown, pinning, entries, projectOrder, setOrder])
-
   const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 
   // Where the open tab stands: the tabs up to it, each wider with its project beside its name.
@@ -248,7 +230,7 @@ type SessionTabProps = TabView & {
   sessionId: string
   active: boolean
   still: boolean
-  onChoose: (key: string, daemonId: string, sessionId: string) => void
+  onChoose: (key: string) => void
   onUnpin: (key: string, byKeyboard: boolean) => void
 }
 
@@ -330,7 +312,7 @@ const TabFace = memo(function TabFace({
           onClick={(e) => {
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return // a drag's end, or the browser's own
             e.preventDefault()
-            onChoose(id, daemonId, sessionId)
+            onChoose(id)
           }}
         />
       }

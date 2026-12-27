@@ -30,10 +30,13 @@ export function PaneHeader({
   className,
   component,
   size = 'normal',
+  swipes,
 }: {
   /** The area's name for diagnostics (`data-component`: where a slow tap landed), a fixed phrase. */
   component?: string
   size?: keyof typeof SIZE
+  /** Drawn sideways by a finger, it goes to the tab beside (`TitleSwipe`). */
+  swipes?: boolean
   zone?: ReactNode
   leading?: ReactNode
   title: ReactNode
@@ -48,7 +51,7 @@ export function PaneHeader({
     <>
       <div className="flex min-h-10 items-center gap-1.5">
         {leading}
-        <div className="min-w-0 flex-1">
+        <div data-title-block className="min-w-0 flex-1">
           <div className={cn('flex min-w-0 items-center gap-2 text-base font-semibold', sized.title)}>{title}</div>
           {subtitle ? <div className={cn('text-xs text-fg-muted', sized.subtitle)}>{subtitle}</div> : null}
         </div>
@@ -58,17 +61,35 @@ export function PaneHeader({
     </>
   )
   return zone ? (
-    <header data-component={component} className={cn('flex shrink-0 border-b border-border bg-bg', className)}>
+    <header
+      data-component={component}
+      data-title-swipe={swipes ? '' : undefined}
+      className={cn('flex shrink-0 border-b border-border bg-bg', className)}
+    >
       <HeaderZone>{zone}</HeaderZone>
       <div className={cn('flex min-w-0 flex-1 flex-col gap-2 pr-3 sm:pr-4', sized.rows, headerTitleInset)}>{rows}</div>
     </header>
   ) : (
     <header
       data-component={component}
+      data-title-swipe={swipes ? '' : undefined}
       className={cn('flex shrink-0 flex-col gap-2 border-b border-border bg-bg px-3 sm:px-4', sized.rows, className)}
     >
       {rows}
     </header>
+  )
+}
+
+/** A title's words by themselves, as a compact header's first line has them (`height` high): one passing over it. */
+export function PassingTitle({ height, children, ...props }: Omit<ComponentProps<'span'>, 'className' | 'style'> & { height: number }) {
+  return (
+    <span
+      className="absolute inset-x-0 top-0 flex items-center text-base leading-5 font-semibold will-change-transform"
+      style={{ height }}
+      {...props}
+    >
+      <span className="truncate">{children}</span>
+    </span>
   )
 }
 

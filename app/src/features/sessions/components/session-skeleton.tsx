@@ -9,6 +9,7 @@ export function SessionSkeleton() {
     <Pane className="flex-1" aria-label="Loading the session">
       <PaneHeader
         size="compact"
+        swipes
         title={
           <>
             <Skeleton shape="title" className="w-40 max-w-[50%]" />

@@ -77,21 +77,19 @@ it('installing the app is found only where this browser has something to say abo
   expect(finds('install')).toEqual(['Install the app'])
 })
 
-it('on a phone, which never has room for them, the session tabs are neither found nor drawn; on a tablet they are', async () => {
+it('the session tabs are found and drawn on a phone too, which has no room for them: its title bar goes by them', async () => {
   const Row = deviceRow('device.session_tabs')!.Row
-  for (const there of [false, true]) {
-    const large = (query: string) => query.includes('min-device-width') && there
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('coarse') || large(query),
-      addEventListener() {},
-      removeEventListener() {},
-    }))
-    await open()
-    expect(finds('pinned sessions as tabs')).toEqual(there ? ['Pinned sessions as tabs'] : [])
-    cleanup()
-    expect(render(<Row />).container.textContent === '').toBe(!there)
-    cleanup()
-  }
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('coarse'),
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  await open()
+  expect(finds('pinned sessions as tabs')).toEqual(['Pinned sessions as tabs'])
+  expect(finds('title bar')).toEqual(['Pinned sessions as tabs'])
+  cleanup()
+  render(<Row />)
+  expect(screen.getByRole('switch', { name: 'Pinned sessions as tabs' })).toBeChecked()
 })
 
 it("without a hub, a hub's panels are not found; this device's own rows and panels are", async () => {

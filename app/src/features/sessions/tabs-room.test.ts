@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { useNeverTabs, useTabRoom, useTabsShown } from './tabs-room'
+import { useTabRoom, useTabsShown } from './tabs-room'
 import { useSessionTabs } from './tabs-store'
 
 /** A window of `width` on a screen of `screen`, a finger its main pointer or not. */
@@ -49,18 +49,6 @@ it('a tablet’s on-screen keyboard, which makes the window low, takes no tabs a
   device(1180, [820, 1180], true)
   vi.stubGlobal('innerHeight', 330)
   expect(renderHook(() => useTabsShown()).result.current).toBe(true)
-})
-
-it('is offered on a large touch screen however the window is split, and never on a phone or a foldable while folded', () => {
-  for (const [width, screen, never] of [
-    [300, [692, 717], false],
-    [692, [692, 717], false],
-    [411, [411, 914], true],
-    [932, [932, 430], true],
-  ] as const) {
-    device(width, [...screen], true)
-    expect(renderHook(() => useNeverTabs()).result.current).toBe(never)
-  }
 })
 
 it('switched off, there are none however wide', () => {

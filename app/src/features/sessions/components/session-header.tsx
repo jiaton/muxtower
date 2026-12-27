@@ -55,6 +55,7 @@ export function SessionHeader({
     <PaneHeader
       component="session header"
       size="compact"
+      swipes
       zone={zone}
       title={
         <>

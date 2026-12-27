@@ -6,13 +6,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { wholeSession } from '@/fixtures/session'
+import { TabBar } from '@/fixtures/tab-bar'
 import { addDaemon, testClient, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { TabStripItem } from '@/components/ui/tab-strip'
 import type { SessionEntry } from '../model/facets'
-import { tabsOf } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
-import { SessionTabBar } from './session-tab-bar'
 
 // The real one, its draws counted.
 vi.mock('@/components/ui/tab-strip', async (original) => {
@@ -35,7 +34,6 @@ interface Given {
   projectOrder?: string[]
   orderKnown?: boolean
 }
-const NONE: string[] = []
 
 async function renderBar(first: Given, path = 's1') {
   const given = createStore<Given>(() => first)
@@ -45,17 +43,9 @@ async function renderBar(first: Given, path = 's1') {
     path: '/d/$daemonId/s/$sessionId',
     component: function Page() {
       const { daemonId, sessionId } = page.useParams()
-      const { entries, loading, projectOrder = NONE, orderKnown = true } = useStore(given)
+      const { entries, loading, projectOrder, orderKnown } = useStore(given)
       return (
-        <SessionTabBar
-          entries={entries}
-          tabs={tabsOf(entries)}
-          open={{ daemonId, sessionId }}
-          loading={loading}
-          projectOrder={projectOrder}
-          groups={[]}
-          orderKnown={orderKnown}
-        />
+        <TabBar entries={entries} open={{ daemonId, sessionId }} loading={loading} projectOrder={projectOrder} orderKnown={orderKnown} />
       )
     },
   })

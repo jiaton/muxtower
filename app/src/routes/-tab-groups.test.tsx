@@ -66,6 +66,7 @@ beforeEach(() => {
   useChipMemory.setState({ last: {} })
 })
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   useListPrefs.setState({ group: null, collapsed: [] })
 })

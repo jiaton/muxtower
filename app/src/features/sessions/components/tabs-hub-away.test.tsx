@@ -11,9 +11,8 @@ import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import type { SessionEntry } from '../model/facets'
-import { tabsOf } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
-import { SessionTabBar } from './session-tab-bar'
+import { TabBar } from '@/fixtures/tab-bar'
 
 const hub = { id: 'hub', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
 const direct = { id: 'hub~laptop', name: 'laptop', url: 'http://laptop.test', token: 'd', via: 'hub', node: 'laptop' } as Daemon
@@ -24,7 +23,6 @@ const entry = (daemon: Daemon, id: string, pinned: boolean): SessionEntry => ({
 })
 const HUBS = ['a', 'b', 'c'].map((id) => entry(hub, `laptop~${id}`, true))
 const DIRECT = ['a', 'b', 'c'].map((id) => entry(direct, id, false)) // the pins are the hub's: its computer knows none
-const NONE: string[] = []
 
 beforeEach(() => {
   useFallback.setState({ down: {} })
@@ -39,7 +37,7 @@ it('keeps the same tabs in the same order while its hub is away and once it is b
     component: function Page() {
       const down = useFallback((f) => f.down)
       const entries = 'hub' in down ? [...HUBS, ...DIRECT] : HUBS // the hub's last list is kept while it is away
-      return <SessionTabBar entries={entries} tabs={tabsOf(entries)} open={page.useParams()} projectOrder={NONE} groups={[]} orderKnown />
+      return <TabBar entries={entries} open={page.useParams()} />
     },
   })
   const router = createRouter({
@@ -86,7 +84,7 @@ it('its × asks the hub, never the computer, also when the computer has a pin of
   useFallback.setState({ down: { hub: Date.now() } })
   const entries = [...HUBS, entry(direct, 'a', true)]
   const root = createRootRoute({
-    component: () => <SessionTabBar entries={entries} tabs={tabsOf(entries)} projectOrder={NONE} groups={[]} orderKnown />,
+    component: () => <TabBar entries={entries} />,
   })
   const Wrapper = wrapper()
   render(

@@ -5,9 +5,17 @@ import { belongingsOf } from '../model/belongs'
 import { chipHolding, type ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
 import { groupOf, DEFAULT_GROUP } from '../model/query'
-import { EVERYTHING, parseListSearch } from '../model/search'
+import { EVERYTHING, narrowsChip, parseListSearch } from '../model/search'
 import { tabKeyOf } from '../model/tabs'
 import { useListPrefs } from '../store'
+
+/** How a tab is chosen, where that is not by a tap on it. */
+export interface Choice {
+  /** In place of the page shown: no step of its own for Back. */
+  replace?: boolean
+  /** A list with a search, a filter or another grouping stays as it is. */
+  keepsNarrowed?: boolean
+}
 
 /** Goes to a tab's session, and the list with it, in one step: the group of projects that holds it (`chipHolding`), or
  *  All sessions, by project, at that session's project. A search, a filter or another grouping is put aside (`ListAside`
@@ -20,16 +28,18 @@ export function useChooseTab(entries: SessionEntry[], groups: ChipGroup[]) {
     now.current = { entries, groups }
   }, [entries, groups])
   return useCallback(
-    (key: string, daemonId: string, sessionId: string) => {
+    (key: string, { replace = false, keepsNarrowed = false }: Choice = {}) => {
       const { entries, groups } = now.current
+      const entry = entries.find((e) => tabKeyOf(e) === key)
+      if (!entry) return
+      const to = { to: '/d/$daemonId/s/$sessionId', params: { daemonId: entry.daemon.id, sessionId: entry.session.id }, replace } as const
       const search = parseListSearch(router.latestLocation.search)
       const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
-      const entry = entries.find((e) => tabKeyOf(e) === key)
-      const chip = entry && chipHolding(entry, groups, search.chip, belongingsOf(entries))
+      if (keepsNarrowed && (narrowsChip(search) || (search.group ?? own) !== 'project')) return void navigate({ ...to, search: true })
+      const chip = chipHolding(entry, groups, search.chip, belongingsOf(entries))
       followTab(key, search, own, chip)
-      return navigate({
-        to: '/d/$daemonId/s/$sessionId',
-        params: { daemonId, sessionId },
+      void navigate({
+        ...to,
         search: (kept) => ({ ...kept, ...EVERYTHING, group: own === 'project' ? undefined : ('project' as const), chip }),
       })
     },

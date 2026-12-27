@@ -23,12 +23,16 @@ import { Loading, Skeleton } from '@/components/ui/skeleton'
 import { useListFollow } from '@/features/sessions/follow-store'
 import { ListAside } from '@/features/sessions/components/list-aside'
 import { useListAfter } from '@/features/sessions/hooks/use-list-after'
+import { useTabOrder } from '@/features/sessions/hooks/use-tab-order'
+import { useChooseTab } from '@/features/sessions/hooks/use-choose-tab'
+import { TitleSwipe } from '@/features/sessions/components/title-swipe'
+import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { useSettling } from '@/features/sessions/hooks/use-settling'
-import { tabKey, tabKeyOf, tabsOf } from '@/features/sessions/model/tabs'
+import { tabKey, tabKeyOf, tabsOf, type Tabs } from '@/features/sessions/model/tabs'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
 import { entryKey, isAssistant, type SessionEntry } from '@/features/sessions/model/facets'
@@ -59,6 +63,8 @@ export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSe
  * session is open, the list as a drawer over it (its header's menu button opens it). The list stays
  * mounted while a session is open, and keeps its scroll position per query.
  */
+const NO_TABS: Tabs = new Map()
+
 function SessionsLayout() {
   const search = Route.useSearch()
   const { groups: chipGroups, known: chipGroupsKnown, answered: chipGroupsAnswered } = useChipGroupsState()
@@ -92,7 +98,13 @@ function SessionsLayout() {
   const controlSize = useControlSize()
   // A pinned session has a tab or a place in the list's Pinned group, by this alone: both are drawn from it at once.
   const tabsShown = useTabsShown()
-  const tabs = useMemo(() => tabsOf(tabsShown ? entries : []), [tabsShown, entries])
+  const pinned = useMemo(() => tabsOf(entries), [entries])
+  const tabs = tabsShown ? pinned : NO_TABS
+  const { order, ids } = useTabOrder({ entries, tabs: pinned, loading, projectOrder: hubsOrder, orderKnown })
+  const chooseTab = useChooseTab(entries, chipGroups)
+  // Along the title bar, with a finger, wherever tabs are switched on: also where there is no room to show them.
+  const swipes = useSessionTabs((s) => s.enabled)
+  const openPage = useRef<HTMLDivElement>(null)
   const tabbed = (e: SessionEntry) => tabs.has(tabKeyOf(e))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
@@ -141,7 +153,7 @@ function SessionsLayout() {
 
   const knownChips = chipGroupsKnown ? chipGroups : null
   const shownSearch = withoutDeletedChip(at.search, knownChips)
-  const everything = tabsShown && query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
+  const everything = query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
   const follow = useListFollow((s) => everything && at.open !== undefined && s.to === tabKey(at.open.daemonId, at.open.sessionId))
   if (!daemons.length) return <Onboarding />
 
@@ -157,15 +169,7 @@ function SessionsLayout() {
 
   // Over the session; with one pane at a time, over whichever shows, so that a tab is always one tap away.
   const tabBar = tabsShown ? (
-    <SessionTabBar
-      entries={entries}
-      tabs={tabs}
-      open={open?.params}
-      loading={loading}
-      projectOrder={hubsOrder}
-      orderKnown={orderKnown}
-      groups={chipGroups}
-    />
+    <SessionTabBar entries={entries} tabs={tabs} order={order} ids={ids} open={open?.params} loading={loading} onChoose={chooseTab} />
   ) : null
 
   return (
@@ -238,7 +242,7 @@ function SessionsLayout() {
                   onChoose={chooseChip}
                 />
                 <ScopeChip query={query} search={search} />
-                {tabsShown ? <ListAside chips={knownChips} search={shownSearch} shown={everything} /> : null}
+                {swipes ? <ListAside chips={knownChips} search={shownSearch} shown={everything} /> : null}
               </PaneHeader>
               <PaneBody ref={listRef}>
                 <DaemonAlerts daemons={daemons} />
@@ -325,9 +329,19 @@ function SessionsLayout() {
         </Drawer>
         <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
           {canSplit ? tabBar : null}
-          <div className="flex min-h-0 min-w-0 flex-1">
+          <div ref={openPage} className="flex min-h-0 min-w-0 flex-1">
             <Outlet />
           </div>
+          {swipes ? (
+            <TitleSwipe
+              page={openPage}
+              ids={ids}
+              nameOf={(key) => pinned.get(key)?.session.name ?? entries.find((e) => tabKeyOf(e) === key)?.session.name ?? ''}
+              open={open && tabKey(open.params.daemonId, open.params.sessionId)}
+              // In place of the page shown; where no tabs show, a list with a search or a filter stays as it is.
+              onChoose={(key) => chooseTab(key, { replace: true, keepsNarrowed: !tabsShown })}
+            />
+          ) : null}
         </div>
       </div>
     </div>

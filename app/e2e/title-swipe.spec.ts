@@ -1,0 +1,249 @@
+// A finger drawn sideways along the open session's title bar goes to the tab beside it, with the browser's own touch input:
+// on a phone, held either way, and on a foldable unfolded, where the tabs show.
+import { expect, type CDPSession, type Page } from '@playwright/test'
+import { openDemo, routeDrawn, test } from './demo'
+
+const at = (width: number, height: number, screen = { width, height }) => ({
+  viewport: { width, height },
+  screen,
+  hasTouch: true,
+  isMobile: true,
+})
+const SIZES = [
+  ['a phone', at(360, 780)],
+  ['a phone held sideways', at(780, 360)],
+  ['a foldable unfolded', at(832, 838)],
+] as const
+const [PHONE, UNFOLDED] = [SIZES[0][1], SIZES[2][1]]
+
+const ORDER = 'muxtower.session-tabs' // the demo's own prefix is put on it in the page
+/** The tabs' order, as this browser keeps it: the ids alone. */
+const tabs = async (page: Page) => {
+  const kept = () =>
+    page.evaluate(
+      (key) => ((JSON.parse(localStorage.getItem(key) ?? '{}') as { state?: { order?: string[] } }).state?.order ?? []) as string[],
+      ORDER,
+    )
+  await expect.poll(async () => (await kept()).length).toBe(7)
+  return (await kept()).map((key) => key.replace('demo/', ''))
+}
+const title = (page: Page) => page.locator('[data-component="session header"] [data-title-block]')
+const heading = (page: Page) => title(page).getByRole('heading')
+const over = (page: Page) => page.locator('[data-component="title swipe"]')
+const shownAt = (page: Page) => page.evaluate(() => /\/s\/([^?]+)/.exec(location.hash)?.[1] ?? '')
+const arrived = async (page: Page, id: string) => {
+  await expect.poll(() => shownAt(page)).toBe(id)
+  await expect(over(page)).toHaveCount(0)
+  await expect.poll(() => title(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+}
+
+class Finger {
+  private x = 0
+  private y = 0
+  constructor(private readonly cdp: CDPSession) {}
+  private send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[]) =>
+    this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  async down(x: number, y: number) {
+    ;[this.x, this.y] = [x, y]
+    await this.send('touchStart', [{ x, y }])
+  }
+  async by(dx: number, dy = 0, steps = 8) {
+    for (let i = 1; i <= steps; i++) {
+      await this.send('touchMove', [{ x: this.x + (dx * i) / steps, y: this.y + (dy * i) / steps }])
+      await new Promise((next) => setTimeout(next, 12))
+    }
+    ;[this.x, this.y] = [this.x + dx, this.y + dy]
+  }
+  /** Another finger beside it, for a moment. */
+  async second() {
+    await this.send('touchStart', [{ x: this.x, y: this.y }, { x: this.x + 60, y: this.y + 200 }]) // prettier-ignore
+  }
+  /** `held`: it stops before it lifts, so that only how far it went counts. */
+  async up(held = false) {
+    if (held) await new Promise((next) => setTimeout(next, 200))
+    await this.send('touchEnd', [])
+  }
+}
+async function open(page: Page, id: string, query = '?pins') {
+  await openDemo(page, `${query}#/d/demo/s/${id}`)
+  await routeDrawn(heading(page))
+  return new Finger(await page.context().newCDPSession(page))
+}
+/** From the middle of the title, `share` of its width to the right (or, below 0, to the left), and let go. */
+async function swipe(page: Page, finger: Finger, share: number, held = false) {
+  const box = (await title(page).boundingBox())!
+  await finger.down(box.x + box.width / 2, box.y + box.height / 2)
+  await finger.by(box.width * share)
+  await finger.up(held)
+}
+
+for (const [name, size] of SIZES)
+  test(`${name}: to the left the next tab, to the right the one before, in place of the page shown`, async ({ browser }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    const finger = await open(page, 'web-app')
+    const order = await tabs(page)
+    const here = order.indexOf('web-app')
+    const steps = await page.evaluate(() => history.length)
+    await swipe(page, finger, -0.45, true)
+    await arrived(page, order[here + 1]!)
+    await swipe(page, finger, 0.45, true)
+    await arrived(page, 'web-app')
+    await swipe(page, finger, 0.3) // a flick: shorter
+    await arrived(page, order[here - 1]!)
+    expect(await page.evaluate(() => history.length)).toBe(steps)
+    if (size === UNFOLDED) await expect(page.locator(`[data-tab-id="demo/${order[here - 1]}"] a[aria-current="page"]`)).toBeInViewport()
+  })
+
+test('the title follows the finger, the next one’s name beside it; let go too early it goes back, and nothing has changed', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'web-app')
+  const [box, name] = [(await title(page).boundingBox())!, (await heading(page).boundingBox())!]
+  await finger.down(box.x + box.width / 2, box.y + box.height / 2)
+  await finger.by(-50)
+  await expect.poll(async () => Math.round((await heading(page).boundingBox())!.x - name.x)).toBe(-50)
+  const coming = over(page).locator('span').first()
+  await expect.poll(async () => Math.round((await coming.boundingBox())!.x)).toBe(Math.round(box.x + box.width + 24 - 50))
+  await finger.by(0, 60) // drifting down: still the same swipe
+  expect(await shownAt(page)).toBe('web-app')
+  await finger.up(true)
+  await expect(over(page)).toHaveCount(0)
+  await expect.poll(async () => Math.round((await heading(page).boundingBox())!.x - name.x)).toBe(0)
+  expect(await shownAt(page)).toBe('web-app')
+})
+
+test('no further than the first and the last tab; from a session that is none, to the first or the last', async ({ browser }) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'shop-api')
+  const order = await tabs(page)
+  await swipe(page, finger, 0.45, true)
+  await arrived(page, order.at(-1)!)
+  await swipe(page, finger, -0.45) // nothing after it
+  await arrived(page, order.at(-1)!)
+  await page.evaluate(() => void (location.hash = '/d/demo/s/shop-api'))
+  await expect(heading(page)).toHaveText('shop-api')
+  await swipe(page, finger, -0.45, true)
+  await arrived(page, order[0]!)
+  await swipe(page, finger, 0.45)
+  await arrived(page, order[0]!)
+})
+
+test('not from a button, which is not pressed either, nor by the screen’s edge, nor up or down, nor with two fingers', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'web-app')
+  const [box, menu] = [(await title(page).boundingBox())!, (await page.getByRole('button', { name: 'More actions' }).last().boundingBox())!]
+  const middle = box.y + box.height / 2
+  await finger.down(menu.x + menu.width / 2 - 5, menu.y + menu.height / 2)
+  await finger.by(-200)
+  await finger.up()
+  await finger.down(12, middle)
+  await finger.by(200)
+  await finger.up()
+  await finger.down(box.x + box.width / 2, middle)
+  await finger.by(-60, 160)
+  await finger.by(-140)
+  await finger.up()
+  await finger.down(box.x + box.width / 2, middle)
+  await finger.by(-60)
+  await finger.second() // a pinch
+  await finger.by(-100)
+  await finger.up()
+  await page.waitForTimeout(400)
+  expect(await shownAt(page)).toBe('web-app')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(over(page)).toHaveCount(0)
+})
+
+for (const [name, size] of [SIZES[0], SIZES[2]] as const)
+  test(`${name}: two quick swipes go two tabs on, the second begun while the first one’s session is still on its way`, async ({
+    browser,
+  }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    const finger = await open(page, 'web-app')
+    const order = await tabs(page)
+    const back = order.indexOf('web-app') >= 2 ? 1 : -1
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    const box = (await title(page).boundingBox())!
+    for (const _ of [1, 2]) {
+      await finger.down(box.x + box.width / 2, box.y + box.height / 2)
+      await finger.by(box.width * 0.4 * back, 0, 4)
+      await finger.up()
+    }
+    await arrived(page, order[order.indexOf('web-app') - 2 * back]!)
+  })
+
+test('on a phone the list goes to the session’s group with it, but not one with a search', async ({ browser }) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'web-app?chip=product')
+  const chip = () => new URLSearchParams(page.url().split('#')[1]!.split('?')[1]).get('chip')
+  const order = await tabs(page)
+  const groups: (string | null)[] = []
+  for (let i = order.indexOf('web-app') + 1; i < order.length; i++) {
+    await swipe(page, finger, -0.45, true)
+    await arrived(page, order[i]!)
+    groups.push(chip())
+  }
+  expect(new Set(groups).size).toBeGreaterThan(1)
+  await page.evaluate(() => void (location.hash = '/d/demo/s/web-app?chip=product&q=web'))
+  await expect(heading(page)).toHaveText('web-app')
+  await swipe(page, finger, -0.45, true)
+  await arrived(page, order[order.indexOf('web-app') + 1]!)
+  expect(page.url()).toMatch(/chip=product&q=web$/)
+})
+
+test('unfolded, the conversation comes first and the list of its group after it, as for a tab', async ({ browser }) => {
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  const finger = await open(page, 'web-app?chip=product')
+  const order = await tabs(page)
+  const chosen = page.locator('nav[aria-label="Projects"] a[data-current="true"]')
+  await expect(chosen).toHaveText(/^Product/)
+  await page.evaluate(() => {
+    const [w, seen] = [window as unknown as { seen: string[] }, new Set<string>()]
+    w.seen = []
+    new MutationObserver(() => {
+      const chip = document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'none'
+      const now = `${/\/s\/([^?]+)/.exec(location.hash)?.[1]} ${chip.replace(/\d+$/, '')}`
+      if (!seen.has(now)) w.seen.push(now)
+      seen.add(now)
+    }).observe(document.body, { subtree: true, childList: true, attributes: true })
+  })
+  let to = order.indexOf('web-app')
+  const back = to > order.length / 2 ? 1 : -1
+  do {
+    to -= back
+    await swipe(page, finger, 0.45 * back, true)
+    await arrived(page, order[to]!)
+    await page.waitForTimeout(700)
+  } while (/^Product/.test((await chosen.textContent({ timeout: 500 }).catch(() => null)) ?? ''))
+  const seen = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).filter((s) => s.startsWith(`${order[to]} `))
+  expect(seen[0]).toBe(`${order[to]} Product`)
+  expect(seen).toHaveLength(2)
+})
+
+test('with less motion asked for the session only changes; with the tabs switched off nothing does', async ({ browser }) => {
+  const page = await (await browser.newContext({ ...PHONE, reducedMotion: 'reduce' })).newPage()
+  const finger = await open(page, 'web-app', '?pins&keep')
+  const order = await tabs(page)
+  const box = (await title(page).boundingBox())!
+  const next = order[order.indexOf('web-app') + 1]!
+  await finger.down(box.x + box.width / 2, box.y + box.height / 2)
+  await finger.by(-box.width * 0.45)
+  await expect(over(page)).toHaveCount(0)
+  await finger.up(true)
+  await arrived(page, next)
+
+  await page.evaluate(() => void (location.hash = '/settings/sessions'))
+  const toggle = page.getByRole('switch', { name: 'Pinned sessions as tabs' })
+  await routeDrawn(toggle)
+  await toggle.tap()
+  await expect(toggle).not.toBeChecked()
+  await page.evaluate(() => void (location.hash = '/d/demo/s/web-app'))
+  await routeDrawn(heading(page))
+  await swipe(page, finger, -0.45, true)
+  await page.waitForTimeout(400)
+  expect(await shownAt(page)).toBe('web-app')
+})

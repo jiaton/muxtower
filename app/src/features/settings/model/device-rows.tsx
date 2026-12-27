@@ -12,7 +12,6 @@ import { usePlanUsage } from '@/features/plan-usage/api/use-plan-usage'
 import { isRead } from '@/features/plan-usage/model/plan-usage'
 import { THRESHOLDS, usePlanUsagePrefs } from '@/features/plan-usage/store'
 import { useChipSwitchPrefs } from '@/features/sessions/store'
-import { useNeverTabs } from '@/features/sessions/tabs-room'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { useLiveAudio, type MicSource } from '@/features/voice/live/audio-prefs'
 import { liveDetails, setLiveDetails } from '@/features/voice/live/feedback'
@@ -122,7 +121,7 @@ export const SESSION_TABS: DeviceRowSpec = {
   key: 'device.session_tabs',
   group: 'sessions.list',
   label: 'Pinned sessions as tabs',
-  help: 'On wide screens (a foldable: while unfolded) the sessions you pin are tabs above the open session, each in its own group in the list. Off, they are listed first, under Pinned.',
+  help: 'On wide screens (a foldable: while unfolded) the sessions you pin are tabs above the open session, each in its own group in the list. With a finger, on a phone too: swipe the open session’s title bar sideways to go from one to the next. Off, neither; they are listed first, under Pinned.',
 }
 const MIC: DeviceRowSpec = {
   key: 'device.live_mic',
@@ -224,7 +223,6 @@ export const DEVICE_ROWS: DeviceRow[] = [
     Row: ({ scope }) => {
       const enabled = useSessionTabs((s) => s.enabled)
       const setEnabled = useSessionTabs((s) => s.setEnabled)
-      if (useNeverTabs()) return null
       return (
         <SettingRow id={SESSION_TABS.key} label={SESSION_TABS.label} help={SESSION_TABS.help} scope={scope}>
           <Switch checked={enabled} onCheckedChange={setEnabled} aria-label={SESSION_TABS.label} />
