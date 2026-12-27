@@ -79,8 +79,8 @@ export interface TabStripItemProps {
 
 /**
  * One tab in a `TabStrip`: a status icon, its name over the project it belongs to, and an ×. The active tab sits on the
- * pane's ground with an accent underline; inactive tabs brighten on hover. For a finger the × is 40 px, so only the
- * active tab has one: beside a name in a narrow tab there is no room.
+ * pane's ground with an accent underline; inactive tabs brighten on hover. Under a finger there is no ×: a
+ * second tap on a tab just chosen would hit it.
  */
 export function TabStripItem({
   ref,
@@ -102,7 +102,7 @@ export function TabStripItem({
   const title = `${label} · ${place.full}`
   const triggerClass = cn(
     'flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-    !lifted && active ? 'pr-6 pointer-coarse:pr-10' : 'pr-2',
+    !lifted && active ? 'pr-6 pointer-coarse:pr-2' : 'pr-2',
   )
 
   const {
@@ -158,7 +158,7 @@ export function TabStripItem({
           : cn(
               'flex-1 basis-0 border-r border-border',
               active
-                ? "max-w-64 min-w-32 bg-bg pointer-coarse:min-w-40 text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
+                ? "max-w-64 min-w-32 bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
                 : 'max-w-52 min-w-28 bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
             ),
         dim && 'opacity-60',
@@ -176,7 +176,7 @@ export function TabStripItem({
       {onRemove ? (
         <div
           className={cn(
-            'pointer-events-none absolute inset-y-0 right-0 flex items-center pr-1 pointer-coarse:pr-0',
+            'pointer-events-none absolute inset-y-0 right-0 flex items-center pr-1 pointer-coarse:hidden',
             !active &&
               'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
           )}
@@ -191,8 +191,8 @@ export function TabStripItem({
             className={cn(
               'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
               active
-                ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100 pointer-coarse:size-10'
-                : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:hidden',
+                ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100'
+                : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100',
             )}
           >
             <X aria-hidden className="size-3.5" />

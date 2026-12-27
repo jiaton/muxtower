@@ -122,7 +122,7 @@ export const SESSION_TABS: DeviceRowSpec = {
   key: 'device.session_tabs',
   group: 'sessions.list',
   label: 'Pinned sessions as tabs',
-  help: 'On wide screens the sessions you pin are tabs above the open session, each in its own group in the list. Off, they are listed first, under Pinned.',
+  help: 'On wide screens (a foldable: while unfolded) the sessions you pin are tabs above the open session, each in its own group in the list. Off, they are listed first, under Pinned.',
 }
 const MIC: DeviceRowSpec = {
   key: 'device.live_mic',

@@ -100,7 +100,7 @@ test('switched off in Settings the list has its Pinned group again, and there is
 for (const [name, viewport, shown] of [
   ['a phone upright', { width: 390, height: 844 }, false],
   ['a phone sideways', { width: 932, height: 430 }, false],
-  ['a tablet upright', { width: 820, height: 1180 }, false],
+  ['a tablet upright', { width: 820, height: 1180 }, true],
   ['a tablet sideways', { width: 1180, height: 820 }, true],
 ] as const) {
   test(`${name}: ${shown ? 'tabs, and no Pinned group' : 'the Pinned group, and no tabs'}`, async ({ browser }) => {
@@ -306,30 +306,4 @@ test('ten tabs scroll sideways, each wide enough for its two lines, the open one
     await expect(tab(page, id)).toHaveAttribute('data-tab-active', 'true')
     await expect.poll(async () => (await measured()).inView).toBe(true)
   }
-})
-
-test('a finger: each tab is 40 px high or more, the open one has a 40 px × of its own, and a tap on it unpins', async ({ browser }) => {
-  const page = await openDemo(browser, '?pins#/d/demo/s/web-app', {
-    viewport: { width: 1180, height: 820 },
-    hasTouch: true,
-    isMobile: true,
-  })
-  const links = tabBar(page).getByRole('link')
-  await expect(links).toHaveCount(SEVEN.length)
-  for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40)
-  const x = tabBar(page)
-    .getByRole('button', { name: /^Unpin / })
-    .filter({ visible: true })
-  await expect(x).toHaveCount(1)
-  const box = (await x.boundingBox())!
-  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40)
-  for (const line of await tab(page, 'web-app').locator('.truncate').all()) {
-    const at = (await line.boundingBox())!
-    expect(at.x + at.width).toBeLessThanOrEqual(box.x + 1) // both lines end before the ×
-  }
-  expect(box.x - (await tab(page, 'web-app').locator('.truncate').first().boundingBox())!.x).toBeGreaterThanOrEqual(76) // room to read them
-  await x.tap()
-  await expect.poll(() => tabIds(page)).toEqual(SEVEN.filter((id) => id !== 'web-app'))
-  await expect(page).toHaveURL(/\/s\/web-app/)
-  await page.context().close()
 })

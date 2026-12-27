@@ -1,25 +1,29 @@
 import { SIDEBAR_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useSessionTabs } from './tabs-store'
 
-/** A touch screen with a shorter side under this (CSS px) is a phone's, whatever way it is held; a tablet's is longer. */
-const TABLET_SIDE = 600
+/** A touch screen of 600 px or more both ways: a tablet's, or a foldable's unfolded; a phone's is lower one way, however
+ *  it is held, a foldable's folded too. Asked as a query, not read from `window.screen`: it follows a foldable that is
+ *  folded or unfolded. The screen's and not the window's height, which the on-screen keyboard takes from. */
+const LARGE_SCREEN = '(min-device-width: 600px) and (min-device-height: 600px)'
+/** With a finger: a split screen may leave less. */
+const TOUCH_WIDTH = '(min-width: 600px)'
 
-/**
- * Whether the window has room for the session tabs: as wide as where the sidebar docks, and not a phone. A phone held
- * sideways can be that wide with its display size set small, so where a finger is the main pointer the screen's own
- * shorter side decides, not the window's height, which the on-screen keyboard takes from.
- */
-const isPhone = (touch: boolean) => touch && Math.min(window.screen.width, window.screen.height) < TABLET_SIDE
-const roomFor = (wide: boolean, touch: boolean) => wide && !isPhone(touch)
-
-/** A phone never has room for the tabs: nothing about them is offered there. A tablet or a window may, turned or widened. */
-export const useNeverTabs = () => isPhone(useMediaQuery(TOUCH_QUERY))
-
-/** Kept current: a rotation, a window resized or a screen split changes the width. */
-export function useTabRoom(): boolean {
-  const wide = useMediaQuery(SIDEBAR_QUERY)
+/** Where nothing about the tabs is offered, as they never show: a phone, a foldable while it is folded (it cannot be
+ *  told from one). A tablet or a window may have room, turned or widened. */
+export function useNeverTabs(): boolean {
   const touch = useMediaQuery(TOUCH_QUERY)
-  return roomFor(wide, touch)
+  const large = useMediaQuery(LARGE_SCREEN)
+  return touch && !large
+}
+
+/** Whether the window has room for the session tabs. With a mouse: as wide as where the sidebar docks. With a finger: a
+ *  large screen (`LARGE_SCREEN`), and most of it. */
+export function useTabRoom(): boolean {
+  const never = useNeverTabs()
+  const touch = useMediaQuery(TOUCH_QUERY)
+  const touchWide = useMediaQuery(TOUCH_WIDTH)
+  const wide = useMediaQuery(SIDEBAR_QUERY)
+  return touch ? touchWide && !never : wide
 }
 
 /** The tabs are switched on and there is room for them: the one thing that decides, with what is pinned (`tabsOf`), whether a

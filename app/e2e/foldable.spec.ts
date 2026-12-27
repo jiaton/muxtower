@@ -1,0 +1,308 @@
+// The session tabs on a touch screen: which sizes have them, and a foldable folded and unfolded with a session open. The
+// same page all along: the session, its draft and places kept, its terminal asked for once; tabs or the Pinned group.
+import { expect, test, type Browser, type Page } from '@playwright/test'
+import { openDemo } from './demo'
+
+const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Pinned sessions' })
+const tabs = (page: Page) => page.locator('[data-tab-id]')
+const pinned = (page: Page) => page.locator('[data-component="session list"] section[aria-label="Pinned"]')
+const session = (page: Page) => page.locator('[data-component="session"]')
+const left = (page: Page, id: string) =>
+  page.locator(`[data-tab-id="demo/${id}"]`).evaluate((el) => Math.round(el.getBoundingClientRect().left))
+
+type Size = readonly [width: number, height: number]
+const touch = (browser: Browser, path: string, [width, height]: Size, screen: Size = [width, height]) =>
+  openDemo(browser, path, { viewport: { width, height }, screen: { width: screen[0], height: screen[1] }, hasTouch: true, isMobile: true })
+/** Folded, unfolded or turned: Playwright gives the page a screen of the same size. */
+const turn = (page: Page, [width, height]: Size) => page.setViewportSize({ width, height })
+
+/** Tabs and no Pinned group, or the other way round; the bar over the session alone where the list is beside it. */
+async function expectTabs(page: Page, shown: boolean) {
+  await expect(tabs(page)).toHaveCount(shown ? 7 : 0)
+  await expect(pinned(page)).toHaveCount(shown ? 0 : 1)
+  if (!shown) return
+  const width = page.viewportSize()!.width
+  // Asked until it is so: turned across 48rem, the bar is drawn anew at its other place.
+  const bar = () => tabBar(page).evaluate((el) => (({ x, y, right }) => [x, y, right].map(Math.round))(el.getBoundingClientRect()))
+  await expect.poll(bar).toEqual([width < 768 ? 0 : 320, 0, width])
+  for (const tab of await tabs(page).all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+}
+
+const SIZES: [what: string, size: Size, screen: Size, shown: boolean][] = [
+  ['the smallest foldable', [692, 717], [692, 717], true],
+  ['another', [750, 832], [750, 832], true],
+  ['a tall one', [673, 841], [673, 841], true],
+  ['just large enough', [600, 767], [600, 767], true],
+  ['just too small', [599, 768], [599, 768], false],
+  ['the list just beside', [768, 600], [768, 600], true],
+  ['the list not yet beside', [767, 768], [767, 768], true],
+  ['folded', [411, 914], [411, 914], false],
+]
+for (const [what, size, screen, shown] of SIZES)
+  test(`${what}, ${size.join('x')}: ${shown ? 'tabs' : 'the Pinned group'}, on the list and on a session, both ways round`, async ({
+    browser,
+  }) => {
+    for (const path of ['?pins#/', '?pins#/d/demo/s/docs']) {
+      const page = await touch(browser, path, size, screen)
+      await expectTabs(page, shown)
+      await turn(page, [size[1], size[0]])
+      await expectTabs(page, shown)
+      await page.context().close()
+    }
+  })
+
+test('a split screen: tabs while the window has 600 px of a large screen, the Pinned group with less', async ({ browser }) => {
+  for (const [width, shown] of [
+    [599, false],
+    [600, true],
+  ] as const) {
+    const page = await touch(browser, '?pins#/d/demo/s/docs', [width, 820], [1180, 820])
+    await expectTabs(page, shown)
+    await page.context().close()
+  }
+})
+
+test('the on-screen keyboard leaves the bar, and ten lines of the terminal or more', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 397], [692, 717])
+  await expectTabs(page, true)
+  expect((await page.getByRole('log').first().boundingBox())!.height).toBeGreaterThanOrEqual(180)
+  await page.context().close()
+})
+
+test('nothing pinned: no bar, and no room held for one', async ({ browser }) => {
+  const page = await touch(browser, '#/d/demo/s/docs', [692, 717])
+  await expect(session(page)).toBeVisible()
+  await expect(tabBar(page)).toHaveCount(0)
+  expect((await session(page).boundingBox())!.y).toBe(0)
+  await page.context().close()
+})
+
+for (const unfolded of [
+  [852, 883],
+  [692, 717],
+] as const)
+  test(`folded and unfolded with a session open (${unfolded.join('x')}): the same page, its draft, its places, one terminal`, async ({
+    browser,
+  }) => {
+    const page = await touch(browser, '?pins&sessions=60#/d/demo/s/docs', unfolded)
+    await expectTabs(page, true)
+    await expect(page.getByRole('log').first()).toContainText('Working') // its first and only asking is over
+    await page.evaluate(async () => {
+      const { DemoSocket } = await import('/src/demo/socket.ts' as string)
+      const asked: string[] = []
+      const send = DemoSocket.prototype.send
+      DemoSocket.prototype.send = function (this: unknown, raw: string) {
+        const { type, topic } = JSON.parse(raw)
+        if (type !== 'ping') asked.push(`${type} ${topic}`)
+        return send.call(this, raw)
+      }
+      Object.assign(window, { asked })
+    })
+    const box = page.getByPlaceholder('Message the agent')
+    await box.fill('A draft, half written')
+    // The same elements after: nothing was drawn anew.
+    await session(page).evaluate((el) => (el.dataset.same = 'session'))
+    const listed = page.locator('[data-component="session list"] .overflow-y-auto').first()
+    const beside = unfolded[0] >= 768
+    if (beside) {
+      await listed.evaluate((el) => (el.scrollTop = 900))
+      await page.waitForTimeout(400)
+      await listed.evaluate((el) => (el.dataset.same = 'list'))
+    }
+    const before = beside ? await listed.evaluate((el) => el.scrollTop) : 0
+    const log = page.getByRole('log').first()
+    await log.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const url = page.url()
+
+    for (const [size, shown] of [
+      [[411, 914], false],
+      [unfolded, true],
+      [[unfolded[1], unfolded[0]], true],
+      [unfolded, true],
+    ] as [Size, boolean][]) {
+      await turn(page, size)
+      await expectTabs(page, shown)
+      expect(page.url()).toBe(url)
+      await expect(session(page)).toHaveAttribute('data-same', 'session')
+      await expect(box).toHaveValue('A draft, half written')
+      await expect.poll(() => log.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThanOrEqual(2)
+    }
+    if (beside) {
+      await expect(listed).toHaveAttribute('data-same', 'list')
+      await expect.poll(() => listed.evaluate((el) => el.scrollTop)).toBe(before)
+    }
+    expect(await page.evaluate(() => (window as never as { asked: string[] }).asked)).toEqual([])
+    await page.context().close()
+  })
+
+/** Fingers through the browser's own touch input. Each step: where they are (none: lifted), then a wait. */
+type Point = { x: number; y: number }
+async function fingers(page: Page, steps: [Point[], wait?: number][]) {
+  const cdp = await page.context().newCDPSession(page)
+  let down = 0
+  for (const [touchPoints, wait = 16] of steps) {
+    const type = touchPoints.length > down ? 'touchStart' : touchPoints.length < down ? 'touchEnd' : 'touchMove'
+    down = touchPoints.length
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: touchPoints.map((p, id) => ({ ...p, id })) })
+    await page.waitForTimeout(wait)
+  }
+  await cdp.detach()
+}
+/** One finger: `held` ms still, then moved by `dx`, `dy` in steps, and let go. */
+const finger = (page: Page, from: Point, dx: number, dy = 0, held = 0) =>
+  fingers(page, [
+    [[from], held],
+    ...Array.from({ length: dx || dy ? 12 : 0 }, (_, i): [Point[]] => [
+      [{ x: from.x + (dx * (i + 1)) / 12, y: from.y + (dy * (i + 1)) / 12 }],
+    ]),
+    [[]],
+  ])
+const middle = async (page: Page, id: string) => {
+  const box = (await page.locator(`[data-tab-id="demo/${id}"]`).boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+const order = (page: Page) => tabs(page).evaluateAll((all) => all.map((el) => el.dataset.tabId!.replace('demo/', '')))
+const lifted = (page: Page) => page.locator('.cursor-grabbing.shadow-card')
+const HOLD = 400 // a tab is lifted after 250 ms
+
+/** The bar as it was, once all is still: its order and place, the page it was over, no menu, no drawer. */
+async function asBefore(page: Page, act: () => Promise<unknown>) {
+  const state = async () => ({ order: await order(page), first: await left(page, 'laptop~web-pm'), url: page.url() })
+  const before = await state()
+  await act()
+  await page.waitForTimeout(700) // past the drop's slide, and the click a finger ends with
+  expect(await state()).toEqual(before)
+  await expect(tabs(page)).toHaveCount(7)
+  await expect(lifted(page)).toHaveCount(0)
+  await expect(page.locator('[role="dialog"][aria-modal="true"], [role="menu"]')).toHaveCount(0)
+}
+
+for (const [where, path] of [
+  ['the list', '?pins#/'],
+  ['a session with two views', '?pins#/d/demo/s/web-app'],
+] as const) {
+  test(`over ${where}, a swipe along the bar scrolls it, begun at once or after a rest, and opens no drawer`, async ({ browser }) => {
+    const page = await touch(browser, path, [692, 717])
+    await expectTabs(page, true)
+    for (const rest of [0, 80]) {
+      const at = await left(page, 'laptop~web-pm')
+      await asBefore(page, async () => {
+        await finger(page, await middle(page, 'lead'), -160, 0, rest)
+        await expect.poll(() => left(page, 'laptop~web-pm')).toBeLessThan(at - 50)
+        await page.waitForTimeout(500)
+        await finger(page, await middle(page, 'lead'), 250, 0, rest)
+        await expect.poll(() => left(page, 'laptop~web-pm')).toBe(at)
+      })
+      await asBefore(page, async () => finger(page, await middle(page, 'lead'), 200, 0, rest)) // at its start already
+    }
+    await page.context().close()
+  })
+
+  test(`over ${where}, a tab held and let go stays where it was, and opens nothing`, async ({ browser }) => {
+    const page = await touch(browser, path, [692, 717])
+    await expectTabs(page, true)
+    const at = await middle(page, 'pm')
+    await asBefore(page, () => finger(page, at, 0, 0, HOLD))
+    for (const [dx, dy] of [
+      [20, 0],
+      [-20, 10],
+      [0, 120],
+    ] as const)
+      await asBefore(page, () => finger(page, at, dx, dy, HOLD))
+    // The ones at the edges of what shows: the strip does not go on under a finger that means to keep still.
+    for (const [id, by] of [
+      ['laptop~web-pm', 0],
+      ['laptop~mobile-push', 0],
+      ['laptop~mobile-push', 15],
+      ['laptop~mobile-push', -15],
+    ] as const) {
+      const edge = await middle(page, id)
+      await asBefore(page, () => fingers(page, [[[edge], HOLD], [[{ ...edge, x: edge.x + by }], 900], [[]]]))
+    }
+    await page.context().close()
+  })
+}
+
+test('a held tab shows that it is lifted before it moves; moved over the one before, it stays there', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 717])
+  await expectTabs(page, true)
+  const [from, first, url] = [await middle(page, 'pm'), await order(page), page.url()]
+  const seen = expect(lifted(page)).toHaveCount(1)
+  await fingers(page, [[[from], 500], ...[30, 60, 90, 115].map((by): [Point[], number] => [[{ ...from, x: from.x - by }], 60]), [[]]])
+  await seen
+  const at = first.indexOf('pm')
+  const moved = [...first]
+  moved.splice(at - 1, 0, ...moved.splice(at, 1))
+  await expect.poll(() => order(page)).toEqual(moved)
+  await page.waitForTimeout(600)
+  expect(page.url()).toBe(url)
+  await page.context().close()
+})
+
+test('a tab dragged over another is put back: let go off the bar, a second finger, the app left', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 717])
+  await expectTabs(page, true)
+  const from = await middle(page, 'pm')
+  const over = { ...from, x: from.x - 115 }
+  const drag: [Point[], number?][] = [
+    [[from], HOLD],
+    [[{ ...from, x: from.x - 50 }], 60],
+    [[over], 120],
+  ]
+  await asBefore(page, () => fingers(page, [...drag, [[{ ...over, y: from.y + 150 }], 60], [[]]]))
+  const other = { x: 400, y: 400 }
+  await asBefore(page, () => fingers(page, [...drag, [[over, other], 60], [[over], 60], [[]]]))
+  await asBefore(page, async () => {
+    const dragged = fingers(page, [...drag, [[over], 1000], [[]]])
+    await expect(lifted(page)).toHaveCount(1)
+    await page.waitForTimeout(300)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))) // a call, another app
+    await expect(lifted(page)).toHaveCount(0)
+    await dragged
+  })
+  await page.context().close()
+})
+
+test('a finger taps a tab, twice: its session opens, stays pinned, and no × is under it', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/', [692, 717])
+  await expectTabs(page, true)
+  for (const id of ['lead', 'bill-lead']) {
+    const at = (await page.locator(`[data-tab-id="demo/${id}"]`).boundingBox())!
+    for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x + at.width - 12, at.y + 22)
+    await expect(page).toHaveURL(new RegExp(`/s/${id}`))
+    await expect(session(page)).toBeVisible()
+    await expectTabs(page, true)
+    await expect(tabBar(page).getByRole('button', { name: /^Unpin/ })).toHaveCount(0)
+  }
+  // Where a finger unpins: the open session's menu.
+  const menu = page.locator('[data-component="session header"]').getByRole('button', { name: 'More actions' })
+  await expect(menu).toHaveCount(1)
+  await menu.tap()
+  await page.getByRole('menuitem', { name: 'Unpin' }).tap()
+  await expect(tabs(page)).toHaveCount(6)
+  await expect(page).toHaveURL(/\/s\/bill-lead/)
+  await page.context().close()
+})
+
+test('the switch is offered unfolded, and takes the bar away for the Pinned group', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/settings/sessions', [692, 717])
+  const toggle = page.getByRole('switch', { name: 'Pinned sessions as tabs' })
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.tap()
+  await page.evaluate(() => (location.hash = '#/'))
+  await expectTabs(page, false)
+  await page.context().close()
+})
+
+test('a notch or a status bar: its room is taken once, over the bar', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 717])
+  await expectTabs(page, true)
+  const header = page.locator('[data-component="session header"]')
+  const was = (await header.boundingBox())!.y
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 40, topMax: 40, left: 0, right: 0, bottom: 0 } } as never)
+  await expect.poll(async () => (await tabBar(page).boundingBox())!.y).toBe(40)
+  expect((await header.boundingBox())!.y).toBe(was + 40)
+  await page.context().close()
+})

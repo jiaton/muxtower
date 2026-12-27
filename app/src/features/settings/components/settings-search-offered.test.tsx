@@ -78,13 +78,14 @@ it('installing the app is found only where this browser has something to say abo
 })
 
 it('on a phone, which never has room for them, the session tabs are neither found nor drawn; on a tablet they are', async () => {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('coarse'), addEventListener() {}, removeEventListener() {} }))
   const Row = deviceRow('device.session_tabs')!.Row
-  for (const [side, there] of [
-    [390, false],
-    [820, true],
-  ] as const) {
-    vi.stubGlobal('screen', { width: side, height: 1180 })
+  for (const there of [false, true]) {
+    const large = (query: string) => query.includes('min-device-width') && there
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('coarse') || large(query),
+      addEventListener() {},
+      removeEventListener() {},
+    }))
     await open()
     expect(finds('pinned sessions as tabs')).toEqual(there ? ['Pinned sessions as tabs'] : [])
     cleanup()
