@@ -305,6 +305,19 @@ it('what is typed or chosen before the list has come goes on from the tab’s gr
   expect([field().value, chosen(), p.opened()]).toEqual(['plan', 'Group two2', 'oven'])
 })
 
+/** A tap on `id`'s row that the browser has from `at`, whenever it is taken up. Whether it was dropped. */
+const tap = (id: string, at: number, over: PointerEventInit = {}) => {
+  const e = new PointerEvent('click', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', ...over })
+  Object.defineProperty(e, 'timeStamp', { value: at })
+  let stopped = true
+  const heard = () => void (stopped = false)
+  const link = document.querySelector<HTMLElement>(`[data-row$="/${id}"] [data-row-link]`)!
+  link.addEventListener('click', heard)
+  act(() => void link.dispatchEvent(e))
+  link.removeEventListener('click', heard)
+  return stopped
+}
+
 it('a press on the old list, taken up once the new one is there, opens nothing; the next one does, and a key at any time', async () => {
   const p = await page('/', [ONE, TWO])
   await choose(p, 'leaf')
@@ -312,19 +325,41 @@ it('a press on the old list, taken up once the new one is there, opens nothing; 
   const before = performance.now()
   await choose(p, 'oven')
   await waitFor(() => expect(rows().sort()).toEqual(['oven', 'planner']))
-  const row = () => document.querySelector<HTMLElement>('[data-row$="/planner"] [data-row-link]')!
-  const click = (at: number, over: PointerEventInit = {}) => {
-    const e = new PointerEvent('click', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', ...over })
-    Object.defineProperty(e, 'timeStamp', { value: at })
-    act(() => void row().dispatchEvent(e))
-    return e.defaultPrevented
-  }
-  expect(click(before)).toBe(true)
+  expect(tap('planner', before)).toBe(true)
   await act(() => new Promise((done) => setTimeout(done, 100)))
   expect(p.opened()).toBe('oven')
-  click(before, { pointerType: '' }) // Enter on the row, a screen reader
+  tap('planner', before, { pointerType: '' }) // Enter on the row, a screen reader
   await waitFor(() => expect(p.opened()).toBe('planner'))
   await choose(p, 'oven')
-  click(performance.now())
+  tap('planner', performance.now())
   await waitFor(() => expect(p.opened()).toBe('planner'))
+})
+
+it('no press is dropped for long: neither one with a clock of its own, nor where the new list’s frame is never told', async () => {
+  const p = await page('/?chip=one', [ONE, TWO])
+  drawn = false
+  await choose(p, 'oven')
+  const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(0)
+  await waitFor(() => expect(rows().sort()).toEqual(['oven', 'planner']))
+  const now = performance.now()
+  expect([tap('planner', 0), tap('planner', now + 1000)]).toEqual([true, true])
+  vi.spyOn(performance, 'now').mockReturnValue(now + 3100)
+  expect(tap('planner', 0)).toBe(false)
+  frames.mockRestore()
+  await waitFor(() => expect(p.opened()).toBe('planner'))
+})
+
+it('the old list used while the new one is awaited does not keep the new one from going to its session; one used after does', async () => {
+  drawn = false
+  const p = await page('/?chip=one', [ONE, TWO])
+  const goes = () => useListFollow.getState().to !== null // still has to: nothing scrolls here, so it never arrives
+  const list = () => document.querySelector('[data-component="session list"] [data-row]')!
+  await choose(p, 'oven')
+  fireEvent.wheel(list())
+  fireEvent.pointerDown(list())
+  expect([chosen(), goes()]).toEqual(['Group one2', true])
+  await waitFor(() => expect(chosen()).toBe('Group two2'))
+  expect(goes()).toBe(true)
+  fireEvent.wheel(list())
+  expect(goes()).toBe(false)
 })

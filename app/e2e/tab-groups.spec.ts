@@ -182,3 +182,28 @@ test('a tap on the old list, taken up on the new one, presses nothing there; the
   await rows.first().locator('[data-row-link]').first().tap()
   await expect(rows.first().locator('a[aria-current="page"]')).toHaveCount(1)
 })
+
+test('the old list scrolled while the new one is awaited: the new one still comes with the session in view', async ({ browser }) => {
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+  await routeDrawn(tab(page, 'web-app'))
+  await choose(page, 'web-app')
+  await settled(page)
+  // The wheel turned over the old list as soon as the other session is the open one: before its list has come.
+  await page.evaluate(() => {
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector('[data-tab-id="demo/docs-site"] [aria-current="page"]')) return
+      watch.disconnect()
+      const chip = document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'none'
+      document.querySelector('[data-component="session list"] [data-row]')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))
+      document.documentElement.dataset.turnedOver = chip
+    })
+    watch.observe(document.body, { subtree: true, attributes: true, childList: true })
+  })
+  await tab(page, 'docs-site').tap()
+  await expect(chosen(page)).toHaveCount(0)
+  await settled(page)
+  expect(await page.evaluate(() => document.documentElement.dataset.turnedOver)).toMatch(/^Product/)
+  await expect(row(page, 'docs-site')).toBeInViewport({ ratio: 1 })
+})

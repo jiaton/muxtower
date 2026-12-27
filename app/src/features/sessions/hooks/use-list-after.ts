@@ -14,6 +14,9 @@ export interface ListAt {
 /** A conversation not drawn by then (it still loads, or its session is gone) is not waited for. */
 const WAIT_MS = 500
 
+/** No press is dropped later than this after the list's change: whatever its clock says, or a frame that never came. */
+const DROP_MS = 3000
+
 /** The session whose conversation, or terminal, is on the screen (`tabKey`). */
 const useOnScreen = create<{ key: string | null }>()(() => ({ key: null }))
 
@@ -40,7 +43,8 @@ const keyOf = ({ open }: ListAt) => open && tabKey(open.daemonId, open.sessionId
  *
  * A press made on the old list and taken up on the new one (the browser was busy drawing it) does nothing: something else
  * has come under the finger. By when it went down, so also for a finger that was still held. Scrolling is the browser's own,
- * the pane's edge does not move, and a key presses what has the focus.
+ * the pane's edge does not move, and a key presses what has the focus. A row pressed and let go before the change opens its
+ * session with the tab's group in the address: rare, nothing is lost.
  */
 export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLElement | null>): ListAt {
   const [list, setList] = useState({ at, shown: at, late: 0 })
@@ -59,10 +63,19 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
     return () => clearTimeout(timer)
   }, [waiting, at])
 
-  /** When the list last changed so, as the reader saw it: once painted. */
+  // Before the paint, and taken back in the commit that changes the list, before the list goes to its session.
+  useLayoutEffect(() => {
+    if (!waiting) return
+    useListFollow.setState({ waits: true })
+    return () => useListFollow.setState({ waits: false })
+  }, [waiting])
+
+  /** When the list last changed so: drawn, and as the reader saw it (once painted). */
+  const drawnAt = useRef(-Infinity)
   const changed = useRef(0)
   useLayoutEffect(() => {
     if (!list.late) return
+    drawnAt.current = performance.now()
     changed.current = Infinity
     afterFrame(() => (changed.current = performance.now()))
   }, [list.late])
@@ -71,6 +84,7 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
     const old = (e: Event) => {
       if (e.type === 'pointerdown') down = e as PointerEvent
       if (e instanceof PointerEvent && e.type === 'click' && !e.pointerType) return false // a key's, a screen reader's
+      if (performance.now() - drawnAt.current > DROP_MS) return false
       // Its own press may never have been told: a page too busy to answer a finger gets the click alone.
       const pressed = e instanceof PointerEvent && down?.pointerId === e.pointerId ? down : e
       return Math.min(pressed.timeStamp, e.timeStamp) < changed.current

@@ -8,10 +8,13 @@ interface ListFollow {
   to: string | null
   /** What the list showed before a tab moved it, to go back to. */
   aside: ListSearch | null
+  /** The list shown is the one before the chosen tab's, soon replaced whole (`useListAfter`): what is done with it says
+   *  nothing about the one to come. */
+  waits: boolean
 }
 
 /** What the session list does for a chosen tab. For this visit only: never stored. */
-export const useListFollow = create<ListFollow>()(() => ({ to: null, aside: null }))
+export const useListFollow = create<ListFollow>()(() => ({ to: null, aside: null, waits: false }))
 
 /** Only a chip, by project: the chips themselves are the way back to it from another. `own`: the grouping kept on the device. */
 export const onlyChip = (search: ListSearch, own: GroupBy): boolean =>
@@ -29,7 +32,8 @@ export function followTab(to: string, search: ListSearch, own: GroupBy, chip?: s
 
 /** The list is there, or the owner used it (the wheel, a finger, the pointer, a key). */
 export function stayHere(): void {
-  if (useListFollow.getState().to) useListFollow.setState({ to: null })
+  const { to, waits } = useListFollow.getState()
+  if (to && !waits) useListFollow.setState({ to: null })
 }
 
 export const forgetAside = () => useListFollow.setState({ aside: null })

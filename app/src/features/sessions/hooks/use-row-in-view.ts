@@ -16,7 +16,8 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
  *
  * Not when the reader used the list since: after it was opened, or after the click on its row or tab that opened it (the
  * selection comes only once the session's page has loaded). They may have scrolled on or opened a menu, which a jump
- * back would take from under them, however late the row is drawn.
+ * back would take from under them, however late the row is drawn. A use of a list about to be replaced whole for a chosen
+ * tab (`ListFollow.waits`) is none of the one to come.
  *
  * While the list is `settling` (`useSettling`: the owner's order of projects, or the chips over it, still on their way)
  * the row is kept in view through each draw, the one that ends it included. The browser's own scroll anchoring is off for
@@ -91,9 +92,11 @@ export function useRowInView(
 
   const used = useCallback(
     (e: Used) => {
-      usedSince.current = true
       letGo()
-      if (opening.current) opening.current.used = true
+      if (!useListFollow.getState().waits) {
+        usedSince.current = true
+        if (opening.current) opening.current.used = true
+      }
       onUsed?.(e)
     },
     [onUsed, letGo],
