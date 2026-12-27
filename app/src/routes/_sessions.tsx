@@ -61,7 +61,7 @@ export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSe
 function SessionsLayout() {
   const search = Route.useSearch()
   const { groups: chipGroups, known: chipGroupsKnown, answered: chipGroupsAnswered } = useChipGroupsState()
-  const { order: projectOrder, known: orderKnown, answered: orderAnswered } = useProjectOrderState()
+  const { order: hubsOrder, shown: projectOrder, known: orderKnown, answered: orderAnswered } = useProjectOrderState()
   const saveOrder = useSaveProjectOrder()
   const group = useListPrefs((s) => s.group)
   // The same object while the search and the chips are (what is given it is drawn again only on a change).
@@ -147,14 +147,7 @@ function SessionsLayout() {
 
   // Over the session; with one pane at a time, over whichever shows, so that a tab is always one tap away.
   const tabBar = tabsShown ? (
-    <SessionTabBar
-      entries={entries}
-      tabs={tabs}
-      open={open?.params}
-      loading={loading}
-      projectOrder={projectOrder}
-      orderKnown={orderKnown}
-    />
+    <SessionTabBar entries={entries} tabs={tabs} open={open?.params} loading={loading} projectOrder={hubsOrder} orderKnown={orderKnown} />
   ) : null
 
   return (
@@ -243,7 +236,7 @@ function SessionsLayout() {
                     settling={settling}
                     ordering={
                       query.group === 'project'
-                        ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects), ready: orderAnswered }
+                        ? { stored: hubsOrder, save: (projects) => saveOrder.mutate(projects), ready: orderAnswered }
                         : undefined
                     }
                     selectedKey={markedKey}

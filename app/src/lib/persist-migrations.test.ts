@@ -53,6 +53,31 @@ describe('persisted stores from older versions load', () => {
     await useKeptChipGroups.persist.rehydrate()
     expect(useKeptChipGroups.getState().byDaemon).toEqual({})
   })
+  it('kept orders of projects: only lists the hub could have given, each name once; the chip groups beside them stay, and the other way round', async () => {
+    const group = { id: 'g1', name: 'Launch', projects: ['acme'], sessions: [] }
+    const orders = {
+      d1: ['b', 'a', 'b'],
+      d2: 'x',
+      d3: ['a', 3],
+      d4: null,
+      d5: [],
+      d6: ['x'.repeat(201)],
+      d7: Array.from({ length: 501 }, (_, i) => `p${i}`),
+      d8: [' '],
+    }
+    await kept('muxtower.chip-groups', { byDaemon: { d1: [group] }, orders })
+    await useKeptChipGroups.persist.rehydrate()
+    expect(useKeptChipGroups.getState()).toMatchObject({ byDaemon: { d1: [group] }, orders: { d1: ['b', 'a'], d5: [] } })
+    expect(Object.keys(useKeptChipGroups.getState().orders)).toEqual(['d1', 'd5'])
+    await kept('muxtower.chip-groups', { byDaemon: 'x', orders: { d1: ['a'] } })
+    await useKeptChipGroups.persist.rehydrate()
+    expect(useKeptChipGroups.getState()).toMatchObject({ byDaemon: {}, orders: { d1: ['a'] } })
+    for (const orders of [undefined, 'x', ['a'], 7]) {
+      await kept('muxtower.chip-groups', { byDaemon: { d1: [group] }, orders })
+      await useKeptChipGroups.persist.rehydrate()
+      expect(useKeptChipGroups.getState()).toMatchObject({ byDaemon: { d1: [group] }, orders: {} })
+    }
+  })
   it('something that is no JSON object at all: the defaults', async () => {
     localStorage.setItem('muxtower.list', '"broken"')
     await useListPrefs.persist.rehydrate()

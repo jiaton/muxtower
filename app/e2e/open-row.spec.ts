@@ -157,3 +157,55 @@ for (const [name, context] of [
     await expect(row(page, 'docs')).toHaveCount(1)
     expect(await ordersSeen(page)).toEqual([OWNERS])
   })
+
+for (const [name, context] of [
+  ['unfolded', UNFOLDED],
+  ['desktop', DESKTOP],
+] as const)
+  test(`${name}: the projects are drawn in the owner's order from the first, once a device has seen it`, async ({ browser }) => {
+    const page = await (await browser.newContext(context)).newPage()
+    await watchOrder(page)
+    await holdBack(page)
+    await openDemo(page, '?keep#/d/demo/s/docs')
+    await letIn(page)
+    // Changed here: what this device keeps. The demo's hub starts anew at each load, as if another device had changed it back.
+    await list(page).getByRole('button', { name: 'More for acme/web-app', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Move down' }).click()
+    await expect.poll(async () => (await projects(page))[0]).toBe('acme/shop-api')
+
+    await page.reload()
+    await demoReady(page)
+    await expect(row(page, 'docs')).toBeInViewport({ ratio: 1 })
+    const kept = 'acme/shop-api acme/web-app acme/infra'
+    expect(await ordersSeen(page)).toEqual([kept]) // the hub has not answered yet
+    await letIn(page)
+    expect(await ordersSeen(page)).toEqual([kept, OWNERS]) // it has: its order wins
+    expect(await staysWhole(page, 'docs')).toBe('whole')
+
+    await page.reload()
+    await demoReady(page)
+    await letIn(page)
+    expect(await ordersSeen(page)).toEqual([OWNERS]) // the same: nothing changes places
+    expect(await staysWhole(page, 'docs')).toBe('whole')
+  })
+
+for (const [what, kept] of [
+  ['damaged', '{"state":{"byDaemon":7,"orders":{"demo":["acme/infra",3]}},"version":1}'],
+  [
+    'old, naming projects that are gone, one twice',
+    '{"state":{"byDaemon":{},"orders":{"demo":["gone/one","acme/infra","gone/two","acme/infra"]}},"version":1}',
+  ],
+] as const)
+  test(`a kept order that is ${what} hides, doubles and loses no project`, async ({ page }) => {
+    await page.setViewportSize(DESKTOP.viewport)
+    await page.addInitScript((value) => localStorage.setItem('muxtower-demo:muxtower.chip-groups', value), kept)
+    await holdBack(page)
+    await openDemo(page, '?keep#/d/demo/s/docs')
+    await expect(row(page, 'docs')).toHaveCount(1)
+    const before = await projects(page)
+    expect(before[0]).toBe(what === 'damaged' ? 'acme/billing' : 'acme/infra')
+    await letIn(page)
+    const after = await projects(page)
+    expect([...before].sort()).toEqual([...after].sort())
+    expect(new Set(before).size).toBe(before.length)
+  })

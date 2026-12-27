@@ -5,11 +5,14 @@ import type { ChipGroup } from '../model/chip-groups'
 
 /**
  * The owner's chip groups as their keeper (the hub) last gave them, per daemon, kept in this browser: the
- * row shows them while the hub restarts or the app opens again, instead of none, until it answers.
+ * row shows them while the hub restarts or the app opens again, instead of none, until it answers. And its owner's order
+ * of projects, kept the same way: the list is drawn in it from the first.
  */
 interface KeptChipGroups {
   byDaemon: Record<string, ChipGroup[]>
+  orders: Record<string, string[]>
   keep: (daemonId: string, groups: ChipGroup[]) => void
+  keepOrder: (daemonId: string, order: string[]) => void
 }
 
 // Above the store: it reads what is kept as soon as it is made, and a check that is not there yet would throw, unheard.
@@ -28,18 +31,39 @@ function readable(byDaemon: unknown): Record<string, ChipGroup[]> {
   return kept
 }
 
+// What the hub takes for an order.
+const MAX_ORDERED = 500
+const MAX_NAME = 200
+const isOrder = (order: unknown): order is string[] =>
+  Array.isArray(order) &&
+  order.length <= MAX_ORDERED &&
+  order.every((name) => typeof name === 'string' && name.trim() !== '' && name.length <= MAX_NAME)
+
+/** The same for the orders: only each daemon's list the hub could have given, each name once. */
+function readableOrders(orders: unknown): Record<string, string[]> {
+  if (!orders || typeof orders !== 'object' || Array.isArray(orders)) return {}
+  const kept: Record<string, string[]> = {}
+  for (const [id, order] of Object.entries(orders)) if (isOrder(order)) kept[id] = [...new Set(order)]
+  return kept
+}
+
 export const useKeptChipGroups = create<KeptChipGroups>()(
   persist(
     (set) => ({
       byDaemon: {},
+      orders: {},
       keep: (daemonId, groups) => set((s) => (s.byDaemon[daemonId] === groups ? s : { byDaemon: { ...s.byDaemon, [daemonId]: groups } })),
+      keepOrder: (daemonId, order) => set((s) => (s.orders[daemonId] === order ? s : { orders: { ...s.orders, [daemonId]: order } })),
     }),
     {
       name: 'muxtower.chip-groups',
       version: 1,
       storage: safeJSONStorage(),
-      partialize: (s) => ({ byDaemon: s.byDaemon }),
-      merge: (persisted, current) => ({ ...current, byDaemon: readable((persisted as { byDaemon?: unknown } | null)?.byDaemon) }),
+      partialize: (s) => ({ byDaemon: s.byDaemon, orders: s.orders }),
+      merge: (persisted, current) => {
+        const was = persisted as { byDaemon?: unknown; orders?: unknown } | null
+        return { ...current, byDaemon: readable(was?.byDaemon), orders: readableOrders(was?.orders) }
+      },
     },
   ),
 )

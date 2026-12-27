@@ -39,7 +39,7 @@ beforeEach(() => {
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
   )
   useSessionTabs.setState({ enabled: true, order: [] })
-  useKeptChipGroups.setState({ byDaemon: {} })
+  useKeptChipGroups.setState({ byDaemon: {}, orders: {} })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -180,4 +180,34 @@ it('groups kept from last time are changed only once the hub has sent its own', 
     (add) => add.hasAttribute('disabled'),
     (id) => useKeptChipGroups.setState({ byDaemon: { [id]: kept } }),
   )
+})
+
+it('an order of projects kept from last time is the list’s alone: the tabs go by the hub’s answer', async () => {
+  let answer = () => {}
+  const asked = new Promise<void>((done) => (answer = done))
+  server.use(
+    http.get(`${DAEMON_URL}/v1/project-order`, async () => {
+      await asked
+      return HttpResponse.json({ projects: ['api', 'web'] }) // changed on another device
+    }),
+  )
+  await page('/', (id) => useKeptChipGroups.setState({ orders: { [id]: ['web', 'api'] } }))
+  expect(seen().tabs).toEqual(['ship', 'plan']) // by name, as before any answer: not web first, as in the list
+  expect(Object.keys(seen().list)).toEqual(['web', 'api'])
+  await act(() => new Promise((r) => setTimeout(r, 50)))
+  expect(useSessionTabs.getState().order).toEqual([])
+
+  answer()
+  await waitFor(() => expect(Object.keys(seen().list)).toEqual(['api', 'web']))
+  expect(seen().tabs).toEqual(['ship', 'plan'])
+  const kept = useSessionTabs.getState().order.map((key) => key.split('/')[1])
+  expect(kept.filter((id) => id === 'ship' || id === 'plan')).toEqual(['ship', 'plan'])
+})
+
+it('nor is it kept as the tabs’ own when the hub cannot answer', async () => {
+  server.use(http.get(`${DAEMON_URL}/v1/project-order`, () => new HttpResponse(null, { status: 502 })))
+  await page('/', (id) => useKeptChipGroups.setState({ orders: { [id]: ['web', 'api'] } }))
+  await waitFor(() => expect(useSessionTabs.getState().order.map((key) => key.split('/')[1])).toEqual(['ship', 'plan']))
+  expect(seen().tabs).toEqual(['ship', 'plan'])
+  expect(Object.keys(seen().list)).toEqual(['web', 'api'])
 })

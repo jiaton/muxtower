@@ -108,3 +108,12 @@ it('one order for every list of projects: the owner set it, the others after by 
   const ordered = inProjectOrder(projects, (p) => p.label, ['acme/web', 'acme/shop'])
   expect(ordered.map((p) => p.label)).toEqual(['acme/web', 'acme/shop', 'acme/api', 'acme/infra'])
 })
+
+it('an order that names projects long gone, or one twice, hides, doubles and loses none of those there are', () => {
+  const there = ['acme/web', 'acme/api', 'acme/docs']
+  expect(inProjectOrder(there, (name) => name, ['gone/one', 'acme/docs', 'gone/two', 'acme/docs'])).toEqual([
+    'acme/docs',
+    'acme/api',
+    'acme/web',
+  ])
+})
