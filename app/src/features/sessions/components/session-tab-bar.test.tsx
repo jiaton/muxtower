@@ -77,10 +77,7 @@ const shown = () => [...document.querySelectorAll('[data-tab-id]')].map((el) => 
 beforeEach(() => {
   daemon = addDaemon()
   useSessionTabs.setState({ enabled: true, order: [] })
-  server.use(
-    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({ hues: { 'acme/web': 2 } })),
-    http.post(`${DAEMON_URL}/v1/sessions/:id/pin`, () => new HttpResponse(null, { status: 204 })),
-  )
+  server.use(http.post(`${DAEMON_URL}/v1/sessions/:id/pin`, () => new HttpResponse(null, { status: 204 })))
 })
 
 describe('SessionTabBar', () => {
@@ -91,7 +88,7 @@ describe('SessionTabBar', () => {
     expect(bar()).toBeInTheDocument()
   })
 
-  it('says a session’s name, its project in short and in full, and its state', async () => {
+  it('says a session’s name, its project and its state; to the eye the project only beside a name shown twice', async () => {
     await renderBar({
       entries: [
         entry('s1', 'PM', { state: 'busy' }),
@@ -100,13 +97,15 @@ describe('SessionTabBar', () => {
       ],
     })
     const web = await screen.findByRole('link', { name: /^Working ?PM ?, acme\/web$/ })
+    const seen = (of: string) => {
+      const link = screen.getByRole('link', { name: new RegExp(of) }).cloneNode(true) as HTMLElement
+      for (const unseen of link.querySelectorAll('.sr-only, svg')) unseen.remove()
+      return link.textContent
+    }
     expect(web).toHaveAttribute('aria-current', 'page')
-    expect(web).toHaveAttribute('title', 'PM · acme/web')
-    await waitFor(() => expect(web.querySelector('[data-hue="2"]')).toHaveTextContent(/^web$/))
-    const api = screen.getByRole('link', { name: /^Finished, unread ?PM ?, acme\/api$/ })
-    expect(api.querySelector('[data-hue]')).toBeNull() // no colour yet: its name says it
-    expect(api).toHaveTextContent(/api$/)
-    expect(screen.getByText('Away')).toBeInTheDocument()
+    expect(web).toHaveAttribute('title', 'PM, acme/web')
+    expect(screen.getByRole('link', { name: /^Finished, unread ?PM ?, acme\/api$/ })).toBeInTheDocument()
+    expect([seen('acme/web'), seen('acme/api'), seen('Away')]).toEqual(['PM · web', 'PM · api', 'Away'])
   })
 
   it('shows a name as plain text whatever it holds', async () => {
@@ -185,7 +184,6 @@ describe('SessionTabBar', () => {
     const names = () => [...new Set(vi.mocked(TabStripItem).mock.calls.map(([props]) => props.label))].sort()
     const all = four()
     const { router, give } = await renderBar({ entries: all })
-    await waitFor(() => expect(document.querySelectorAll('a > span > [data-hue="2"]')).toHaveLength(4))
     const drawn = async (change: () => unknown) => {
       vi.mocked(TabStripItem).mockClear()
       await act(async () => void (await change()))

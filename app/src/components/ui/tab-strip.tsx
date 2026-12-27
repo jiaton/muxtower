@@ -2,17 +2,22 @@ import { Slot, Slottable } from '@radix-ui/react-slot'
 import { X } from 'lucide-react'
 import type { ComponentProps, CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
-import { ProjectInk } from './project-hue'
 import { ScrollRow } from './scroll-row'
 import { Skeleton } from './skeleton'
 
 const strip = 'shrink-0 border-b border-border bg-surface'
-/** A tab's height: two lines, and room for a finger. */
-const height = 'h-11'
+/** A tab's height to the eye. */
+const height = 'h-9'
+/** For a finger 8 px more, unseen, over the edge of the header below, where nothing is (`e2e/foldable.spec.ts`): 44 px. */
+const reach = {
+  strip: 'pointer-coarse:relative pointer-coarse:z-10',
+  row: 'pointer-coarse:-mb-2 pointer-coarse:pb-2',
+  tab: "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-full pointer-coarse:after:h-2 pointer-coarse:after:content-['']",
+}
 
 /**
  * A horizontal strip of tabs at the top of a pane: tabs shrink to fit the available width down to a minimum
- * (`min-w-28`; the open one more, for its ×), and fall back to sideways scrolling
+ * (`min-w-28`; the open one more, for its ×, and one with a `detail`), and fall back to sideways scrolling
  * (`ScrollRow`) only once the bar is full beyond that floor.
  */
 export function TabStrip({
@@ -28,8 +33,8 @@ export function TabStrip({
   children: ReactNode
 }) {
   return (
-    <nav aria-label={label} data-component={component} data-own-swipe className={strip}>
-      <ScrollRow ref={scrollRef} className="items-stretch">
+    <nav aria-label={label} data-component={component} data-own-swipe className={cn(strip, reach.strip)}>
+      <ScrollRow ref={scrollRef} className={cn('items-stretch', reach.row)}>
         {children}
       </ScrollRow>
     </nav>
@@ -56,9 +61,10 @@ export interface TabStripItemProps {
   link?: ReactElement
   icon?: ReactNode
   label: string
-  /** Where it belongs, under its name: in short, in its project's colour (`hue`; null: none), and in full for its title
-   *  and a screen reader. */
-  place: { short: string; full: string; hue: number | null }
+  /** Where it belongs, for its title and a screen reader. */
+  place: string
+  /** Said after the name where the name alone does not tell it from another tab: never cut away for it. */
+  detail?: string
   active?: boolean
   /** Highlighted when the tab has unread activity or needs attention. */
   emphasis?: boolean
@@ -78,7 +84,7 @@ export interface TabStripItemProps {
 }
 
 /**
- * One tab in a `TabStrip`: a status icon, its name over the project it belongs to, and an ×. The active tab sits on the
+ * One tab in a `TabStrip`: a status icon, its name and an ×. The active tab sits on the
  * pane's ground with an accent underline; inactive tabs brighten on hover. Under a finger there is no ×: a
  * second tap on a tab just chosen would hit it.
  */
@@ -88,6 +94,7 @@ export function TabStripItem({
   icon,
   label,
   place,
+  detail,
   active = false,
   emphasis = false,
   dim = false,
@@ -99,9 +106,10 @@ export function TabStripItem({
   style,
   'data-tab-id': tabId,
 }: TabStripItemProps) {
-  const title = `${label} · ${place.full}`
+  const title = `${label}, ${place}`
   const triggerClass = cn(
     'flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+    reach.tab,
     !lifted && active ? 'pr-6 pointer-coarse:pr-2' : 'pr-2',
   )
 
@@ -132,13 +140,13 @@ export function TabStripItem({
   const content = (
     <>
       {icon ? <span className="inline-flex shrink-0 items-center">{icon}</span> : null}
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn('truncate', emphasis ? 'font-semibold text-fg' : active && 'font-medium text-fg')}>{label}</span>
-        <span className="sr-only">, {place.full}</span>
-        <ProjectInk aria-hidden hue={place.hue}>
-          {place.short}
-        </ProjectInk>
-      </span>
+      <span className={cn('min-w-0 truncate', emphasis ? 'font-semibold text-fg' : active && 'font-medium text-fg')}>{label}</span>
+      {detail ? (
+        <span aria-hidden className="-ml-1.5 max-w-2/3 shrink-0 truncate whitespace-pre text-fg-muted">
+          {` · ${detail}`}
+        </span>
+      ) : null}
+      <span className="sr-only">, {place}</span>
     </>
   )
 
@@ -157,9 +165,10 @@ export function TabStripItem({
           ? 'max-w-52 min-w-28 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
           : cn(
               'flex-1 basis-0 border-r border-border',
+              detail ? (active ? 'min-w-40' : 'min-w-36') : active ? 'min-w-32' : 'min-w-28',
               active
-                ? "max-w-64 min-w-32 bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
-                : 'max-w-52 min-w-28 bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
+                ? "max-w-64 bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
+                : 'max-w-52 bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
             ),
         dim && 'opacity-60',
         dragging && 'opacity-30',

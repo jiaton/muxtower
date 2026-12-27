@@ -130,14 +130,29 @@ describe('their order', () => {
   })
 })
 
-it('names a tab’s project in as few of its last parts as tell the tabs’ projects apart', () => {
-  const places = (entries: SessionEntry[]) => [...tabPlaces(tabsOf(entries), entries).values()]
-  expect(places([entry('a', 'acme/web'), entry('b', 'acme/api'), entry('c', null)])).toEqual([
-    { full: 'acme/web', short: 'web', project: 'acme/web' },
-    { full: 'acme/api', short: 'api', project: 'acme/api' },
-    { full: 'Other', short: 'Other', project: null },
-  ])
-  expect(places([entry('a', 'acme/web'), entry('b', 'beta/web')]).map((p) => p.short)).toEqual(['acme/web', 'beta/web'])
-  // One that has no tab makes no name longer.
-  expect(places([entry('a', 'acme/web'), entry('b', 'beta/web', { pinned: false })]).map((p) => p.short)).toEqual(['web'])
+describe('a tab’s place', () => {
+  const places = (...entries: SessionEntry[]) => [...tabPlaces(tabsOf(entries), entries).values()]
+  const pm = { name: 'PM' }
+
+  it('is known in full, and said beside the name only for tabs of one name in other places', () => {
+    expect(places(entry('a', 'acme/web', pm), entry('b', 'acme/api', pm), entry('c', null, pm), entry('d', 'acme/web'))).toEqual([
+      { full: 'acme/web', detail: 'web' },
+      { full: 'acme/api', detail: 'api' },
+      { full: 'Other', detail: 'Other' },
+      { full: 'acme/web', detail: undefined },
+    ])
+  })
+
+  it('is said in as few of its last parts as tell those tabs apart, whatever others there are', () => {
+    const others = [entry('c', 'gamma/web'), entry('d', 'delta/api', { ...pm, pinned: false })]
+    expect(places(entry('a', 'acme/web', pm), entry('b', 'beta/web', pm), ...others).map((p) => p.detail)).toEqual([
+      'acme/web',
+      'beta/web',
+      undefined,
+    ])
+  })
+
+  it('is not said where it tells nothing: one name, one project', () => {
+    expect(places(entry('a', 'acme/web', pm), entry('b', 'acme/web', pm)).map((p) => p.detail)).toEqual([undefined, undefined])
+  })
 })

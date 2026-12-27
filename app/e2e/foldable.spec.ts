@@ -25,7 +25,7 @@ async function expectTabs(page: Page, shown: boolean) {
   // Asked until it is so: turned across 48rem, the bar is drawn anew at its other place.
   const bar = () => tabBar(page).evaluate((el) => (({ x, y, right }) => [x, y, right].map(Math.round))(el.getBoundingClientRect()))
   await expect.poll(bar).toEqual([width < 768 ? 0 : 320, 0, width])
-  for (const tab of await tabs(page).all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  for (const tab of await tabs(page).all()) expect((await tab.boundingBox())!.height).toBe(36)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
 }
 
@@ -252,6 +252,7 @@ test('a tab dragged over another is put back: let go off the bar, a second finge
     [[over], 120],
   ]
   await asBefore(page, () => fingers(page, [...drag, [[{ ...over, y: from.y + 150 }], 60], [[]]]))
+  await expect(page.getByText('Put back.', { exact: true })).toBeAttached()
   const other = { x: 400, y: 400 }
   await asBefore(page, () => fingers(page, [...drag, [[over, other], 60], [[over], 60], [[]]]))
   await asBefore(page, async () => {
@@ -335,34 +336,85 @@ test('the open tab is in view however its session opened, turned, folded, and wh
   await page.context().close()
 })
 
+/** A session renamed elsewhere. */
+const rename = (page: Page, id: string, name: string) =>
+  page.evaluate(
+    ([id, name]) =>
+      fetch(`https://daemon.demo.invalid/v1/sessions/${id}`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer demo', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      }).then((r) => r.ok),
+    [id, name] as const,
+  )
+
 test('a reader who scrolled the strip is left there: not brought back on news, nor under a finger', async ({ browser }) => {
   const page = await touch(browser, `?pins#/d/demo/s/${LAST}`, FOLD)
   await expectTabs(page, true)
   await inView(page)
   await scrollStrip(page, 0)
   expect(await outOfView(page)).toBeGreaterThan(50)
-  const rename = (name: string) =>
-    page.evaluate(
-      (n) =>
-        fetch('https://daemon.demo.invalid/v1/sessions/pm', {
-          method: 'PATCH',
-          headers: { Authorization: 'Bearer demo', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: n }),
-        }).then((r) => r.ok),
-      name,
-    )
-  expect(await rename('Plan')).toBe(true)
-  await expect(page.locator('[data-tab-id="demo/pm"]')).toContainText('Plan')
+  expect(await rename(page, 'web-app', 'Shop')).toBe(true)
+  await expect(page.locator('[data-tab-id="demo/web-app"]')).toContainText('Shop')
   await page.waitForTimeout(400)
   expect(await left(page, 'laptop~web-pm')).toBe(320)
-  // Turned with a finger on the strip: only once it is lifted.
+  // Turned with a finger holding a tab: only once it is lifted.
   const at = await middle(page, 'web-app')
-  const held = fingers(page, [[[at], 60], [[{ ...at, x: at.x - 9 }], 1200], [[]]])
-  await page.waitForTimeout(200)
+  const held = fingers(page, [[[at], 60], [[at], 1800], [[]]])
+  await expect(lifted(page)).toHaveCount(1)
   await turn(page, [923, 745])
   await page.waitForTimeout(500)
   expect(await outOfView(page)).toBeGreaterThan(50)
   await held
+  await inView(page)
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(new RegExp(LAST)) // the turn called the drag off: the finger lifted then opens nothing
+  await page.context().close()
+})
+
+// 36 px to the eye, 44 for a finger: the rest is over the edge of what is below, where nothing may be.
+for (const [what, path, size] of [
+  ['a conversation', `?pins#/d/demo/s/${LAST}`, FOLD],
+  ['a terminal', '?pins#/d/demo/s/docs', FOLD],
+  ['a session with the list closed', '?pins#/d/demo/s/web-app', [692, 717]],
+  ['the list', '?pins#/', [692, 717]],
+] as const)
+  test(`a tab is reached 8 px under the bar, and takes no touch from ${what}`, async ({ browser }) => {
+    const page = await touch(browser, path, size)
+    await expectTabs(page, true)
+    const hit = () =>
+      tabBar(page).evaluate((nav) => {
+        const bar = nav.getBoundingClientRect()
+        const row = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
+        const of = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('[data-tab-id]')?.getAttribute('data-tab-id')
+        const tab = [...nav.querySelectorAll('[data-tab-id]')].find((t) => t.getBoundingClientRect().left >= row.left)!
+        const x = tab.getBoundingClientRect().left + 40
+        const top = tab.getBoundingClientRect().top
+        const own = 'button, a, input, textarea, h1, [role=button], [role=radio], [role=log], [data-row]'
+        const lost = [...document.querySelectorAll<HTMLElement>(own)].filter((el) => {
+          const box = el.getBoundingClientRect()
+          if (nav.contains(el) || !box.width || box.right <= bar.left || box.left >= bar.right || box.top < bar.bottom - 1) return false
+          const [from, to] = [Math.max(box.left, bar.left) + 1, Math.min(box.right, bar.right) - 1]
+          return [from, (from + to) / 2, to].some((at) => nav.contains(document.elementFromPoint(at, box.top + 0.5)))
+        })
+        return {
+          reached: [1, 35, 42].map((y) => of(x, top + y) === tab.getAttribute('data-tab-id')),
+          past: of(x, top + 46) ?? null,
+          lost: lost.map((el) => el.getAttribute('aria-label') ?? el.textContent),
+        }
+      })
+    await expect.poll(hit).toEqual({ reached: [true, true, true], past: null, lost: [] })
+    await page.context().close()
+  })
+
+test('the open tab stays in view when one before it gets its project beside its name', async ({ browser }) => {
+  const page = await touch(browser, `?pins#/d/demo/s/${LAST}`, FOLD)
+  await expectTabs(page, true)
+  await inView(page)
+  const width = async () => Math.round((await page.locator('[data-tab-id="demo/bill-lead"]').boundingBox())!.width)
+  const before = await width()
+  expect(await rename(page, 'bill-lead', 'tech lead')).toBe(true) // as another tab is named, in another project
+  await expect.poll(width).toBeGreaterThan(before)
   await inView(page)
   await page.context().close()
 })

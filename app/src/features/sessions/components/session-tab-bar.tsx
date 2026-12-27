@@ -8,6 +8,7 @@ import {
   useSensor,
   useSensors,
   type Announcements,
+  type DragCancelEvent,
   type DragEndEvent,
   type DragStartEvent,
   type KeyboardSensorOptions,
@@ -24,7 +25,6 @@ import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem, TabStripSkeleton } from '@/components/ui/tab-strip'
 import { needsYou } from '@/lib/needs-you'
 import { PIN, usePinSession } from '../api/use-session-marks'
-import { useProjectColours } from '../api/use-project-colours'
 import { useChooseTab } from '../hooks/use-choose-tab'
 import { useOpenTabInView } from '../hooks/use-open-tab-in-view'
 import { dropClick, usePutBack } from '../hooks/use-tab-drag'
@@ -50,7 +50,7 @@ const INSTRUCTIONS = {
 }
 
 /**
- * The pinned sessions as tabs, over the open one: each with its live state, its name and its project; the × unpins it. Put
+ * The pinned sessions as tabs, over the open one: each with its live state and its name; the × unpins it. Put
  * in order by dragging one (Space and the arrows from the keyboard; Alt+←/→ stay the browser's Back and Forward).
  */
 export function SessionTabBar({
@@ -75,13 +75,12 @@ export function SessionTabBar({
   const activeKey = open && tabKey(open.daemonId, open.sessionId)
   const choose = useChooseTab()
   const { mutate: pin } = usePinSession()
-  const hues = useProjectColours()
   const kept = useSessionTabs((s) => s.order)
   const setOrder = useSessionTabs((s) => s.setOrder)
   const rowRef = useRef<HTMLDivElement>(null)
   const still = useReducedMotion()
-  const [lifted, setLifted] = useState<{ id: string; width?: number } | null>(null)
-  const putBack = usePutBack(rowRef, lifted !== null)
+  const [lifted, setLifted] = useState<{ id: string; byKey: boolean; width?: number } | null>(null)
+  const putBack = usePutBack(rowRef, lifted !== null && !lifted.byKey)
   const [waited, setWaited] = useState(false)
 
   const order = useMemo(() => orderTabs(kept, entries, projectOrder), [kept, entries, projectOrder])
@@ -101,7 +100,9 @@ export function SessionTabBar({
 
   const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 
-  useOpenTabInView(rowRef, activeKey, activeKey ? ids.indexOf(activeKey) : -1, ids.length > 0)
+  // Where the open tab stands: the tabs up to it, each wider with its project beside its name.
+  const upToOpen = ids.slice(0, ids.indexOf(activeKey ?? '') + 1).map((key) => (places.get(key)?.detail ? 'w' : 'n'))
+  useOpenTabInView(rowRef, activeKey, upToOpen.join(''), ids.length > 0)
 
   // The same functions at each draw, so that a tab is drawn again only when its own state changes.
   const now = useRef({ ids, tabs })
@@ -137,19 +138,18 @@ export function SessionTabBar({
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${nameOf(active.id)}, tab ${at(active.id)} of ${ids.length}.`,
     onDragOver: ({ active, over }) => (over && over.id !== active.id ? `Moved to place ${at(over.id)} of ${ids.length}.` : undefined),
-    onDragEnd: ({ over }) => (over ? `Put at place ${at(over.id)} of ${ids.length}.` : 'Put back.'),
+    onDragEnd: ({ over }) => (over && !putBack.current ? `Put at place ${at(over.id)} of ${ids.length}.` : 'Put back.'),
     onDragCancel: () => 'Put back where it was.',
   }
 
   const viewOf = (key: string): TabView => {
     const { session } = tabs.get(key)!
-    const { short, full, project } = places.get(key)!
+    const { full, detail } = places.get(key)!
     // Plain values, not a drawn icon: compared by `SortableSessionTab`.
     return {
       label: session.name,
-      short,
-      full,
-      hue: (project && hues[project]) || null,
+      place: full,
+      detail,
       emphasis: session.unread || needsYou(session),
       dim: Boolean(session.offline),
       state: session.state,
@@ -168,9 +168,16 @@ export function SessionTabBar({
         autoScroll={{ threshold: { x: 0.15, y: 0 }, acceleration: 8 }}
         onDragStart={(e: DragStartEvent) => {
           const width = e.active.rect.current.initial?.width
-          setLifted({ id: String(e.active.id), width: width ? Math.round(width) : undefined })
+          setLifted({
+            id: String(e.active.id),
+            byKey: e.activatorEvent instanceof KeyboardEvent,
+            width: width ? Math.round(width) : undefined,
+          })
         }}
-        onDragCancel={() => setLifted(null)}
+        onDragCancel={(e: DragCancelEvent) => {
+          setLifted(null)
+          if (!(e.activatorEvent instanceof KeyboardEvent)) dropClick(true)
+        }}
         onDragEnd={(e: DragEndEvent) => {
           setLifted(null)
           if (!(e.activatorEvent instanceof KeyboardEvent)) dropClick()
@@ -203,7 +210,8 @@ export function SessionTabBar({
               lifted
               active={lifted.id === activeKey}
               label={liftedView.label}
-              place={liftedView}
+              place={liftedView.place}
+              detail={liftedView.detail}
               icon={iconOf(liftedView)}
               emphasis={liftedView.emphasis}
               dim={liftedView.dim}
@@ -218,10 +226,9 @@ export function SessionTabBar({
 
 interface TabView {
   label: string
-  /** Where it belongs (`TabPlace`), and its project's colour. */
-  short: string
-  full: string
-  hue: number | null
+  /** Where it belongs (`TabPlace`). */
+  place: string
+  detail?: string
   emphasis: boolean
   dim: boolean
   state: SessionEntry['session']['state']
@@ -288,7 +295,7 @@ const TabFace = memo(function TabFace({
 }: TabFaceProps) {
   // A link stays a link to a screen reader: only how to move it is added.
   const { role: _role, 'aria-roledescription': _description, 'aria-pressed': _pressed, ...described } = attributes
-  const { label, emphasis, dim } = view
+  const { label, place, detail, emphasis, dim } = view
   return (
     <TabStripItem
       ref={setNodeRef}
@@ -298,7 +305,8 @@ const TabFace = memo(function TabFace({
       dim={dim}
       dragging={isDragging}
       label={label}
-      place={view}
+      place={place}
+      detail={detail}
       icon={iconOf(view)}
       onRemove={(byKeyboard) => onUnpin(id, byKeyboard)}
       removeLabel={`Unpin ${label}`}

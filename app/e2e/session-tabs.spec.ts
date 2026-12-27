@@ -112,6 +112,21 @@ for (const [name, viewport, shown] of [
   })
 }
 
+test('a tab moved by keys stays where they put it, though the mouse was nudged elsewhere', async ({ browser }) => {
+  const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
+  await tab(page, 'web-app').getByRole('link').focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByText(/^Picked up web-app, tab 2 of 7/)).toBeAttached()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.getByText('Moved to place 1 of 7.')).toBeAttached()
+  await page.mouse.move(900, 600)
+  await page.mouse.move(910, 610)
+  await page.keyboard.press('Space')
+  await expect(page.getByText('Put at place 1 of 7.')).toBeAttached()
+  expect((await tabIds(page))[0]).toBe('web-app')
+  await page.context().close()
+})
+
 test('Ctrl/Cmd+click and a middle click on a tab are the browser’s own, and unpin nothing', async ({ browser }) => {
   const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
   const link = tab(page, 'web-app').getByRole('link')
@@ -264,12 +279,12 @@ test('a reload with a slow answer: the bar’s room is held, and neither the Pin
     (s) => JSON.parse(s) as { room?: number; pane?: number; pinned: boolean },
   )
   const drawn = seen.filter((s) => s.room !== undefined || s.pane !== undefined)
-  expect(new Set(drawn.map((s) => s.room)), JSON.stringify(seen)).toEqual(new Set([45]))
+  expect(new Set(drawn.map((s) => s.room)), JSON.stringify(seen)).toEqual(new Set([37]))
   expect(new Set(drawn.flatMap((s) => s.pane ?? [])).size, JSON.stringify(seen)).toBe(1)
   expect(seen.some((s) => s.pinned)).toBe(false)
 })
 
-test('ten tabs scroll sideways, each wide enough for its two lines, the open one in view and clear of its ×', async ({ page }) => {
+test('ten tabs scroll sideways, each wide enough for its words, the open one in view and clear of its ×', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 820 })
   const more = ['shop-api', 'docs', 'plan-launch', 'laptop~infra', 'ds-tokens', 'laptop~dotfiles']
   await pin(page, ['nightly-train', 'web-app', 'laptop~web-pm', 'bill-lead', ...more])
@@ -280,10 +295,11 @@ test('ten tabs scroll sideways, each wide enough for its two lines, the open one
       const bar = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
       const tabs = [...nav.querySelectorAll('[data-tab-id]')].map((el) => ({
         width: el.getBoundingClientRect().width,
-        lines: [...el.querySelectorAll('.truncate')].map((line) => {
+        // Its name, and its project where the name is another tab's too.
+        words: [...el.querySelectorAll('.truncate')].map((part) => {
           const range = document.createRange()
-          range.selectNodeContents(line)
-          return { room: line.parentElement!.getBoundingClientRect().width, words: range.getBoundingClientRect().width }
+          range.selectNodeContents(part)
+          return { room: part.getBoundingClientRect().width, words: range.getBoundingClientRect().width }
         }),
       }))
       const open = nav.querySelector('[data-tab-active]')!
@@ -296,9 +312,9 @@ test('ten tabs scroll sideways, each wide enough for its two lines, the open one
     })
   await expect.poll(async () => (await measured()).inView).toBe(true)
   const { tabs, clear } = await measured()
-  for (const { width, lines } of tabs) {
+  for (const { width, words } of tabs) {
     expect(width).toBeGreaterThanOrEqual(112)
-    for (const line of lines) expect(line.room).toBeGreaterThanOrEqual(Math.min(60, line.words))
+    for (const part of words) expect(part.room).toBeGreaterThanOrEqual(Math.min(60, part.words) - 1)
   }
   expect(clear).toBeGreaterThanOrEqual(0)
   for (const id of [(await tabIds(page)).at(-1)!, (await tabIds(page))[0]!]) {

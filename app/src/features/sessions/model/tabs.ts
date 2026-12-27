@@ -85,19 +85,21 @@ export function orderToKeep(
   return added || left.length < kept.length ? orderTabs(left, entries, projectOrder) : null
 }
 
-/** Where a tab's session belongs: in full, and in as few of its last parts as tell the tabs' places apart. */
+/** Where a tab's session belongs: in full; and `detail`, in as few of its last parts as tell them apart, only where tabs of
+ *  other places show the same name. */
 export interface TabPlace {
   full: string
-  short: string
-  /** Null: a folder, or no place of its own; it has no colour. */
-  project: string | null
+  detail?: string
 }
 
 export function tabPlaces(tabs: Tabs, entries: SessionEntry[]): Map<string, TabPlace> {
   const places = belongingsOf(entries)
-  const at = [...tabs].map(([key, entry]) => ({ key, place: places(entry) }))
-  const short = shortFolderNames([...new Set(at.map(({ place }) => place.name))])
-  return new Map(
-    at.map(({ key, place: { kind, name } }) => [key, { full: name, short: short.get(name)!, project: kind === 'project' ? name : null }]),
-  )
+  const byName = new Map<string, Set<string>>()
+  const at = [...tabs].map(([key, entry]) => {
+    const [name, full] = [entry.session.name, places(entry).name]
+    byName.set(name, (byName.get(name) ?? new Set()).add(full))
+    return { key, name, full }
+  })
+  const short = new Map([...byName].filter(([, fulls]) => fulls.size > 1).map(([name, fulls]) => [name, shortFolderNames([...fulls])]))
+  return new Map(at.map(({ key, name, full }) => [key, { full, detail: short.get(name)?.get(full) }]))
 }

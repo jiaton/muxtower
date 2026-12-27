@@ -2,14 +2,14 @@ import { useEffect, useRef, type RefObject } from 'react'
 
 /**
  * The open session's tab stays in view in the strip that scrolls: when another session opens (`activeKey`), when its own
- * place changes (`at`: a tab moved, came or went before it), and when the strip gets another width (a foldable folded or
+ * place changes (`at`: a tab moved, came, went or got wider before it), and when the strip gets another width (a foldable folded or
  * turned, a pane resized). Not otherwise: a reader who scrolled on to other tabs is left there. While a finger is on the
  * strip it waits until that is lifted.
  *
  * Measured at the next frame, before its paint: read during the commit it forced a layout of the whole page in the middle
  * of a switch.
  */
-export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey: string | undefined, at: number, shown: boolean) {
+export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey: string | undefined, at: string, shown: boolean) {
   const show = useRef<() => void>(undefined)
 
   useEffect(() => {
