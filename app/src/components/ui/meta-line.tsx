@@ -32,7 +32,8 @@ export function MetaLine({
           ))}
         </span>
       ) : null}
-      {trailing}
+      {/* No taller than the line for it. */}
+      {trailing ? <span className="-my-1 flex shrink-0">{trailing}</span> : null}
     </div>
   )
 }

@@ -8,6 +8,13 @@ export function Pane({ className, ruled = false, ...props }: ComponentProps<'sec
   return <section className={cn('flex min-h-0 min-w-0 flex-col bg-bg', ruled && 'border-r border-border', className)} {...props} />
 }
 
+/** A header's two sizes. `compact`: 52 px and its rule, as high as a finger's 40 px button needs and no more; its two
+ *  lines on 20 and 16 px, and a group of buttons no taller for its own edge. */
+const SIZE = {
+  normal: { rows: 'pt-2 pb-2', title: '', subtitle: '', actions: '' },
+  compact: { rows: 'pt-1.5 pb-1.5', title: 'leading-5', subtitle: 'leading-4', actions: '-my-1' },
+}
+
 /** The top bar of a pane: optional leading control (back), title with a subtitle, trailing actions. The
  *  controls never give way: the title has what room is left. `zone`: the
  *  control that shows the panes the layout hides, in the header grid's lead zone (`header-grid.tsx`), ruled
@@ -21,9 +28,11 @@ export function PaneHeader({
   children,
   className,
   component,
+  size = 'normal',
 }: {
   /** The area's name for diagnostics (`data-component`: where a slow tap landed), a fixed phrase. */
   component?: string
+  size?: keyof typeof SIZE
   zone?: ReactNode
   leading?: ReactNode
   title: ReactNode
@@ -33,15 +42,16 @@ export function PaneHeader({
   children?: ReactNode
   className?: string
 }) {
+  const sized = SIZE[size]
   const rows = (
     <>
       <div className="flex min-h-10 items-center gap-1.5">
         {leading}
         <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2 text-base font-semibold">{title}</div>
-          {subtitle ? <div className="truncate text-xs text-fg-muted">{subtitle}</div> : null}
+          <div className={cn('flex min-w-0 items-center gap-2 text-base font-semibold', sized.title)}>{title}</div>
+          {subtitle ? <div className={cn('truncate text-xs text-fg-muted', sized.subtitle)}>{subtitle}</div> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-0.5">{actions}</div> : null}
+        {actions ? <div className={cn('flex shrink-0 items-center gap-0.5', sized.actions)}>{actions}</div> : null}
       </div>
       {children}
     </>
@@ -49,12 +59,12 @@ export function PaneHeader({
   return zone ? (
     <header data-component={component} className={cn('flex shrink-0 border-b border-border bg-bg', className)}>
       <HeaderZone>{zone}</HeaderZone>
-      <div className={cn('flex min-w-0 flex-1 flex-col gap-2 pt-2 pr-3 pb-2 sm:pr-4', headerTitleInset)}>{rows}</div>
+      <div className={cn('flex min-w-0 flex-1 flex-col gap-2 pr-3 sm:pr-4', sized.rows, headerTitleInset)}>{rows}</div>
     </header>
   ) : (
     <header
       data-component={component}
-      className={cn('flex shrink-0 flex-col gap-2 border-b border-border bg-bg px-3 pt-2 pb-2 sm:px-4', className)}
+      className={cn('flex shrink-0 flex-col gap-2 border-b border-border bg-bg px-3 sm:px-4', sized.rows, className)}
     >
       {rows}
     </header>

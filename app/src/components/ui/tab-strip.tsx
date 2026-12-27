@@ -8,11 +8,11 @@ import { Skeleton } from './skeleton'
 const strip = 'shrink-0 border-b border-border bg-surface'
 /** A tab's height to the eye. */
 const height = 'h-9'
-/** For a finger 8 px more, unseen, over the edge of the header below, where nothing is (`e2e/foldable.spec.ts`): 44 px. */
+/** For a finger 6 px more, unseen, over the edge of the header below, where nothing is (`e2e/foldable.spec.ts`): 42 px. */
 const reach = {
   strip: 'pointer-coarse:relative pointer-coarse:z-10',
-  row: 'pointer-coarse:-mb-2 pointer-coarse:pb-2',
-  tab: "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-full pointer-coarse:after:h-2 pointer-coarse:after:content-['']",
+  row: 'pointer-coarse:-mb-1.5 pointer-coarse:pb-1.5',
+  tab: "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:top-full pointer-coarse:after:h-1.5 pointer-coarse:after:content-['']",
 }
 
 /**

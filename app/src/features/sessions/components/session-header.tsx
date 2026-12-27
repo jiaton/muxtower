@@ -54,6 +54,7 @@ export function SessionHeader({
   return (
     <PaneHeader
       component="session header"
+      size="compact"
       zone={zone}
       title={
         <>

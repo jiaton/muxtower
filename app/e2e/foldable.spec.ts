@@ -372,14 +372,14 @@ test('a reader who scrolled the strip is left there: not brought back on news, n
   await page.context().close()
 })
 
-// 36 px to the eye, 44 for a finger: the rest is over the edge of what is below, where nothing may be.
+// 36 px to the eye, 42 for a finger: the rest is over the edge of what is below, where nothing may be.
 for (const [what, path, size] of [
   ['a conversation', `?pins#/d/demo/s/${LAST}`, FOLD],
   ['a terminal', '?pins#/d/demo/s/docs', FOLD],
   ['a session with the list closed', '?pins#/d/demo/s/web-app', [692, 717]],
   ['the list', '?pins#/', [692, 717]],
 ] as const)
-  test(`a tab is reached 8 px under the bar, and takes no touch from ${what}`, async ({ browser }) => {
+  test(`a tab is reached 5 px under the bar, and takes no touch from ${what}`, async ({ browser }) => {
     const page = await touch(browser, path, size)
     await expectTabs(page, true)
     const hit = () =>
@@ -398,8 +398,8 @@ for (const [what, path, size] of [
           return [from, (from + to) / 2, to].some((at) => nav.contains(document.elementFromPoint(at, box.top + 0.5)))
         })
         return {
-          reached: [1, 35, 42].map((y) => of(x, top + y) === tab.getAttribute('data-tab-id')),
-          past: of(x, top + 46) ?? null,
+          reached: [1, 35, 41].map((y) => of(x, top + y) === tab.getAttribute('data-tab-id')),
+          past: of(x, top + 44) ?? null,
           lost: lost.map((el) => el.getAttribute('aria-label') ?? el.textContent),
         }
       })
