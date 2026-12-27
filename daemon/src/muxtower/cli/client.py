@@ -8,8 +8,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from typing import Any, Protocol
 
 from pydantic import BaseModel
@@ -70,6 +68,8 @@ def _refused(status: int, reason: str, raw: bytes) -> DaemonError:
 
 REQUEST_SECONDS = 10.0  # how long a request waits for the daemon's answer, unless it says otherwise
 
+START_SECONDS = 10.0  # how long a daemon started here has until it answers
+
 
 class LocalDaemon:
     def __init__(self, settings: Settings) -> None:
@@ -89,26 +89,11 @@ class LocalDaemon:
         script), at the daemon's port; as the command otherwise, over its socket."""
         data = json.dumps(body).encode() if body is not None else None
         token = os.environ.get(MCP_TOKEN_ENV) if as_session else None
-        if not token:
-            return self._as_command(method, path, data, timeout)
-        req = urllib.request.Request(  # noqa: S310 - local daemon URL from settings
-            self.url + path,
-            data=data,
-            method=method,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as res:  # noqa: S310
-                raw = res.read()
-        except urllib.error.HTTPError as exc:
-            raise _refused(exc.code, exc.reason, exc.read()) from exc
-        except OSError as exc:
-            raise self._unanswered(exc, timeout) from exc
-        return json.loads(raw) if raw else None
-
-    def _as_command(self, method: str, path: str, data: bytes | None, timeout: float) -> Any:
-        try:
-            connection, headers = link.reach(self.settings.state_dir, self.url, timeout)
+            if token:
+                connection, headers = link.by_port(self.url, timeout), {"Authorization": f"Bearer {token}"}
+            else:
+                connection, headers = link.reach(self.settings.state_dir, self.url, timeout)
             with contextlib.closing(connection):
                 connection.request(method, path, data, {"Content-Type": "application/json", **headers})
                 answer = connection.getresponse()
@@ -122,7 +107,7 @@ class LocalDaemon:
         return json.loads(raw) if raw else None
 
     def _unanswered(self, exc: Exception, timeout: float) -> DaemonError:
-        if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        if isinstance(exc, TimeoutError):
             return DaemonError(f"the daemon at {self.url} did not answer within {timeout:g} s", timed_out=True)
         return DaemonError(f"cannot reach the daemon at {self.url}: {exc}")
 
@@ -132,11 +117,7 @@ class LocalDaemon:
                 return True
         except (OSError, link.NoSocket):
             pass
-        try:
-            with urllib.request.urlopen(self.url + "/v1/health", timeout=1):  # noqa: S310
-                return True
-        except OSError:
-            return False
+        return link.version(link.by_port(self.url, 1)) is not None
 
     def ensure_running(self, inside: bool | None = None) -> None:
         """Starts `muxtower serve` in the background when nothing answers on the local URL; never from inside a
@@ -146,12 +127,12 @@ class LocalDaemon:
         if STARTED_INSIDE_CLAUDE if inside is None else inside:
             raise DaemonError(NOT_INSIDE_CLAUDE)
         if manager := start_installed_service():
-            for _ in range(50):
-                if self.running():
-                    print(f"started the muxtower service ({manager}, {self.url})", file=sys.stderr)
-                    return
-                time.sleep(0.2)
-            raise DaemonError(f"the muxtower service ({manager}) did not answer at {self.url} within 10 s")
+            if not self._comes_up():
+                raise DaemonError(
+                    f"the muxtower service ({manager}) did not answer at {self.url} within {START_SECONDS:g} s"
+                )
+            print(f"started the muxtower service ({manager}, {self.url})", file=sys.stderr)
+            return
         log = self.settings.state_dir / "daemon.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("ab") as out:
@@ -163,9 +144,14 @@ class LocalDaemon:
                 start_new_session=True,
                 env=os.environ.copy(),
             )
-        for _ in range(50):
+        if not self._comes_up():
+            raise DaemonError(f"the daemon did not start; see {log}")
+        print(f"started the muxtower daemon ({self.url}, log: {log})", file=sys.stderr)
+
+    def _comes_up(self) -> bool:
+        until = time.monotonic() + START_SECONDS  # not a number of tries: each may wait for its answer
+        while time.monotonic() < until:
             if self.running():
-                print(f"started the muxtower daemon ({self.url}, log: {log})", file=sys.stderr)
-                return
+                return True
             time.sleep(0.2)
-        raise DaemonError(f"the daemon did not start; see {log}")
+        return False

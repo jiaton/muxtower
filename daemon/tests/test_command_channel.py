@@ -258,6 +258,7 @@ def test_in_a_session_it_fires_with_the_sessions_token_at_the_port(
     pane = next(p for p in tmux.panes.values() if p.info.session_name == made.tmux_session)
     monkeypatch.setenv(MCP_TOKEN_ENV, mcp_bearer(pane))
     monkeypatch.setattr("muxtower.command.link.by_socket", None)  # not asked
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # nor a proxy
     with daemon_of(paired) as number:
         command = LocalDaemon(paired.state.settings)
         command.url = f"http://127.0.0.1:{number}"

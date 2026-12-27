@@ -238,30 +238,18 @@ def test_an_agents_script_fires_a_trigger_with_its_sessions_own_token(
     wrong = client.post("/v1/triggers/fire-by-name", headers={"Authorization": "Bearer session.x.y"},
                         json={"name": "nightly"})  # fmt: skip
     assert wrong.status_code == 401
+
     # The command sends it: the session's own token when it runs in one, over the command's socket otherwise.
-    sent: list[str] = []
-
-    class Answer:
-        def __enter__(self) -> "Answer":
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            return None
-
-        def read(self) -> bytes:
-            return b"{}"
-
-    def urlopen(req: Any, timeout: float) -> Answer:
-        sent.append(req.headers["Authorization"])
-        return Answer()
-
-    class Socket:  # the command's own
+    class Connection:
         status = 200
 
-        def request(self, method: str, path: str, body: bytes | None, headers: dict[str, str]) -> None:
-            asked.append((method, {k: v for k, v in headers.items() if k != "Content-Type"}))
+        def __init__(self, asked: list[tuple[str, dict[str, str]]]) -> None:
+            self.asked = asked
 
-        def getresponse(self) -> "Socket":
+        def request(self, method: str, path: str, body: bytes | None, headers: dict[str, str]) -> None:
+            self.asked.append((method, {k: v for k, v in headers.items() if k != "Content-Type"}))
+
+        def getresponse(self) -> "Connection":
             return self
 
         def read(self) -> bytes:
@@ -270,16 +258,17 @@ def test_an_agents_script_fires_a_trigger_with_its_sessions_own_token(
         def close(self) -> None:
             return None
 
+    sent: list[tuple[str, dict[str, str]]] = []
     asked: list[tuple[str, dict[str, str]]] = []
-    monkeypatch.setattr("muxtower.command.link.by_socket", lambda state_dir, timeout: Socket())
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr("muxtower.command.link.by_socket", lambda state_dir, timeout: Connection(asked))
+    monkeypatch.setattr("muxtower.command.link.by_port", lambda url, timeout: Connection(sent))
     daemon = LocalDaemon(app.state.settings)
     monkeypatch.setitem(os.environ, MCP_TOKEN_ENV, token)
     daemon.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
     daemon.request("GET", "/v1/triggers")
     monkeypatch.delitem(os.environ, MCP_TOKEN_ENV)
     daemon.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
-    assert sent == [f"Bearer {token}"] and asked == [("GET", {}), ("POST", {})]
+    assert sent == [("POST", {"Authorization": f"Bearer {token}"})] and asked == [("GET", {}), ("POST", {})]
 
 
 def test_a_session_fires_only_its_projects_triggers_or_its_own(

@@ -23,7 +23,9 @@ class NoSocket(Exception):
 
 
 class SocketConnection(http.client.HTTPConnection):
-    """HTTP over a socket that is connected already."""
+    """HTTP over a socket that is connected already, and over nothing else: never a port of that name."""
+
+    auto_open = 0
 
     def __init__(self, connected: socket.socket, timeout: float) -> None:
         super().__init__("localhost", timeout=timeout)
@@ -68,7 +70,7 @@ def version(connection: http.client.HTTPConnection) -> str | None:
     try:
         connection.request("GET", "/v1/health")
         answer = connection.getresponse()
-        said = json.loads(answer.read()) if answer.status == 200 else {}
+        said = json.loads(answer.read()) if answer.status == 200 else None
         return str(said.get("version") or "") if isinstance(said, dict) else None
     except (OSError, http.client.HTTPException, ValueError):
         return None
