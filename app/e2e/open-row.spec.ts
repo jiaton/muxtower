@@ -126,3 +126,34 @@ test('what the reader scrolled to meanwhile stays under their eyes', async ({ pa
   await page.waitForTimeout(500)
   await expect(row(page, 'nightly-train')).not.toBeInViewport()
 })
+
+/** From the first frame that shows any project: the order of the first three, each time it changes. */
+const watchOrder = (page: Page) =>
+  page.addInitScript(() => {
+    const seen: string[] = []
+    Object.assign(window, { ordersSeen: seen })
+    const look = () => {
+      const all = [...document.querySelectorAll('[data-component="session list"] section[aria-label]')].map((s) =>
+        s.getAttribute('aria-label'),
+      )
+      const now = all.slice(0, 3).join(' ')
+      if (now && now !== seen.at(-1)) seen.push(now)
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+const ordersSeen = (page: Page) => page.evaluate(() => (window as never as { ordersSeen: string[] }).ordersSeen)
+const OWNERS = 'acme/web-app acme/shop-api acme/infra'
+
+for (const [name, context] of [
+  ['unfolded', UNFOLDED],
+  ['phone', PHONE],
+  ['desktop', DESKTOP],
+] as const)
+  test(`${name}: the projects are drawn in the owner's order from the first when the hub answers in time`, async ({ browser }) => {
+    const page = await (await browser.newContext(context)).newPage()
+    await watchOrder(page)
+    await openDemo(page, name === 'phone' ? '' : '#/d/demo/s/docs')
+    await expect(row(page, 'docs')).toHaveCount(1)
+    expect(await ordersSeen(page)).toEqual([OWNERS])
+  })

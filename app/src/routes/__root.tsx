@@ -12,6 +12,7 @@ import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-su
 import { settledIn, useCloseSettledNotifications, useNotificationClicks } from '@/features/push/hooks/use-notifications'
 import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
+import { useProjectOrder } from '@/features/sessions/api/use-project-order'
 import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
@@ -62,6 +63,13 @@ function SettledNotifications() {
 function ReadyMark() {
   const daemons = useAllSessions()
   useReadyMark(!daemons.some((d) => d.isPending))
+  return null
+}
+
+/** Asks for the owner's order of projects with the first sessions, wherever it shows (the list, the sidebar): asked for
+ *  only by the list once it was drawn, it came a draw late, and the projects changed places. */
+function ProjectOrderAhead() {
+  useProjectOrder()
   return null
 }
 
@@ -131,6 +139,7 @@ function RootLayout() {
       <QuickAdd />
       <SettledNotifications />
       <ReadyMark />
+      <ProjectOrderAhead />
       <NavigationBar />
       <PlanUsageIsland />
       {panes.sidebarDocked ? (
