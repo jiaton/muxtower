@@ -6,13 +6,12 @@ import contextlib
 import errno
 import fcntl
 import os
-import shutil
+import pwd
 import signal
 import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -29,16 +28,6 @@ from muxtower.command.listener import CommandSocket
 from muxtower.config import load_settings
 
 ME = os.geteuid()
-
-
-@pytest.fixture
-def short(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A folder with a short path, and in it what stands for /tmp."""
-    folder = Path(tempfile.mkdtemp(dir="/tmp", prefix="mxt")).resolve()  # noqa: S108
-    (folder / "tmp").mkdir()
-    monkeypatch.setattr(places, "TMP", folder / "tmp")
-    yield folder
-    shutil.rmtree(folder)
 
 
 @pytest.fixture
@@ -192,8 +181,11 @@ def test_a_uvicorn_that_is_not_as_expected_leaves_no_socket(
 # --- muxtower serve -------------------------------------------------------------------------------------------------
 
 
-def until(seen: Callable[[], bool], seconds: float = 45) -> None:
-    end = time.monotonic() + seconds
+SLOW = 90.0  # for a daemon to start on a busy machine: a limit, never waited out
+
+
+def until(seen: Callable[[], bool]) -> None:
+    end = time.monotonic() + SLOW
     while not seen():
         assert time.monotonic() < end
         time.sleep(0.05)
@@ -214,9 +206,13 @@ class Serving:
         overrides = {"state_dir": state, "port": self.port}
         self.command = LocalDaemon(load_settings(config_file=folder / "config.toml", env={}, overrides=overrides))
 
+        # No session is started here: a tmux that has no server, whether this machine has one or none.
+        (folder / "bin").mkdir()
+        (folder / "bin" / "tmux").write_text("#!/bin/sh\necho 'no server running' >&2\nexit 1\n")
+        (folder / "bin" / "tmux").chmod(0o755)
         home = folder / "home"
         self.env = {
-            "HOME": str(home), "PATH": os.environ["PATH"], "MUXTOWER_STATE_DIR": str(state),
+            "HOME": str(home), "PATH": f"{folder / 'bin'}:{os.environ['PATH']}", "MUXTOWER_STATE_DIR": str(state),
             "MUXTOWER_PORT": str(self.port), "TMUX_TMPDIR": str(home), "XDG_CONFIG_HOME": str(home / "c"),
             "LANG": "C.UTF-8", "MUXTOWER_NO_SETUP": "1",
         }  # fmt: skip
@@ -224,8 +220,16 @@ class Serving:
     def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         argv = [sys.executable, "-m", "muxtower", *args]
         return subprocess.run(  # noqa: S603
-            argv, env=self.env, cwd=self.folder, capture_output=True, text=True, timeout=30
+            argv, env=self.env, cwd=self.folder, capture_output=True, text=True, timeout=SLOW
         )
+
+    def refusal(self) -> str:
+        """What a command says that gets no answer; empty: it got one."""
+        try:
+            self.command.request("GET", "/v1/devices")
+        except DaemonError as exc:
+            return str(exc)
+        return ""
 
     def start(self) -> subprocess.Popen[bytes]:
         argv = [sys.executable, "-m", "muxtower", "serve", "--config", str(self.folder / "config.toml")]
@@ -238,7 +242,7 @@ class Serving:
         return self.running[-1]
 
     def answers(self, daemon: subprocess.Popen[bytes]) -> None:
-        until = time.monotonic() + 45
+        until = time.monotonic() + SLOW
         while True:
             assert daemon.poll() is None, self.log.read_text()[-2000:]
             with contextlib.suppress(DaemonError):
@@ -286,7 +290,7 @@ def test_a_command_works_from_a_start_to_one_after_it_was_killed(
     asked = one.run("trigger", "--list")  # the command itself, as from a terminal
     assert asked.returncode == 0, asked.stderr
     daemon.send_signal(signal.SIGTERM)
-    assert daemon.wait(20) in (0, -signal.SIGTERM) and not path.exists()
+    assert daemon.wait(SLOW) in (0, -signal.SIGTERM) and not path.exists()
     assert "Traceback" not in one.log.read_text()
 
 
@@ -303,7 +307,7 @@ def test_a_command_works_where_the_state_folder_has_a_long_path(
     finally:
         for daemon in one.running:
             daemon.terminate()
-            daemon.wait(20)
+            daemon.wait(SLOW)
         place.lock.unlink(missing_ok=True)
     assert not place.socket.exists()
 
@@ -316,7 +320,7 @@ def test_a_start_that_fails_on_the_port_leaves_the_older_daemons_commands(
     (state / OLD_TOKEN).write_text("made-up")
     one = serving(state)
     with socket.create_server(("127.0.0.1", one.port)):
-        assert one.start().wait(45) != 0
+        assert one.start().wait(SLOW) != 0
     assert (state / OLD_TOKEN).read_text() == "made-up" and not (state / "run" / "command.sock").exists()
 
 
@@ -330,10 +334,9 @@ def test_a_daemon_that_finds_the_place_held_gets_it_once_it_is_free(
     held = os.open(state / "run" / "command.lock", os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(held, fcntl.LOCK_EX)
     daemon = one.start()
-    until(lambda: version(by_port(one.command.url, 1)) is not None)
+    until(lambda: "try again in a few seconds" in one.refusal())  # its port answers, its socket does not
     time.sleep(2.5)  # it looked again meanwhile
-    with pytest.raises(DaemonError, match="try again in a few seconds"):
-        one.command.request("GET", "/v1/devices")
+    assert one.refusal()
     os.close(held)
     one.answers(daemon)
     log = one.log.read_text()
@@ -342,12 +345,16 @@ def test_a_daemon_that_finds_the_place_held_gets_it_once_it_is_free(
 
 def test_of_two_started_at_once_the_one_that_serves_gets_it(short: Path, serving: Callable[[Path], Serving]) -> None:
     one = serving(short / "s")
+    before = one.start()  # makes the database, which the two then need not both make
+    one.answers(before)
+    before.terminate()
+    before.wait(SLOW)
     for _ in range(2):
         one.start()
-    until(lambda: any(d.poll() is not None for d in one.running))
+    until(lambda: any(d.poll() is not None for d in one.running[1:]))
     [serves] = [d for d in one.running if d.poll() is None]
     one.answers(serves)
-    assert one.start().wait(45) != 0  # nor does one that fails on the port later take it away
+    assert one.start().wait(SLOW) != 0  # nor does one that fails on the port later take it away
     one.answers(serves)
 
 
@@ -362,10 +369,13 @@ def test_one_started_while_another_ends_its_connections_answers(
         time.sleep(0.3)
         first.terminate()
         until(lambda: version(by_port(one.command.url, 1)) is None)
+        first.send_signal(signal.SIGSTOP)  # it still waits for that request, for as long as the second needs
+        assert first.poll() is None
         second = one.start()
         one.answers(second)
-        assert first.poll() is None  # it still waits for that request
-    first.wait(20)
+        assert first.poll() is None
+        first.send_signal(signal.SIGCONT)
+    first.wait(SLOW)
     one.answers(second)  # what the first removes as it ends is its own
 
 
@@ -375,7 +385,7 @@ def test_a_socket_whose_file_is_gone_is_opened_again(short: Path, serving: Calla
     one.answers(daemon)
     (short / "s" / "run" / "command.sock").unlink()
     one.answers(daemon)
-    shutil.rmtree(short / "s" / "run")  # its lock too
+    (short / "s" / "run").rename(short / "gone")  # its lock too, at once
     one.answers(daemon)
 
 
@@ -461,10 +471,14 @@ def test_a_surprise_does_not_end_the_looking(
         await command.accept(running, uvicorn.server.ServerState(), {})
         monkeypatch.setattr(listener, "_folder", surprise)
         at(command).unlink()
-        await asyncio.sleep(0.1)
-        assert command.place is None
-        monkeypatch.setattr(listener, "_folder", folder)
-        await asyncio.sleep(0.1)
+        async with asyncio.timeout(SLOW):
+            while "made up" not in caplog.text:
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.05)
+            assert command.place is None
+            monkeypatch.setattr(listener, "_folder", folder)
+            while command.place is None:
+                await asyncio.sleep(0.01)
         assert at(command).is_socket()
         command.close()
 
@@ -486,20 +500,30 @@ def test_a_daemon_that_starts_has_a_time_not_a_number_of_tries(tmp_path: Path, m
     assert not daemon._comes_up() and len(tries) <= 2
 
 
+# Run as root by the tests' own Python, which that user may not be able to read: it becomes them, then connects.
+AS_ANOTHER = """import os, socket, sys
+gid, uid = int(sys.argv[2]), int(sys.argv[3])
+os.setgroups([]); os.setgid(gid); os.setuid(uid)
+assert (os.getuid(), os.geteuid(), os.getgid(), os.getegid()) == (uid, uid, gid, gid)
+print(socket.socket(socket.AF_UNIX).connect_ex(sys.argv[1]))"""
+
+
 @pytest.mark.skipif(not os.environ.get("MUXTOWER_TEST_OTHER_USER"), reason="needs another user, and sudo to be it")
 def test_another_user_is_refused_by_the_system(short: Path, opened: Callable[[Path], CommandSocket]) -> None:
     short.chmod(0o755)  # what refuses is its own folder, then the socket
     path = at(opened(short / "s"))
     (short / "s").chmod(0o755)
-    connect = "import socket, sys; print(socket.socket(socket.AF_UNIX).connect_ex(sys.argv[1]))"
-    python = ["/usr/bin/python3", "-c", connect, str(path)]
-    other = ["sudo", "-n", "-u", os.environ["MUXTOWER_TEST_OTHER_USER"]]
+    other = pwd.getpwnam(os.environ["MUXTOWER_TEST_OTHER_USER"])
+    assert other.pw_uid not in (0, ME)
+    argv = ["sudo", "-n", sys.executable, "-I", "-B", "-c", AS_ANOTHER, str(path), str(other.pw_gid), str(other.pw_uid)]
 
-    def answer(argv: list[str]) -> str:
-        return subprocess.run(argv, cwd="/", capture_output=True, text=True, timeout=30, check=True).stdout.strip()  # noqa: S603
+    def answer() -> str:
+        done = subprocess.run(argv, cwd="/", capture_output=True, text=True, timeout=SLOW)  # noqa: S603
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
 
-    assert answer(python) == "0" and answer([*other, *python]) == str(errno.EACCES)
+    assert answer() == str(errno.EACCES)
     path.parent.chmod(0o755)
-    assert answer([*other, *python]) == str(errno.EACCES)
+    assert answer() == str(errno.EACCES)
     path.chmod(0o666)
-    assert answer([*other, *python]) == "0"  # it can get there: the modes were what refused it
+    assert answer() == "0"  # it can get there: the modes were what refused it

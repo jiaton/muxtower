@@ -5,6 +5,7 @@ name: release-candidate
 # (scripts/ci/rc-green.sh). Nothing heavy runs on the machine that lands.
 # Jobs: the private-term check first (the branch is public: it fails fast, though land checks it before pushing);
 # then, side by side, the full `make check`, the daemon's own checks on the floor and the newest Python (`daemon`),
+# the muxtower command's socket on macOS (`daemon-macos`),
 # and the e2e suite: the app run sharded over E2E_SHARDS jobs, the speed run on a job of its own (its timing guards
 # want a quiet runner), and a report job that merges the shards' reports for scripts/e2e-flaky.mjs. Where
 # DEPLOY_HOMEBREW is "true", the Homebrew formula too: its resources resolved once (homebrew-resolve), then built and

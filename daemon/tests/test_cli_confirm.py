@@ -1,6 +1,6 @@
 """What the `muxtower` command asks that pairs, joins, leaves or revokes waits for the owner's confirmation on a device,
-once a device was ever paired here (the pairing latch, `auth/latch.py`): any process of the owner's can read the
-command's token, an agent's too. Agents need that token for nothing: they read versions over MCP (`versions`) and
+once a device was ever paired here (the pairing latch, `auth/latch.py`): any process of the owner's can run
+the command, an agent's too. Agents need it for nothing: they read versions over MCP (`versions`) and
 fire triggers with their session's own token. Made-up data only."""
 
 import logging
@@ -81,8 +81,8 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     [told] = [t for t in _inbox(app) if "asks to" in t]
     assert "only if you are at this machine's terminal now" in told
     assert "Allow or deny it in Todo." in told and told in pushed[0]
-    # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command's token
-    # (an agent can read it) reads after, nor in Todo or a push, so none can claim it once the owner allows it.
+    # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command
+    # (an agent can run it) reads after, nor in Todo or a push, so none can claim it once the owner allows it.
     code = waiting["code"]
     for path in ("/v1/confirmations", f"/v1/confirmations/{waiting['id']}", "/v1/inbox"):
         read = command_client(app).get(path)

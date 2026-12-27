@@ -41,13 +41,13 @@ def daemon_of(app: FastAPI) -> Iterator[int]:
     thread = threading.Thread(target=server.run)
     thread.start()
     try:
-        until = time.monotonic() + 10
+        until = time.monotonic() + 60
         while not server.started and time.monotonic() < until:
             time.sleep(0.01)
         yield server.servers[0].sockets[0].getsockname()[1]
     finally:
         server.should_exit = True
-        thread.join(10)
+        thread.join(60)
         server.command.close()
         if place is not None:
             place.lock.unlink(missing_ok=True)  # it may be in /tmp: a daemon leaves it, a test does not

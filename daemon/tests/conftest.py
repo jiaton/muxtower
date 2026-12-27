@@ -1,4 +1,6 @@
 import gc
+import shutil
+import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -7,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
+from muxtower.command import places
 from muxtower.config import load_settings
 from muxtower.mcp.caller import CALLER, Caller
 from tests.connection_fakes import NoTailscale
@@ -111,6 +114,16 @@ def no_collection() -> Iterator[None]:
         yield
     finally:
         gc.enable()
+
+
+@pytest.fixture
+def short(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A folder with a short path (`tmp_path` is too long for a socket on macOS), and in it what stands for /tmp."""
+    folder = Path(tempfile.mkdtemp(dir="/tmp", prefix="mxt")).resolve()  # noqa: S108
+    (folder / "tmp").mkdir()
+    monkeypatch.setattr(places, "TMP", folder / "tmp")
+    yield folder
+    shutil.rmtree(folder)
 
 
 @pytest.fixture

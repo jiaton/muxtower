@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from typing import Any
 
 import pytest
@@ -29,6 +30,12 @@ from muxtower.sessions.models import CreateSession
 from tests.command_client import command_client, daemon_of
 from tests.fakes import FakeTmux, mcp_bearer
 from tests.test_teams import _rpc
+
+
+class QuickServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:  # without asking for this machine's name, which can take many seconds on macOS
+        TCPServer.server_bind(self)
+
 
 ELSEWHERE = ("203.0.113.7", 50000)
 MADE_UP = "made-up-token"
@@ -120,7 +127,7 @@ def _relay(port: int) -> Iterator[int]:
 
         def log_message(self, *_: Any) -> None: ...
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = QuickServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server.server_address[1]
@@ -196,7 +203,7 @@ class OlderDaemon:
 
             def log_message(self, *_: Any) -> None: ...
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = QuickServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -239,16 +246,16 @@ def test_no_other_daemon_is_told_the_old_token(older: OlderDaemon, tmp_path: Pat
 
 
 @pytest.mark.parametrize("older", ["0.1.402"], indirect=True)
-def test_a_socket_that_is_busy_is_not_passed_over(older: OlderDaemon, tmp_path: Path) -> None:
-    run = tmp_path / "s" / "run"
+def test_a_socket_that_is_busy_is_not_passed_over(older: OlderDaemon, short: Path) -> None:
+    run = short / "s" / "run"
     run.mkdir(parents=True, mode=0o700)
-    (tmp_path / "s" / OLD_TOKEN).write_text(MADE_UP)
+    (short / "s" / OLD_TOKEN).write_text(MADE_UP)
     with socket.socket(socket.AF_UNIX) as sock:
         sock.bind(str(run / "command.sock"))
         (run / "command.sock").chmod(0o600)
         sock.listen(1)  # a daemon that is starting
         with pytest.raises(DaemonError, match="did not answer within"):
-            _command(tmp_path, older.port).request("GET", "/v1/devices", timeout=0.2)
+            _command(short, older.port).request("GET", "/v1/devices", timeout=0.2)
     assert older.sent == []
 
 
