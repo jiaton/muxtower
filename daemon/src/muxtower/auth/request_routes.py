@@ -1,5 +1,5 @@
 """Pairing by request (`auth/requests.py`). Two routes are public (make one, read its answer); the rest are a
-paired device's own: never the muxtower command's token (an agent can read it), and no MCP tool. Every id, secret
+paired device's own: never the muxtower command (an agent can use it), and no MCP tool. Every id, secret
 and code travels in a JSON body, never in a path or query, so no access log holds one."""
 
 from typing import Annotated

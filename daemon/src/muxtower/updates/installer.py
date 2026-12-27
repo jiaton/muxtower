@@ -1,6 +1,6 @@
 """The hub updating itself from the app: "Update to X" on its machine page.
 
-Who: any paired device but the local CLI's token (an agent on this machine can read that file; refusing it only
+Who: any paired device but the local `muxtower` command (an agent on this machine can use it; refusing it only
 stops a one-line restart, it is no security boundary: such an agent can pair a device of its own, audited).
 The protection is the pin: the only release it installs is the one the hub itself announced as newer than the
 one it runs, read from PyPI (`UpdateCheck.latest`); the request names nothing else, and never a downgrade.

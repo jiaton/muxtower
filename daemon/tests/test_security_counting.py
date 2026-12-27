@@ -13,10 +13,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Forbidden, Unauthorized
 from muxtower.nodes.protocol import error_of
 from muxtower.security.models import FailureKind, Mark, NotAGuess
+from tests.command_client import command_client
 from tests.fakes import FakeTmux
 
 PEER = ("203.0.113.7", 50000)
@@ -56,13 +56,8 @@ def test_a_wrong_device_token_counts_and_none_at_all_does_not(client: TestClient
     assert kinds == [FailureKind.DEVICE_TOKEN] * 2
 
 
-def test_the_commands_token_refused_for_its_kind_is_no_failure(
-    app: FastAPI, client: TestClient, kinds: list[FailureKind]
-) -> None:
-    _, token = app.state.tokens.create("spare")
-    app.state.tokens.repo.remove("spare")
-    app.state.tokens.extra[CLI_TOKEN_NAME] = token
-    res = client.put("/v1/sessions/s1/notify", json={"level": "all"}, headers={"Authorization": f"Bearer {token}"})
+def test_the_command_refused_for_its_kind_is_no_failure(app: FastAPI, kinds: list[FailureKind]) -> None:
+    res = command_client(app).put("/v1/sessions/s1/notify", json={"level": "all"})
     assert res.status_code == 409 and kinds == []
 
 

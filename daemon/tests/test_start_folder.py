@@ -14,7 +14,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, ConflictCode, Invalid
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.link import NodeLink
@@ -22,6 +21,7 @@ from muxtower.nodes.protocol import PROTOCOL, Hello, error_of, failure
 from muxtower.nodes.source import NodeOutdated
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.start_folder import StartFolder
+from tests.command_client import command_client
 from tests.fakes import FakeTmux
 from tests.test_teams import _tool
 
@@ -170,8 +170,7 @@ def test_a_headless_start_asks_and_creates_the_same_way(app: FastAPI, home: Path
 def test_neither_the_command_nor_an_agent_can_have_one_created(
     app: FastAPI, client: TestClient, auth: dict[str, str], home: Path
 ) -> None:
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    refused = _start(client, cli, "~/new", create_cwd=True)
+    refused = _start(command_client(app), {}, "~/new", create_cwd=True)
     assert refused.status_code == 409 and "no new folder" in refused.json()["detail"]
     device = auth["Authorization"].removeprefix("Bearer ")
     said = _tool(client, device, "start_session", runtime="claude", cwd="~/new")

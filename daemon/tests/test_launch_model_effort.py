@@ -28,6 +28,7 @@ from muxtower.sources.codex.ports import Message
 from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.codex.store import FileThreadStore
 from muxtower.terminal.images import ImageDrop
+from tests.command_client import command_client
 from tests.fakes import FakeTmux
 
 RUNTIMES = load_runtimes(None)
@@ -200,12 +201,10 @@ class TestLaunchPrefsPersistenceAndApi:
         assert by_name["codex"]["default_effort"] == "xhigh"
         assert by_name["antigravity"]["default_model"] is None and by_name["antigravity"]["effort_levels"] == []
 
-        # CLI token (`muxtower run`) must NOT overwrite the owner's remembered defaults
-        cli_token = (tmp_path / "state" / "cli-token").read_text(encoding="utf-8").strip()
-        res_cli = client.post(
+        # The command (`muxtower run`) must NOT overwrite the owner's remembered defaults
+        res_cli = command_client(client.app).post(
             "/v1/sessions",
             json={"runtime": "claude-code", "cwd": str(work), "model": "haiku", "effort": "low"},
-            headers=_auth(cli_token),
         )
         assert res_cli.status_code == 201
         by_name_after_cli = {r["name"]: r for r in client.get("/v1/runtimes", headers=_auth(token)).json()}

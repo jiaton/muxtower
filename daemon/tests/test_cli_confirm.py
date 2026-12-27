@@ -1,6 +1,6 @@
 """What the `muxtower` command asks that pairs, joins, leaves or revokes waits for the owner's confirmation on a device,
-once a device was ever paired here (the pairing latch, `auth/latch.py`): any process of the owner's can read the
-command's token, an agent's too. Agents need that token for nothing: they read versions over MCP (`versions`) and
+once a device was ever paired here (the pairing latch, `auth/latch.py`): any process of the owner's can run
+the command, an agent's too. Agents need it for nothing: they read versions over MCP (`versions`) and
 fire triggers with their session's own token. Made-up data only."""
 
 import logging
@@ -15,17 +15,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.auth.latch import LATCH_FILE
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.cli import pair as cli_pair
 from muxtower.cli.client import LocalDaemon
 from muxtower.hooks.ports import MCP_TOKEN_ENV
 from muxtower.sessions.models import CreateSession
+from tests.command_client import command_client
 from tests.fakes import FakeTmux
 from tests.test_teams import _tool
-
-
-def _cli(app: FastAPI) -> dict[str, str]:
-    return {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
 
 
 def _claim(client: TestClient, code: str, name: str) -> Any:
@@ -53,7 +49,7 @@ def test_a_fresh_install_pairs_at_once_and_tells_its_first_device_once(
     client = TestClient(app)
     latch = tmp_path / "state" / LATCH_FILE
     assert not latch.exists()
-    made = client.post("/v1/pair/codes", headers=_cli(app))
+    made = command_client(app).post("/v1/pair/codes")
     assert made.status_code == 200, made.text  # no device yet: nothing could confirm
     assert _claim(client, made.json()["code"], "phone").status_code == 200
     assert latch.exists() and latch.stat().st_mode & 0o777 == 0o600
@@ -77,7 +73,7 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     pushed: list[str] = []
     tell = confirmations.tell
     confirmations.tell = lambda title, text: (pushed.append(f"{title} {text}"), tell(title, text))[1]
-    asked = client.post("/v1/pair/codes", headers=_cli(app))
+    asked = command_client(app).post("/v1/pair/codes")
     assert asked.status_code == 202, asked.text
     waiting = asked.json()
     assert waiting["state"] == "pending" and waiting["action"] == "pair_code" and waiting["code"]
@@ -85,21 +81,21 @@ def test_once_latched_a_pairing_code_waits_for_a_device_and_works_once_allowed(
     [told] = [t for t in _inbox(app) if "asks to" in t]
     assert "only if you are at this machine's terminal now" in told
     assert "Allow or deny it in Todo." in told and told in pushed[0]
-    # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command's token
-    # (an agent can read it) reads after, nor in Todo or a push, so none can claim it once the owner allows it.
+    # The code is in the 202 to the command that asked, and on a device's read: never anywhere the command
+    # (an agent can run it) reads after, nor in Todo or a push, so none can claim it once the owner allows it.
     code = waiting["code"]
     for path in ("/v1/confirmations", f"/v1/confirmations/{waiting['id']}", "/v1/inbox"):
-        read = client.get(path, headers=_cli(app))
+        read = command_client(app).get(path)
         assert read.status_code == 200 and code not in read.text, (path, read.text)
     assert code not in str(app.state.inbox.inbox().model_dump()) and pushed and code not in pushed[0]
     listed = client.get("/v1/confirmations", headers=phone).json()
     assert [(c["id"], c["code"]) for c in listed] == [(waiting["id"], code)]
     assert client.get(f"/v1/confirmations/{waiting['id']}", headers=phone).json()["code"] == code
     # The command cannot allow what it asked.
-    assert client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=_cli(app)).status_code == 409
+    assert command_client(app).post(f"/v1/confirmations/{waiting['id']}/allow").status_code == 409
     allowed = client.post(f"/v1/confirmations/{waiting['id']}/allow", headers=phone)
     assert allowed.status_code == 200 and allowed.json()["state"] == "allowed", allowed.text
-    assert client.get(f"/v1/confirmations/{waiting['id']}", headers=_cli(app)).json()["state"] == "allowed"
+    assert command_client(app).get(f"/v1/confirmations/{waiting['id']}").json()["state"] == "allowed"
     assert _claim(client, waiting["code"], "laptop").status_code == 200
     assert not [t for t in _inbox(app) if "asks to" in t]  # its Todo item is done
     assert client.post(f"/v1/confirmations/{waiting['id']}/deny", headers=phone).status_code == 409
@@ -109,14 +105,14 @@ def test_denied_or_unanswered_nothing_is_done(make_app: Callable[..., FastAPI]) 
     app = make_app()
     client = TestClient(app)
     phone = _paired(app, client)
-    denied = client.post("/v1/pair/codes", headers=_cli(app)).json()
+    denied = command_client(app).post("/v1/pair/codes").json()
     assert client.post(f"/v1/confirmations/{denied['id']}/deny", headers=phone).json()["state"] == "denied"
     assert _claim(client, denied["code"], "laptop").status_code == 401
-    late = client.post("/v1/pair/codes", headers=_cli(app)).json()
+    late = command_client(app).post("/v1/pair/codes").json()
     confirmations = app.state.cli_confirmations
     now = confirmations.clock()
     confirmations.clock = lambda: now + timedelta(minutes=6)
-    assert client.get(f"/v1/confirmations/{late['id']}", headers=_cli(app)).json()["state"] == "expired"
+    assert command_client(app).get(f"/v1/confirmations/{late['id']}").json()["state"] == "expired"
     assert client.post(f"/v1/confirmations/{late['id']}/allow", headers=phone).status_code == 409
     assert client.get("/v1/confirmations", headers=phone).json() == []
 
@@ -126,7 +122,7 @@ def test_one_unanswered_leaves_no_allow_behind(make_app: Callable[..., FastAPI])
     app = make_app()
     client = TestClient(app)
     _paired(app, client)
-    client.post("/v1/pair/codes", headers=_cli(app))
+    command_client(app).post("/v1/pair/codes")
     assert [t for t in _inbox(app) if "asks to" in t]
     confirmations = app.state.cli_confirmations
     now = confirmations.clock()
@@ -140,14 +136,14 @@ def test_revoking_joining_and_leaving_wait_too_and_a_devices_own_never_does(make
     client = TestClient(app)
     phone = _paired(app, client)
     tablet = _paired(app, client, "tablet")
-    revoke = client.delete("/v1/devices/tablet", headers=_cli(app))
+    revoke = command_client(app).delete("/v1/devices/tablet")
     assert revoke.status_code == 202 and revoke.json()["action"] == "revoke_device", revoke.text
     assert client.get("/v1/devices", headers=tablet).status_code == 200  # not yet
     client.post(f"/v1/confirmations/{revoke.json()['id']}/allow", headers=phone)
     assert client.get("/v1/devices", headers=tablet).status_code == 401
-    leave = client.delete("/v1/hub", headers=_cli(app))
+    leave = command_client(app).delete("/v1/hub")
     assert leave.status_code == 202 and leave.json()["action"] == "leave_hub"
-    join = client.post("/v1/hub", headers=_cli(app), json={"url": "https://hub.example", "code": "ABCD-EFGH"})
+    join = command_client(app).post("/v1/hub", json={"url": "https://hub.example", "code": "ABCD-EFGH"})
     assert join.status_code == 202 and join.json()["what"] == "join the hub at https://hub.example"
     assert client.post("/v1/pair/codes", headers=phone).status_code == 200  # the owner's own device: at once
     assert client.delete("/v1/hub", headers=phone).status_code != 202  # joined to none: its own answer
@@ -161,16 +157,16 @@ def test_with_every_device_gone_the_latch_holds_and_says_how_to_recover(
     phone = _paired(app, client)
     assert client.delete("/v1/devices/phone", headers=phone).status_code == 204  # the last one, by itself
     latch = tmp_path / "state" / LATCH_FILE
-    locked = client.post("/v1/pair/codes", headers=_cli(app))
+    locked = command_client(app).post("/v1/pair/codes")
     assert locked.status_code == 409 and str(latch) in locked.json()["detail"], locked.text
     again = make_app()  # restarted: the file still says a device was paired
-    assert TestClient(again).post("/v1/pair/codes", headers=_cli(again)).status_code == 409
+    assert command_client(again).post("/v1/pair/codes").status_code == 409
     latch.unlink()  # the owner's recovery: stop the daemon, delete the file, start it
     caplog.set_level(logging.WARNING, logger="muxtower")
     recovered = make_app()
     assert "the pairing latch" in caplog.text and "is gone though a device was paired here before" in caplog.text
     client = TestClient(recovered)
-    made = client.post("/v1/pair/codes", headers=_cli(recovered))
+    made = command_client(recovered).post("/v1/pair/codes")
     assert made.status_code == 200
     assert _claim(client, made.json()["code"], "new-phone").status_code == 200
     [told] = [t for t in _inbox(recovered) if t.startswith("new-phone was paired")]
@@ -184,7 +180,7 @@ def test_an_install_from_before_the_latch_is_latched_for_its_devices(
     app.state.tokens.create("phone")  # paired before the latch existed
     again = make_app()
     assert (tmp_path / "state" / LATCH_FILE).exists()
-    assert TestClient(again).post("/v1/pair/codes", headers=_cli(again)).status_code == 202
+    assert command_client(again).post("/v1/pair/codes").status_code == 202
 
 
 class _Waiting:
@@ -242,32 +238,37 @@ def test_an_agents_script_fires_a_trigger_with_its_sessions_own_token(
     wrong = client.post("/v1/triggers/fire-by-name", headers={"Authorization": "Bearer session.x.y"},
                         json={"name": "nightly"})  # fmt: skip
     assert wrong.status_code == 401
-    # The command sends it: the session's own token when it runs in one, the CLI's otherwise.
-    sent: list[str] = []
 
-    class Answer:
-        def __enter__(self) -> "Answer":
+    # The command sends it: the session's own token when it runs in one, over the command's socket otherwise.
+    class Connection:
+        status = 200
+
+        def __init__(self, asked: list[tuple[str, dict[str, str]]]) -> None:
+            self.asked = asked
+
+        def request(self, method: str, path: str, body: bytes | None, headers: dict[str, str]) -> None:
+            self.asked.append((method, {k: v for k, v in headers.items() if k != "Content-Type"}))
+
+        def getresponse(self) -> "Connection":
             return self
-
-        def __exit__(self, *_: object) -> None:
-            return None
 
         def read(self) -> bytes:
             return b"{}"
 
-    def urlopen(req: Any, timeout: float) -> Answer:
-        sent.append(req.headers["Authorization"])
-        return Answer()
+        def close(self) -> None:
+            return None
 
-    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    sent: list[tuple[str, dict[str, str]]] = []
+    asked: list[tuple[str, dict[str, str]]] = []
+    monkeypatch.setattr("muxtower.command.link.by_socket", lambda state_dir, timeout: Connection(asked))
+    monkeypatch.setattr("muxtower.command.link.by_port", lambda url, timeout: Connection(sent))
     daemon = LocalDaemon(app.state.settings)
     monkeypatch.setitem(os.environ, MCP_TOKEN_ENV, token)
     daemon.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
     daemon.request("GET", "/v1/triggers")
     monkeypatch.delitem(os.environ, MCP_TOKEN_ENV)
     daemon.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
-    cli = f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"
-    assert sent == [f"Bearer {token}", cli, cli]
+    assert sent == [("POST", {"Authorization": f"Bearer {token}"})] and asked == [("GET", {}), ("POST", {})]
 
 
 def test_a_session_fires_only_its_projects_triggers_or_its_own(
@@ -295,4 +296,4 @@ def test_a_session_fires_only_its_projects_triggers_or_its_own(
     assert not _tool(client, token, "create_trigger", name="my-feed", instruction="Read it.").startswith("ERROR")
     assert fire("my-feed").status_code == 200  # its own (dropped until the owner approves it)
     assert fire("web-nightly", f"Basic {token}").status_code == 401  # a bearer only, as for a device
-    assert client.post("/v1/triggers/fire-by-name", headers=_cli(app), json={"name": "shop-nightly"}).status_code == 200
+    assert command_client(app).post("/v1/triggers/fire-by-name", json={"name": "shop-nightly"}).status_code == 200

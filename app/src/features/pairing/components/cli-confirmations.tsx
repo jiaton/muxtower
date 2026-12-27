@@ -11,7 +11,7 @@ import { useCliConfirmations, useDecideConfirmation } from '../api/use-cli-confi
 /**
  * One thing the muxtower command asks, waiting for the owner: what it does (a pairing code's own code, to match
  * the terminal's), and that only the owner at that machine's terminal should allow it, as an agent there can
- * read the command's token and ask too. Allowed, the daemon does it; denied, nothing is done.
+ * run the command too. Allowed, the daemon does it; denied, nothing is done.
  */
 export function CliConfirmationCard({ daemon, confirmation }: { daemon: Daemon; confirmation: CliConfirmation }) {
   const decide = useDecideConfirmation(daemon.id)

@@ -31,6 +31,8 @@ export function claimTargets(targets: PairTarget[], deviceName: string): Promise
           if (error.blockedByGate) return { ok: false, message: 'Check access to the daemon, then retry.' }
           if (error.status === 401) return { ok: false, message: 'Code incorrect, used or expired. Enter a new code.' }
           if (error.status === 429) return { ok: false, message: 'Too many attempts. Wait a minute before retrying.' }
+          if (error.status === 400 && error.message.startsWith('a device name '))
+            return { ok: false, message: 'This device name is not allowed. Choose another, then retry.' }
           return { ok: false, message: `Pairing failed (HTTP ${error.status}). Check the address and code.` }
         }
         return { ok: false, message: 'Cannot reach the daemon. Check its address, port and network access.' }

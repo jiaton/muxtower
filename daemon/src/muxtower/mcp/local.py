@@ -7,6 +7,7 @@ from ipaddress import IPv4Address, IPv6Address, ip_address
 from pydantic import BaseModel
 from starlette.requests import HTTPConnection
 
+from muxtower.auth.command import from_command
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Invalid
 from muxtower.mcp.caller import CALLER, Caller
@@ -36,15 +37,18 @@ def _loopback_host(value: str) -> bool:
 
 
 def direct(conn: HTTPConnection) -> bool:
-    """The socket peer (uvicorn proxy headers off), even on a wildcard listener. Headers can only veto."""
+    """The command's own socket, else the socket peer (uvicorn proxy headers off), even on a wildcard listener. Headers
+    can only veto."""
     hosts = conn.headers.getlist("host")
-    if len(hosts) != 1 or not conn.client:
-        return False
     # A separate deny rule. Changes to display labels must never change tool access.
     headers = {name.lower() for name in conn.headers}
     if headers & {"forwarded", "via", "x-real-ip", "x-forwarded"} or any(
         name.startswith(("x-forwarded-", "cf-", "tailscale-")) for name in headers
     ):
+        return False
+    if from_command(conn):
+        return True
+    if len(hosts) != 1 or not conn.client:
         return False
     server = conn.scope.get("server")
     if not server or not isinstance(server[0], str):

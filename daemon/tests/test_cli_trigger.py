@@ -12,7 +12,9 @@ from typing import Any
 import pytest
 
 from muxtower.cli import main as cli_main
+from muxtower.command import link
 from muxtower.config import Settings, load_settings
+from muxtower.hooks.ports import MCP_TOKEN_ENV
 
 FIRING = {"id": 7, "trigger_id": "t1", "at": "2026-01-01T00:00:00Z", "via": "cli", "bytes": 9}
 LISTED = [
@@ -25,7 +27,7 @@ class FakeDaemon:
     """Answers each request with what `replies` holds for it; keeps what it was sent."""
 
     def __init__(self) -> None:
-        self.sent: list[tuple[str, str, Any, str]] = []
+        self.sent: list[tuple[str, str, Any, str | None]] = []
         self.replies: dict[tuple[str, str], tuple[int, Any]] = {}
         fake = self
 
@@ -63,6 +65,9 @@ def daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeDaem
         config_file=tmp_path / "none.toml", env={}, overrides={"port": fake.port, "state_dir": tmp_path / "s"}
     )
     monkeypatch.setattr(cli_main, "load_settings", lambda: settings)
+    monkeypatch.delenv(MCP_TOKEN_ENV, raising=False)  # as when a session runs the tests
+    # What the command sends over its socket comes in on the fake's port.
+    monkeypatch.setattr(link, "by_socket", lambda state_dir, timeout: link.by_port(settings.local_url, timeout))
     yield fake
     fake.server.shutdown()
 
@@ -80,7 +85,7 @@ def test_fires_by_name_and_says_what_became_of_it(daemon: FakeDaemon, capsys: py
     method, path, body, auth = daemon.sent[-1]
     assert (method, path) == ("POST", "/v1/triggers/fire-by-name")
     assert body == {"name": "deal-watch", "payload": None, "key": "item-42"}  # no --data: null
-    assert auth.startswith("Bearer ") and len(auth) > 20  # this machine's CLI token
+    assert auth is None  # the command itself, over its socket
 
 
 @pytest.mark.parametrize("outcome", ["started", "notified", "filtered", "deduped", "paused", "rate_limited"])
@@ -178,11 +183,11 @@ def test_firing_waits_past_the_hubs_own_limit_and_says_so_when_it_gives_up(
     assert trigger.WAIT_SECONDS > ANSWER_SECONDS > client.REQUEST_SECONDS
     waited: list[float] = []
 
-    def slow(req: object, timeout: float) -> object:
+    def slow(state_dir: object, timeout: float) -> object:
         waited.append(timeout)
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(client.urllib.request, "urlopen", slow)
+    monkeypatch.setattr(client.link, "by_socket", slow)
     assert run("deal-watch") == 2
     assert waited == [trigger.WAIT_SECONDS]
     assert capsys.readouterr().err.endswith(

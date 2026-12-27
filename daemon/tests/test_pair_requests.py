@@ -8,9 +8,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.request_source import CAUTIONS, OwnAddresses, SourceKind, assigned, classify
 from muxtower.auth.requests import PairRequests
+from tests.command_client import command_client
 
 CAR = ("203.0.113.7", 40000)  # documentation addresses only
 OTHER = ("198.51.100.9", 40000)
@@ -185,12 +185,11 @@ def test_the_qr_alone_reads_and_decides_nothing(app: FastAPI, client: TestClient
 def test_the_command_token_never_sees_or_decides(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
     app.state.tokens.create("phone")
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
+    cli = command_client(app)
     made = ask(app)
-    client = TestClient(app)
     for route in ("find", "allow", "deny"):
         body = by_qr(made) if route == "find" else {"id": made["id"]}
-        assert client.post(f"/v1/pair/requests/{route}", json=body, headers=cli).status_code == 409
+        assert cli.post(f"/v1/pair/requests/{route}", json=body).status_code == 409
     assert poll(app, made).json()["state"] == "pending"  # type: ignore[attr-defined]
 
 

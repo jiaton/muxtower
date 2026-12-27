@@ -109,3 +109,21 @@ it('does not mistake a proxy response for a successful pairing', async () => {
   expect(document.body.textContent).not.toContain('TEST-CODE')
   expect(button('Retry')).toBeEnabled()
 })
+
+it('says that the name was refused, and pairs with another and the same code', async () => {
+  const seen: unknown[] = []
+  server.use(
+    http.post('https://box.example/v1/pair/claim', async ({ request }) => {
+      seen.push(await request.json())
+      return seen.length === 1 ? HttpResponse.json({ detail: 'a device name cannot be "." or ".."' }, { status: 400 }) : ok()
+    }),
+  )
+  render(<PairClaim targets={[{ url: 'https://box.example', code: 'TEST-CODE' }]} onDone={vi.fn()} />, { wrapper: wrapper() })
+  fill('Name this device', '..')
+  fireEvent.click(button('Pair'))
+  expect(await screen.findByText('This device name is not allowed. Choose another, then retry.')).toBeVisible()
+  fill('Name this device', 'Phone')
+  fireEvent.click(button('Retry'))
+  await waitFor(() => expect(seen).toHaveLength(2))
+  expect(seen[1]).toEqual({ code: 'TEST-CODE', device_name: 'Phone' })
+})

@@ -106,9 +106,7 @@ async def create_session(body: CreateSession, device: CurrentDevice, launcher: L
         # is the rule; `prompt` is refused too, but that is no guarantee: `run` passes the agent's arguments through,
         # and Claude Code takes a positional one as its first prompt. On this machine an agent runs commands anyway.
         # `create_cwd` is the owner's answer to the app's question, never the command's.
-        raise Conflict(
-            "the muxtower command's token starts a session here only (no node, no prompt, no images, no new folder)"
-        )
+        raise Conflict("the muxtower command starts a session here only (no node, no prompt, no images, no new folder)")
     if body.create_cwd:  # before: the folder stays even when the agent then fails to start
         where = f" node={body.node}" if body.node else ""
         await asyncio.to_thread(audit.record, device.name, "create_folder", None, f"cwd={body.cwd or 'default'}{where}")

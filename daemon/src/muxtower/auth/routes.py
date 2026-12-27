@@ -4,6 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from starlette.convertors import PathConvertor, register_url_convertor
 
 from muxtower.auth.confirm import CliAction, CliConfirmation, CliConfirmations
 from muxtower.auth.deps import CurrentDevice, get_token_service, is_cli
@@ -16,6 +17,15 @@ from muxtower.errors import Conflict, NotFound
 from muxtower.infra.audit import AuditLog
 
 router = APIRouter(prefix="/v1", tags=["devices"])
+
+
+class AnyText(PathConvertor):
+    """The whole rest of a path, whatever a name holds: slashes, line breaks (which `path` leaves out), nothing."""
+
+    regex = r"[\s\S]*"
+
+
+register_url_convertor("any_text", AnyText())
 
 
 def get_pairing(request: Request) -> PairingService:
@@ -47,7 +57,7 @@ def confirms(tokens: TokenService) -> int:
 
 def waits(request: Request, device: DeviceToken, action: CliAction, what: str, do: Callable[[], object],
           code: str | None = None) -> JSONResponse | None:  # fmt: skip
-    """The command's token, once a device was ever paired here (`auth/latch.py`): asked of the owner, 202 with how
+    """The command, once a device was ever paired here (`auth/latch.py`): asked of the owner, 202 with how
     to follow it; None: go on now (a device's own call, or no device was ever paired)."""
     latch: PairingLatch = request.app.state.pairing_latch
     if not is_cli(device) or not latch.closed:
@@ -72,7 +82,7 @@ def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, 
         audit.record(device.name, "pair-code", detail="confirmed on a device")
 
     # The code is in the 202 to the command that asked, and on a device's read; never in the Inbox, a push, or a
-    # read with the command's token: an agent polling could claim it the moment the owner allows it.
+    # read by the command: an agent polling could claim it the moment the owner allows it.
     what = "make a pairing code (the app shows it, to match the terminal's)"
     if (asked := waits(request, device, CliAction.PAIR_CODE, what, make, code)) is not None:
         return asked
@@ -96,7 +106,7 @@ def claim_pair_code(body: ClaimRequest, request: Request, pairing: Pairing, audi
 
 
 def _shown(confirmation: CliConfirmation, device: DeviceToken) -> CliConfirmation:
-    """A pairing code's own code for a device only: the command's token (an agent can read it) never reads it."""
+    """A pairing code's own code for a device only: the command (an agent can use it) never reads it."""
     return confirmation.model_copy(update={"code": None}) if is_cli(device) else confirmation
 
 
@@ -143,7 +153,8 @@ def list_devices(device: CurrentDevice, tokens: Tokens) -> list[Device]:
     ]
 
 
-@router.delete("/devices/{name}", status_code=204, response_model=None, responses=ASKS)
+# Takes every path below /devices/: a route added there has to stand before it.
+@router.delete("/devices/{name:any_text}", status_code=204, response_model=None, responses=ASKS)
 def revoke_device(name: str, request: Request, device: CurrentDevice, tokens: Tokens, audit: Audit) -> Any:
     """Revokes a device here and on the nodes. The command's waits for a device's confirmation (202)."""
     if not tokens.exists(name):

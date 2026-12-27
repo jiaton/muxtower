@@ -77,10 +77,17 @@ for (const [how, use] of [
         return { width, x: right - width / 2, y: bottom - 25 } // on its thumb: the list is at its end
       })
       expect(bar.width).toBeGreaterThan(0) // else nothing here is a scrollbar
+      // What the list goes by: the press and its end, both heard on the box that scrolls.
+      const heard = await scroller(page).evaluateHandle((el) => {
+        const all: string[] = []
+        for (const type of ['pointerdown', 'pointerup']) addEventListener(type, (e) => all.push(`${type} ${e.target === el}`), true)
+        return all
+      })
       await page.mouse.move(bar.x, bar.y)
       await page.mouse.down()
       await page.mouse.move(bar.x, bar.y - 60, { steps: 5 })
       await page.mouse.up()
+      expect(await heard.jsonValue()).toEqual(['pointerdown true', 'pointerup true'])
     },
   ],
 ] as const) {

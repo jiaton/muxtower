@@ -20,7 +20,7 @@ async function probe(hub: Daemon, timeoutMs = 5_000): Promise<Probe | 'rejected'
     return 'up'
   } catch (error) {
     if (error instanceof ApiError && error.tokenRejected) {
-      markRejected(hub.id)
+      markRejected(hub.id, hub.token)
       return 'rejected'
     }
     if (error instanceof ApiError) return probeOf({ status: error.status, gate: error.blockedByGate })

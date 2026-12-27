@@ -7,7 +7,7 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, SerializeAsAny
 
-from muxtower.builders import local_cli_token
+from muxtower.command import link
 from muxtower.config import Settings
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
 from muxtower.mcp.caller import parse_session_token
@@ -18,9 +18,10 @@ class LocalError(Exception):
     pass
 
 
-def _token(settings: Settings) -> str:
+def _session_token() -> str | None:
+    """None: no session's script, so the command itself."""
     if not any(key in os.environ for key in (MCP_TOKEN_ENV, SESSION_ENV, HOOK_TOKEN_ENV)):
-        return local_cli_token(settings)
+        return None
     token = os.environ.get(MCP_TOKEN_ENV, "")
     session = parse_session_token(token)
     if not session or session[0] != os.environ.get(SESSION_ENV, session[0]):
@@ -64,7 +65,7 @@ class _Reply(BaseModel):
     error: _Error | None = None
 
 
-def local_tool(settings: Settings, name: str, arguments: BaseModel, timeout: float) -> str:
+def _loopback(settings: Settings) -> str:
     host = "::1" if settings.host == "::" else settings.host
     if host in ("localhost", "0.0.0.0", ""):  # noqa: S104
         host = "127.0.0.1"
@@ -74,19 +75,38 @@ def local_tool(settings: Settings, name: str, arguments: BaseModel, timeout: flo
         address = None
     if address is None or not address.is_loopback or "%" in host:
         raise LocalError("the daemon must listen on loopback; no credential sent")
-    token = _token(settings)
+    return f"http://{f'[{address}]' if address.version == 6 else address}:{settings.port}"
+
+
+def _connection(settings: Settings, timeout: float) -> tuple[http.client.HTTPConnection, dict[str, str]]:
+    token = _session_token()
+    if token is not None:
+        return link.by_port(_loopback(settings), timeout), {"Authorization": f"Bearer {token}"}
+    try:
+        return link.by_socket(settings.state_dir, timeout), {}
+    except link.NoSocket as exc:
+        try:
+            url = _loopback(settings)
+        except LocalError as nor:
+            raise LocalError(f"{exc}; {nor}") from exc
+        return link.reach(settings.state_dir, url, timeout)
+
+
+def local_tool(settings: Settings, name: str, arguments: BaseModel, timeout: float) -> str:
     params = _Params(name=name, arguments=arguments)
     body = _Request(params=params).model_dump_json().encode()
-    connection = http.client.HTTPConnection(str(address), settings.port, timeout=timeout)
+    try:
+        connection, headers = _connection(settings, timeout)
+    except link.NoSocket as exc:
+        raise LocalError(str(exc)) from exc
+    except OSError:
+        raise LocalError("no valid answer from local MCP; check the current state before retrying") from None
     try:
         connection.request(
             "POST",
             "/v1/mcp",
             body,
-            {
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
+            {"Content-Type": "application/json", **headers},
         )
         response = connection.getresponse()
         if response.status != 200:

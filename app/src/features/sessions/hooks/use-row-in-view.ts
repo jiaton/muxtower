@@ -113,6 +113,7 @@ function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void) {
       [window, 'pointerdown', onPress],
       [window, 'pointerup', letGo],
       [window, 'pointercancel', letGo],
+      [window, 'pointermove', (e) => (e as PointerEvent).buttons === 0 && letGo()], // let go unheard, outside the window
       [window, 'keydown', onKey],
       [box, 'wheel', used],
       [box, 'touchmove', used],

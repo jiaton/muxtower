@@ -92,9 +92,14 @@ const letGo = () => {
   fireEvent.pointerDown(box())
   fireEvent.pointerUp(box())
 }
+const letGoUnheard = () => {
+  fireEvent.pointerDown(box())
+  fireEvent.pointerMove(beside(), { buttons: 0 })
+}
 it.each([
   ['a scroll with nothing held: a place put back, the app’s own, a changed layout', undefined, () => fireEvent.scroll(box())],
   ['a scroll after its scrollbar was let go', letGo, () => fireEvent.scroll(box())],
+  ['a scroll after its scrollbar was let go where the page did not hear it', letGoUnheard, () => fireEvent.scroll(box())],
   ['a press beside it', undefined, () => fireEvent.pointerDown(beside())],
   ['a key after a press beside it', () => fireEvent.pointerDown(beside()), () => fireEvent.keyDown(document.body, { key: 'PageDown' })],
   ['a key sent to the window itself', letGo, () => fireEvent.keyDown(window, { key: 'PageDown' })],

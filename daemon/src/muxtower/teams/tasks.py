@@ -169,7 +169,7 @@ def stuck_text(session_id: str) -> tuple[str, str]:
 
 def from_owner(task: Task) -> bool:
     """Sent by a device (the owner's app or glasses), not by a session, a trigger, the Inbox, muxtower, or the
-    `muxtower` command's token (`mcp/caller.py` `cli`: an agent can read it). A device's name is its own, so
+    `muxtower` command (`mcp/caller.py` `cli`: an agent can use it). A device's name is its own, so
     the command's label is no other device's (`TokenService.create` refuses a name taken)."""
     return task.from_id is None and names_sender(task.from_label) and task.from_label != device_label(CLI_TOKEN_NAME)
 

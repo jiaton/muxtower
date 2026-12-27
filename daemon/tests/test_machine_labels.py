@@ -5,8 +5,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.sessions.models import CreateSession
+from tests.command_client import command_client
 from tests.fakes import FakeTmux
 from tests.test_teams import _tool
 
@@ -44,8 +44,7 @@ def test_a_label_means_one_machine(app: FastAPI, client: TestClient, auth: dict[
 
 
 def test_only_a_device_labels_a_machine(app: FastAPI, client: TestClient, tmux: FakeTmux, tmp_path: Path) -> None:
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    assert _label(client, cli, app.state.daemon_name, "Desk").status_code == 409
+    assert _label(command_client(app), {}, app.state.daemon_name, "Desk").status_code == 409
     session = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="w"))
     pane = next(p for p in tmux.panes.values() if p.info.session_name == session.tmux_session)
     agent = {"Authorization": f"Bearer {pane.env['MUXTOWER_MCP_TOKEN']}"}

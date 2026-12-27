@@ -64,5 +64,5 @@ def told(data: Any) -> Offers | None:
 
 
 def without_addresses(offers: Offers) -> Offers:
-    """For the muxtower command's token, which is shown no address (as `funnel_url`): this daemon's, or a node's."""
+    """For the muxtower command, which is shown no address (as `funnel_url`): this daemon's, or a node's."""
     return offers.model_copy(update={"items": [o.model_copy(update={"url": None}) for o in offers.items]})

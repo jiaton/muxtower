@@ -71,7 +71,7 @@ export function useDaemonStreams() {
           }
           setStreamStatus(daemon.id, status)
         },
-        onRejected: () => markRejected(daemon.id),
+        onRejected: () => markRejected(daemon.id, daemon.token),
         onAuth: (method) => {
           if (daemon.streamAuth !== method) useDaemonsStore.getState().update(daemon.id, { streamAuth: method })
         },

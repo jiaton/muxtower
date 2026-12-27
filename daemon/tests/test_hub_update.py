@@ -36,6 +36,7 @@ from muxtower.updates.repository import SqliteKnownStore, SqliteRunStore
 from muxtower.updates.runner import BROKEN, Outcome, Runner, run_command
 from muxtower.updates.service import UpdateCheck
 from muxtower.updates.steps import plan
+from tests.command_client import command_client
 from tests.test_update_check import NOW, Clock, FakeReleases, pypi
 
 OLD, NEW = "0.1.200", "0.1.201"
@@ -498,7 +499,7 @@ def test_the_api_any_paired_device_but_never_the_cli_a_session_or_a_node(wired: 
         "changes_url": "https://pypi.org/project/muxtower/#history",
     }  # fmt: skip
     assert state["notice"] is None  # a day old: no line, no dot; the button is there all the same
-    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"})
+    cli = command_client(app)
     assert cli.post("/v1/update/install", json={"version": NEW}).status_code == 409  # a valid token: no 403
     for other in ("session.abc.def", "a-node-token"):
         assert (
@@ -592,7 +593,7 @@ def test_from_an_old_look_to_the_update_button_without_seeding_anything(
 
 def test_check_now_any_paired_device_but_never_the_cli(wired: tuple[FastAPI, Fakes]) -> None:
     app, _ = wired
-    cli = TestClient(app, headers={"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"})
+    cli = command_client(app)
     assert cli.post("/v1/update/check").status_code == 409  # a valid token: no 403
     assert cli.get("/v1/update").status_code == 200  # reading stays open to it
     assert TestClient(app).post("/v1/update/check").status_code == 401

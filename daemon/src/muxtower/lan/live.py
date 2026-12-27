@@ -17,6 +17,7 @@ from typing import Any
 
 import uvicorn
 
+from muxtower.command.listener import CommandSocket
 from muxtower.lan.plan import bindable
 
 logger = logging.getLogger("muxtower.lan")
@@ -32,6 +33,18 @@ class LanServer(uvicorn.Server):
         self._bound: dict[str, tuple[asyncio.base_events.Server, int]] = {}
         self._closed = False
         self.before_stop: Callable[[], None] | None = None  # blocking: what cannot wait for the connections to end
+        self.command: CommandSocket | None = None  # the `muxtower` command's own socket
+        self.after_start: Callable[[], None] | None = None  # once every address listens
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if not self.started:  # the app did not start: uvicorn stops again
+            return
+        if self.command is not None:
+            config: Any = self.config
+            await self.command.accept(config, self.server_state, self.lifespan.state)
+        if self.after_start is not None:
+            self.after_start()
 
     @property
     def ready(self) -> bool:
@@ -105,6 +118,8 @@ class LanServer(uvicorn.Server):
             server.close()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if self.command is not None:
+            self.command.close()
         if self.before_stop is not None:
             await asyncio.to_thread(self.before_stop)
         self.close_all()  # before uvicorn's graceful wait, which a reconnecting phone would otherwise fill

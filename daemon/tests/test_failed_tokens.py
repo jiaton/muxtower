@@ -135,7 +135,7 @@ def test_a_right_and_a_wrong_shared_token_are_not_told_apart_while_limited(
     monkeypatch.setattr(app.state.tokens.repo, "find_by_hash", lambda h: (lookups.append(h), find(h))[1])
     right, wrong = (client.get("/v1/me", headers=bearer(t)) for t in (SHARED, "a-word-nobody-chose"))
     assert (right.status_code, right.content, dict(right.headers)) == (429, wrong.content, dict(wrong.headers))
-    assert SHARED.encode() not in compared and len(compared) == 2 and len(lookups) == 2  # the same work for both
+    assert compared == [] and len(lookups) == 2  # the same work for both, and never the shared one
     for path in ("/v1/stream?access_token=", "/v1/nodes/link?access_token="):
         if "stream" in path:
             assert refused_socket(client, path + SHARED) == refused_socket(client, path + "wrong") == 429

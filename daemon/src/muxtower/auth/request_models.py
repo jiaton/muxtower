@@ -8,6 +8,7 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
+from muxtower.auth.device_name import allowed_name
 from muxtower.auth.request_source import SourceKind
 from muxtower.sessions.name_rules import CONTROLS
 
@@ -17,13 +18,10 @@ Secret = Annotated[str, Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-
 
 def device_name(value: str) -> str:
     """Refuses control characters; drops format characters (bidi overrides, zero-width: Unicode Cf), which would
-    make a name read as another; whitespace runs become one space."""
+    make a name read as another; whitespace runs become one space. Then as any device's (`auth/device_name.py`)."""
     if CONTROLS.search(value):
         raise ValueError("a device name holds no control characters or line breaks")
-    shown = " ".join("".join(c for c in value if unicodedata.category(c) != "Cf").split())
-    if not shown:
-        raise ValueError("a device name needs a visible character")
-    return shown
+    return allowed_name(" ".join("".join(c for c in value if unicodedata.category(c) != "Cf").split()))
 
 
 DeviceName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(device_name)]

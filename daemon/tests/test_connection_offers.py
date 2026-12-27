@@ -19,8 +19,8 @@ from muxtower.nodes import session as link_session
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import OLDEST, PROTOCOL, Hello
 from muxtower.offers.models import MAX_TOLD, Offers
+from tests.command_client import command_client
 from tests.connection_fakes import NAME, PORT, FakeTailscale, serving, status
-from tests.test_connection import cli_auth
 
 FORGED = {h: "203.0.113.99" for hint in HINTS for h in hint.headers}
 
@@ -133,10 +133,9 @@ def test_the_path_lists_its_offers_and_forged_headers_change_none(app: FastAPI, 
     assert [o["kind"] for o in plain["offers"]["items"]] == ["loopback", "tailscale"]
 
 
-def test_the_command_s_token_is_shown_no_address(app: FastAPI) -> None:
+def test_the_command_is_shown_no_address(app: FastAPI) -> None:
     app.state.connection.tailscale = FakeTailscale(serving(funnel=False))
-    client = TestClient(app, client=("127.0.0.1", 50000))
-    items = client.get("/v1/connection", headers=cli_auth(app)).json()["offers"]["items"]
+    items = command_client(app).get("/v1/connection").json()["offers"]["items"]
     assert [o["kind"] for o in items] == ["loopback", "tailscale"] and all(o["url"] is None for o in items)
 
 
@@ -192,12 +191,12 @@ async def test_the_hub_keeps_what_it_reads_and_drops_the_rest_entry_by_entry(
     assert _listed(hub)["offers"] is None
 
 
-async def test_the_command_s_token_is_shown_no_node_address(make_app: Callable[..., FastAPI]) -> None:
+async def test_the_command_is_shown_no_node_address(make_app: Callable[..., FastAPI]) -> None:
     hub = make_app()
     name, _ = hub.state.nodes.claim("studio-mini")
     _linked(hub, name)
     hub.state.nodes.on_event(name, "offers", {"items": [ROUTE], "tailscale_read": True})
-    listed = TestClient(hub).get("/v1/nodes", headers=cli_auth(hub)).json()[0]
+    listed = command_client(hub).get("/v1/nodes").json()[0]
     assert listed["offers"] == {"items": [{**ROUTE, "url": None}], "tailscale_read": True}
     assert _listed(hub)["offers"]["items"] == [ROUTE]  # a device's token still sees it
 
