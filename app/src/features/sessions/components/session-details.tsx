@@ -14,6 +14,12 @@ import { AgentMark } from './agent-mark'
 import { UsageDialog } from './usage-dialog'
 import { ringOf, tokens } from '../model/usage'
 
+/** What the ⓘ is hit by, within the title bar whose second line it stands on, and never over the actions beside it. Under
+ *  a finger 40 px, most of it above, over the title (which does nothing under a finger). With a mouse its own 24 px, set
+ *  2 px lower: its uppermost 2 are the title's, whose text a mouse selects (`session-header.tsx`). */
+const HIT =
+  'relative after:absolute after:inset-x-0 after:top-0 after:-bottom-0.5 pointer-coarse:after:-top-4 pointer-coarse:after:bottom-0 pointer-coarse:after:-left-2.5 pointer-coarse:after:-right-1.5'
+
 /** The ⓘ at the end of a session header's tags: every fact about the session, as a popover (a sheet on a
  *  phone), each said the same way, paths and ids copyable; a side chat or a fork also links to the session
  *  it came from. Its context and token usage open from it (`UsageDialog`). */
@@ -24,7 +30,7 @@ export function SessionDetails({ daemonId, session }: { daemonId: string; sessio
       <Popover
         title="Session details"
         trigger={
-          <Button variant="ghost" size="icon-xs" aria-label="Session details" title="Session details">
+          <Button variant="ghost" size="icon-xs" aria-label="Session details" title="Session details" className={HIT}>
             <Info aria-hidden />
           </Button>
         }

@@ -9,9 +9,10 @@ export function Pane({ className, ruled = false, ...props }: ComponentProps<'sec
 }
 
 /** A header's two sizes. `compact`: 52 px and its rule, as high as a finger's 40 px button needs and no more; its two
- *  lines on 20 and 16 px, and a group of buttons no taller for its own edge. */
+ *  lines on 20 and 16 px, and a group of buttons no taller for its own edge. Its second line cuts its own words
+ *  (`MetaLine`): cut here, a control on it would lose what of it is taller than the line. */
 const SIZE = {
-  normal: { rows: 'pt-2 pb-2', title: '', subtitle: '', actions: '' },
+  normal: { rows: 'pt-2 pb-2', title: '', subtitle: 'truncate', actions: '' },
   compact: { rows: 'pt-1.5 pb-1.5', title: 'leading-5', subtitle: 'leading-4', actions: '-my-1' },
 }
 
@@ -49,7 +50,7 @@ export function PaneHeader({
         {leading}
         <div className="min-w-0 flex-1">
           <div className={cn('flex min-w-0 items-center gap-2 text-base font-semibold', sized.title)}>{title}</div>
-          {subtitle ? <div className={cn('truncate text-xs text-fg-muted', sized.subtitle)}>{subtitle}</div> : null}
+          {subtitle ? <div className={cn('text-xs text-fg-muted', sized.subtitle)}>{subtitle}</div> : null}
         </div>
         {actions ? <div className={cn('flex shrink-0 items-center gap-0.5', sized.actions)}>{actions}</div> : null}
       </div>

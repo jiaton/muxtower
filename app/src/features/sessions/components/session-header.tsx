@@ -58,7 +58,8 @@ export function SessionHeader({
       zone={zone}
       title={
         <>
-          <h1 className="min-w-0 truncate">{session.name}</h1>
+          {/* With a mouse, over the ⓘ's uppermost edge: its text is selected to the last px. */}
+          <h1 className="min-w-0 truncate pointer-fine:relative pointer-fine:z-1">{session.name}</h1>
           {phone ? null : state}
           <StreamMark daemonId={daemonId} />
         </>
