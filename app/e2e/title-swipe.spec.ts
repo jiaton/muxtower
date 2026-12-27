@@ -173,6 +173,89 @@ test('no further than the first and the last tab; from a session that is none, t
   await atRest(page, order[0]!)
 })
 
+test('a second swipe, begun before the names of the first are gone, has them follow the finger', async ({ browser }) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  await open(page, 'web-app')
+  await tabs(page)
+  // In one go, as no finger of a test is sure to come in time: the first swipe ends too short, its names on their way back.
+  const at = await page.evaluate(async () => {
+    const block = document.querySelector<HTMLElement>('[data-component="session header"] [data-title-block]')!
+    const { left, top, width } = block.getBoundingClientRect()
+    const touch = (type: string, x: number) => {
+      const on = new Touch({ identifier: 1, target: block, clientX: left + x, clientY: top + 9 })
+      const init = { bubbles: true, cancelable: true, changedTouches: [on], touches: type === 'touchend' ? [] : [on] }
+      block.dispatchEvent(new TouchEvent(type, init))
+    }
+    const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    const name = () => document.querySelector('[data-component="title swipe"]')?.lastElementChild?.getBoundingClientRect().left ?? NaN
+    const x = width - 8
+    touch('touchstart', x)
+    touch('touchmove', x - width / 4)
+    await wait(150) // held: no flick
+    touch('touchend', x - width / 4)
+    await wait(30)
+    touch('touchstart', x)
+    const at: number[] = []
+    for (const dx of [15, 30, 45]) {
+      touch('touchmove', x - dx)
+      await wait(300)
+      at.push(Math.round(name() + dx - left - width))
+    }
+    touch('touchend', x - 45)
+    return at
+  })
+  expect(at).toEqual([at[0], at[0], at[0]])
+  expect(at[0]).toBeGreaterThan(0) // the gap between the two names
+  await atRest(page, 'web-app')
+})
+
+test('the very move that tells the swipe is held, so that the browser begins no scroll of its own; one up or down is not', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  await open(page, 'web-app')
+  await tabs(page)
+  const held = await page.evaluate(() => {
+    const block = document.querySelector<HTMLElement>('[data-component="session header"] [data-title-block]')!
+    const { left, top, width } = block.getBoundingClientRect()
+    const touch = (type: string, dx = 0, dy = 0) => {
+      const on = new Touch({ identifier: 1, target: block, clientX: left + width / 2 + dx, clientY: top + 9 + dy })
+      const init = { bubbles: true, cancelable: true, changedTouches: [on], touches: type === 'touchend' ? [] : [on] }
+      return !block.dispatchEvent(new TouchEvent(type, init))
+    }
+    return [
+      [-12, 0],
+      [0, 12],
+    ].map(([dx, dy]) => {
+      touch('touchstart')
+      const held = touch('touchmove', dx, dy)
+      touch('touchend')
+      return held
+    })
+  })
+  expect(held).toEqual([true, false])
+})
+
+test('tabs switched off elsewhere during a swipe: the title is at rest', async ({ browser }) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'web-app')
+  await tabs(page)
+  const box = (await title(page).boundingBox())!
+  await finger.down(box.x + box.width / 2, box.y + 9)
+  await finger.by(-60)
+  await expect(over(page)).toHaveCount(1)
+  await page.evaluate(() => {
+    const key = 'muxtower.session-tabs'
+    const kept = JSON.parse(localStorage.getItem(key)!) as { state: object }
+    localStorage.setItem(key, JSON.stringify({ ...kept, state: { ...kept.state, enabled: false } }))
+    dispatchEvent(new StorageEvent('storage', { key })) // as another window's change is told
+  })
+  await expect(over(page)).toHaveCount(0)
+  await atRest(page, 'web-app')
+  await finger.up(true)
+  await atRest(page, 'web-app')
+})
+
 test('not from a button, which is not pressed either, nor by the screen’s edge, nor up or down, nor with two fingers', async ({
   browser,
 }) => {

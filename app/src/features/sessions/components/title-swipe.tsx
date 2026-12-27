@@ -113,10 +113,9 @@ export function TitleSwipe({
   const rest = useCallback((title: HTMLElement | null) => {
     landed.current = null
     if (title) title.style.overflowX = ''
-    for (const line of lines(title)) {
-      for (const a of line.getAnimations?.() ?? []) a.cancel()
-      line.style.transform = line.style.visibility = ''
-    }
+    // The names' too: the next swipe may draw them in the same elements, which what is over would hold where it ended.
+    for (const el of [...lines(title), coming.current, going.current]) for (const a of el?.getAnimations?.() ?? []) a.cancel()
+    for (const line of lines(title)) line.style.transform = line.style.visibility = ''
     setNames(null)
   }, [])
 
@@ -169,8 +168,9 @@ export function TitleSwipe({
       speed.add(touch.clientX, e.timeStamp)
       const g: Swipe = { header, id: touch.identifier, x: touch.clientX, y: touch.clientY, dx: 0, speed, from, next, previous }
       swipe.current = g
-      const letGo = holdScroll(target as HTMLElement, () => g.axis === 'x')
+      // `move` first: the very move that tells the swipe is held too (`use-sidebar-pull.ts` says why).
       target.addEventListener('touchmove', move as EventListener, { passive: true })
+      const letGo = holdScroll(target as HTMLElement, () => g.axis === 'x')
       target.addEventListener('touchend', end as EventListener, { passive: false })
       target.addEventListener('touchcancel', cancel)
       release = () => {
@@ -271,6 +271,7 @@ export function TitleSwipe({
       root.removeEventListener('touchstart', start)
       size?.disconnect()
       release()
+      rest(titleOf(root))
     }
   }, [page, router, place, rest, settle])
 
