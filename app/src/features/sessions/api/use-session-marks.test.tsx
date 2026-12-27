@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
 import { addDaemon, testClient, wrapper } from '@/test/render'
@@ -150,6 +150,12 @@ function pinning(pinned: boolean, token: string | null = 'good') {
       waiting[n]!(ok)
       await waitFor(() => expect(sent()[n]!.state.status).toBe(ok ? 'success' : 'error'))
     },
+    /** The list is on screen, and the daemon has both unpinned: how often it is read. */
+    listen: () => {
+      const queryFn = vi.fn(() => Promise.resolve([{ id: 's1', pinned: false }, { id: 's2', pinned: false }] as Session[])) // prettier-ignore
+      onTestFinished(new QueryObserver(client, { queryKey: key, queryFn, staleTime: Infinity }).subscribe(() => {}))
+      return () => queryFn.mock.calls.length
+    },
     failed: () => waitFor(() => expect(sent().at(-1)!.state.status).toBe('error')),
   }
 }
@@ -193,4 +199,16 @@ it('puts a pin back that could not even be sent: no token for its daemon', async
   pin(false)
   await failed()
   expect(list()).toEqual([true, true])
+})
+
+it('reads the list again once the last request for a session failed: of two that fail the hub’s word is left', async () => {
+  const { pin, list, answer, listen } = pinning(false)
+  const reads = listen()
+  pin(true)
+  pin(false)
+  await answer(0, false)
+  expect(reads()).toBe(0) // the last one is still on its way
+  await answer(1, false)
+  await waitFor(() => expect(list()[0]).toBe(false))
+  expect(reads()).toBe(1)
 })

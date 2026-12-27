@@ -117,7 +117,9 @@ export function usePinSession() {
         .findAll({ mutationKey: PIN })
         .map((m) => m.state.variables as PinSession | undefined)
         .findLast((v) => v?.daemonId === daemonId && v.sessionId === sessionId)
-      if (last === asked) patch(daemonId, sessionId, (s) => ({ pinned: s.pinned === pinned ? !pinned : s.pinned }))
+      if (last !== asked) return
+      patch(daemonId, sessionId, (s) => ({ pinned: s.pinned === pinned ? !pinned : s.pinned }))
+      void queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }) // an earlier one may have failed too
     },
   })
 }
