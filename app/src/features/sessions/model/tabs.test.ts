@@ -32,11 +32,13 @@ describe('which sessions have a tab', () => {
     expect(keys(entries)).toEqual(['hub/a'])
   })
 
-  it('one tab for a session its hub and its computer both list, at one place', () => {
-    const both = [entry('laptop~a', 'web'), entry('a', 'web', {}, direct)]
-    expect(keys(both)).toEqual(['hub/laptop~a'])
-    expect(tabsOf(both).get('hub/laptop~a')!.daemon).toBe(direct)
-    expect(keys([both[0]!, entry('a', 'web', { pinned: false }, direct)])).toEqual(['hub/laptop~a']) // it knows no pins
+  it('one tab for a session its hub and its computer both list: the hub’s, whatever the computer has pinned', () => {
+    const at = entry('laptop~a', 'web')
+    for (const own of [true, false]) {
+      const tabs = tabsOf([at, entry('a', 'web', { pinned: own }, direct)])
+      expect([...tabs]).toEqual([['hub/laptop~a', at]])
+    }
+    expect(keys([entry('laptop~a', 'web', { pinned: false }), entry('a', 'web', {}, direct)])).toEqual([])
     expect(tabKey('hub~laptop', 'a')).toBe(tabKey('hub', 'laptop~a'))
   })
 })

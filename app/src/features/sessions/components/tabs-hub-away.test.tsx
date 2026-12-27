@@ -2,11 +2,14 @@
 // The tabs stay the ones there were.
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
 import { directPlace, useFallback } from '@/lib/daemons/fallback'
+import { useDaemonsStore } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { wrapper } from '@/test/render'
+import { server } from '@/test/server'
 import type { SessionEntry } from '../model/facets'
 import { tabsOf } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
@@ -69,4 +72,28 @@ it('keeps the same tabs in the same order while its hub is away and once it is b
   await follow('hub~laptop', 'b')
   expect(seen()).toEqual(['c', 'a', 'b*'])
   expect(useSessionTabs.getState().order).toEqual(['hub/laptop~c', 'hub/laptop~a', 'hub/laptop~b'])
+})
+
+it('its × asks the hub, never the computer, also when the computer has a pin of its own', async () => {
+  const asked: string[] = []
+  server.use(
+    http.post('*/v1/sessions/:id/pin', ({ request }) => {
+      asked.push(request.url)
+      return HttpResponse.error()
+    }),
+  )
+  useDaemonsStore.setState({ daemons: [hub, direct] })
+  useFallback.setState({ down: { hub: Date.now() } })
+  const entries = [...HUBS, entry(direct, 'a', true)]
+  const root = createRootRoute({
+    component: () => <SessionTabBar entries={entries} tabs={tabsOf(entries)} projectOrder={NONE} orderKnown />,
+  })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={createRouter({ routeTree: root, history: createMemoryHistory() }) as never} />
+    </Wrapper>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Unpin a' }))
+  await vi.waitFor(() => expect(asked).toEqual(['http://hub.test/v1/sessions/laptop~a/pin']))
 })

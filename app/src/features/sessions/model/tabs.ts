@@ -17,12 +17,14 @@ export function tabKey(daemonId: string, sessionId: string): string {
 export const tabKeyOf = ({ daemon, session }: SessionEntry) => tabKey(daemon.id, session.id)
 
 /** The sessions that have a tab, by `tabKey`: the pinned ones, the assistant and those set aside (hidden, archived,
- *  interrupted) left out, as the list of all sessions leaves them out of its pinned ones. One that is listed by its hub
- *  and by its computer too has one tab, the latter's (it answers while the hub is away). */
+ *  interrupted) left out, as the list of all sessions leaves them out of its pinned ones. A hub's word alone, its last one
+ *  while it is away: a computer reached directly keeps marks of its own, not the hub's. */
 export type Tabs = ReadonlyMap<string, SessionEntry>
 export const tabsOf = (entries: SessionEntry[]): Tabs =>
   new Map(
-    entries.filter((e) => e.session.pinned && !isAssistant(e.session) && placeOf(e.session) === 'listed').map((e) => [tabKeyOf(e), e]),
+    entries
+      .filter((e) => e.session.pinned && !e.daemon.via && !isAssistant(e.session) && placeOf(e.session) === 'listed')
+      .map((e) => [tabKeyOf(e), e]),
   )
 
 /** How many places are kept, those of sessions no longer listed among them. */
