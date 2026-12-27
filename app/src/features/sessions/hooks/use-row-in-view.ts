@@ -60,9 +60,9 @@ export function useRowInView(
   useEffect(
     () =>
       useListFollow.subscribe((now, was) => {
-        if (!now.key || !now.pending || (was.pending && was.key === now.key)) return
-        opening.current = { key: now.key, used: false }
-        if (now.key === last.current) usedSince.current = false // the open one's own
+        if (!now.to || now.to === was.to) return
+        opening.current = { key: now.to, used: false }
+        if (now.to === last.current) usedSince.current = false // the open one's own
       }),
     [],
   )

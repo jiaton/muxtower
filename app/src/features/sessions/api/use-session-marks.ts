@@ -94,7 +94,8 @@ export interface PinSession {
   pinned: boolean
 }
 
-const PIN = ['pin-session']
+/** Every pin on its way. */
+export const PIN = ['pin-session']
 
 /** A pin that could not be saved, or not even sent, is put back as it was: only what this request set, so not one
  *  pressed again since (its own request counts), nor one that another device changed meanwhile. */

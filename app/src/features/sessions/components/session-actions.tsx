@@ -28,11 +28,7 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
-import { useChooseTab } from '../hooks/use-choose-tab'
-import { tabKey } from '../model/tabs'
 import { useNewSessionRequest } from '../store'
-import { tabsShown } from '../tabs-room'
-import { useSessionTabs } from '../tabs-store'
 import { ContinueDialog } from './continue-dialog'
 import { FreshStartDialog } from './fresh-start-dialog'
 import { PlaceDialog } from './place-dialog'
@@ -93,7 +89,6 @@ export function SessionActions({
   children: (actions: SessionAction[]) => ReactNode
 }) {
   const navigate = useNavigate()
-  const choose = useChooseTab()
   const markRead = useMarkRead()
   const hide = useHideSession()
   const pin = usePinSession()
@@ -106,33 +101,7 @@ export function SessionActions({
     'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
   >(null)
   const ids = { daemonId, sessionId: session.id }
-  const sessionKey = tabKey(daemonId, session.id)
-  const toList = (then: () => void) => void navigate({ to: '/', search: true }).then(then)
-  /** Off the page first, and its tab with it: the tab beside it opens, or the list. */
-  const leaving = (then: () => void) => {
-    if (!open) return then
-    return () => {
-      const store = useSessionTabs.getState()
-      if (tabsShown() && store.tabs.some((t) => t.key === sessionKey)) {
-        const { next } = store.closeTab(sessionKey, sessionKey)
-        if (next) {
-          void choose(next).then(then)
-          return
-        }
-      }
-      toList(then)
-    }
-  }
-  // To the list, its tab kept: it is only read later.
-  const unread = () => markRead.mutate({ ...ids, read: false })
-  const markUnread = () => (open ? toList(unread) : unread())
-  /** Its tab goes too, from its own page as from its row; `leaving` closes the open one's where the tabs show. Switched
-   *  off, the tabs are not touched at all. */
-  const putAway = (then: () => void) => () => {
-    const { enabled, closeTab } = useSessionTabs.getState()
-    if (enabled && !(open && tabsShown())) closeTab(sessionKey)
-    leaving(then)()
-  }
+  const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
 
   const remove: SessionAction = { id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', run: () => setDialog('delete') }
   // Its context and token usage, read-only (its ⓘ and its ring open the same).
@@ -183,7 +152,7 @@ export function SessionActions({
     const live: SessionAction[] = [
       session.unread
         ? { id: 'read', label: 'Read', icon: MailOpen, tone: 'accent', run: () => markRead.mutate({ ...ids, read: true }) }
-        : { id: 'read', label: 'Unread', icon: Mail, tone: 'accent', run: markUnread },
+        : { id: 'read', label: 'Unread', icon: Mail, tone: 'accent', run: leaving(() => markRead.mutate({ ...ids, read: false })) },
       session.pinned
         ? { id: 'pin', label: 'Unpin', icon: PinOff, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: false }) }
         : { id: 'pin', label: 'Pin', icon: Pin, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: true }) },
@@ -219,7 +188,7 @@ export function SessionActions({
     live.push(
       session.hidden
         ? { id: 'hide', label: 'Show', icon: Eye, tone: 'neutral', run: () => hide.mutate({ ...ids, hidden: false }) }
-        : { id: 'hide', label: 'Hide', icon: EyeOff, tone: 'neutral', run: putAway(() => hide.mutate({ ...ids, hidden: true })) },
+        : { id: 'hide', label: 'Hide', icon: EyeOff, tone: 'neutral', run: leaving(() => hide.mutate({ ...ids, hidden: true })) },
     )
     if (session.capabilities.archive) live.push(archive)
     // What it is doing now, stopped (its source's way, else its runtime's keys); the session goes on. A daemon
@@ -248,12 +217,12 @@ export function SessionActions({
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'archive' && session.capabilities.archive_ends === false ? (
-        <HideInsteadDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={putAway(() => {})} />
+        <HideInsteadDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={leaving(() => {})} />
       ) : dialog === 'archive' ? (
         <ArchiveDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} />
       ) : null}
       {dialog === 'delete' ? (
-        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={putAway(() => {})} />
+        <DeleteDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} onDone={leaving(() => {})} />
       ) : null}
     </>
   )

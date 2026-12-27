@@ -1,224 +1,282 @@
-// The bar of session tabs, on wide screens: a click opens a tab or goes to the one there is, reorder, close, a reload,
-// the switch in Settings, its room by device, and its sizes for a finger.
+// The pinned sessions as tabs, on wide screens: pin, open, put in order, unpin, a reload, Back, the switch in Settings,
+// their room by device, their sizes, and a first load that moves nothing.
 import { expect, test, type Page } from '@playwright/test'
 import { demoReady, openDemo, routeDrawn } from './demo'
-import { messageBox } from './message-box'
 
-const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Open sessions' })
+const DESKTOP = { viewport: { width: 1440, height: 900 } }
+const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Pinned sessions' })
+const tab = (page: Page, id: string) => tabBar(page).locator(`[data-tab-id="demo/${id}"]`)
 const tabIds = (page: Page) =>
   tabBar(page)
     .locator('[data-tab-id]')
-    .evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')))
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-tab-id')!.replace('demo/', '')))
+const list = (page: Page) => page.locator('[data-component="session list"]')
+const row = (page: Page, id: string) => list(page).locator(`[data-row="demo/${id}"]`)
+const pinnedGroup = (page: Page) => list(page).locator('section[aria-label="Pinned"]')
+const header = (page: Page) => page.locator('[data-component="session header"]')
 
-test('desktop: a click opens a tab or goes to the one a session has; tabs are kept, reorder, close and switch off', async ({ browser }) => {
-  const page = await openDemo(browser, '?keep#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
-  await messageBox(page, { prompt: true })
-  await expect(tabBar(page)).toHaveCount(0) // one session: no bar yet
-  const row = (id: string) => page.locator(`[data-component="session list"] [data-row="demo/${id}"] [data-row-link]`).first()
+/** As `?pins` has them, in the order of a first visit. */
+const SEVEN = ['laptop~web-pm', 'web-app', 'pm', 'lead', 'bill-lead', 'laptop~mobile-push', 'nightly-train']
 
-  await row('shop-api').click()
-  await expect.poll(() => tabIds(page)).toEqual(['demo/web-app', 'demo/shop-api'])
-  await row('docs').click()
-  await row('plan-launch').click()
-  const four = ['demo/web-app', 'demo/shop-api', 'demo/docs', 'demo/plan-launch']
-  await expect.poll(() => tabIds(page)).toEqual(four)
-  await row('shop-api').click()
-  await expect(tabBar(page).locator('[data-tab-active]')).toHaveAttribute('data-tab-id', 'demo/shop-api')
-  expect(await tabIds(page)).toEqual(four)
+/** Pins these before the demo opens, as `?keep` finds them (once: a reload keeps what was changed since). */
+const pin = (page: Page, ids: string[]) =>
+  page.addInitScript((all) => {
+    const key = 'muxtower-demo:muxtower.demo-pins'
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(Object.fromEntries(all.map((id) => [id, true]))))
+  }, ids)
 
-  await page.reload()
-  await demoReady(page)
-  await expect.poll(() => tabIds(page)).toEqual(four)
+async function chooseInMenu(page: Page, id: string, item: RegExp) {
+  await row(page, id).locator('[data-row-link]').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+test('a pin adds a tab at the end and × takes it away, the session untouched; a click on any other session adds none', async ({
+  browser,
+}) => {
+  const page = await openDemo(browser, '?keep#/d/demo/s/docs', DESKTOP)
+  await routeDrawn(header(page))
+  await expect(tabBar(page)).toHaveCount(0) // nothing pinned: no bar
+  await chooseInMenu(page, 'web-app', /^Pin/)
+  await expect.poll(() => tabIds(page)).toEqual(['web-app'])
+  await chooseInMenu(page, 'pm', /^Pin/)
+  await chooseInMenu(page, 'shop-api', /^Pin/)
+  const three = ['web-app', 'pm', 'shop-api']
+  await expect.poll(() => tabIds(page)).toEqual(three)
+  await expect(pinnedGroup(page)).toHaveCount(0)
+  await expect(tabBar(page).locator('[data-tab-active]')).toHaveCount(0) // the open one is not pinned
+
+  await row(page, 'lead').locator('[data-row-link]').first().click()
+  await expect(page).toHaveURL(/\/s\/lead/)
+  expect(await tabIds(page)).toEqual(three)
+  await expect(tabBar(page).locator('[data-tab-active]')).toHaveCount(0)
+  await row(page, 'pm').locator('[data-row-link]').first().click()
+  await expect(tab(page, 'pm')).toHaveAttribute('data-tab-active', 'true')
 
   // Dragged onto the tab before it.
-  const at = async (id: string) => (await tabBar(page).locator(`[data-tab-id="${id}"]`).boundingBox())!
-  const from = await at('demo/shop-api')
-  const to = await at('demo/web-app')
+  const from = (await tab(page, 'pm').boundingBox())!
+  const to = (await tab(page, 'web-app').boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
   await page.mouse.down()
   await page.mouse.move(from.x + from.width / 2 - 12, from.y + from.height / 2, { steps: 3 })
   await page.mouse.move(to.x + to.width / 4, to.y + to.height / 2, { steps: 10 })
   await page.mouse.up()
-  await expect.poll(() => tabIds(page)).toEqual(['demo/shop-api', 'demo/web-app', 'demo/docs', 'demo/plan-launch'])
+  const moved = ['pm', 'web-app', 'shop-api']
+  await expect.poll(() => tabIds(page)).toEqual(moved)
   await expect(page.locator('.cursor-grabbing')).toHaveCount(0)
+  await page.reload()
+  await demoReady(page)
+  await expect.poll(() => tabIds(page)).toEqual(moved)
 
-  // Closed: the tab that slides into its place opens. With one left there is no bar.
-  const close = () =>
-    tabBar(page)
-      .locator('[data-tab-active]')
-      .getByRole('button', { name: /^Close / })
-      .click()
-  for (const next of ['web-app', 'docs', 'plan-launch']) {
-    await close()
-    await expect(page).toHaveURL(new RegExp(`/s/${next}`))
-  }
-  await expect(tabBar(page)).toHaveCount(0)
+  await tab(page, 'pm').getByRole('button', { name: 'Unpin Plan 2.5' }).click()
+  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api'])
+  await expect(page).toHaveURL(/\/s\/pm/)
+  await expect(header(page)).toContainText('Plan 2.5')
+  await chooseInMenu(page, 'pm', /^Pin/)
+  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api', 'pm'])
+  await page.context().close()
+})
 
-  await row('shop-api').click()
-  await expect(tabBar(page)).toBeVisible()
+test('switched off in Settings the list has its Pinned group again, and there is no tab', async ({ browser }) => {
+  const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
+  await expect.poll(() => tabIds(page)).toEqual(SEVEN)
   await page.getByRole('link', { name: /^Settings/ }).click()
   await page.getByRole('link', { name: /^Sessions/ }).click()
-  const toggle = page.getByRole('switch', { name: 'Open sessions in tabs' })
+  const toggle = page.getByRole('switch', { name: 'Pinned sessions as tabs' })
   await routeDrawn(toggle)
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-checked', 'false')
   await page.getByRole('link', { name: /^All/ }).click()
-  await row('docs').click()
-  await expect(page.getByPlaceholder('Message the agent')).toBeVisible()
+  await expect(pinnedGroup(page).locator('[data-row]')).toHaveCount(SEVEN.length)
   await expect(tabBar(page)).toHaveCount(0)
   await page.context().close()
 })
 
-for (const [name, click] of [
-  ['Ctrl/Cmd+click', { modifiers: ['ControlOrMeta'] }],
-  ['a middle click', { button: 'middle' }],
-] as const)
-  test(`${name} on a row is the browser’s own, and the row’s menu has no "Open in new tab"`, async ({ browser }) => {
-    const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
-    const row = page.locator('[data-component="session list"] [data-row="demo/shop-api"] [data-row-link]').first()
-    await routeDrawn(row)
-    // Asked of the click itself, not of the page it opens: that one does open, but Playwright's list of pages now and then
-    // misses it in the headless browser.
-    await page.evaluate(() => {
-      for (const type of ['click', 'auxclick'])
-        addEventListener(type, (e) => {
-          const link = (e.target as Element).closest('a')
-          document.documentElement.dataset.clicked = `${link?.getAttribute('href')} ${e.defaultPrevented ? 'taken' : 'left alone'}`
-        })
-    })
-    await row.click(click as Parameters<typeof row.click>[0])
-    await expect(page.locator('html')).toHaveAttribute('data-clicked', /\/s\/shop-api.* left alone$/)
-    await page.bringToFront()
-    await expect(page).toHaveURL(/\/s\/docs/)
-    await expect(tabBar(page)).toHaveCount(0)
-    await row.click({ button: 'right' })
-    await expect(page.getByRole('menuitem', { name: /Pin/ })).toBeVisible()
-    await expect(page.getByRole('menuitem', { name: 'Open in new tab' })).toHaveCount(0)
-    await page.context().close()
-  })
-
-// Two tabs kept from a wide window, so that only the room for them decides.
-const TWO_TABS = JSON.stringify({
-  state: { enabled: true, tabs: ['web-app', 'shop-api'].map((sessionId) => ({ daemonId: 'demo', sessionId })), activeKey: 'demo/web-app' },
-  version: 1,
-})
 for (const [name, viewport, shown] of [
-  ['a phone upright', { width: 390, height: 844 }, 0],
-  ['a phone sideways', { width: 932, height: 430 }, 0],
-  ['a tablet upright', { width: 820, height: 1180 }, 0],
-  ['a tablet sideways', { width: 1180, height: 820 }, 1],
+  ['a phone upright', { width: 390, height: 844 }, false],
+  ['a phone sideways', { width: 932, height: 430 }, false],
+  ['a tablet upright', { width: 820, height: 1180 }, false],
+  ['a tablet sideways', { width: 1180, height: 820 }, true],
 ] as const) {
-  test(`${name}: ${shown ? 'the tab bar' : 'no tab bar'}`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true })
-    const page = await context.newPage()
-    await page.addInitScript((kept) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', kept), TWO_TABS)
-    await openDemo(page, '?keep#/d/demo/s/web-app')
-    await messageBox(page, { prompt: true })
-    await expect(tabBar(page)).toHaveCount(shown)
-    await context.close()
+  test(`${name}: ${shown ? 'tabs, and no Pinned group' : 'the Pinned group, and no tabs'}`, async ({ browser }) => {
+    const page = await openDemo(browser, '?pins#/', { viewport, hasTouch: true, isMobile: true })
+    await expect(row(page, 'web-app')).toHaveCount(1)
+    await expect(tabBar(page)).toHaveCount(shown ? 1 : 0)
+    await expect(pinnedGroup(page)).toHaveCount(shown ? 0 : 1)
+    await page.context().close()
   })
 }
 
-test('the tabs of a machine this browser no longer has are gone from its storage, names too', async ({ page }) => {
-  const kept = JSON.parse(TWO_TABS)
-  kept.state.tabs.push({ key: 'removed/s1', daemonId: 'removed', sessionId: 's1', name: 'Quarterly plan' })
-  await page.addInitScript((tabs) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', tabs), JSON.stringify(kept))
-  await openDemo(page, '?keep#/')
-  const stored = () => page.evaluate(() => localStorage.getItem('muxtower.session-tabs') ?? '')
-  await expect.poll(stored).not.toContain('Quarterly plan')
-  expect(await stored()).toContain('shop-api')
-})
-
-test('two windows of one browser show the same tabs, on and off; what is open stays each one’s own', async ({ browser }) => {
-  const one = await openDemo(browser, '?keep#/d/demo/s/docs', { viewport: { width: 1280, height: 800 } })
-  const row = (id: string) => one.locator(`[data-component="session list"] [data-row="demo/${id}"] [data-row-link]`).first()
-  await routeDrawn(row('shop-api'))
-  await row('shop-api').click()
-  await expect.poll(() => tabIds(one)).toEqual(['demo/docs', 'demo/shop-api'])
-  const two = await openDemo(await one.context().newPage(), '?keep#/d/demo/s/docs')
-  const marked = (page: Page) => tabBar(page).locator('[data-tab-active]')
-  await expect.poll(() => tabIds(two)).toEqual(['demo/docs', 'demo/shop-api'])
-
-  // Opened in one: there in the other, whose page and marked tab stay.
-  await row('plan-launch').click()
-  await expect.poll(() => tabIds(two)).toEqual(['demo/docs', 'demo/shop-api', 'demo/plan-launch'])
-  await expect(marked(two)).toHaveAttribute('data-tab-id', 'demo/docs')
-  await expect(two).toHaveURL(/\/s\/docs/)
-
-  // Closed in the other, the one open here: gone from both, this page stays.
-  await tabBar(two).locator('[data-tab-id="demo/plan-launch"]').click({ button: 'middle' })
-  await expect.poll(() => tabIds(one)).toEqual(['demo/docs', 'demo/shop-api'])
-  await expect(marked(one)).toHaveCount(0)
-  await expect(one).toHaveURL(/\/s\/plan-launch/)
-
-  // Switched off in one: off in the other.
-  await two.getByRole('link', { name: /^Settings/ }).click()
-  await two.getByRole('link', { name: /^Sessions/ }).click()
-  const toggle = two.getByRole('switch', { name: 'Open sessions in tabs' })
-  await routeDrawn(toggle)
-  await toggle.click()
-  await expect(tabBar(one)).toHaveCount(0)
-  await expect(one).toHaveURL(/\/s\/plan-launch/)
-  await one.context().close()
-})
-
-test('a computer removed from its hub takes its tabs and names with it, the tabs switched off too', async ({ page }) => {
-  const kept = JSON.parse(TWO_TABS)
-  kept.state.enabled = false
-  kept.state.tabs.push(
-    { daemonId: 'demo', sessionId: 'attic~s1', name: 'Quarterly plan' },
-    { daemonId: 'demo', sessionId: 'laptop~s1', name: 'On the laptop' },
-  )
-  await page.addInitScript((tabs) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', tabs), JSON.stringify(kept))
-  await openDemo(page, '?keep#/d/demo/s/docs')
-  const stored = () => page.evaluate(() => localStorage.getItem('muxtower.session-tabs') ?? '')
-  await expect.poll(stored).not.toContain('Quarterly plan')
-  expect(await stored()).toContain('On the laptop')
-})
-
-test('desktop: many tabs scroll sideways, the open one wide enough to read and in view', async ({ browser }) => {
-  const page = await openDemo(browser, '#/d/demo/s/web-app', { viewport: { width: 1280, height: 800 } })
-  await messageBox(page, { prompt: true })
-  const rows = page.locator('[data-component="session list"] [data-row-link]')
-  for (let i = 0; i < 8; i++) await rows.nth(i).click()
-  await expect.poll(async () => (await tabIds(page)).length).toBeGreaterThanOrEqual(8)
-
-  const measured = () =>
-    tabBar(page).evaluate((nav) => {
-      const bar = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
-      const widths = [...nav.querySelectorAll('[data-tab-id]:not([data-tab-active])')].map((el) => el.getBoundingClientRect().width)
-      const open = nav.querySelector('[data-tab-active]')!.getBoundingClientRect()
-      return { narrowest: Math.min(...widths), open: open.width, inView: open.left >= bar.left - 1 && open.right <= bar.right + 1 }
-    })
-  await expect.poll(async () => (await measured()).inView).toBe(true)
-  expect((await measured()).narrowest).toBeGreaterThanOrEqual(96)
-  expect((await measured()).open).toBeGreaterThanOrEqual(224)
-
-  // The first tab, scrolled out of view, opens and comes into view.
-  const firstId = (await tabIds(page))[0]!
-  await tabBar(page).locator(`[data-tab-id="${firstId}"] a`).click()
-  await expect(tabBar(page).locator(`[data-tab-id="${firstId}"]`)).toHaveAttribute('data-tab-active', 'true')
-  await expect.poll(async () => (await measured()).inView).toBe(true)
+test('Ctrl/Cmd+click and a middle click on a tab are the browser’s own, and unpin nothing', async ({ browser }) => {
+  const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
+  const link = tab(page, 'web-app').getByRole('link')
+  await routeDrawn(link)
+  // Asked of the click itself, not of the page it opens: that one does open, but Playwright's list of pages now and then
+  // misses it in the headless browser.
+  await page.evaluate(() => {
+    for (const type of ['click', 'auxclick'])
+      addEventListener(type, (e) => {
+        const href = (e.target as Element).closest('a')?.getAttribute('href')
+        document.documentElement.dataset.clicked = `${type} ${href} ${e.defaultPrevented ? 'taken' : 'left alone'}`
+      })
+  })
+  for (const [how, type] of [
+    [{ modifiers: ['ControlOrMeta'] }, 'click'],
+    [{ button: 'middle' }, 'auxclick'],
+  ] as const) {
+    await link.click(how as Parameters<typeof link.click>[0])
+    await expect(page.locator('html')).toHaveAttribute('data-clicked', new RegExp(`^${type} .*/s/web-app.* left alone$`))
+    await page.bringToFront()
+  }
+  await expect(page).toHaveURL(/\/s\/docs/)
+  expect(await tabIds(page)).toEqual(SEVEN)
   await page.context().close()
 })
 
-test('a finger: each tab is 40 px high, the open one has a 40 px × of its own, and a tap on it closes the tab', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true })
-  const page = await context.newPage()
-  await page.addInitScript((kept) => localStorage.setItem('muxtower-demo:muxtower.session-tabs', kept), TWO_TABS)
-  await openDemo(page, '?keep#/d/demo/s/web-app')
+test('two windows of one browser keep one order', async ({ browser }) => {
+  const one = await openDemo(browser, '?keep&pins#/d/demo/s/docs', DESKTOP)
+  await expect.poll(() => tabIds(one)).toEqual(SEVEN)
+  const two = await openDemo(await one.context().newPage(), '?keep&pins#/d/demo/s/docs')
+  await expect.poll(() => tabIds(two)).toEqual(SEVEN)
+  await tab(two, 'web-app').getByRole('link').focus()
+  await two.keyboard.press('Space')
+  await expect(two.getByText(/^Picked up web-app, tab 2 of 7/)).toBeAttached()
+  await two.keyboard.press('ArrowLeft')
+  await expect(two.getByText('Moved to place 1 of 7.')).toBeAttached()
+  await two.keyboard.press('Space')
+  const moved = ['web-app', 'laptop~web-pm', ...SEVEN.slice(2)]
+  await expect.poll(() => tabIds(two)).toEqual(moved)
+  await expect.poll(() => tabIds(one)).toEqual(moved)
+  await one.context().close()
+})
+
+test('Back, Forward and a reload go by the session’s own address, and bring its row into view', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 })
+  await pin(page, ['web-app', 'laptop~dotfiles'])
+  await openDemo(page, '?keep&sessions=60#/')
+  const at = async (id: string, pinned: boolean) => {
+    await expect(page).toHaveURL(new RegExp(`/s/${id}(\\?|$)`))
+    await routeDrawn(row(page, id).locator('[aria-current="page"]'))
+    await expect(row(page, id)).toBeInViewport({ ratio: 1 })
+    await expect(tabBar(page).locator('[data-tab-active]')).toHaveCount(pinned ? 1 : 0)
+    await expect.poll(async () => (await tabIds(page)).sort()).toEqual(['laptop~dotfiles', 'web-app'])
+  }
+  const reloaded = async (id: string, pinned: boolean) => {
+    await page.reload()
+    await demoReady(page)
+    await at(id, pinned)
+  }
+  await tab(page, 'laptop~dotfiles').getByRole('link').click() // far down the list
+  await at('laptop~dotfiles', true)
+  await reloaded('laptop~dotfiles', true)
+  await row(page, 'docs').locator('[data-row-link]').first().click()
+  await at('docs', false)
+  await reloaded('docs', false)
+  await tab(page, 'web-app').getByRole('link').click()
+  await at('web-app', true)
+  await reloaded('web-app', true)
+  await page.goBack()
+  await at('docs', false)
+  await page.goBack()
+  await at('laptop~dotfiles', true)
+  await page.goForward()
+  await at('docs', false)
+})
+
+test('a reload with a slow answer: the bar’s room is held, and neither the Pinned group nor a jump shows', async ({ page }) => {
+  await page.setViewportSize(DESKTOP.viewport)
+  await openDemo(page, '?keep&pins&latency=700#/d/demo/s/pm')
+  await expect.poll(() => tabIds(page)).toEqual(SEVEN)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('muxtower.session-tabs'))).toContain('nightly-train')
+  await page.addInitScript(() => {
+    const seen: string[] = []
+    Object.assign(window, { seen })
+    const look = () => {
+      const top = (s: string) => document.querySelector(s)?.getBoundingClientRect().top
+      const pane = top('[data-component="session header"]')
+      const state = JSON.stringify({
+        room: document.querySelector('[data-component^="session tabs"]')?.getBoundingClientRect().height,
+        pane,
+        pinned: Boolean(document.querySelector('section[aria-label="Pinned"]')),
+      })
+      if (seen.at(-1) !== state) seen.push(state)
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await page.reload()
+  await demoReady(page)
+  await expect.poll(() => tabIds(page)).toEqual(SEVEN)
+  await routeDrawn(header(page))
+  const seen = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).map(
+    (s) => JSON.parse(s) as { room?: number; pane?: number; pinned: boolean },
+  )
+  const drawn = seen.filter((s) => s.room !== undefined || s.pane !== undefined)
+  expect(new Set(drawn.map((s) => s.room)), JSON.stringify(seen)).toEqual(new Set([45]))
+  expect(new Set(drawn.flatMap((s) => s.pane ?? [])).size, JSON.stringify(seen)).toBe(1)
+  expect(seen.some((s) => s.pinned)).toBe(false)
+})
+
+test('ten tabs scroll sideways, each wide enough for its two lines, the open one in view and clear of its ×', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 })
+  const more = ['shop-api', 'docs', 'plan-launch', 'laptop~infra', 'ds-tokens', 'laptop~dotfiles']
+  await pin(page, ['nightly-train', 'web-app', 'laptop~web-pm', 'bill-lead', ...more])
+  await openDemo(page, '?keep#/d/demo/s/plan-launch')
+  await expect.poll(async () => (await tabIds(page)).length).toBe(10)
+  const measured = () =>
+    tabBar(page).evaluate((nav) => {
+      const bar = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
+      const tabs = [...nav.querySelectorAll('[data-tab-id]')].map((el) => ({
+        width: el.getBoundingClientRect().width,
+        lines: [...el.querySelectorAll('.truncate')].map((line) => {
+          const range = document.createRange()
+          range.selectNodeContents(line)
+          return { room: line.parentElement!.getBoundingClientRect().width, words: range.getBoundingClientRect().width }
+        }),
+      }))
+      const open = nav.querySelector('[data-tab-active]')!
+      const at = open.getBoundingClientRect()
+      return {
+        tabs,
+        inView: at.left >= bar.left - 1 && at.right <= bar.right + 1,
+        clear: open.querySelector('button')!.getBoundingClientRect().left - open.querySelector('.truncate')!.getBoundingClientRect().right,
+      }
+    })
+  await expect.poll(async () => (await measured()).inView).toBe(true)
+  const { tabs, clear } = await measured()
+  for (const { width, lines } of tabs) {
+    expect(width).toBeGreaterThanOrEqual(112)
+    for (const line of lines) expect(line.room).toBeGreaterThanOrEqual(Math.min(60, line.words))
+  }
+  expect(clear).toBeGreaterThanOrEqual(0)
+  for (const id of [(await tabIds(page)).at(-1)!, (await tabIds(page))[0]!]) {
+    await tab(page, id).getByRole('link').click()
+    await expect(tab(page, id)).toHaveAttribute('data-tab-active', 'true')
+    await expect.poll(async () => (await measured()).inView).toBe(true)
+  }
+})
+
+test('a finger: each tab is 40 px high or more, the open one has a 40 px × of its own, and a tap on it unpins', async ({ browser }) => {
+  const page = await openDemo(browser, '?pins#/d/demo/s/web-app', {
+    viewport: { width: 1180, height: 820 },
+    hasTouch: true,
+    isMobile: true,
+  })
   const links = tabBar(page).getByRole('link')
-  await expect(links).toHaveCount(2)
+  await expect(links).toHaveCount(SEVEN.length)
   for (const link of await links.all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40)
-  const close = tabBar(page).getByRole('button', { name: /^Close / })
-  await expect(close.filter({ visible: true })).toHaveCount(1)
-  const box = (await close.filter({ visible: true }).boundingBox())!
+  const x = tabBar(page)
+    .getByRole('button', { name: /^Unpin / })
+    .filter({ visible: true })
+  await expect(x).toHaveCount(1)
+  const box = (await x.boundingBox())!
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(40)
-  // Its name ends before the ×.
-  const name = (await tabBar(page).locator('[data-tab-active] a span').last().boundingBox())!
-  expect(name.x + name.width).toBeLessThanOrEqual(box.x + 1)
-  await close.filter({ visible: true }).tap()
-  await expect(tabBar(page)).toHaveCount(0) // one tab left: no bar
-  await expect(page).toHaveURL(/\/s\/shop-api/)
-  await context.close()
+  for (const line of await tab(page, 'web-app').locator('.truncate').all()) {
+    const at = (await line.boundingBox())!
+    expect(at.x + at.width).toBeLessThanOrEqual(box.x + 1) // both lines end before the ×
+  }
+  expect(box.x - (await tab(page, 'web-app').locator('.truncate').first().boundingBox())!.x).toBeGreaterThanOrEqual(76) // room to read them
+  await x.tap()
+  await expect.poll(() => tabIds(page)).toEqual(SEVEN.filter((id) => id !== 'web-app'))
+  await expect(page).toHaveURL(/\/s\/web-app/)
+  await page.context().close()
 })

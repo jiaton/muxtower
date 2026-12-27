@@ -86,7 +86,7 @@ it('on a phone, which never has room for them, the session tabs are neither foun
   ] as const) {
     vi.stubGlobal('screen', { width: side, height: 1180 })
     await open()
-    expect(finds('open sessions in tabs')).toEqual(there ? ['Open sessions in tabs'] : [])
+    expect(finds('pinned sessions as tabs')).toEqual(there ? ['Pinned sessions as tabs'] : [])
     cleanup()
     expect(render(<Row />).container.textContent === '').toBe(!there)
     cleanup()

@@ -82,3 +82,10 @@ describe('chipLanding', () => {
     expect(landing([], NO_CHIP)).toBeNull()
   })
 })
+
+it('lands on the first session as the list shows it: a pinned one first, one with a tab in its place', () => {
+  const pinned = entry('web-0', 'web', { pinned: true, created_at: '2026-11-06T00:00:00Z' })
+  const first = (tabbed?: () => boolean) => chipLanding([...all, pinned], query('a'), undefined, [], tabbed)?.session.id
+  expect(first()).toBe('web-0')
+  expect(first(() => true)).toBe('web-1')
+})

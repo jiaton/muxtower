@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   useSessionTabs.setState({ enabled: false })
-  useListFollow.setState({ key: null, pending: false, aside: null })
+  useListFollow.setState({ to: null, aside: null })
 })
 
 /** The list at `at`, with `aside` put aside for a tab. */

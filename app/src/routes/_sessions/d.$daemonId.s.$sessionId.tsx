@@ -42,9 +42,6 @@ import { SessionSkeleton } from '@/features/sessions/components/session-skeleton
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { StartingFresh } from '@/features/sessions/components/starting-fresh'
 import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
-import { PinTabButton } from '@/features/sessions/components/pin-tab-button'
-import { TAB_PINS } from '@/features/sessions/model/tabs'
-import { useTabsShown } from '@/features/sessions/tabs-room'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
@@ -216,7 +213,6 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const setFit = useTerminalPrefs((s) => s.setFit)
   const pullDrawer = useLayoutDrawer((s) => s.pull) // a swipe right on the first page: the panes the layout hides
   const { listInDrawer, readingIn } = usePanes(true)
-  const canPinTab = useTabsShown() && TAB_PINS
   const both = screen && hasConversation
   // Alt+V: the other view (as the header's switch).
   useShortcut('view', () => setView(view === 'conversation' ? 'terminal' : 'conversation'), both)
@@ -376,7 +372,6 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
             {/* The session alone on screen (no sidebar, no list): the page's one plan-usage chip is here. */}
             {readingIn === 'session' ? <PlanUsageChip density="compact" /> : null}
             {side ? <SideChatButton daemonId={daemonId} sessionId={session.id} sessionKey={side} size={controlSize} /> : null}
-            {canPinTab ? <PinTabButton daemonId={daemonId} sessionId={session.id} name={session.name} size={controlSize} /> : null}
             {phone ? null : <PlayButton {...play} size={controlSize} />}
             {screen && hasConversation ? (
               <Segmented

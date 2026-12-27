@@ -55,7 +55,7 @@ it('toggles the session tabs browser preference from settings', () => {
   useSessionTabs.setState({ enabled: true })
   const SessionTabs = deviceRow('device.session_tabs')!.Row
   render(<SessionTabs />)
-  const toggle = screen.getByRole('switch', { name: 'Open sessions in tabs' })
+  const toggle = screen.getByRole('switch', { name: 'Pinned sessions as tabs' })
   expect(toggle).toHaveAttribute('aria-checked', 'true')
   fireEvent.click(toggle)
   expect(useSessionTabs.getState().enabled).toBe(false)

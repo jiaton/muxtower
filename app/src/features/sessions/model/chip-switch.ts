@@ -31,10 +31,15 @@ export interface SessionRef {
 
 /** The sessions the list shows first-level for `query`, in its order (pinned, groups, sections); assistants
  *  and the side chats and forks held under a row left out. */
-export function listOrder(entries: SessionEntry[], query: SessionQuery, projectOrder: readonly string[] = []): SessionEntry[] {
+export function listOrder(
+  entries: SessionEntry[],
+  query: SessionQuery,
+  projectOrder: readonly string[] = [],
+  tabbed?: (entry: SessionEntry) => boolean,
+): SessionEntry[] {
   const { shown: unfolded } = foldSideChats(filterEntries(entries, query))
   const { shown } = foldForks(unfolded)
-  return groupEntries(shown, query.group, projectOrder, belongingsOf(entries))
+  return groupEntries(shown, query.group, projectOrder, belongingsOf(entries), tabbed)
     .flatMap((g) => g.entries)
     .filter((e) => !isAssistant(e.session))
 }
@@ -49,11 +54,12 @@ export function chipLanding(
   query: SessionQuery,
   remembered: SessionRef | undefined,
   projectOrder: readonly string[] = [],
+  tabbed?: (entry: SessionEntry) => boolean,
 ): SessionEntry | null {
   const kept =
     remembered &&
     filterEntries(entries, query).find(
       (e) => e.daemon.id === remembered.daemonId && e.session.id === remembered.sessionId && listingOf(e.session) !== 'archived',
     )
-  return kept || listOrder(entries, query, projectOrder)[0] || null
+  return kept || listOrder(entries, query, projectOrder, tabbed)[0] || null
 }

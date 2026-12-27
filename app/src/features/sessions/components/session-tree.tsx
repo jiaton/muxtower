@@ -41,14 +41,7 @@ export const RowView = memo(function RowView({ node, selectedKey, context, extra
           {under || node.sideChats || node.forkCount ? (
             <>
               {under}
-              {node.sideChats ? (
-                <SideChats
-                  entries={node.sideChats}
-                  selectedKey={selectedKey}
-                  tabs={context.tabs}
-                  replace={context.tabs ? context.replace : undefined}
-                />
-              ) : null}
+              {node.sideChats ? <SideChats entries={node.sideChats} selectedKey={selectedKey} /> : null}
               {node.forkCount ? (
                 <RowToggle
                   icon={<GitFork />}

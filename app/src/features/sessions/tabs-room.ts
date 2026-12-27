@@ -22,14 +22,9 @@ export function useTabRoom(): boolean {
   return roomFor(wide, touch)
 }
 
-/** The tabs are switched on and there is room for them: only then does anything show, open or replace a tab. */
+/** The tabs are switched on and there is room for them: the one thing that decides, with what is pinned (`tabsOf`), whether a
+ *  pinned session has a tab or stands in the list's Pinned group. */
 export function useTabsShown(): boolean {
   const room = useTabRoom()
   return useSessionTabs((s) => s.enabled) && room
-}
-
-/** As `useTabsShown`, at one moment (an event handler). */
-export function tabsShown(): boolean {
-  const matches = (query: string) => Boolean(window.matchMedia?.(query).matches)
-  return useSessionTabs.getState().enabled && roomFor(matches(SIDEBAR_QUERY), matches(TOUCH_QUERY))
 }

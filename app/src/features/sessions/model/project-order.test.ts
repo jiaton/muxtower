@@ -55,6 +55,12 @@ it('keeps pinned sessions at the top, out of their project', () => {
   const entries = [e('a', 'acme/web'), e('b', 'acme/api', { pinned: true }), e('c', 'acme/api')]
   expect(labels(entries)).toEqual(['Pinned', 'acme/api', 'acme/web'])
   expect(ids(entries, 'Pinned')).toEqual(['b'])
+  // One with a tab stands in its project, where it is among the others by the same rules.
+  const tabbed = groupEntries(entries, 'project', [], undefined, (x) => x.session.id === 'b')
+  expect(tabbed.map((g) => [g.label, g.entries.map((x) => x.session.id)])).toEqual([
+    ['acme/api', ['b', 'c']],
+    ['acme/web', ['a']],
+  ])
 })
 
 it('nothing moves when a session needs you, starts working or says something', () => {

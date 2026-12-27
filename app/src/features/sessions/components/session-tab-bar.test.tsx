@@ -1,14 +1,17 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { createStore, useStore } from 'zustand'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
-import { wrapper } from '@/test/render'
-import type { SessionEntry } from '../model/facets'
-import { makeSessionTab } from '../model/tabs'
-import { useSessionTabs } from '../tabs-store'
+import { wholeSession } from '@/fixtures/session'
+import { addDaemon, testClient, wrapper } from '@/test/render'
+import { DAEMON_URL, server } from '@/test/server'
 import { TabStripItem } from '@/components/ui/tab-strip'
+import type { SessionEntry } from '../model/facets'
+import { tabsOf } from '../model/tabs'
+import { useSessionTabs } from '../tabs-store'
 import { SessionTabBar } from './session-tab-bar'
 
 // The real one, its draws counted.
@@ -17,162 +20,150 @@ vi.mock('@/components/ui/tab-strip', async (original) => {
   return { ...real, TabStripItem: vi.fn(real.TabStripItem) }
 })
 
-const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as Daemon
+let daemon: Daemon
+const entry = (id: string, name: string, over: Partial<Session> = {}): SessionEntry => ({
+  key: `${daemon.id}/${id}`,
+  daemon,
+  session: wholeSession({ id, name, cwd: '/home/me/web', project: 'acme/web', project_source: 'set', pinned: true, ...over }),
+})
+const four = () => ['One', 'Two', 'Three', 'Four'].map((name, i) => entry(`s${i + 1}`, name))
+const keyed = (...ids: string[]) => ids.map((id) => `${daemon.id}/${id}`)
 
-function entry(id: string, name: string, over: Partial<Session> = {}): SessionEntry {
-  return {
-    key: `d1/${id}`,
-    daemon,
-    session: {
-      id,
-      name,
-      runtime: 'claude-code',
-      source: 'launched',
-      cwd: '/home/me/acme',
-      machine: 'hub',
-      state: 'idle',
-      needs_attention: false,
-      unread: false,
-      notify: 'all',
-      capabilities: {},
-      updated_at: '2026-10-25T10:00:00Z',
-      ...over,
-    } as Session,
-  }
+interface Given {
+  entries: SessionEntry[]
+  loading?: boolean
+  projectOrder?: string[]
+  orderKnown?: boolean
 }
+const NONE: string[] = []
 
-async function renderBar(entries: SessionEntry[], initialPath = '/d/d1/s/s1', loading = false, pins?: boolean) {
-  const current = createStore(() => ({ entries }))
+async function renderBar(first: Given, path = 's1') {
+  const given = createStore<Given>(() => first)
   const root = createRootRoute()
-  const list = createRoute({
-    getParentRoute: () => root,
-    path: '/',
-    component: function List() {
-      return <SessionTabBar entries={useStore(current).entries} loading={loading} pins={pins} />
-    },
-  })
   const page = createRoute({
     getParentRoute: () => root,
     path: '/d/$daemonId/s/$sessionId',
     component: function Page() {
       const { daemonId, sessionId } = page.useParams()
-      return <SessionTabBar entries={useStore(current).entries} open={{ daemonId, sessionId }} loading={loading} pins={pins} />
+      const { entries, loading, projectOrder = NONE, orderKnown = true } = useStore(given)
+      return (
+        <SessionTabBar
+          entries={entries}
+          tabs={tabsOf(entries)}
+          open={{ daemonId, sessionId }}
+          loading={loading}
+          projectOrder={projectOrder}
+          orderKnown={orderKnown}
+        />
+      )
     },
   })
   const router = createRouter({
-    routeTree: root.addChildren([list, page]),
-    history: createMemoryHistory({ initialEntries: [initialPath] }),
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: [`/d/${daemon.id}/s/${path}`] }),
   })
-  const Wrapper = wrapper()
-  render(
+  const Wrapper = wrapper(testClient())
+  const { container } = render(
     <Wrapper>
       <RouterProvider router={router} />
     </Wrapper>,
   )
   await router.load()
-  return { router, rerender: (next: SessionEntry[]) => act(() => current.setState({ entries: next })) }
+  return { router, container, give: (next: Partial<Given>) => act(() => given.setState(next)) }
 }
+const bar = () => screen.queryByRole('navigation', { name: 'Pinned sessions' })
+const shown = () => [...document.querySelectorAll('[data-tab-id]')].map((el) => el.getAttribute('data-tab-id')!.split('/')[1])
+
+beforeEach(() => {
+  daemon = addDaemon()
+  useSessionTabs.setState({ enabled: true, order: [] })
+  server.use(
+    http.get(`${DAEMON_URL}/v1/project-colours`, () => HttpResponse.json({ hues: { 'acme/web': 2 } })),
+    http.post(`${DAEMON_URL}/v1/sessions/:id/pin`, () => new HttpResponse(null, { status: 204 })),
+  )
+})
 
 describe('SessionTabBar', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    useSessionTabs.setState({ enabled: true, tabs: [] })
+  it('is not there with nothing pinned, and is with one', async () => {
+    const { give } = await renderBar({ entries: [entry('s1', 'One', { pinned: false })] })
+    expect(bar()).toBeNull()
+    give({ entries: [entry('s1', 'One')] })
+    expect(bar()).toBeInTheDocument()
   })
 
-  it('renders nothing when fewer than two tabs are open', async () => {
-    await renderBar([])
-    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
-
-    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'Only one')] })
-    await renderBar([entry('s1', 'Only one')])
-    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
-  })
-
-  it('shows live status icons across runtimes, unread emphasis, and cached names for missing sessions', async () => {
-    useSessionTabs.setState({
-      enabled: true,
-      tabs: [makeSessionTab('d1', 's1', 'Claude'), makeSessionTab('d1', 's2', 'Codex'), makeSessionTab('d1', 's3', 'Removed')],
+  it('says a session’s name, its project in short and in full, and its state', async () => {
+    await renderBar({
+      entries: [
+        entry('s1', 'PM', { state: 'busy' }),
+        entry('s2', 'PM', { project: 'acme/api', unread: true }),
+        entry('s3', 'Away', { offline: true, project: null, cwd: '/home/me/notes' }),
+      ],
     })
-    await renderBar([
-      entry('s1', 'Claude live', { runtime: 'claude-code', state: 'busy' }),
-      entry('s2', 'Codex live', { runtime: 'codex', state: 'idle', unread: true }),
-    ])
-
-    const activeLink = await screen.findByRole('link', { name: /Claude live/ })
-    expect(activeLink).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('img', { name: 'Working' })).toBeInTheDocument()
-
-    const unreadLink = screen.getByRole('link', { name: /Codex live/ })
-    expect(unreadLink.className).toContain('font-semibold')
-    expect(screen.getByRole('img', { name: 'Finished, unread' })).toBeInTheDocument()
-
-    expect(screen.getByRole('link', { name: 'Removed' })).toBeInTheDocument()
+    const web = await screen.findByRole('link', { name: /^Working ?PM ?, acme\/web$/ })
+    expect(web).toHaveAttribute('aria-current', 'page')
+    expect(web).toHaveAttribute('title', 'PM · acme/web')
+    await waitFor(() => expect(web.querySelector('[data-hue="2"]')).toHaveTextContent(/^web$/))
+    const api = screen.getByRole('link', { name: /^Finished, unread ?PM ?, acme\/api$/ })
+    expect(api.querySelector('[data-hue]')).toBeNull() // no colour yet: its name says it
+    expect(api).toHaveTextContent(/api$/)
+    expect(screen.getByText('Away')).toBeInTheDocument()
   })
 
-  it('closes the active tab with × or middle-click, navigates to the adjacent tab, and hides once one tab remains', async () => {
-    useSessionTabs.setState({
-      enabled: true,
-      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two'), makeSessionTab('d1', 's3', 'Three')],
-    })
-    const { router } = await renderBar([entry('s1', 'One'), entry('s2', 'Two'), entry('s3', 'Three')], '/d/d1/s/s1')
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Close One' }))
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s3'])
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s2'))
-
-    const twoTab = (await screen.findByRole('link', { name: /Two/ })).parentElement!
-    fireEvent(twoTab, new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s3'])
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/d/d1/s/s3'))
-    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
+  it('shows a name as plain text whatever it holds', async () => {
+    const name = '<img src=x onerror="alert(1)"> **bold** [link](https://example.test)'
+    await renderBar({ entries: [entry('s1', name)] })
+    expect(screen.getByText(name)).toBeInTheDocument()
+    expect(bar()!.querySelector('img, b, strong')).toBeNull()
+    expect(bar()!.querySelectorAll('a')).toHaveLength(1)
   })
 
-  it('closes a tab while no session is open, the last one opened too, and opens no other', async () => {
-    useSessionTabs.setState({
-      enabled: true,
-      tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two'), makeSessionTab('d1', 's3', 'Three')],
-      activeKey: 'd1/s1',
-    })
-    const { router } = await renderBar([entry('s1', 'One'), entry('s2', 'Two'), entry('s3', 'Three')], '/')
-    fireEvent.click(await screen.findByRole('button', { name: 'Close One' }))
-    await router.load()
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s2', 'd1/s3'])
-    expect(router.state.location.pathname).toBe('/')
+  it('× unpins on the server: the tab goes, the session stays open', async () => {
+    const asked: unknown[] = []
+    server.use(
+      http.post(`${DAEMON_URL}/v1/sessions/:id/pin`, async ({ request, params }) => {
+        asked.push(params.id, await request.json())
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    const { router } = await renderBar({ entries: four() })
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin One' }))
+    await waitFor(() => expect(asked).toEqual(['s1', { pinned: false }]))
+    expect(router.state.location.pathname).toBe(`/d/${daemon.id}/s/s1`)
   })
 
-  it('shows a name as plain text whatever it holds, a kept one and a live one', async () => {
-    const kept = '<img src=x onerror="alert(1)"> **bold** [link](https://example.test)'
-    const live = '<script>alert(2)</script> &lt;b&gt;'
-    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'Old'), makeSessionTab('d1', 's2', kept)] })
-    await renderBar([entry('s1', live)])
-    const bar = await screen.findByRole('navigation', { name: 'Open sessions' })
-    expect([...bar.querySelectorAll('[data-tab-id] a')].map((a) => a.textContent)).toEqual([live, kept])
-    expect(bar.querySelector('img, script, b, strong')).toBeNull()
-    expect(bar.querySelectorAll('a')).toHaveLength(2)
+  it('leaves a middle click and a click with Ctrl, Cmd or Shift to the browser, and unpins nothing', async () => {
+    const { router } = await renderBar({ entries: four() })
+    const two = screen.getByRole('link', { name: /Two/ })
+    const mine = (type: string, how: MouseEventInit) => !fireEvent(two, new MouseEvent(type, { bubbles: true, cancelable: true, ...how }))
+    expect([mine('mousedown', { button: 1 }), mine('auxclick', { button: 1 })]).toEqual([false, false])
+    // jsdom has no page to open: only that the click is left alone counts.
+    two.addEventListener('click', (e) => (e.stopPropagation(), e.preventDefault()), { once: true })
+    for (const how of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) fireEvent.click(two, how)
+    expect(router.state.location.pathname).toBe(`/d/${daemon.id}/s/s1`)
+    expect(shown()).toEqual(['s4', 's1', 's3', 's2'])
   })
 
-  it('draws again only the tab left and the one opened on a switch, only the tab whose session changed, only the one added', async () => {
-    vi.mocked(TabStripItem).mockClear()
-    const names = () => vi.mocked(TabStripItem).mock.calls.map(([props]) => props.label)
-    useSessionTabs.setState({ enabled: true, tabs: ['s1', 's2', 's3', 's4'].map((id) => makeSessionTab('d1', id, id)) })
-    const entries = ['s1', 's2', 's3', 's4'].map((id) => entry(id, id))
-    const { router, rerender } = await renderBar(entries)
-    await screen.findByRole('link', { name: /s4$/ })
-    vi.mocked(TabStripItem).mockClear()
-    await act(() => router.navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: 'd1', sessionId: 's3' } }))
-    expect([...new Set(names())].sort()).toEqual(['s1', 's3'])
-    vi.mocked(TabStripItem).mockClear()
-    rerender(entries.map((e) => (e.key === 'd1/s2' ? entry('s2', 's2', { unread: true }) : { ...e, session: { ...e.session } })))
-    expect([...new Set(names())]).toEqual(['s2'])
-    vi.mocked(TabStripItem).mockClear()
-    act(() => useSessionTabs.setState((was) => ({ tabs: [...was.tabs, makeSessionTab('d1', 's5', 's5')] })))
-    expect([...new Set(names())]).toEqual(['s5'])
+  it('after × by a key the focus is on the tab in its place; a mouse’s click moves none', async () => {
+    const all = four()
+    useSessionTabs.setState({ order: keyed('s1', 's2', 's3', 's4') })
+    const without = (...ids: string[]) =>
+      all.map((e) => (ids.includes(e.session.id) ? { ...e, session: { ...e.session, pinned: false } } : e))
+    const { give } = await renderBar({ entries: all })
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin Two' }), { detail: 0 })
+    give({ entries: without('s2') })
+    expect(screen.getByRole('link', { name: /Three/ })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin Four' }), { detail: 0 }) // the last: the one before it
+    give({ entries: without('s2', 's4') })
+    expect(screen.getByRole('link', { name: /Three/ })).toHaveFocus()
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin One' }), { detail: 1 })
+    give({ entries: without('s1', 's2', 's4') })
+    expect(document.body).toHaveFocus()
   })
 
   it('is links to a screen reader, moved with Space and the arrows, each step said in words', async () => {
-    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')] })
-    await renderBar([entry('s1', 'One'), entry('s2', 'Two')])
-    const one = await screen.findByRole('link', { name: /One$/ })
+    await renderBar({ entries: [entry('s1', 'One'), entry('s2', 'Two')] })
+    const one = screen.getByRole('link', { name: /One/ })
     expect(one).not.toHaveAttribute('aria-roledescription')
     expect(one).not.toHaveAttribute('aria-pressed')
     await waitFor(() => expect(one).toHaveAccessibleDescription(/To move a tab, press Space/)) // written after the first draw
@@ -184,51 +175,75 @@ describe('SessionTabBar', () => {
     expect(await screen.findByText('Put back where it was.')).toBeInTheDocument()
   })
 
-  it('after × by a key the focus is on the tab in its place; a mouse’s click moves none', async () => {
-    const tabs = ['One', 'Two', 'Three', 'Four'].map((name, i) => makeSessionTab('d1', `s${i + 1}`, name))
-    useSessionTabs.setState({ enabled: true, tabs })
-    await renderBar(tabs.map((t) => entry(t.sessionId, t.name!)))
-    fireEvent.click(await screen.findByRole('button', { name: 'Close Two' }), { detail: 0 })
-    expect(screen.getByRole('link', { name: /Three$/ })).toHaveFocus()
-    fireEvent.click(screen.getByRole('button', { name: 'Close Four' }), { detail: 0 }) // the last: the one before it
-    expect(screen.getByRole('link', { name: /Three$/ })).toHaveFocus()
-    act(() => useSessionTabs.setState({ tabs }))
-    ;(document.activeElement as HTMLElement).blur()
-    fireEvent.click(screen.getByRole('button', { name: 'Close Two' }), { detail: 1 })
-    expect(document.body).toHaveFocus()
-  })
-
   it('leaves Alt+← and Alt+→ to the browser: its Back and Forward', async () => {
-    useSessionTabs.setState({ enabled: true, tabs: [makeSessionTab('d1', 's1', 'One'), makeSessionTab('d1', 's2', 'Two')] })
-    await renderBar([entry('s1', 'One'), entry('s2', 'Two')])
-    const one = await screen.findByRole('link', { name: /One$/ })
+    await renderBar({ entries: four() })
+    const one = screen.getByRole('link', { name: /One/ })
     for (const key of ['ArrowRight', 'ArrowLeft']) expect(fireEvent.keyDown(one, { key, code: key, altKey: true })).toBe(true)
-    expect(useSessionTabs.getState().tabs.map((t) => t.key)).toEqual(['d1/s1', 'd1/s2'])
   })
 
-  it('shows nothing of pins: a tab kept as pinned looks like any other, and alone it brings no bar', async () => {
-    const pinned = { ...makeSessionTab('d1', 's1', 'One'), pinned: true }
-    useSessionTabs.setState({ enabled: true, tabs: [pinned] })
-    await renderBar([entry('s1', 'One')])
-    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
-    act(() => useSessionTabs.setState({ tabs: [pinned, makeSessionTab('d1', 's2', 'Two')] }))
-    expect(await screen.findByRole('navigation', { name: 'Open sessions' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /pin tab/i })).toBeNull()
+  it('draws again only the tab left and the one opened on a switch, only the tab whose session changed, only the one added', async () => {
+    const names = () => [...new Set(vi.mocked(TabStripItem).mock.calls.map(([props]) => props.label))].sort()
+    const all = four()
+    const { router, give } = await renderBar({ entries: all })
+    await waitFor(() => expect(document.querySelectorAll('a > span > [data-hue="2"]')).toHaveLength(4))
+    const drawn = async (change: () => unknown) => {
+      vi.mocked(TabStripItem).mockClear()
+      await act(async () => void (await change()))
+      return names()
+    }
+    const open = () => router.navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: daemon.id, sessionId: 's3' } } as never)
+    expect(await drawn(open)).toEqual(['One', 'Three'])
+    const later = all.map((e) => ({ ...e, session: { ...e.session, unread: e.session.id === 's2' } }))
+    expect(await drawn(() => give({ entries: later }))).toEqual(['Two'])
+    expect(await drawn(() => give({ entries: [...later, entry('s5', 'Five')] }))).toEqual(['Five'])
+  })
+})
+
+describe('the order it keeps', () => {
+  it('is kept only once every session and the owner’s projects are here', async () => {
+    const web = entry('web', 'Web')
+    const api = entry('api', 'Api', { project: 'acme/api' })
+    const { give } = await renderBar({ entries: [api], loading: true, orderKnown: false })
+    expect(useSessionTabs.getState().order).toEqual([])
+    give({ entries: [api, web], loading: false })
+    expect(useSessionTabs.getState().order).toEqual([])
+    give({ projectOrder: ['acme/web', 'acme/api'], orderKnown: true })
+    expect(useSessionTabs.getState().order).toEqual(keyed('web', 'api'))
+    expect(shown()).toEqual(['web', 'api'])
   })
 
-  it('with pins offered, shows a single pinned tab and toggles pin state from the tab button', async () => {
-    useSessionTabs.setState({
-      enabled: true,
-      tabs: [{ ...makeSessionTab('d1', 's1', 'Pinned One'), pinned: true }],
-      activeKey: 'd1/s1',
-    })
-    await renderBar([entry('s1', 'Pinned One')], '/d/d1/s/s1', false, true)
+  it('takes no place from a tab whose unpin is on its way: it may come back', async () => {
+    useSessionTabs.setState({ order: keyed('s1', 's2', 's3') })
+    let answer: ((response: Response) => void) | undefined
+    server.use(http.post(`${DAEMON_URL}/v1/sessions/:id/pin`, () => new Promise<Response>((done) => (answer = done))))
+    const all = four().slice(0, 3)
+    const { give } = await renderBar({ entries: all })
+    fireEvent.click(screen.getByRole('button', { name: 'Unpin One' }))
+    const without = all.map((e, i) => (i ? e : { ...e, session: { ...e.session, pinned: false } }))
+    give({ entries: without })
+    expect(shown()).toEqual(['s2', 's3'])
+    expect(useSessionTabs.getState().order).toEqual(keyed('s1', 's2', 's3'))
+    await waitFor(() => expect(answer).toBeDefined())
+    answer!(new HttpResponse(null, { status: 204 }))
+    await waitFor(() => expect(useSessionTabs.getState().order).toEqual(keyed('s2', 's3')))
+  })
 
-    const unpinBtn = await screen.findByRole('button', { name: 'Unpin tab Pinned One' })
-    expect(unpinBtn).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(unpinBtn)
-    expect(useSessionTabs.getState().tabs[0]?.pinned).toBeUndefined()
-    // Only one unpinned tab left: the tab bar hides automatically.
-    expect(screen.queryByRole('navigation', { name: 'Open sessions' })).toBeNull()
+  it('follows a change another window of this browser wrote', () => {
+    localStorage.setItem('muxtower.session-tabs', JSON.stringify({ state: { enabled: false, order: ['d/x'] }, version: 1 }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'muxtower.session-tabs' }))
+    expect(useSessionTabs.getState()).toMatchObject({ enabled: false, order: ['d/x'] })
+  })
+})
+
+describe('while the sessions are on their way', () => {
+  it('holds the bar’s room where there were tabs, and none where there were not', async () => {
+    const { container, give } = await renderBar({ entries: [], loading: true })
+    const room = () => container.querySelector('[data-component="session tabs loading"]')
+    expect(room()).toBeNull()
+    act(() => useSessionTabs.setState({ order: keyed('s1', 's2') }))
+    expect(room()?.children).toHaveLength(2)
+    give({ entries: four(), loading: false })
+    expect(room()).toBeNull()
+    expect(shown()).toEqual(['s1', 's2', 's4', 's3'])
   })
 })

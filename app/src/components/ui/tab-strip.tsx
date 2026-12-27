@@ -1,39 +1,51 @@
 import { Slot, Slottable } from '@radix-ui/react-slot'
-import { Pin, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { ComponentProps, CSSProperties, DragEvent, KeyboardEvent, MouseEvent, ReactElement, ReactNode, Ref } from 'react'
 import { cn } from '@/lib/cn'
+import { ProjectInk } from './project-hue'
 import { ScrollRow } from './scroll-row'
+import { Skeleton } from './skeleton'
+
+const strip = 'shrink-0 border-b border-border bg-surface'
+/** A tab's height: two lines, and room for a finger. */
+const height = 'h-11'
 
 /**
  * A horizontal strip of tabs at the top of a pane: tabs shrink to fit the available width down to a minimum
- * (`min-w-24`; the open one `min-w-56`, so that a long name can be read), and fall back to sideways scrolling
+ * (`min-w-28`; the open one more, for its ×), and fall back to sideways scrolling
  * (`ScrollRow`) only once the bar is full beyond that floor.
  */
 export function TabStrip({
   label,
   component,
   scrollRef,
-  className,
   children,
 }: {
   label: string
   /** Fixed name for diagnostics (`data-component`). */
   component?: string
   scrollRef?: Ref<HTMLDivElement>
-  className?: string
   children: ReactNode
 }) {
   return (
-    <nav
-      aria-label={label}
-      data-component={component}
-      data-own-swipe
-      className={cn('shrink-0 border-b border-border bg-surface', className)}
-    >
+    <nav aria-label={label} data-component={component} data-own-swipe className={strip}>
       <ScrollRow ref={scrollRef} className="items-stretch">
         {children}
       </ScrollRow>
     </nav>
+  )
+}
+
+/** The strip while its tabs are not known yet: as high as it will be, so that nothing under it moves when they come. */
+export function TabStripSkeleton({ tabs }: { tabs: number }) {
+  return (
+    <div aria-hidden data-component="session tabs loading" className={cn(strip, 'flex overflow-hidden')}>
+      {Array.from({ length: Math.max(1, tabs) }, (_, i) => (
+        <div key={i} className={cn('flex max-w-52 min-w-28 flex-1 basis-0 flex-col justify-center border-r border-border px-2', height)}>
+          <Skeleton className="w-3/4" />
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -44,24 +56,22 @@ export interface TabStripItemProps {
   link?: ReactElement
   icon?: ReactNode
   label: string
-  title?: string
+  /** Where it belongs, under its name: in short, in its project's colour (`hue`; null: none), and in full for its title
+   *  and a screen reader. */
+  place: { short: string; full: string; hue: number | null }
   active?: boolean
   /** Highlighted when the tab has unread activity or needs attention. */
   emphasis?: boolean
-  /** Quieter when the session is offline or no longer listed. */
+  /** Quieter when the session is offline. */
   dim?: boolean
   /** Left faint in its slot while being dragged. */
   dragging?: boolean
   /** Drawn inside a `DragOverlay`: lifted with a shadow and grabbing cursor. */
   lifted?: boolean
-  /** Pinned tabs stay open and are not replaced by normal session clicks. */
-  pinned?: boolean
-  onTogglePin?: () => void
-  pinLabel?: string
-  /** Middle-click or × closes the tab; `byKeyboard`: the ×, pressed with a key. */
-  onClose?: (byKeyboard: boolean) => void
-  closeLabel?: string
-  /** Drag attributes and listeners spread onto the tab's primary trigger (not the close button). */
+  /** The × takes the tab away; `byKeyboard`: pressed with a key. */
+  onRemove?: (byKeyboard: boolean) => void
+  removeLabel?: string
+  /** Drag attributes and listeners spread onto the tab's primary trigger (not the ×). */
   dragProps?: Record<string, unknown>
   /** Swallows the click fired right after finishing a drag. */
   onClickCapture?: (e: MouseEvent) => void
@@ -70,43 +80,32 @@ export interface TabStripItemProps {
 }
 
 /**
- * One tab in a `TabStrip`: shows a status icon, truncated name, and close button (`×` or middle-click).
- * The active tab sits on the pane's ground with an accent underline; inactive tabs brighten on hover. For a finger
- * the tab and its × are 40 px, so only the active tab has one: beside a name in a narrow tab there is no room.
+ * One tab in a `TabStrip`: a status icon, its name over the project it belongs to, and an ×. The active tab sits on the
+ * pane's ground with an accent underline; inactive tabs brighten on hover. For a finger the × is 40 px, so only the
+ * active tab has one: beside a name in a narrow tab there is no room.
  */
 export function TabStripItem({
   ref,
   link,
   icon,
   label,
-  title,
+  place,
   active = false,
   emphasis = false,
   dim = false,
   dragging = false,
   lifted = false,
-  pinned = false,
-  onTogglePin,
-  pinLabel,
-  onClose,
-  closeLabel,
+  onRemove,
+  removeLabel,
   dragProps,
   onClickCapture,
   style,
   'data-tab-id': tabId,
 }: TabStripItemProps) {
-  const showPinAtRest = Boolean(onTogglePin && !lifted && pinned)
-  const showCloseAtRest = Boolean(onClose && !lifted && active)
+  const title = `${label} · ${place.full}`
   const triggerClass = cn(
-    'flex h-full min-w-0 flex-1 items-center text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-    lifted
-      ? cn('gap-1.5 pl-3', pinned ? 'pr-1' : 'pr-3')
-      : cn(
-          'gap-1.5 pl-2',
-          showPinAtRest && showCloseAtRest ? 'pr-11' : showPinAtRest || showCloseAtRest ? 'pr-6' : 'pr-2',
-          showCloseAtRest && 'pointer-coarse:pr-10',
-        ),
-    emphasis ? 'font-semibold text-fg' : active ? 'font-medium text-fg' : 'font-normal',
+    'flex h-full min-w-0 flex-1 items-center gap-1.5 pl-2 text-left text-xs select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+    !lifted && active ? 'pr-6 pointer-coarse:pr-10' : 'pr-2',
   )
 
   const {
@@ -123,26 +122,10 @@ export function TabStripItem({
     [key: string]: unknown
   }
 
-  const handleMouseDown = (e: MouseEvent<HTMLDivElement>) => {
-    // Prevent browser middle-click autoscroll so auxclick cleanly closes the tab.
-    if (e.button === 1 && onClose) {
-      e.preventDefault()
-      return
-    }
-    dragMouseDown?.(e)
-  }
-
-  const handleAuxClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 1 || !onClose) return
-    e.preventDefault()
-    e.stopPropagation()
-    onClose(false)
-  }
-
   const triggerProps: ComponentProps<'button'> & Record<string, unknown> = {
     ...dragAttrs,
     draggable: false,
-    title: title ?? label,
+    title,
     'aria-current': active ? 'page' : undefined,
     onDragStart: (e: DragEvent) => e.preventDefault(),
     onKeyDown: dragKeyDown,
@@ -152,7 +135,13 @@ export function TabStripItem({
   const content = (
     <>
       {icon ? <span className="inline-flex shrink-0 items-center">{icon}</span> : null}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className={cn('truncate', emphasis ? 'font-semibold text-fg' : active && 'font-medium text-fg')}>{label}</span>
+        <span className="sr-only">, {place.full}</span>
+        <ProjectInk aria-hidden hue={place.hue}>
+          {place.short}
+        </ProjectInk>
+      </span>
     </>
   )
 
@@ -162,20 +151,19 @@ export function TabStripItem({
       style={style}
       data-tab-id={tabId}
       data-tab-active={active ? 'true' : undefined}
-      onMouseDown={handleMouseDown}
+      onMouseDown={(e) => e.button === 0 && dragMouseDown?.(e)} // the other buttons are the browser's
       onTouchStart={dragTouchStart as ComponentProps<'div'>['onTouchStart']}
-      onAuxClick={handleAuxClick}
       onClickCapture={onClickCapture}
       className={cn(
-        'group/tab relative flex h-9 items-center pointer-coarse:h-10 [-webkit-touch-callout:none] transition-colors',
+        'group/tab relative flex items-center [-webkit-touch-callout:none] transition-colors',
+        height,
         lifted
-          ? 'min-w-16 max-w-52 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
+          ? 'max-w-52 min-w-28 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
           : cn(
               'flex-1 basis-0 border-r border-border',
-              active ? 'max-w-64 min-w-56' : 'max-w-52 min-w-24',
               active
-                ? "bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
-                : 'bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
+                ? "max-w-64 min-w-32 bg-bg pointer-coarse:min-w-40 text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
+                : 'max-w-52 min-w-28 bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
             ),
         dim && 'opacity-60',
         dragging && 'opacity-30',
@@ -187,71 +175,33 @@ export function TabStripItem({
           {content}
         </Slot>
       ) : (
-        <div className={triggerClass} title={title ?? label}>
-          {content}
-        </div>
+        <div className={triggerClass}>{content}</div>
       )}
-      {!lifted && (onTogglePin || onClose) ? (
+      {onRemove ? (
         <div
           className={cn(
-            'pointer-events-none absolute top-0 right-0 bottom-0 flex items-center pr-1 pointer-coarse:pr-0',
-            showPinAtRest || showCloseAtRest
-              ? cn('bg-gradient-to-l from-75% to-transparent pl-2', active ? 'from-bg' : 'from-surface group-hover/tab:from-surface-muted')
-              : 'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
+            'pointer-events-none absolute inset-y-0 right-0 flex items-center pr-1 pointer-coarse:pr-0',
+            !active &&
+              'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
           )}
         >
-          {onTogglePin ? (
-            <button
-              type="button"
-              aria-pressed={pinned}
-              aria-label={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
-              title={pinLabel ?? (pinned ? `Unpin ${label}` : `Pin ${label}`)}
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                onTogglePin()
-              }}
-              className={cn(
-                'flex h-5 shrink-0 items-center justify-center rounded-sm transition-opacity hover:bg-surface-muted focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
-                pinned
-                  ? 'pointer-events-auto w-5 text-accent opacity-100'
-                  : 'pointer-events-none w-0 overflow-hidden text-fg-muted opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:text-fg hover:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:w-5 pointer-coarse:opacity-70',
-              )}
-            >
-              <Pin aria-hidden className="size-3" />
-            </button>
-          ) : null}
-          {onClose ? (
-            <button
-              type="button"
-              aria-label={closeLabel ?? `Close ${label}`}
-              title={closeLabel ?? `Close ${label}`}
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                onClose(e.detail === 0)
-              }}
-              className={cn(
-                'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
-                active
-                  ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100 pointer-coarse:size-10'
-                  : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:hidden',
-              )}
-            >
-              <X aria-hidden className="size-3.5" />
-            </button>
-          ) : null}
+          <button
+            type="button"
+            aria-label={removeLabel}
+            title={removeLabel}
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={(e) => onRemove(e.detail === 0)}
+            className={cn(
+              'flex h-5 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity hover:bg-surface-muted hover:text-fg focus-visible:pointer-events-auto focus-visible:w-5 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-focus',
+              active
+                ? 'pointer-events-auto w-5 opacity-70 hover:opacity-100 pointer-coarse:size-10'
+                : 'pointer-events-none w-0 overflow-hidden opacity-0 group-focus-within/tab:pointer-events-auto group-focus-within/tab:w-5 group-focus-within/tab:opacity-70 group-hover/tab:pointer-events-auto group-hover/tab:w-5 group-hover/tab:opacity-70 hover:opacity-100 pointer-coarse:hidden',
+            )}
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
         </div>
-      ) : lifted && pinned ? (
-        <span className="mr-2 inline-flex shrink-0 items-center text-accent">
-          <Pin aria-hidden className="size-3" />
-        </span>
       ) : null}
     </div>
   )

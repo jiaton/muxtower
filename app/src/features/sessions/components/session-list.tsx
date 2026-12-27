@@ -292,12 +292,12 @@ export function SessionList({
   foldedFirst = false,
   held = {},
   ordering,
-  follow,
+  follow = false,
   memory,
 }: {
-  /** Given, the list goes with a chosen tab (`useFollowedGroup`); `chosen`: the open session's is the one chosen last;
-   *  `guest`: that session is in its group only while it is the open one. It keeps its scroll position as `memory`. */
-  follow?: { chosen: boolean; guest?: boolean }
+  /** The open session's tab was chosen, and the list has still to go to it (`useFollowedGroup`). It keeps its scroll
+   *  position as `memory`. */
+  follow?: boolean
   memory?: string
   groups: Group[]
   /** The owner's order of projects: given, project groups are put in order by hand (`ProjectSort`). */
@@ -338,7 +338,7 @@ export function SessionList({
   const wentTo = useRef<string | undefined>(undefined)
   const watch = useRowInView(root, selectedKey, stayHere, wentTo)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
-  const { still, onClickCapture } = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
+  const goes = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))
 
   // Up and down from a focused row: the row above or below (rows folded away are skipped: not drawn).
@@ -371,7 +371,7 @@ export function SessionList({
   const body = (group: GroupNode, sort?: HeaderSort) => (
     <>
       <GroupHeader node={group} toggle={toggle} sort={sort} lone={!sort && lone(group)} />
-      <Fold open={!group.folded} still={still || instant.current === group.key}>
+      <Fold open={!group.folded} still={goes || instant.current === group.key}>
         <Children nodes={group.children} drawn={drawnOf(group)} />
       </Fold>
     </>
@@ -389,16 +389,7 @@ export function SessionList({
   )
 
   return (
-    <div
-      ref={root}
-      className="flex flex-col"
-      {...watch}
-      onClickCapture={(e) => {
-        watch.onClickCapture(e)
-        if (onClickCapture(e)) watch.onPointerDownCapture() // held under the pointer, so not brought into view
-      }}
-      onKeyDown={onKeyDown}
-    >
+    <div ref={root} className="flex flex-col" {...watch} onKeyDown={onKeyDown}>
       {ordering && sortable.length ? (
         <ProjectSort
           ids={sortable}

@@ -27,6 +27,7 @@ export function useChipSwitch(
     entries,
     groups,
     projectOrder,
+    tabbed,
     open,
     beside,
   }: {
@@ -34,6 +35,8 @@ export function useChipSwitch(
     entries: SessionEntry[]
     groups: ChipGroup[]
     projectOrder: string[]
+    /** Whether a pinned session has a tab, as the list was given it (`groupEntries`). */
+    tabbed?: (entry: SessionEntry) => boolean
     /** The session open now, and whether the list shows it under the chosen chip. */
     open: (SessionRef & { listed: boolean }) | undefined
     beside: boolean
@@ -56,7 +59,7 @@ export function useChipSwitch(
     pending.current = { shown: chip, next, at: performance.now() }
     const target = scopeSearch(search, { chip: next })
     const query = { ...toQuery(target, group), chip: chipMembers(next || undefined, groups) ?? undefined }
-    const landing = beside ? chipLanding(entries, query, useChipMemory.getState().last[next], projectOrder) : null
+    const landing = beside ? chipLanding(entries, query, useChipMemory.getState().last[next], projectOrder, tabbed) : null
     if (landing)
       void navigate({
         to: '/d/$daemonId/s/$sessionId',

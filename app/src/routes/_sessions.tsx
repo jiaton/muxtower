@@ -26,12 +26,10 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
-import { NodesOfTabs } from '@/features/sessions/hooks/use-forget-removed-tabs'
-import { NEW_TAB_WAYS, tabKey } from '@/features/sessions/model/tabs'
-import { useSessionTabsSync } from '@/features/sessions/hooks/use-session-tabs-sync'
+import { tabKey, tabKeyOf, tabsOf } from '@/features/sessions/model/tabs'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
-import { entryKey, isAssistant } from '@/features/sessions/model/facets'
+import { entryKey, isAssistant, type SessionEntry } from '@/features/sessions/model/facets'
 import { keptEntries, keptGroups } from '@/features/sessions/model/kept'
 import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
@@ -39,7 +37,7 @@ import { foldForks } from '@/features/sessions/model/forks'
 import { foldSideChats } from '@/features/sessions/model/side-chats'
 import { narrows, parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
-import { useProjectOrder, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
+import { useProjectOrderState, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
 import { chipMembers, withoutDeletedChip } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
@@ -62,7 +60,7 @@ export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSe
 function SessionsLayout() {
   const search = Route.useSearch()
   const { groups: chipGroups, known: chipGroupsKnown } = useChipGroupsState()
-  const projectOrder = useProjectOrder()
+  const { order: projectOrder, known: orderKnown } = useProjectOrderState()
   const saveOrder = useSaveProjectOrder()
   const group = useListPrefs((s) => s.group)
   // The same object while the search and the chips are (what is given it is drawn again only on a change).
@@ -78,11 +76,12 @@ function SessionsLayout() {
     shouldThrow: false,
     select: (m) => ({ params: m.params }),
   })
-  const inboxOpen = Boolean(useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }))
   const panes = usePanes(Boolean(open))
   const controlSize = useControlSize()
-  const tabsActive = useTabsShown()
-  useSessionTabsSync(open?.params, entries, tabsActive)
+  // A pinned session has a tab or a place in the list's Pinned group, by this alone: both are drawn from it at once.
+  const tabsShown = useTabsShown()
+  const tabs = useMemo(() => tabsOf(tabsShown ? entries : []), [tabsShown, entries])
+  const tabbed = (e: SessionEntry) => tabs.has(tabKeyOf(e))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
@@ -109,6 +108,7 @@ function SessionsLayout() {
     entries,
     groups: chipGroups,
     projectOrder,
+    tabbed,
     open: open ? { ...open.params, listed: visible.some((e) => e.key === selectedKey) } : undefined,
     beside: panes.split && panes.shown !== 'session', // where a session shows beside the list
   })
@@ -129,21 +129,16 @@ function SessionsLayout() {
 
   const knownChips = chipGroupsKnown ? chipGroups : null
   const shownSearch = withoutDeletedChip(search, knownChips)
-  const following = tabsActive && query.group === 'project' && !narrows(shownSearch)
-  const chosen = useListFollow((s) => following && open !== undefined && s.key === tabKey(open.params.daemonId, open.params.sessionId))
+  const everything = tabsShown && query.group === 'project' && !narrows(shownSearch) // what a chosen tab makes it show
+  const follow = useListFollow((s) => everything && open !== undefined && s.to === tabKey(open.params.daemonId, open.params.sessionId))
   if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
   // forks are listed under the session they were forked from.
-  // The chosen tab's session is in its project's group too when this list leaves it out (archived, hidden) or has it
-  // elsewhere (pinned).
-  const openEntry = chosen ? entries.find((e) => e.key === selectedKey) : undefined
-  const listed = openEntry && !visible.includes(openEntry) ? [...visible, openEntry] : visible
-  const guest = Boolean(openEntry && (openEntry.session.pinned || !visible.includes(openEntry)))
-  const { shown: unfolded, sideChats } = foldSideChats(listed)
+  const { shown: unfolded, sideChats } = foldSideChats(visible)
   const { shown, forks } = foldForks(unfolded)
   const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
-  const groups = [...groupEntries(shown, query.group, projectOrder, places, openEntry?.key), ...keptGroups(kept)]
+  const groups = [...groupEntries(shown, query.group, projectOrder, places, tabbed), ...keptGroups(kept)]
   const count = visible.filter((e) => !isAssistant(e.session)).length
   const { title, short, within } = queryTitle(query)
   const counted = `${count} session${count === 1 ? '' : 's'}`
@@ -214,7 +209,7 @@ function SessionsLayout() {
                 onChoose={chooseChip}
               />
               <ScopeChip query={query} search={search} />
-              {tabsActive ? <ListAside chips={knownChips} search={shownSearch} shown={following} /> : null}
+              {tabsShown ? <ListAside chips={knownChips} search={shownSearch} shown={everything} /> : null}
             </PaneHeader>
             <PaneBody ref={listRef}>
               <DaemonAlerts daemons={daemons} />
@@ -226,7 +221,7 @@ function SessionsLayout() {
                 <SessionList
                   groups={groups}
                   held={{ sideChats, forks }}
-                  follow={following ? { chosen, guest } : undefined}
+                  follow={follow}
                   memory={listKey}
                   ordering={
                     query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
@@ -243,12 +238,9 @@ function SessionsLayout() {
                     places,
                     folders: folderSplitsOf(entries, places),
                     replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
-                    tabs: tabsActive && NEW_TAB_WAYS,
                   }}
                   extra={({ daemon, session }) =>
-                    query.view === 'all' && (session.archived_at || session.hidden) ? (
-                      <span className={look.tag}>{session.archived_at ? 'Archived' : 'Hidden'}</span> // here for its tab
-                    ) : session.needs_attention && session.pending ? (
+                    session.needs_attention && session.pending ? (
                       <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={session.pending} />
                     ) : null
                   }
@@ -300,8 +292,16 @@ function SessionsLayout() {
         </Pane>
       </Drawer>
       <div className={cn('min-h-0 min-w-0 flex-1 flex-col', open ? 'flex' : 'hidden md:flex')}>
-        <NodesOfTabs active={tabsActive} />
-        {tabsActive && !inboxOpen ? <SessionTabBar entries={entries} open={open?.params} loading={loading} /> : null}
+        {tabsShown ? (
+          <SessionTabBar
+            entries={entries}
+            tabs={tabs}
+            open={open?.params}
+            loading={loading}
+            projectOrder={projectOrder}
+            orderKnown={orderKnown}
+          />
+        ) : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <Outlet />
         </div>
