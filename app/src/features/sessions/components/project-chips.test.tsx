@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
@@ -22,13 +22,15 @@ const entry = (id: string, project: string, minute: number): SessionEntry => ({
 })
 const entries = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((p, i) => entry(p, p, i))
 
-function show(sessions: SessionEntry[], groups: ChipGroup[], chip?: string, listed = true) {
+function show(sessions: SessionEntry[], groups: ChipGroup[], chip?: string, listed = true, ready = true) {
   // The daemon's list has come (or not: `listed`), which counts wait for.
   server.use(http.get(`${DAEMON_URL}/v1/sessions`, () => (listed ? HttpResponse.json([]) : new Promise(() => {}))))
   server.use(http.get(`${DAEMON_URL}/v1/project-order`, () => HttpResponse.json({ projects: [] }))) // none set: by name
   addDaemon()
   const root = createRootRoute({
-    component: () => <ProjectChips query={{ view: 'all', group: 'status' }} search={{ chip }} entries={sessions} groups={groups} />,
+    component: () => (
+      <ProjectChips query={{ view: 'all', group: 'status' }} search={{ chip }} entries={sessions} groups={groups} ready={ready} />
+    ),
   })
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: [chip ? `/?chip=${chip}` : '/'] }) })
   const Wrapper = wrapper()
@@ -118,11 +120,13 @@ const three: ChipGroup[] = [
   { id: 'three', name: 'Three', projects: ['c'], sessions: [] },
 ]
 
-/** Chips 100 px apart, 90 wide, in the order they are drawn; the row from 0 to 300. */
-function lineUp() {
+/** Chips 100 px apart, 90 wide, in the order they are drawn; the row from 0 to 300. `lifted`: the place of the chip that is
+ *  picked up, whose copy in hand starts there. */
+function lineUp(lifted?: number) {
   return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const holders = [...document.querySelectorAll('[data-chip-id]')]
-    const i = holders.findIndex((h) => h === this || h.contains(this))
+    const inHand = lifted !== undefined && this.closest('[style*="position: fixed"]')
+    const i = inHand ? lifted : holders.findIndex((h) => h === this || h.contains(this))
     const left = i >= 0 ? i * 100 : 0
     const width = i >= 0 ? 90 : 300
     return { left, width, right: left + width, top: 0, height: 32, bottom: 32, x: left, y: 0, toJSON: () => ({}) } as DOMRect
@@ -330,7 +334,9 @@ it('while the groups are not known yet: placeholders, not the projects shown wit
   server.use(http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json([])))
   addDaemon()
   const root = createRootRoute({
-    component: () => <ProjectChips query={{ view: 'all', group: 'status' }} search={{}} entries={entries} groups={[]} loading />,
+    component: () => (
+      <ProjectChips query={{ view: 'all', group: 'status' }} search={{}} entries={entries} groups={[]} loading ready={false} />
+    ),
   })
   const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ['/'] }) })
   const Wrapper = wrapper()
@@ -343,4 +349,67 @@ it('while the groups are not known yet: placeholders, not the projects shown wit
   expect(row.getAttribute('aria-busy')).toBe('true')
   expect(within(row).queryAllByRole('link')).toHaveLength(0)
   expect(within(row).getByRole('status').textContent).toBe('Loading groups…')
+})
+
+// They are saved whole: a change before the hub's own are here would replace them with ones made from none, or from old ones.
+const tick = () => act(() => new Promise((r) => setTimeout(r, 20)))
+const CHANGES: [string, (chip: HTMLElement) => Promise<void>][] = [
+  ['Alt+→', async (chip) => void fireEvent.keyDown(chip, { key: 'ArrowRight', code: 'ArrowRight', altKey: true })],
+  [
+    'Space and the arrows',
+    async (chip) => {
+      for (const code of ['Space', 'ArrowRight', 'Space']) {
+        fireEvent.keyDown(chip, { code })
+        await tick()
+      }
+    },
+  ],
+  [
+    'a drag',
+    async (chip) => {
+      fireEvent.mouseDown(chip, { button: 0, clientX: 110, clientY: 10 })
+      for (const clientX of [130, 200, 250]) {
+        fireEvent.mouseMove(document, { clientX, clientY: 10 })
+        await tick()
+      }
+      fireEvent.mouseUp(document)
+      await letGoOfDrag()
+    },
+  ],
+  [
+    'Delete',
+    async (chip) => {
+      fireEvent.contextMenu(chip)
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^Delete/ }))
+    },
+  ],
+]
+it.each(CHANGES)('until the hub’s own groups are here, %s changes none of them', async (_, change) => {
+  const put = watchPut()
+  show(entries, three, undefined, true, false)
+  const two = await screen.findByRole('link', { name: /Two/ })
+  const rect = lineUp(1)
+  await change(two)
+  await tick()
+  rect.mockRestore()
+  expect(put).toEqual([])
+})
+
+it.each(CHANGES)('once they are here, %s does', async (_, change) => {
+  const put = watchPut()
+  show(entries, three)
+  const two = await screen.findByRole('link', { name: /Two/ })
+  const rect = lineUp(1)
+  await change(two)
+  await waitFor(() => expect(put).toHaveLength(1))
+  rect.mockRestore()
+})
+
+it('until they are here "+", Edit and Delete are off, and a chip still chooses', async () => {
+  show(entries, three, undefined, true, false)
+  const two = await screen.findByRole('link', { name: /Two/ })
+  expect(two).not.toHaveAttribute('aria-disabled')
+  expect(screen.getByRole('button', { name: 'New group' })).toBeDisabled()
+  fireEvent.contextMenu(two)
+  for (const name of [/^Edit/, /^Delete/]) expect(await screen.findByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true')
 })

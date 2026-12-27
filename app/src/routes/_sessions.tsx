@@ -60,7 +60,7 @@ export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSe
  */
 function SessionsLayout() {
   const search = Route.useSearch()
-  const { groups: chipGroups, known: chipGroupsKnown } = useChipGroupsState()
+  const { groups: chipGroups, known: chipGroupsKnown, answered: chipGroupsAnswered } = useChipGroupsState()
   const { order: projectOrder, known: orderKnown, answered: orderAnswered } = useProjectOrderState()
   const saveOrder = useSaveProjectOrder()
   const group = useListPrefs((s) => s.group)
@@ -222,6 +222,7 @@ function SessionsLayout() {
                   entries={entries}
                   groups={chipGroups}
                   loading={!chipGroupsKnown}
+                  ready={chipGroupsAnswered}
                   onChoose={chooseChip}
                 />
                 <ScopeChip query={query} search={search} />

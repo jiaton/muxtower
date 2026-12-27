@@ -62,6 +62,8 @@ const LIFT_MS = 250 // a finger held this long picks a chip up (before it, a swi
 const LIFT_TOLERANCE_PX = 8 // ... and may wander this much meanwhile
 const MENU_PX = 8 // a lifted chip let go within this: its menu, not a move
 
+const NOT_READY = 'Groups can be changed once the hub has sent them'
+
 /**
  * The second chip row: the owner's groups of projects in their order (or, while there are none, the most
  * recently active projects), each with how many sessions of the chosen view it holds, then "+" for a new
@@ -79,6 +81,7 @@ export const ProjectChips = memo(function ProjectChips({
   entries,
   groups,
   loading = false,
+  ready,
   onChoose,
   className,
 }: {
@@ -88,6 +91,8 @@ export const ProjectChips = memo(function ProjectChips({
   groups: ChipGroup[]
   /** The groups are not known yet (`useChipGroupsState`): placeholders, not the projects shown without groups. */
   loading?: boolean
+  /** Whether `groups` is the hub's answer. Until then none is made, changed or moved: they are saved whole. */
+  ready: boolean
   /** A chip clicked (`''`: let go): chooses it, and may open a session with it (`useChipSwitch`). */
   onChoose?: (event: MouseEvent, chip: string) => void
   className?: string
@@ -112,7 +117,9 @@ export const ProjectChips = memo(function ProjectChips({
     if (left < el.scrollLeft || left + width > el.scrollLeft + el.clientWidth) el.scrollLeft = left - el.clientWidth / 2 + width / 2
   }, [search.chip, chips?.length])
 
-  const saveAll = (next: ChipGroup[], done?: () => void) => save.mutate(next, { onSuccess: done })
+  const saveAll = (next: ChipGroup[], done?: () => void) => {
+    if (ready) save.mutate(next, { onSuccess: done })
+  }
   const ids = groups.map((g) => g.id)
   const reorder = (order: string[]) => {
     if (order.join() !== ids.join()) saveAll(order.map((id) => groups.find((g) => g.id === id)!))
@@ -193,6 +200,7 @@ export const ProjectChips = memo(function ProjectChips({
                     <SortableChip
                       id={chip.id}
                       still={still}
+                      ready={ready}
                       onMenu={() => openMenu(chip.id)}
                       onStep={(by) => {
                         const at = ids.indexOf(chip.id)
@@ -228,7 +236,8 @@ export const ProjectChips = memo(function ProjectChips({
           <Button
             variant="plain"
             aria-label="New group"
-            title="New group"
+            title={ready ? 'New group' : NOT_READY}
+            disabled={!ready}
             onClick={() => setEditing('new')}
             className={chip({ kind: 'add' })}
           >
@@ -277,13 +286,20 @@ export const ProjectChips = memo(function ProjectChips({
                 </DropdownMenuItem>
               ) : null}
               {teams.length ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem shortcut={CHIP_MENU_KEYS.edit} onSelect={() => setEditing(menu.group)}>
+              <DropdownMenuItem
+                disabled={!ready}
+                title={ready ? undefined : NOT_READY}
+                shortcut={CHIP_MENU_KEYS.edit}
+                onSelect={() => setEditing(menu.group)}
+              >
                 Edit
               </DropdownMenuItem>
               {/* Not confirmed (no ConfirmDialog): a group is only a named set of projects, made again in a moment,
                   and no session or history goes with it. */}
               <DropdownMenuItem
                 tone="danger"
+                disabled={!ready}
+                title={ready ? undefined : NOT_READY}
                 shortcut={CHIP_MENU_KEYS.delete}
                 onSelect={() => saveAll(groups.filter((g) => g.id !== menu.group.id))}
               >
@@ -306,7 +322,7 @@ export const ProjectChips = memo(function ProjectChips({
           group={editing === 'new' ? undefined : editing}
           entries={entries}
           error={save.error}
-          pending={save.isPending}
+          pending={save.isPending || !ready}
           onClose={() => setEditing(null)}
           onRemove={(project) => {
             if (editing === 'new') return
@@ -349,6 +365,7 @@ function useReducedMotion(): boolean {
 function SortableChip({
   id,
   still,
+  ready,
   onMenu,
   onStep,
   onClickCapture,
@@ -356,6 +373,8 @@ function SortableChip({
 }: {
   id: string
   still: boolean
+  /** It can be moved. */
+  ready: boolean
   onMenu: () => void
   onStep: (by: -1 | 1) => void
   onClickCapture: (e: MouseEvent) => void
@@ -364,6 +383,7 @@ function SortableChip({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
     transition: still ? null : undefined,
+    disabled: !ready,
   })
   const { role: _, ...described } = attributes // a link stays a link
   const keyDown = listeners?.onKeyDown as ((e: KeyboardEvent) => void) | undefined
@@ -376,13 +396,13 @@ function SortableChip({
       onClickCapture={onClickCapture}
     >
       {cloneElement(children, {
-        ...described,
-        ...listeners,
+        ...(ready ? { ...described, ...listeners } : {}),
         draggable: false, // the browser's own link drag would take the pointer
         onDragStart: (e: DragEvent) => e.preventDefault(),
         onContextMenu: (e: MouseEvent) => {
           e.preventDefault() // the browser's own menu is not this chip's (a held finger's comes on letting go)
-          if (e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') return
+          // One that can be moved opens it as the finger lets go.
+          if (ready && e.nativeEvent instanceof PointerEvent && e.nativeEvent.pointerType === 'touch') return
           onMenu()
         },
         onKeyDown: (e: KeyboardEvent) => {

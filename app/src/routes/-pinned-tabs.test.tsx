@@ -2,6 +2,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, crea
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { useKeptChipGroups } from '@/features/sessions/api/kept-chip-groups'
 import { parseListSearch } from '@/features/sessions/model/search'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { wholeSession } from '@/fixtures/session'
@@ -38,11 +39,12 @@ beforeEach(() => {
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
   )
   useSessionTabs.setState({ enabled: true, order: [] })
+  useKeptChipGroups.setState({ byDaemon: {} })
 })
 afterEach(() => vi.unstubAllGlobals())
 
-async function page(at = '/') {
-  addDaemon()
+async function page(at = '/', paired: (daemonId: string) => void = () => {}) {
+  paired(addDaemon().id)
   const root = createRootRoute()
   const layout = createRoute({
     getParentRoute: () => root,
@@ -145,11 +147,17 @@ it('and so is one unpinned from its row’s menu', async () => {
 })
 
 /** The hub sends one of the lists it keeps whole late: what changes it is off until then. */
-async function onlyOnceAnswered(path: string, answer: object, change: () => HTMLElement, off: (el: HTMLElement) => boolean) {
+async function onlyOnceAnswered(
+  path: string,
+  answer: object,
+  change: () => HTMLElement,
+  off: (el: HTMLElement) => boolean,
+  paired?: (daemonId: string) => void,
+) {
   let late = () => {}
   const asked = new Promise<void>((done) => (late = done))
   server.use(http.get(`${DAEMON_URL}/v1/${path}`, () => asked.then(() => HttpResponse.json(answer))))
-  await page()
+  await page('/', paired)
   await waitFor(() => expect(off(change())).toBe(true))
   late()
   await waitFor(() => expect(off(change())).toBe(false))
@@ -162,3 +170,14 @@ it('projects are moved only once the hub has sent their order', () =>
     () => screen.getByRole('button', { name: 'Move web' }),
     (handle) => handle.getAttribute('aria-disabled') === 'true',
   ))
+
+it('groups kept from last time are changed only once the hub has sent its own', async () => {
+  const kept = [{ id: 'g', name: 'Focus', projects: ['web'], sessions: [] }]
+  await onlyOnceAnswered(
+    'chip-groups',
+    { groups: kept },
+    () => screen.getByRole('button', { name: 'New group' }),
+    (add) => add.hasAttribute('disabled'),
+    (id) => useKeptChipGroups.setState({ byDaemon: { [id]: kept } }),
+  )
+})
