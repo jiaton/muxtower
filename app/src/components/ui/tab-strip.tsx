@@ -73,8 +73,6 @@ export interface TabStripItemProps {
   removeLabel?: string
   /** Drag attributes and listeners spread onto the tab's primary trigger (not the ×). */
   dragProps?: Record<string, unknown>
-  /** Swallows the click fired right after finishing a drag. */
-  onClickCapture?: (e: MouseEvent) => void
   style?: CSSProperties
   'data-tab-id'?: string
 }
@@ -98,7 +96,6 @@ export function TabStripItem({
   onRemove,
   removeLabel,
   dragProps,
-  onClickCapture,
   style,
   'data-tab-id': tabId,
 }: TabStripItemProps) {
@@ -153,7 +150,6 @@ export function TabStripItem({
       data-tab-active={active ? 'true' : undefined}
       onMouseDown={(e) => e.button === 0 && dragMouseDown?.(e)} // the other buttons are the browser's
       onTouchStart={dragTouchStart as ComponentProps<'div'>['onTouchStart']}
-      onClickCapture={onClickCapture}
       className={cn(
         'group/tab relative flex items-center [-webkit-touch-callout:none] transition-colors',
         height,

@@ -18,7 +18,7 @@ import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordin
 import { CSS as DndCSS } from '@dnd-kit/utilities'
 import { useIsMutating } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem, TabStripSkeleton } from '@/components/ui/tab-strip'
@@ -26,6 +26,7 @@ import { needsYou } from '@/lib/needs-you'
 import { PIN, usePinSession } from '../api/use-session-marks'
 import { useProjectColours } from '../api/use-project-colours'
 import { useChooseTab } from '../hooks/use-choose-tab'
+import { dropClick, usePutBack } from '../hooks/use-tab-drag'
 import type { SessionEntry } from '../model/facets'
 import { movedTo } from '../model/project-order'
 import { hear, orderTabs, orderToKeep, tabKey, tabPlaces, type Heard, type Tabs } from '../model/tabs'
@@ -79,8 +80,8 @@ export function SessionTabBar({
   const rowRef = useRef<HTMLDivElement>(null)
   const still = useReducedMotion()
   const [lifted, setLifted] = useState<{ id: string; width?: number } | null>(null)
+  const putBack = usePutBack(rowRef, lifted !== null)
   const [waited, setWaited] = useState(false)
-  const droppedAt = useRef(Number.NEGATIVE_INFINITY)
 
   const order = useMemo(() => orderTabs(kept, entries, projectOrder), [kept, entries, projectOrder])
   const ids = useMemo(() => order.filter((key) => tabs.has(key)), [order, tabs])
@@ -139,12 +140,6 @@ export function SessionTabBar({
     focusTab.current = null
     rowRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(key)}"] a`)?.focus()
   }, [ids])
-  const onClickCapture = useCallback((e: MouseEvent) => {
-    if (performance.now() - droppedAt.current < 80) {
-      e.preventDefault()
-      droppedAt.current = Number.NEGATIVE_INFINITY
-    }
-  }, [])
 
   // Tabs were here last time, and will be again: their room is held. Once: a hub that does not answer is asked again and
   // again, each time as if for the first.
@@ -192,8 +187,8 @@ export function SessionTabBar({
         onDragCancel={() => setLifted(null)}
         onDragEnd={(e: DragEndEvent) => {
           setLifted(null)
-          if (!(e.activatorEvent instanceof KeyboardEvent)) droppedAt.current = performance.now()
-          if (e.over && e.active.id !== e.over.id) {
+          if (!(e.activatorEvent instanceof KeyboardEvent)) dropClick()
+          if (e.over && e.active.id !== e.over.id && !putBack.current) {
             setOrder(movedTo(order, ids, String(e.active.id), ids.indexOf(String(e.over.id))))
           }
         }}
@@ -212,7 +207,6 @@ export function SessionTabBar({
                 {...viewOf(key)}
                 onChoose={choose}
                 onUnpin={onUnpin}
-                onClickCapture={onClickCapture}
               />
             )
           })}
@@ -259,7 +253,6 @@ type SessionTabProps = TabView & {
   still: boolean
   onChoose: (key: string, daemonId: string, sessionId: string) => void
   onUnpin: (key: string, byKeyboard: boolean) => void
-  onClickCapture: (e: MouseEvent) => void
 }
 
 /** Drawn again only when what it shows changes: on a session switch the tab left and the one opened. The drag's context
@@ -299,7 +292,6 @@ const TabFace = memo(function TabFace({
   still,
   onChoose,
   onUnpin,
-  onClickCapture,
   setNodeRef,
   attributes,
   listeners,
@@ -324,7 +316,6 @@ const TabFace = memo(function TabFace({
       icon={iconOf(view)}
       onRemove={(byKeyboard) => onUnpin(id, byKeyboard)}
       removeLabel={`Unpin ${label}`}
-      onClickCapture={onClickCapture}
       dragProps={{ ...described, ...listeners }}
       style={{ transform, transition: still ? undefined : transition }}
       link={
