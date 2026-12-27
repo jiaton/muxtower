@@ -9,7 +9,8 @@ Every value goes into a double-quoted Ruby string, so each is held to a characte
 
   render.py compose --resources FILE --url URL --sha256 HEX [--local-sdist DIR] -o FORMULA
   render.py extract FORMULA -o FILE      the resource blocks `brew update-python-resources` wrote, as data
-  render.py deps PYPROJECT               the [project] dependencies, comma-separated (`--extra-packages`)
+  render.py deps PYPROJECT               the [project] dependencies, comma-separated (`--extra-packages`); one with an
+                                         upper bound at the version in poetry.lock
   render.py sdist VERSION [--wait SECONDS]   PyPI's sdist of that release: its url and sha256, one per line
   render.py --self-test"""
 
@@ -104,12 +105,15 @@ def deps(pyproject: Path) -> str:
     import tomllib  # 3.11; the other commands run on any Python 3 a runner has
 
     listed = tomllib.loads(pyproject.read_text())["project"]["dependencies"]
+    locked = {p["name"]: p["version"] for p in tomllib.loads((pyproject.parent / "poetry.lock").read_text())["package"]}
     names = []
     for spec in listed:
         found = re.match(r"\s*([A-Za-z0-9._-]+(?:\[[A-Za-z0-9._,-]+\])?)", spec)
         if found is None:
             raise Refused(f"dependency not understood: {spec!r}")
-        names.append(found[1])
+        # brew knows no ranges, and takes the newest: one held below a version goes in as the version it was tested with
+        held = f"=={locked[found[1].partition('[')[0].lower()]}" if "<" in spec else ""
+        names.append(found[1] + held)
     return ",".join(names)
 
 
@@ -185,7 +189,8 @@ def self_test() -> None:
     assert refused(compose, template.replace("@@URL@@", ""), good, url, sha), "the template's marks"
     assert refused(extract, out.replace('    sha256 "' + "a" * 64, '    sha256 "' + "a" * 64 + '"\n    patch "x')), "shape"
     assert refused(extract, out + '  resource "y" do\n    url "u"\n  end\n'), "a block in another shape"
-    assert deps(ROOT / "daemon" / "pyproject.toml").split(",")[:2] == ["fastapi", "uvicorn[standard]"]
+    first, second = deps(ROOT / "daemon" / "pyproject.toml").split(",")[:2]
+    assert first == "fastapi" and re.fullmatch(r"uvicorn\[standard\]==[0-9.]+", second), "held where pyproject holds it"
     pypi = {"urls": [{"packagetype": "bdist_wheel", "url": "x", "digests": {"sha256": sha}},
                      {"packagetype": "sdist", "url": url, "digests": {"sha256": sha}}]}  # fmt: skip
     answers = iter([{"urls": []}, pypi])

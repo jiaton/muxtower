@@ -8,7 +8,7 @@ requires-python = ">=3.11,<4.0"
 keywords = ["tmux", "claude-code", "codex", "coding-agent", "remote", "approval", "pwa"]
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.30",
+    "uvicorn[standard]>=0.30,<0.55",
     "pydantic>=2.7",
     "libtmux>=0.61",
     "pywebpush>=2.0",
