@@ -12,7 +12,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Conflict, InputDisabled, NotSent
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.asked import _team_tool
@@ -24,6 +23,7 @@ from muxtower.sessions.models import CreateSession
 from muxtower.sessions.watches import send_event
 from muxtower.terminal.models import Sender, SendInput
 from tests import screens
+from tests.command_client import command_client
 from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
 from tests.test_codex_trust import codex_trust
 from tests.test_task_box import typed
@@ -135,16 +135,14 @@ def test_only_device_approval_through_the_route_marks_the_owner(linked: Linked, 
     client = TestClient(linked.hub)
     _, device = linked.hub.state.tokens.create("phone")
 
+    path = f"/v1/sessions/{linked.id}/approve"
+
     def approve(token: str) -> int:
-        return client.post(
-            f"/v1/sessions/{linked.id}/approve",
-            headers={"Authorization": f"Bearer {token}"},
-            json={"option": "1"},
-        ).status_code
+        return client.post(path, headers={"Authorization": f"Bearer {token}"}, json={"option": "1"}).status_code
 
     def act() -> None:
         assert approve("invalid") == 401
-        assert approve(linked.hub.state.tokens.extra[CLI_TOKEN_NAME]) == 409
+        assert command_client(linked.hub).post(path, json={"option": "1"}).status_code == 409
         assert linked.asked == []
         assert approve(device) == 200
 

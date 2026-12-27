@@ -25,7 +25,7 @@ class TokenService:
         muxtower: the only ones worth guessing (`auth/failed.py`)."""
         self.repo = repo
         self.guessable = guessable
-        # Tokens that live outside the table: the CLI's local token and the optional shared token.
+        # Tokens that live outside the table: the optional shared token.
         self.extra = {name: token for name, token in (extra or {}).items() if token}
 
     def create(self, name: str) -> tuple[DeviceToken, str]:
@@ -38,7 +38,7 @@ class TokenService:
         return self.repo.list()
 
     def unique_name(self, wanted: str) -> str:
-        # The command's name is never a device's, even where its token is not loaded: who it is decides what it may.
+        # The command's name is never a device's, which has no token: who it is decides what it may.
         taken = {t.name for t in self.repo.list()} | set(self.extra) | {CLI_TOKEN_NAME}
         name, n = wanted, 2
         while name in taken:
@@ -47,6 +47,10 @@ class TokenService:
 
     def exists(self, name: str) -> bool:
         return name in self.extra or any(t.name == name for t in self.repo.list())
+
+    def known(self, name: str) -> bool:
+        """Not in the table, and there all the same: the command, the shared token."""
+        return name == CLI_TOKEN_NAME or name in self.extra
 
     def revoke(self, name: str) -> bool:
         return self.repo.remove(name)

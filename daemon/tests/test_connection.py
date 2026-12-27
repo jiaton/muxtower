@@ -14,13 +14,13 @@ from fastapi.testclient import TestClient
 
 from muxtower.app import create_app
 from muxtower.auth.deps import CLI_WRITES
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.config import load_settings
 from muxtower.connection import tailscale as adapter
 from muxtower.connection.models import TurnOffError
 from muxtower.connection.ports import TailscaleUnread
 from muxtower.connection.serve_config import TailnetState
 from muxtower.connection.tailscale import TailscaleCli
+from tests.command_client import command_client
 from tests.connection_fakes import NAME, PORT, TARGET, FakeTailscale, NoTailscale, serving, status
 from tests.fakes import FakeTmux
 
@@ -39,13 +39,6 @@ def fake(app: FastAPI) -> FakeTailscale:
 @pytest.fixture
 def client(app: FastAPI) -> TestClient:
     return TestClient(app, client=("127.0.0.1", 50000))
-
-
-def cli_auth(app: FastAPI) -> dict[str, str]:
-    _, token = app.state.tokens.create("spare")
-    app.state.tokens.repo.remove("spare")
-    app.state.tokens.extra[CLI_TOKEN_NAME] = token
-    return {"Authorization": f"Bearer {token}"}
 
 
 def get(client: TestClient, auth: dict[str, str], **headers: str) -> dict[str, Any]:
@@ -134,9 +127,9 @@ def test_the_public_address_is_for_a_device_only(
     app: FastAPI, client: TestClient, auth: dict[str, str], fake: FakeTailscale
 ) -> None:
     assert get(client, auth)["funnel_url"] == URL
-    assert get(client, cli_auth(app))["funnel_url"] is None
+    assert get(command_client(app), {})["funnel_url"] is None
     assert ("POST", OFF) not in CLI_WRITES
-    refused = client.post(OFF, json={"url": URL}, headers=cli_auth(app))
+    refused = command_client(app).post(OFF, json={"url": URL})
     assert refused.status_code == 409 and fake.served == []
     assert client.post(OFF, json={"url": URL}).status_code == 401
     assert not [name for name in app.state.mcp.tools if "funnel" in name or "connection" in name]

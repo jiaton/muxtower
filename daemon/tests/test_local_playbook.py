@@ -21,6 +21,7 @@ from muxtower.playbook.service import PlaybookStore, PutPlaybook
 from muxtower.playbook.tools import GET, WRITE
 from muxtower.sessions.launch_marks import SESSION_ENV
 from muxtower.sessions.models import CreateSession
+from tests.command_client import command_client
 from tests.fakes import FakeTmux, mcp_bearer
 
 PROJECT = "projects/acme/web"
@@ -135,9 +136,10 @@ def test_cli_and_managed_credentials(
     class Connection:
         def __init__(self, host: str, port: int, timeout: float) -> None:
             assert host == "127.0.0.1"
+            self.client = hub.client
 
         def request(self, method: str, path: str, body: bytes, headers: dict[str, str]) -> None:
-            self.response = hub.client.request(method, path, content=body, headers=headers)
+            self.response = self.client.request(method, path, content=body, headers=headers)
             self.status = self.response.status_code
 
         def getresponse(self) -> Any:
@@ -149,8 +151,14 @@ def test_cli_and_managed_credentials(
         def close(self) -> None:
             pass
 
+    def by_socket(state_dir: Path, timeout: float) -> Connection:
+        made = Connection("127.0.0.1", 0, timeout)
+        made.client = command_client(hub.client.app)
+        return made
+
     for key in (SESSION_ENV, HOOK_TOKEN_ENV, MCP_TOKEN_ENV):
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("muxtower.command.link.by_socket", by_socket)
     monkeypatch.setattr("muxtower.cli.main.load_settings", lambda: hub.state.settings)
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
 

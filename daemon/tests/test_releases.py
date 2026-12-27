@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from muxtower.agents.accounts import Accounts
 from muxtower.agents.sign_ins import SignIns
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import BoxTaken, InputDisabled
 from muxtower.infra.db import Database
 from muxtower.runtimes.errors import ErrorKind
@@ -28,6 +27,7 @@ from muxtower.sources.codex.ports import Message
 from muxtower.teams.releases import AFTER_RESET, WAITS, Releases
 from muxtower.teams.repository import SqliteTaskRepository
 from muxtower.terminal.models import Sender, SendInput
+from tests.command_client import command_client
 from tests.fakes import FakePane, FakeTmux
 from tests.test_codex_source import THREAD, FakeAppServer, _client
 from tests.test_task_box import typed
@@ -265,8 +265,7 @@ def test_try_again_is_the_owners_alone_and_sends_one(team: Team, auth: dict[str,
     assert post(url, headers=auth).json() == {"held": False}
     team.sends("one", "two")
     assert post(url).status_code == 401
-    cli = team.app.state.tokens.extra[CLI_TOKEN_NAME]
-    assert post(url, headers={"Authorization": f"Bearer {cli}"}).status_code in (403, 409)
+    assert command_client(team.app).post(url).status_code == 409
     assert post(url, headers={"Authorization": f"Bearer {team.worker_token}"}).status_code in (401, 403)
     assert team.typed() == []
     taps = [threading.Thread(target=post, args=(url,), kwargs={"headers": auth}) for _ in range(4)]

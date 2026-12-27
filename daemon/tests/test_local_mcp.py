@@ -14,6 +14,8 @@ from starlette.requests import HTTPConnection
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.cli.client import DaemonError, LocalDaemon
+from muxtower.command import link
+from muxtower.command.listener import CommandOnly
 from muxtower.errors import Invalid
 from muxtower.hooks.ports import HOOK_TOKEN_ENV, MCP_TOKEN_ENV
 from muxtower.mcp.caller import CALLER, Caller
@@ -43,10 +45,10 @@ def _refused(tools: Any, caller: Caller) -> None:
 def test_local_registry(app: FastAPI, auth: dict[str, str]) -> None:
     tools = app.state.mcp
     tools.register_local([Tool("echo_actor", "who", Empty, lambda _: local_caller().actor)])
-    bearer = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
 
-    def check(peer: str, headers: dict[str, str], allowed: bool = False) -> None:
-        client = TestClient(app, base_url="http://127.0.0.1", client=(peer, 1234), headers=headers)
+    def check(headers: dict[str, str], allowed: bool = False, on: Any = None) -> None:
+        at: dict[str, Any] = {"base_url": "http://127.0.0.1", "client": ("127.0.0.1", 1234)}
+        client = TestClient(on or CommandOnly(app), headers=headers, **at)
         body: dict[str, Any] = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         listed = client.post("/v1/mcp", json=body).json()["result"]["tools"]
         assert any(t["name"] == "echo_actor" for t in listed) == allowed
@@ -57,32 +59,23 @@ def test_local_registry(app: FastAPI, auth: dict[str, str]) -> None:
         else:
             assert "unknown tool" in answer["error"]["message"]
 
-    check("127.0.0.1", bearer, True)
-    check("::1", bearer | {"Host": "[::1]:8080"}, True)
-    check("127.0.0.1", auth)
-    check("192.0.2.1", bearer)
-    check("192.0.2.1", bearer | {"X-Forwarded-For": "127.0.0.1"})
-    check("unknown", bearer)
-    check("127.0.0.1", bearer | {"Host": "app.example"})
+    check({}, True)
+    check(auth)  # a device, on the command's socket or at the port
+    check(auth, on=app)
     for header in ("Forwarded", "X-Forwarded-For", "X-Forwarded-Port", "Via", "CF-Ray", "X-Real-IP"):
-        check("127.0.0.1", bearer | {header: ""})
+        check({header: ""})
     with pytest.raises(Invalid, match="no team tool"):
         _team_tool(tools, "build-box", {"tool": "echo_actor", "owner": True})
     _refused(tools, Caller(CLI_TOKEN_NAME, device=True, cli=True))
-    for host in ("localhost:", "localhost?", "127.0.0.1#", "127.0.0.1/", "[::1]x", "[::1]:1:2", "localhost:65536"):
-        check("127.0.0.1", bearer | {"Host": host})
-    remote = TestClient(app, base_url="http://192.0.2.1", client=("127.0.0.1", 1234))
-    packet = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "echo_actor"}}
-    assert "error" in remote.post("/v1/mcp", headers=bearer | {"Host": "localhost"}, json=packet).json()
     store = app.state.hub.store
     store.path.parent.mkdir(parents=True, exist_ok=True)
     store.path.write_text("broken")
-    check("127.0.0.1", bearer)
+    check({})
     _refused(tools, Caller(CLI_TOKEN_NAME, device=True, cli=True, direct=True))
     store.save(Joined("https://app.example", "build-box", "synthetic"))
-    check("127.0.0.1", bearer)
+    check({})
     store.clear()
-    check("127.0.0.1", bearer, True)
+    check({}, True)
 
 
 def test_local_session(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
@@ -95,6 +88,15 @@ def test_local_session(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> None:
     packet = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "echo_actor"}}
     result = client.post("/v1/mcp", headers=headers, json=packet).json()["result"]
     assert result["content"][0]["text"] == f"session {made.id}"
+    for host in ("app.example", "localhost:", "localhost?", "127.0.0.1#", "127.0.0.1/", "[::1]x", "[::1]:1:2",
+                 "localhost:65536"):  # fmt: skip
+        assert "error" in client.post("/v1/mcp", headers=headers | {"Host": host}, json=packet).json(), host
+    six = client.post("/v1/mcp", headers=headers | {"Host": "[::1]:8080"}, json=packet).json()
+    assert "result" in six
+    for base, peer in (("http://127.0.0.1", "192.0.2.1"), ("http://127.0.0.1", "unknown"),
+                       ("http://192.0.2.1", "127.0.0.1")):  # fmt: skip
+        elsewhere = TestClient(app, base_url=base, client=(peer, 1234), headers=headers | {"Host": "localhost"})
+        assert "error" in elsewhere.post("/v1/mcp", json=packet).json(), (base, peer)
     project = SqliteTeamRepository(app.state.playbook.db).registered_project
     assert project(made.id) is None
     app.state.teams.set_project(made.id, "acme/web")
@@ -112,7 +114,7 @@ def test_local_transport(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
     daemon = LocalDaemon(app.state.settings)
     for key in (SESSION_ENV, HOOK_TOKEN_ENV, MCP_TOKEN_ENV):
         monkeypatch.delenv(key, raising=False)
-    sent: list[str] = []
+    sent: list[str | None] = []
 
     class Example(BaseModel):
         value: str = "example"
@@ -124,7 +126,7 @@ def test_local_transport(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
         def request(self, method: str, path: str, body: bytes, headers: dict[str, str]) -> None:
             assert method == "POST" and path == "/v1/mcp"
             assert json.loads(body)["params"]["arguments"] == {"value": "example"}
-            sent.append(headers["Authorization"])
+            sent.append(headers.get("Authorization"))
 
         def getresponse(self) -> Any:
             return self
@@ -135,10 +137,11 @@ def test_local_transport(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
             pass
 
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
+    monkeypatch.setattr(link, "by_socket", lambda state_dir, timeout: Connection("127.0.0.1", 0, timeout))
     monkeypatch.setenv("HTTP_PROXY", "http://app.example")
-    with pytest.raises(DaemonError, match="307"):
+    with pytest.raises(DaemonError, match="307"):  # the command itself: its socket, no credential
         daemon.local_tool("echo_actor", Example())
-    assert sent == [f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"]
+    assert sent == [None]
     monkeypatch.setenv(SESSION_ENV, "one")
     for token in (None, "", "bad", "session.two.secret"):
         if token is not None:

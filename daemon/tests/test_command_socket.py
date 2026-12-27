@@ -1,12 +1,17 @@
-"""The command's socket itself: where it is, whose it is, and who may listen on it. Folders of the
-test's own."""
+"""The command's socket itself: where it is, whose it is, and who may listen on it. Then a real `muxtower serve`, from
+its start to one after it was killed. Folders of the test's own, free ports."""
 
 import asyncio
+import contextlib
 import os
 import shutil
+import signal
 import socket
 import stat
+import subprocess
+import sys
 import tempfile
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,9 +20,11 @@ from typing import Any
 import pytest
 import uvicorn
 
+from muxtower.cli.client import DaemonError, LocalDaemon
 from muxtower.command import listener, places
 from muxtower.command.link import NoSocket, by_socket
 from muxtower.command.listener import CommandSocket
+from muxtower.config import load_settings
 
 ME = os.geteuid()
 
@@ -178,3 +185,102 @@ def test_a_uvicorn_that_is_not_as_expected_leaves_no_socket(
     running = SimpleNamespace(loaded_app=None, access_log=False)
     asyncio.run(command.accept(running, None, None))
     assert not path.exists() and f"this uvicorn ({uvicorn.__version__}) is not as expected" in caplog.text
+
+
+# --- muxtower serve -------------------------------------------------------------------------------------------------
+
+
+class Serving:
+    """`muxtower serve` with a HOME, a state folder and a port of its own."""
+
+    def __init__(self, folder: Path, state: Path) -> None:
+        self.folder, self.state = folder, state
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        (folder / "home").mkdir()
+        (folder / "config.toml").write_text("adopt_sockets = []\nserve_ui = false\n")
+        self.log = folder / "log"
+        self.running: list[subprocess.Popen[bytes]] = []
+        overrides = {"state_dir": state, "port": self.port}
+        self.command = LocalDaemon(load_settings(config_file=folder / "config.toml", env={}, overrides=overrides))
+
+    def start(self) -> subprocess.Popen[bytes]:
+        home = self.folder / "home"
+        env = {
+            "HOME": str(home), "PATH": os.environ["PATH"], "MUXTOWER_STATE_DIR": str(self.state),
+            "TMUX_TMPDIR": str(home), "XDG_CONFIG_HOME": str(home / "c"), "LANG": "C.UTF-8", "MUXTOWER_NO_SETUP": "1",
+        }  # fmt: skip
+        argv = [sys.executable, "-m", "muxtower", "serve", "--config", str(self.folder / "config.toml")]
+        with self.log.open("ab") as log:
+            self.running.append(
+                subprocess.Popen([*argv, "--port", str(self.port)], env=env, cwd=home, stdout=log, stderr=log)  # noqa: S603
+            )
+        return self.running[-1]
+
+    def answers(self, daemon: subprocess.Popen[bytes]) -> None:
+        until = time.monotonic() + 45
+        while True:
+            assert daemon.poll() is None, self.log.read_text()[-2000:]
+            with contextlib.suppress(DaemonError):
+                assert self.command.request("GET", "/v1/devices") == []
+                return
+            assert time.monotonic() < until, self.log.read_text()[-2000:]
+            time.sleep(0.1)
+
+
+@pytest.fixture
+def serving(short: Path) -> Iterator[Callable[[Path], Serving]]:
+    made: list[Serving] = []
+
+    def one(state: Path) -> Serving:
+        made.append(Serving(short, state))
+        return made[-1]
+
+    yield one
+    for each in made:
+        for daemon in each.running:
+            if daemon.poll() is None:
+                daemon.kill()
+                daemon.wait(10)
+
+
+def test_a_command_works_from_a_start_to_one_after_it_was_killed(
+    short: Path, serving: Callable[[Path], Serving]
+) -> None:
+    state = short / "s"
+    state.mkdir()
+    one = serving(state)
+    path = state / "run" / "command.sock"
+    daemon = one.start()
+    one.answers(daemon)
+    assert mode(path) == 0o600
+    daemon.kill()  # -9
+    daemon.wait(10)
+    assert path.is_socket() and not one.command.running()
+    with pytest.raises(DaemonError, match="cannot reach the daemon"):
+        one.command.request("GET", "/v1/devices")
+    daemon = one.start()
+    one.answers(daemon)
+    assert one.command.running()
+    daemon.send_signal(signal.SIGTERM)
+    assert daemon.wait(20) in (0, -signal.SIGTERM) and not path.exists()
+    assert "Traceback" not in one.log.read_text()
+
+
+def test_a_command_works_where_the_state_folder_has_a_long_path(
+    short: Path, serving: Callable[[Path], Serving], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(places, "TMP", Path("/tmp"))  # noqa: S108 - as the daemon it starts has it
+    state = short / ("long" * 25)
+    one = serving(state)
+    [place] = places.places(state, [ME])
+    try:
+        one.answers(one.start())
+        assert place.socket.is_socket() and not (state / "run").exists()
+    finally:
+        for daemon in one.running:
+            daemon.terminate()
+            daemon.wait(20)
+        place.lock.unlink(missing_ok=True)
+    assert not place.socket.exists()

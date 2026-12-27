@@ -10,11 +10,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Invalid, Unavailable
 from muxtower.inbox.models import TEXT_CHARS
 from muxtower.nodes import asked
 from muxtower.sessions.models import CreateSession
+from tests.command_client import command_rpc
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import INBOX_TOOLS, _call, _hub, _rpc, _text
 
@@ -54,9 +54,12 @@ def test_only_ordinary_sessions_list_and_call_add_todo(
     app, concierge, worker, sid = _hub(make_app, tmp_path, tmux)
     client = TestClient(app)
     assert "add_todo" not in app.state.sessions.muxtower_tools()
-    for token in (concierge, app.state.tokens.create(f"session {sid}")[1], app.state.tokens.extra[CLI_TOKEN_NAME]):
+    for token in (concierge, app.state.tokens.create(f"session {sid}")[1]):
         assert b"add_todo" not in _rpc(client, token, "tools/list").content
         assert "unknown tool" in _call(client, token, "add_todo", text="x")["error"]["message"]
+    assert b"add_todo" not in command_rpc(app, "tools/list").content
+    asked = command_rpc(app, "tools/call", {"name": "add_todo", "arguments": {"text": "x"}})
+    assert "unknown tool" in asked.json()["error"]["message"]
     assert _rpc(client, worker + "x", "tools/call", {"name": "add_todo", "arguments": {"text": "x"}}).status_code == 401
     for name in INBOX_TOOLS:
         assert "unknown tool" in _call(client, worker, name)["error"]["message"]

@@ -16,13 +16,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.folders import child
 from muxtower.folders.lister import COMMAND, FolderLister
 from muxtower.infra import mac_folders
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import METHOD_SINCE, PROTOCOL, Hello
 from muxtower.nodes.session import LinkSession
+from tests.command_client import command_client
 
 HANGS = (sys.executable, "-I", "-S", "-c", "import time; time.sleep(60)")
 
@@ -302,8 +302,8 @@ def test_a_device_gets_them_and_the_command_does_not(
     asked = {"typed": "~/code/sh"}
     answer = client.post("/v1/folders", json=asked, headers=auth)
     assert answer.json() == {"folders": [f"{home}/code/Shell", f"{home}/code/shop"]}
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    assert client.post("/v1/folders", json=asked, headers=cli).status_code == 409
+    cli = command_client(app)
+    assert cli.post("/v1/folders", json=asked).status_code == 409
     assert client.post("/v1/folders", json=asked).status_code == 401
     assert client.post("/v1/folders", json={"typed": "/" * 5000}, headers=auth).status_code == 422
     assert client.post("/v1/folders", json={**asked, "node": "no-such"}, headers=auth).json() == {"folders": []}

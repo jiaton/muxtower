@@ -75,7 +75,7 @@ class PairingService:
             made = conn.execute(
                 """INSERT INTO pair_codes (code_hash, created_by, expires_at)
                    SELECT ?, ?, ? WHERE ? OR EXISTS (SELECT 1 FROM device_tokens WHERE name = ?)""",
-                (_hash(raw), created_by, expires.isoformat(), created_by in self.tokens.extra, created_by),
+                (_hash(raw), created_by, expires.isoformat(), self.tokens.known(created_by), created_by),
             ).rowcount
         if not made:
             raise Unauthorized("missing or invalid bearer token", FailureKind.DEVICE_TOKEN)

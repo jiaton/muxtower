@@ -11,10 +11,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.nodes.session import LinkSession
 from muxtower.security.models import AddressKind, FailureKind
 from muxtower.security.tracker import Address, Tracker
+from tests.command_client import command_client
 
 PEER = ("203.0.113.7", 50000)
 
@@ -60,12 +60,9 @@ def test_paging(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
     assert client.get("/v1/security/incidents?limit=0", headers=auth).status_code == 422
 
 
-def test_the_commands_token_gets_409_and_a_wrong_one_401(app: FastAPI, client: TestClient) -> None:
-    _, token = app.state.tokens.create("spare")
-    app.state.tokens.repo.remove("spare")
-    app.state.tokens.extra[CLI_TOKEN_NAME] = token
+def test_the_command_gets_409_and_a_wrong_token_401(app: FastAPI, client: TestClient) -> None:
     for path in ("/v1/security/incidents", "/v1/security/incidents/1", "/v1/security/events"):
-        assert client.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 409
+        assert command_client(app).get(path).status_code == 409
         wrong = client.get(path, headers={"Authorization": "Bearer wrong"})
         assert wrong.status_code == 401 and wrong.headers["x-muxtower-auth"] == "invalid-credentials"
     assert app.state.incidents.tracker.counted == 3

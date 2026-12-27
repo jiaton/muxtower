@@ -13,12 +13,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.cli import main as cli_main
 from muxtower.cli.client import LocalDaemon
 from muxtower.nodes.direct import DirectAccess, token_name
 from muxtower.nodes.protocol import PROTOCOL, Hello
 from muxtower.nodes.store import Joined
+from tests.command_client import daemon_of
 from tests.test_direct import FakeLink
 from tests.test_failed_tokens import served
 
@@ -32,10 +32,6 @@ DOTS = [".", ".."]  # no browser sends these as the last part of a path (it shor
 
 def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def _cli(app: FastAPI) -> dict[str, str]:
-    return _bearer(app.state.tokens.extra[CLI_TOKEN_NAME])
 
 
 def _path(name: str) -> str:
@@ -82,13 +78,14 @@ def test_the_commands_ask_revokes_one_of_any_name_once_allowed(make_app: Callabl
     app = make_app()
     app.state.pairing_latch.close()  # as once a device was paired
     phone = _bearer(_store(app, "phone"))
-    with _asked(app) as client:
+    command = LocalDaemon(app.state.settings)
+    with daemon_of(app) as port, httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=10) as client:
         for name in NAMES:
             _store(app, name)
-            asked = client.delete(_path(name), headers=_cli(app))
-            assert asked.status_code == 202 and asked.json()["action"] == "revoke_device", (name, asked.text)
+            asked = command.request("DELETE", _path(name))
+            assert asked["action"] == "revoke_device", (name, asked)
             assert name in _names(app)
-            allowed = client.post(f"/v1/confirmations/{asked.json()['id']}/allow", headers=phone)
+            allowed = client.post(f"/v1/confirmations/{asked['id']}/allow", headers=phone)
             assert allowed.json()["state"] == "allowed" and _names(app) == ["phone"], name
 
 
@@ -107,8 +104,7 @@ def test_the_command_revokes_one_of_any_name(
         said = capsys.readouterr()
         return ended.value.code, said.out + said.err
 
-    with served(app) as port:
-        daemon.url = f"http://127.0.0.1:{port}"
+    with daemon_of(app):
         for name in [*NAMES, *DOTS]:
             _store(app, name)
             assert run(f"--revoke={name}") == (0, f"revoked {name!r}\n"), name

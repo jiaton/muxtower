@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, verified
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.presented import offered_protocols, socket_token
 from muxtower.auth.stream_cookie import COOKIE_NAME, COOKIE_PATH, MAX_AGE_SECONDS
 from muxtower.errors import Conflict, NotFound, Unavailable
@@ -202,7 +203,8 @@ def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
     cookie = ws.cookies.get(COOKIE_NAME)
     if cookie and state.origins.same_origin(origin, host):
         name = state.stream_cookies.verify(cookie)
-        if name is not None and (name in state.tokens.extra or any(t.name == name for t in state.tokens.list())):
+        a_device = name is not None and name != CLI_TOKEN_NAME  # the command has no stream
+        if a_device and (name in state.tokens.extra or any(t.name == name for t in state.tokens.list())):
             return name, WS_SUBPROTOCOL in offered
 
     device = verified(ws, state.tokens, socket_token(ws))

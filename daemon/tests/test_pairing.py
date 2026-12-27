@@ -8,7 +8,7 @@ from httpx import Response
 
 from muxtower.auth import pairing
 from muxtower.auth.pairing import CODES_PER_HOUR, CODES_PER_MINUTE
-from muxtower.auth.ports import CLI_TOKEN_NAME
+from tests.command_client import command_client
 
 
 def test_code_is_single_use_and_mints_own_token(client: TestClient, auth: dict[str, str]) -> None:
@@ -110,8 +110,8 @@ def test_revoking_a_device_cancels_the_codes_it_made(
     tablet = {"Authorization": f"Bearer {_claim(client, used, 'tablet').json()['token']}"}
     other = client.post("/v1/pair/codes", headers=auth).json()["code"]
     if by == "the command, confirmed":
-        cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-        asked = client.delete("/v1/devices/laptop", headers=cli)
+        cli = command_client(app)
+        asked = cli.delete("/v1/devices/laptop")
         assert asked.status_code == 202
         client.post(f"/v1/confirmations/{asked.json()['id']}/allow", headers=auth)
     else:
@@ -193,8 +193,8 @@ def test_the_command_and_the_shared_token_do_not_share_a_limit(make_app: Callabl
     app = make_app(**{"pairing.mode": "shared", "pairing.shared_token": "shared-secret"})
     client = TestClient(app)
     shared = {"Authorization": "Bearer shared-secret"}
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    asked = [client.post("/v1/pair/codes", headers=cli).status_code for _ in range(CODES_PER_MINUTE + 1)]
+    cli = command_client(app)
+    asked = [cli.post("/v1/pair/codes").status_code for _ in range(CODES_PER_MINUTE + 1)]
     assert 429 not in asked[:-1] and asked[-1] == 429
     assert client.post("/v1/pair/codes", headers=shared).status_code == 200
 
@@ -218,11 +218,11 @@ def test_a_refusal_says_how_long_to_wait(app: FastAPI, client: TestClient, auth:
 def test_the_command_s_asks_for_a_code_are_limited_too(app: FastAPI, client: TestClient, auth: dict[str, str]) -> None:
     code = client.post("/v1/pair/codes", headers=auth).json()["code"]
     client.post("/v1/pair/claim", json={"code": code, "device_name": "laptop"})  # from now on it waits for a device
-    cli = {"Authorization": f"Bearer {app.state.tokens.extra[CLI_TOKEN_NAME]}"}
-    answers = [client.post("/v1/pair/codes", headers=cli) for _ in range(CODES_PER_MINUTE)]
+    cli = command_client(app)
+    answers = [cli.post("/v1/pair/codes") for _ in range(CODES_PER_MINUTE)]
     assert {r.status_code for r in answers} == {202}
     before, waiting = _rows(app), len(app.state.cli_confirmations.pending())
-    assert client.post("/v1/pair/codes", headers=cli).status_code == 429
+    assert cli.post("/v1/pair/codes").status_code == 429
     assert (_rows(app), len(app.state.cli_confirmations.pending())) == (before, waiting)
     # One it asked for before is made once allowed: allowing is no ask.
     allowed = client.post(f"/v1/confirmations/{answers[0].json()['id']}/allow", headers=auth)

@@ -1,7 +1,6 @@
 """Building the optional adapters and services from settings: what is on, and with which backend."""
 
 import logging
-import secrets
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -9,7 +8,6 @@ from pathlib import Path
 from muxtower.agents.accounts import signed_in
 from muxtower.asr.openai_compatible import OpenAICompatibleTranscriber
 from muxtower.asr.service import AsrService
-from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.repository import SqliteTokenRepository
 from muxtower.auth.service import TokenService
 from muxtower.concierge.default import VERSION as CONCIERGE_VERSION
@@ -32,20 +30,10 @@ from muxtower.terminal.images import ImageDrop
 logger = logging.getLogger("muxtower")
 
 
-def local_cli_token(settings: Settings) -> str:
-    """Token the `muxtower` command uses to talk to a daemon on the same machine (file mode 0600)."""
-    path = settings.state_dir / "cli-token"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(secrets.token_urlsafe(32))
-        path.chmod(0o600)
-    return path.read_text().strip()
-
-
 def build_token_service(settings: Settings, db: Database | None = None) -> TokenService:
     db = db or Database(settings.db_path)
     db.migrate(after={CONCIERGE_VERSION: upgrade_default(settings)})  # an upgrade never starts a concierge
-    extra = {CLI_TOKEN_NAME: local_cli_token(settings)}
+    extra: dict[str, str] = {}
     guessable = set()
     if settings.pairing.shared_token:
         extra["shared"] = settings.pairing.shared_token

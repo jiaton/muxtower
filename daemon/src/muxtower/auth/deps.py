@@ -36,7 +36,7 @@ CLI_WRITES = frozenset(
 READS = frozenset({"GET", "HEAD"})
 # Reads that are a POST only to keep what they ask out of the URL, and so out of access logs: they change nothing.
 READS_BY_POST = frozenset({("POST", "/v1/search")})
-NOT_THE_CLIS = "the muxtower command's token cannot do this: it is a device's, the owner's (pair one: muxtower pair)"
+NOT_THE_CLIS = "the muxtower command cannot do this: it is a device's, the owner's (pair one: muxtower pair)"
 
 
 def get_token_service(request: Request) -> TokenService:

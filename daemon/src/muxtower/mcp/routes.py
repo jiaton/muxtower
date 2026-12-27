@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from muxtower import __version__
-from muxtower.auth.deps import DAEMON_AUTH_HEADER, get_token_service, is_cli, verified
+from muxtower.auth.command import from_command
+from muxtower.auth.deps import DAEMON_AUTH_HEADER, get_token_service, verified
 from muxtower.auth.routes import Audit
 from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, Forbidden, Invalid, NotFound, TooLarge, Unavailable
@@ -42,6 +43,10 @@ Tools = Annotated[McpTools, Depends(_tools)]
 
 def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> Caller:
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
+    if from_command(request):
+        device = verified(request, tokens, presented)
+        assert device is not None  # noqa: S101 - the command, as marked
+        return Caller(device.name, device=True, cli=True, direct=direct(request))
     if scheme.lower() == "bearer":
         if (parsed := parse_session_token(presented)) and request.app.state.sessions.holds_token(*parsed):
             # The concierge is known by its session alone (`McpTools.is_concierge`), named so in the audit.
@@ -57,8 +62,8 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
         # Never compared with a token, as it is no guess: one marked so must not have been one.
         literal = unexpanded(presented)
         if not literal and (device := verified(request, tokens, presented)):
-            # A device, whatever its name, never the concierge; the `muxtower` command's token is its own kind.
-            return Caller(device.name, device=True, cli=is_cli(device), direct=is_cli(device) and direct(request))
+            # A device, whatever its name, never the concierge, nor the `muxtower` command (above).
+            return Caller(device.name, device=True)
         if literal:  # the owner's own agent, its config not expanded: no credential, no guess
             mark(request.scope, NotAGuess.NO_CREDENTIAL)
             if not getattr(request.app.state, "mcp_unexpanded_told", False):
