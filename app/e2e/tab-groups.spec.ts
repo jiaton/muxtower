@@ -218,7 +218,10 @@ test('sessions changing all the time do not keep the new list from coming, and i
   await routeDrawn(tab(page, 'web-app'))
   await choose(page, 'web-app')
   await choose(page, 'laptop~infra')
+  await list(page).getByRole('searchbox', { name: 'Search sessions' }).fill('infra') // put aside for the tab: the field empties
+  await expect(page).toHaveURL(/q=infra/)
   await settled(page)
+  await expect(back(page)).toHaveCount(0)
   await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await page.evaluate(() => {
     const w = window as unknown as { shown: string[]; came: number }
@@ -240,7 +243,7 @@ test('sessions changing all the time do not keep the new list from coming, and i
         const look = () => {
           const list = document.querySelector('[data-component="session list"]')!
           const chip = list.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent
-          const now = `${chip}: ${list.querySelectorAll('[data-row]').length} rows, ${list.querySelector('[data-row]:has([aria-current="page"])')?.getAttribute('data-row')}`
+          const now = `${chip}: ${list.querySelectorAll('[data-row]').length} rows, ${list.querySelector('[data-row]:has([aria-current="page"])')?.getAttribute('data-row')}, “${list.querySelector<HTMLInputElement>('input[type="search"]')?.value}”, ${list.querySelector('[data-component="list aside"]')?.textContent ?? 'no way back'}`
           if (w.shown.at(-1) !== now) w.shown.push(now)
           if (chip?.startsWith('Product')) w.came ??= performance.now() - e.timeStamp
           requestAnimationFrame(look)
@@ -258,7 +261,8 @@ test('sessions changing all the time do not keep the new list from coming, and i
     return { shown, came }
   })
   expect(shown).toHaveLength(2)
-  expect(shown[1]).toMatch(/^Product.*demo\/web-app$/)
+  expect(shown[0]).toMatch(/^Ops.*demo\/laptop~infra, “infra”, no way back$/)
+  expect(shown[1]).toMatch(/^Product.*demo\/web-app, “”, Back to .*“infra”/)
   expect(came).toBeLessThan(4000) // one second and its drawing; without that limit it had not come after five
 })
 
@@ -314,4 +318,50 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
       if (id !== '*') await expect(page).toHaveURL(new RegExp(`/s/${id}`))
       if (id !== '*' && what !== 'a search') await expect(row(page, id!).locator('[aria-current="page"]')).toBeVisible()
     }
+})
+
+test('a row of the old list tapped while the new one is drawn opens its own session, or nothing; never another', async ({ browser }) => {
+  test.setTimeout(90_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+  await routeDrawn(tab(page, 'web-app'))
+  await choose(page, 'web-app')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[] = []) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  for (const after of [120, 260, 120, 260, 180, 340]) {
+    await tab(page, 'laptop~infra').tap()
+    await expect(chosen(page)).toHaveText(/^Ops/)
+    await settled(page)
+    const other = list(page).locator('[data-row]:not(:has([aria-current="page"]))').first()
+    const id = (await other.getAttribute('data-row'))!.replace('demo/', '')
+    const [there, on] = [(await tab(page, 'web-app').boundingBox())!, (await other.locator('[data-row-link]').boundingBox())!]
+    await page.evaluate(() => {
+      const w = window as unknown as { ids: string[]; look?: MutationObserver }
+      w.ids = []
+      w.look?.disconnect()
+      w.look = new MutationObserver(() => {
+        const at = /\/s\/([^?]+)/.exec(location.hash)?.[1] ?? ''
+        if (w.ids.at(-1) !== at) w.ids.push(at)
+      })
+      w.look.observe(document.body, { subtree: true, childList: true, attributes: true })
+    })
+    const sent = [finger('touchStart', [{ x: there.x + there.width / 2, y: there.y + there.height / 2 }]), finger('touchEnd')]
+    await new Promise((r) => setTimeout(r, after))
+    sent.push(finger('touchStart', [{ x: on.x + on.width / 2, y: on.y + on.height / 2 }]))
+    await new Promise((r) => setTimeout(r, 40))
+    sent.push(finger('touchEnd'))
+    await Promise.all(sent)
+    await expect(chosen(page)).toHaveText(/^Product/)
+    await settled(page)
+    await settled(page)
+    const ids = await page.evaluate(() => (window as unknown as { ids: string[] }).ids)
+    expect(['web-app', id], `after ${after} ms: ${ids.join(', ')}`).toContain(ids.at(-1))
+    expect(
+      ids.filter((x) => !['laptop~infra', 'web-app', id].includes(x)),
+      `after ${after} ms`,
+    ).toEqual([])
+  }
 })
