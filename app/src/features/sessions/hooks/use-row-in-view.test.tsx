@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
@@ -31,13 +31,14 @@ const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' } as 
 const entry = (id: string) => ({ key: `d1/${id}`, daemon, session: { id, name: id, state: 'idle' } as Session }) as SessionEntry
 
 /** The list in the box that scrolls it (its scrollbar is the box's own), and something else on the page. */
-function Page({ rows, open }: { rows: string[]; open?: string }) {
+function Page({ rows, open, settling }: { rows: string[]; open?: string; settling?: boolean }) {
   const groups: Group[] = [{ key: 'garden', label: 'garden', implies: {}, entries: rows.map(entry) }]
   return (
     <>
       <button>beside</button>
       <div data-testid="box" style={{ overflowY: 'auto' }}>
-        <SessionList groups={groups} selectedKey={open && `d1/${open}`} />
+        <button>over the list</button>
+        <SessionList groups={groups} selectedKey={open && `d1/${open}`} settling={settling} />
       </div>
     </>
   )
@@ -107,4 +108,54 @@ it.each([
 ])('takes for no use of the list: %s', (_, before, meanwhile) => {
   listedLate({ before, meanwhile })
   expect(brought).toEqual(['d1/late'])
+})
+
+/** The open session's row is there, and the list is laid out anew twice: still settling, then known. */
+function laidOutAnew(meanwhile?: () => void) {
+  const { rerender } = render(<Page rows={BEFORE} open="two" settling />, { wrapper: wrapper() })
+  expect(brought).toEqual(['d1/two'])
+  expect(box().style.overflowAnchor).toBe('none')
+  meanwhile?.()
+  rerender(<Page rows={['two', 'one']} open="two" settling />)
+  rerender(<Page rows={['one', 'two']} open="two" />)
+  rerender(<Page rows={['two', 'one']} open="two" />) // known since: a later change moves nothing
+  expect(box().style.overflowAnchor).toBe('')
+}
+
+it('keeps the open session in view while the list settles, and no longer', () => {
+  laidOutAnew()
+  expect(brought).toEqual(['d1/two', 'd1/two', 'd1/two'])
+})
+
+it('leaves a list that settles where the reader took it', () => {
+  laidOutAnew(() => {
+    fireEvent.wheel(one())
+    expect(box().style.overflowAnchor).toBe('') // the browser holds what they read
+  })
+  expect(brought).toEqual(['d1/two'])
+})
+
+it('gives the browser its anchoring back when the open session has left a list that settled', () => {
+  const { rerender } = render(<Page rows={BEFORE} open="two" settling />, { wrapper: wrapper() })
+  rerender(<Page rows={['one']} open="two" />)
+  expect(box().style.overflowAnchor).toBe('')
+})
+
+it.each(['one', 'over the list'])('leaves a list that settles where the keyboard’s focus went into it: %s', (at) => {
+  laidOutAnew(() => {
+    fireEvent.keyDown(beside(), { key: 'Tab' })
+    act(() => screen.getByText(at).focus())
+    expect(box().style.overflowAnchor).toBe('')
+  })
+  expect(brought).toEqual(['d1/two'])
+})
+
+it('brings another session opened while the list settles once, as ever', () => {
+  const { rerender } = render(<Page rows={AFTER} open="two" settling />, { wrapper: wrapper() })
+  rerender(<Page rows={AFTER} open="one" settling />)
+  expect(brought).toEqual(['d1/two', 'd1/one'])
+  expect(box().style.overflowAnchor).toBe('')
+  rerender(<Page rows={['late', 'two', 'one']} open="one" settling />)
+  rerender(<Page rows={AFTER} open="one" />)
+  expect(brought).toEqual(['d1/two', 'd1/one'])
 })

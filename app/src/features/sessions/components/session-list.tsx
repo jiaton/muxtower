@@ -294,11 +294,14 @@ export function SessionList({
   ordering,
   follow = false,
   memory,
+  settling,
 }: {
   /** The open session's tab was chosen, and the list has still to go to it (`useFollowedGroup`). It keeps its scroll
    *  position as `memory`. */
   follow?: boolean
   memory?: string
+  /** The page is still at its first layout (`useSettling`): the open row is kept in view (`useRowInView`). */
+  settling?: boolean
   groups: Group[]
   /** The owner's order of projects: given, project groups are put in order by hand (`ProjectSort`). */
   ordering?: ProjectOrdering
@@ -336,7 +339,7 @@ export function SessionList({
     instant.current = null // only for the change it was set for
   })
   const wentTo = useRef<string | undefined>(undefined)
-  const watch = useRowInView(root, selectedKey, stayHere, wentTo)
+  const watch = useRowInView(root, selectedKey, stayHere, wentTo, settling)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
   const goes = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))

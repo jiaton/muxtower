@@ -15,6 +15,11 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
  * selection comes only once the session's page has loaded). They may have scrolled on or opened a menu, which a jump
  * back would take from under them, however late the row is drawn.
  *
+ * While the list is `settling` (`useSettling`: the owner's order of projects, or the chips over it, still on their way)
+ * the row is kept in view through each draw, the one that ends it included. The browser's own scroll anchoring is off for
+ * that long: it would follow whatever stood at the top to its new place. It ends for good when the reader uses the list
+ * (the keyboard's focus coming into it is a use then too), or opens another session.
+ *
  * `watch` goes on the list's root, to know of both (`useBoxUsed`: the rest of the box that scrolls it); `onUsed` hears of
  * each use too (the same function at each draw). `wentTo`: the session the list was just scrolled to
  * (`useFollowedGroup`). It is not brought into view once more: its row may still be sliding there.
@@ -24,9 +29,23 @@ export function useRowInView(
   selectedKey: string | undefined,
   onUsed?: () => void,
   wentTo?: RefObject<string | undefined>,
+  settling = false,
 ) {
   const shown = useRef<string | undefined>(undefined)
   const last = useRef(selectedKey)
+  /** Whether the open session's row is kept in view through the draws of a list that settles. */
+  const keep = useRef<'not yet' | 'on' | 'over'>('not yet')
+  /** The box whose anchoring is off for it. */
+  const unanchored = useRef<HTMLElement | null>(null)
+  const anchor = useCallback(() => {
+    unanchored.current?.style.removeProperty('overflow-anchor')
+    unanchored.current = null
+  }, [])
+  const letGo = useCallback(() => {
+    keep.current = 'over'
+    anchor()
+  }, [anchor])
+  useEffect(() => anchor, [anchor])
   /** The list was used since the session was opened. */
   const usedSince = useRef(false)
   /** The session (`placeKey`) whose row or tab was clicked last, and whether the list was used since; until it, or another, is open. */
@@ -42,25 +61,44 @@ export function useRowInView(
         // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
         usedSince.current = opening.current !== null && opening.current.key === place && opening.current.used
         opening.current = null
+        letGo()
       }
     }
     if (wentTo) {
       if (wentTo.current === selectedKey) shown.current = selectedKey
       wentTo.current = undefined
     }
-    if (!selectedKey || shown.current === selectedKey) return
-    const row = root.current?.querySelector<HTMLElement>(`[data-row="${selectedKey.replace(/["\\]/g, '\\$&')}"]`)
-    if (!row) return
-    shown.current = selectedKey
-    if (!usedSince.current) row.scrollIntoView?.({ block: 'nearest' })
+    const row =
+      selectedKey && (shown.current !== selectedKey || keep.current === 'on')
+        ? root.current?.querySelector<HTMLElement>(`[data-row="${selectedKey.replace(/["\\]/g, '\\$&')}"]`)
+        : null
+    if (row) {
+      shown.current = selectedKey
+      if (!usedSince.current) {
+        row.scrollIntoView?.({ block: 'nearest' })
+        if (settling && keep.current !== 'over') {
+          keep.current = 'on'
+          unanchored.current = scrollerOf(root.current)
+          unanchored.current?.style.setProperty('overflow-anchor', 'none')
+        }
+      }
+    }
+    if (!settling) letGo() // after the scroll: the browser then holds the place the row came to
   })
 
   const used = useCallback(() => {
     usedSince.current = true
+    letGo()
     if (opening.current) opening.current.used = true
     onUsed?.()
-  }, [onUsed])
-  useBoxUsed(root, used)
+  }, [onUsed, letGo])
+  const focused = useCallback(
+    (e: Event) => {
+      if (keep.current !== 'over' && e.target instanceof Element && e.target.matches(':focus-visible')) used()
+    },
+    [used],
+  )
+  useBoxUsed(root, used, focused)
   // A tab chosen, once more too: its session is on its way, as after a click on its row.
   useEffect(
     () =>
@@ -91,9 +129,10 @@ export function useRowInView(
  * Tells of what the list's root does not hear: its uses on the rest of the box that scrolls it. A press on its scrollbar
  * is one on the box itself, and the only sign of a drag but the scrolling, which alone says nothing: the app scrolls the
  * list too, and so does a changed layout. So a scroll counts only while the scrollbar is held. A key that scrolls the
- * list goes to the page's body when what was pressed last, in the list, takes no focus.
+ * list goes to the page's body when what was pressed last, in the list, takes no focus. `focused` hears of the focus
+ * coming anywhere into the box: what stands over the list (an alert) too.
  */
-function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void) {
+function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void, focused: (e: Event) => void) {
   useEffect(() => {
     const box = scrollerOf(root.current)
     if (!box) return
@@ -118,11 +157,12 @@ function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void) {
       [box, 'wheel', used],
       [box, 'touchmove', used],
       [box, 'scroll', onScroll],
+      [box, 'focusin', focused],
     ]
     const how = { capture: true, passive: true }
     for (const [on, type, listener] of heard) on.addEventListener(type, listener, how)
     return () => {
       for (const [on, type, listener] of heard) on.removeEventListener(type, listener, how)
     }
-  }, [root, used])
+  }, [root, used, focused])
 }

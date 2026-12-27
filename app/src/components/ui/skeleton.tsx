@@ -18,6 +18,8 @@ const shape = cva('inline-block bg-border align-middle motion-safe:animate-pulse
       title: 'my-1 h-4 rounded-sm',
       /** A state badge. */
       badge: 'h-5 w-16 rounded-full',
+      /** A filter chip (`chip.ts`), as tall as one: nothing under its row moves when it comes. */
+      chip: 'h-8 rounded-full',
       /** A count not known yet (beside a chip's or a header's label). */
       count: 'h-3 w-4 rounded-sm',
       /** A row's status icon. */

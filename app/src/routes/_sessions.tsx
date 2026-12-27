@@ -26,6 +26,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { useSettling } from '@/features/sessions/hooks/use-settling'
 import { tabKey, tabKeyOf, tabsOf } from '@/features/sessions/model/tabs'
 import { belongingsOf } from '@/features/sessions/model/belongs'
 import { folderSplitsOf } from '@/features/sessions/model/folder-split'
@@ -69,6 +70,7 @@ function SessionsLayout() {
     [search, group, chipGroups],
   )
   const { entries, daemons, loading } = useSessionEntries()
+  const settling = useSettling(!loading && orderKnown && chipGroupsKnown)
   // Its params only, kept while equal: the layout draws again when another session opens, not on each step
   // of the router's navigation (the match itself is a new object at each).
   const open = useMatch({
@@ -237,6 +239,7 @@ function SessionsLayout() {
                     held={{ sideChats, forks }}
                     follow={follow}
                     memory={listKey}
+                    settling={settling}
                     ordering={
                       query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
                     }

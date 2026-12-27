@@ -407,7 +407,7 @@ function ChipsLoading({ className }: { className?: string }) {
           Loading groups…
         </span>
         {['w-16', 'w-20', 'w-14'].map((width) => (
-          <Skeleton key={width} shape="badge" className={width} />
+          <Skeleton key={width} shape="chip" className={width} />
         ))}
       </div>
     </nav>
