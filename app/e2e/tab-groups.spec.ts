@@ -127,3 +127,58 @@ test('unfolded: the way back to another grouping of a long-named group says the 
   const [pill, box] = [(await list(page).locator('[data-component="list aside"]').boundingBox())!, (await list(page).boundingBox())!]
   expect(pill.x + pill.width).toBeLessThanOrEqual(box.x + box.width)
 })
+
+// The tab first, its list after the conversation: a finger comes down on the old list while the page is busy, and the
+// browser takes the tap up only once the new one stands there. The CPU slowed, so that every tap falls into that time.
+test('a tap on the old list, taken up on the new one, presses nothing there; the next tap does', async ({ browser }) => {
+  test.setTimeout(90_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+  await routeDrawn(tab(page, 'web-app'))
+  await choose(page, 'web-app')
+  const rows = list(page).locator('[data-row]')
+  await page.evaluate(() => {
+    const w = window as unknown as { pressed: string[] }
+    w.pressed = []
+    // What got through to the page, by the project it stands in.
+    document.addEventListener('click', (e) => {
+      const at = e.target instanceof Element && e.target.closest('[data-component="session list"]') ? e.target.closest('section') : null
+      if (at) w.pressed.push(at.getAttribute('aria-label') ?? '')
+    })
+  })
+  const cdp = await page.context().newCDPSession(page)
+  const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[] = []) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  let onNew = 0
+  for (const what of ['[data-row-link]', '[data-folds]'])
+    for (const [after, held] of [
+      [40, 5],
+      [120, 90],
+      [200, 5],
+    ] as const) {
+      await tab(page, 'laptop~infra').tap()
+      await expect(chosen(page)).toHaveText(/^Ops/)
+      const old = await list(page)
+        .locator('section')
+        .evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? ''))
+      await page.waitForTimeout(500)
+      const [there, on] = [(await tab(page, 'web-app').boundingBox())!, (await list(page).locator(what).first().boundingBox())!]
+      await page.evaluate(() => void ((window as unknown as { pressed: string[] }).pressed = []))
+      // Not waited for: a busy page answers late, a finger does not ask.
+      const sent = [finger('touchStart', [{ x: there.x + there.width / 2, y: there.y + there.height / 2 }]), finger('touchEnd')]
+      await new Promise((r) => setTimeout(r, after))
+      sent.push(finger('touchStart', [{ x: on.x + on.width / 2, y: on.y + on.height / 2 }]))
+      await new Promise((r) => setTimeout(r, held))
+      sent.push(finger('touchEnd'))
+      await Promise.all(sent)
+      await expect(chosen(page)).toHaveText(/^Product/)
+      await page.waitForTimeout(400)
+      const pressed = await page.evaluate(() => (window as unknown as { pressed: string[] }).pressed)
+      onNew += pressed.filter((project) => !old.includes(project)).length
+    }
+  expect(onNew).toBe(0)
+  await rows.first().locator('[data-row-link]').first().tap()
+  await expect(rows.first().locator('a[aria-current="page"]')).toHaveCount(1)
+})

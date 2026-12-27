@@ -78,6 +78,7 @@ const NOT_READY = 'Groups can be changed once the hub has sent them'
 export const ProjectChips = memo(function ProjectChips({
   query,
   search,
+  shown: shownSearch = search,
   entries,
   groups,
   loading = false,
@@ -87,6 +88,8 @@ export const ProjectChips = memo(function ProjectChips({
 }: {
   query: SessionQuery
   search: ListSearch
+  /** What the list shows, where that is still another (`useListAfter`): its chip is the one marked. */
+  shown?: ListSearch
   entries: SessionEntry[]
   groups: ChipGroup[]
   /** The groups are not known yet (`useChipGroupsState`): placeholders, not the projects shown without groups. */
@@ -115,7 +118,7 @@ export const ProjectChips = memo(function ProjectChips({
     const left = chip.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft
     const width = chip.getBoundingClientRect().width
     if (left < el.scrollLeft || left + width > el.scrollLeft + el.clientWidth) el.scrollLeft = left - el.clientWidth / 2 + width / 2
-  }, [search.chip, chips?.length])
+  }, [shownSearch.chip, chips?.length])
 
   const saveAll = (next: ChipGroup[], done?: () => void) => {
     if (ready) save.mutate(next, { onSuccess: done })
@@ -177,7 +180,7 @@ export const ProjectChips = memo(function ProjectChips({
           <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
             {chips.map((chip) => {
               const group = groups.find((g) => g.id === chip.id)
-              const current = search.chip === chip.id
+              const current = shownSearch.chip === chip.id
               const shown = (
                 <Chip
                   search={search}
@@ -225,7 +228,12 @@ export const ProjectChips = memo(function ProjectChips({
           <DragOverlay dropAnimation={still ? null : defaultDropAnimation}>
             {liftedChip ? (
               <span className={cn('inline-flex', liftedLook)}>
-                <Chip search={search} scope={{ chip: liftedChip.id }} current={search.chip === liftedChip.id} count={count(liftedChip)}>
+                <Chip
+                  search={search}
+                  scope={{ chip: liftedChip.id }}
+                  current={shownSearch.chip === liftedChip.id}
+                  count={count(liftedChip)}
+                >
                   <span className="max-w-40 truncate">{liftedChip.label}</span>
                 </Chip>
               </span>

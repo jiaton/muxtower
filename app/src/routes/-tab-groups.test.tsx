@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { useKeptChipGroups } from '@/features/sessions/api/kept-chip-groups'
 import { useListFollow } from '@/features/sessions/follow-store'
+import { useSayDrawn } from '@/features/sessions/hooks/use-list-after'
 import type { ChipGroup } from '@/features/sessions/model/chip-groups'
 import { parseListSearch, type ListSearch } from '@/features/sessions/model/search'
 import { useChipMemory, useListPrefs } from '@/features/sessions/store'
@@ -39,6 +40,8 @@ const group = (id: string, over: Partial<ChipGroup>): ChipGroup => ({
 const ONE = group('one', { projects: ['garden'] })
 const TWO = group('two', { projects: ['kitchen'] })
 let answer: () => Response | Promise<Response>
+/** Whether a session's page gets to draw its conversation. */
+let drawn = true
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -55,6 +58,7 @@ beforeEach(() => {
     http.get(`${DAEMON_URL}/v1/usage`, () => HttpResponse.json([])),
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
   )
+  drawn = true
   useSessionTabs.setState({ enabled: true, order: [] })
   useKeptChipGroups.setState({ byDaemon: {}, orders: {} })
   useListFollow.setState({ to: null, aside: null })
@@ -81,12 +85,17 @@ async function page(at: string, groups: ChipGroup[] | null, kept?: ChipGroup[]) 
   })
   const under = (path: string) => createRoute({ getParentRoute: () => layout, path, component: () => null })
   const other = (path: string) => createRoute({ getParentRoute: () => root, path, component: () => null })
+  const sessionPage = createRoute({
+    getParentRoute: () => layout,
+    path: '/d/$daemonId/s/$sessionId',
+    component: function Session() {
+      const { daemonId, sessionId } = sessionPage.useParams()
+      useSayDrawn(daemonId, sessionId, drawn)
+      return null
+    },
+  })
   const router = createRouter({
-    routeTree: root.addChildren([
-      layout.addChildren([under('/'), under('/d/$daemonId/s/$sessionId')]),
-      other('/inbox'),
-      other('/settings'),
-    ]),
+    routeTree: root.addChildren([layout.addChildren([under('/'), sessionPage]), other('/inbox'), other('/settings')]),
     history: createMemoryHistory({ initialEntries: [at] }),
   })
   const Wrapper = wrapper()
@@ -107,6 +116,11 @@ const tab = (id: string) => document.querySelector<HTMLElement>(`[data-tab-id$="
 const rows = () =>
   [...document.querySelectorAll('[data-component="session list"] [data-row]')].map((r) => r.getAttribute('data-row')!.split('/')[1]!)
 const back = () => screen.queryByRole('button', { name: /^Back to/ })
+/** Pressed once the list has changed for the tab, and is painted: a press before is on the old one (`useListAfter`). */
+async function press(what: () => HTMLElement | null) {
+  await act(() => new Promise((done) => setTimeout(done, 150)))
+  fireEvent.click(what()!)
+}
 async function choose(p: Page, id: string) {
   fireEvent.click(tab(id))
   await waitFor(() => expect(p.opened()).toBe(id))
@@ -154,7 +168,7 @@ it('a group left for All sessions is the way back, until a tab chooses a group',
   await waitFor(() => expect(back()).toHaveTextContent('Back to Group one'))
   await choose(p, 'oven')
   expect(back()).toBeNull()
-  fireEvent.click(screen.getByRole('link', { name: /Group two/ })) // let go
+  await press(() => screen.getByRole('link', { name: /Group two/ })) // let go
   await waitFor(() => expect(p.search()).toEqual({}))
   expect(back()).toBeNull()
 })
@@ -166,7 +180,7 @@ it('a search within a group is put aside, the group kept, and is there again wit
   await waitFor(() => expect(back()).toHaveTextContent('Back to Group one · “leaf”'))
   await choose(p, 'oven')
   expect(p.search()).toEqual({ chip: 'two' })
-  fireEvent.click(back()!)
+  await press(back)
   await waitFor(() => expect(p.search()).toEqual({ chip: 'one', q: 'leaf' }))
   expect(p.opened()).toBe('oven')
 })
@@ -178,7 +192,7 @@ it('a search put aside stays the way back when the tabs go on to a group, and fr
   await choose(p, 'alone')
   expect(p.search()).toEqual({})
   await waitFor(() => expect(back()?.textContent).toBe('Back to “leaf”'))
-  fireEvent.click(back()!)
+  await press(back)
   await waitFor(() => expect(p.search()).toEqual({ q: 'leaf' }))
 })
 
@@ -186,7 +200,7 @@ it('a group chosen by hand forgets the way back, as any narrowing does', async (
   const p = await page('/?view=unread', [ONE, TWO])
   await choose(p, 'leaf')
   await waitFor(() => expect(back()).toHaveTextContent('Back to Unread'))
-  fireEvent.click(screen.getByRole('link', { name: /Group two/ }))
+  await press(() => screen.getByRole('link', { name: /Group two/ }))
   await waitFor(() => expect(p.search()).toEqual({ chip: 'two' }))
   expect(back()).toBeNull()
 })
@@ -197,7 +211,7 @@ it('another grouping of the same group is the way back, and says so', async () =
   await choose(p, 'leaf')
   expect(p.search()).toEqual({ chip: 'one', group: 'project' })
   await waitFor(() => expect(back()).toHaveTextContent('Back to Group one, by status'))
-  fireEvent.click(back()!)
+  await press(back)
   await waitFor(() => expect(p.search()).toEqual({ chip: 'one' }))
 })
 
@@ -217,7 +231,7 @@ it('a chip’s click after tabs opens what was last open there, and nothing is r
   await choose(p, 'oven')
   await waitFor(() => expect(useChipMemory.getState().last).toMatchObject({ one: { sessionId: 'root' }, two: { sessionId: 'oven' } }))
   expect(useChipMemory.getState().last['']).toBeUndefined()
-  fireEvent.click(screen.getByRole('link', { name: /Group one/ }))
+  await press(() => screen.getByRole('link', { name: /Group one/ }))
   await waitFor(() => expect([p.opened(), p.search()]).toEqual(['root', { chip: 'one' }]))
   await choose(p, 'planner')
   expect(p.search()).toEqual({ chip: 'two' })
@@ -241,4 +255,76 @@ it('until the hub answers it goes by the groups kept from last time, and stays w
   await act(async () => p.come([TWO, group('one', { projects: ['attic'] })]))
   await waitFor(() => expect(rows()).toEqual(['alone']))
   expect([p.opened(), p.search()]).toEqual(['leaf', { chip: 'one' }])
+})
+
+const chosen = () => document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'none'
+const field = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search sessions' })
+
+it('a tab of another group: its session at once, the list as it was until the conversation is drawn, then all of it in one step', async () => {
+  drawn = false
+  const p = await page('/', [ONE, TWO])
+  await choose(p, 'leaf')
+  await waitFor(() => expect(rows().sort()).toEqual(['leaf', 'root'])) // not drawn at all: it is not waited for long
+  const steps = new Set<string>()
+  const watch = new MutationObserver(() => {
+    const marked = document.querySelector('[data-component="session list"] [data-row]:has(a[aria-current="page"])')
+    steps.add(`${chosen()}: ${rows().sort().join(' ')}, ${marked?.getAttribute('data-row')?.split('/')[1]}`)
+  })
+  watch.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true })
+  await choose(p, 'oven')
+  expect(tab('oven')).toHaveAttribute('aria-current', 'page')
+  expect([p.search(), chosen(), rows().sort()]).toEqual([{ chip: 'two' }, 'Group one2', ['leaf', 'root']])
+  await waitFor(() => expect(chosen()).toBe('Group two2'))
+  watch.disconnect()
+  expect([...steps]).toEqual(['Group one2: leaf root, leaf', 'Group two2: oven planner, oven'])
+})
+
+it('two tabs in quick succession: only the last one’s list is drawn', async () => {
+  const p = await page('/?chip=one', [ONE, TWO, group('three', { projects: ['attic'] })])
+  const seen = new Set<string>()
+  const watch = new MutationObserver(() => seen.add(rows().sort().join(' ')))
+  watch.observe(document.querySelector('[data-component="session list"]')!, { subtree: true, childList: true })
+  drawn = false
+  await choose(p, 'oven')
+  drawn = true
+  await choose(p, 'alone')
+  await waitFor(() => expect(rows()).toEqual(['alone']))
+  watch.disconnect()
+  expect(seen).not.toContain('oven planner')
+})
+
+it('what is typed or chosen before the list has come goes on from the tab’s group, not from the old one', async () => {
+  drawn = false
+  const p = await page('/?chip=one', [ONE, TWO])
+  await choose(p, 'oven')
+  expect(chosen()).toBe('Group one2')
+  expect(screen.getByRole('link', { name: /^Unread/ })).toHaveAttribute('href', expect.stringContaining('chip=two'))
+  fireEvent.change(field(), { target: { value: 'plan' } })
+  await waitFor(() => expect(p.search()).toEqual({ chip: 'two', q: 'plan' }))
+  await waitFor(() => expect(rows()).toEqual(['planner']))
+  expect([field().value, chosen(), p.opened()]).toEqual(['plan', 'Group two2', 'oven'])
+})
+
+it('a press on the old list, taken up once the new one is there, opens nothing; the next one does, and a key at any time', async () => {
+  const p = await page('/', [ONE, TWO])
+  await choose(p, 'leaf')
+  await press(() => tab('leaf'))
+  const before = performance.now()
+  await choose(p, 'oven')
+  await waitFor(() => expect(rows().sort()).toEqual(['oven', 'planner']))
+  const row = () => document.querySelector<HTMLElement>('[data-row$="/planner"] [data-row-link]')!
+  const click = (at: number, over: PointerEventInit = {}) => {
+    const e = new PointerEvent('click', { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', ...over })
+    Object.defineProperty(e, 'timeStamp', { value: at })
+    act(() => void row().dispatchEvent(e))
+    return e.defaultPrevented
+  }
+  expect(click(before)).toBe(true)
+  await act(() => new Promise((done) => setTimeout(done, 100)))
+  expect(p.opened()).toBe('oven')
+  click(before, { pointerType: '' }) // Enter on the row, a screen reader
+  await waitFor(() => expect(p.opened()).toBe('planner'))
+  await choose(p, 'oven')
+  click(performance.now())
+  await waitFor(() => expect(p.opened()).toBe('planner'))
 })

@@ -22,6 +22,7 @@ import { ListSkeleton } from '@/features/sessions/components/list-skeleton'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
 import { useListFollow } from '@/features/sessions/follow-store'
 import { ListAside } from '@/features/sessions/components/list-aside'
+import { useListAfter } from '@/features/sessions/hooks/use-list-after'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
@@ -64,11 +65,6 @@ function SessionsLayout() {
   const { order: hubsOrder, shown: projectOrder, known: orderKnown, answered: orderAnswered } = useProjectOrderState()
   const saveOrder = useSaveProjectOrder()
   const group = useListPrefs((s) => s.group)
-  // The same object while the search and the chips are (what is given it is drawn again only on a change).
-  const query = useMemo(
-    () => ({ ...toQuery(search, group), chip: chipMembers(search.chip, chipGroups) ?? undefined }), // the second chip row's
-    [search, group, chipGroups],
-  )
   const { entries, daemons, loading } = useSessionEntries()
   const settling = useSettling(!loading && orderKnown && chipGroupsKnown)
   // Its params only, kept while equal: the layout draws again when another session opens, not on each step
@@ -79,6 +75,20 @@ function SessionsLayout() {
     select: (m) => ({ params: m.params }),
   })
   const panes = usePanes(Boolean(open))
+  const listPane = useRef<HTMLElement>(null)
+  const params = open?.params
+  // What the list shows, its header included: the page's address, for a chosen tab once its conversation is drawn. What
+  // is chosen in it goes on from the address (`search`).
+  const at = useListAfter(
+    useMemo(() => ({ search, open: params }), [search, params]),
+    panes.split && !panes.listInDrawer,
+    listPane,
+  )
+  // The same object while the search and the chips are (what is given it is drawn again only on a change).
+  const query = useMemo(
+    () => ({ ...toQuery(at.search, group), chip: chipMembers(at.search.chip, chipGroups) ?? undefined }), // the second chip row's
+    [at.search, group, chipGroups],
+  )
   const controlSize = useControlSize()
   // A pinned session has a tab or a place in the list's Pinned group, by this alone: both are drawn from it at once.
   const tabsShown = useTabsShown()
@@ -89,7 +99,6 @@ function SessionsLayout() {
   const splitContainer = useRef<HTMLDivElement>(null)
   const listWidth = useLayoutPrefs((s) => s.listWidth)
   const setListWidth = useLayoutPrefs((s) => s.setListWidth)
-  const listPane = useRef<HTMLElement>(null)
   const sidebarOver = panes.listInDrawer && !panes.split // a phone: the sidebar is a drawer over the list's
   useSidebarPull(listPane, panes.sidebarAlone || sidebarOver, sidebarOver) // a swipe right on the list: the sidebar, one level up
   const listRef = useRef<HTMLDivElement>(null)
@@ -104,14 +113,15 @@ function SessionsLayout() {
 
   const visible = useMemo(() => filterEntries(entries, query), [entries, query])
   const facets = useMemo(() => facetsOf(entries), [entries])
-  const selectedKey = open ? entryKey(open.params.daemonId, open.params.sessionId) : undefined
+  const selectedKey = at.open ? entryKey(at.open.daemonId, at.open.sessionId) : undefined
   const chooseChip = useChipSwitch(listRef, {
     search,
     entries,
     groups: chipGroups,
     projectOrder,
     tabbed,
-    open: open ? { ...open.params, listed: visible.some((e) => e.key === selectedKey) } : undefined,
+    // A list still to come is a chosen tab's: it holds the session.
+    open: open ? { ...open.params, listed: at.search !== search || visible.some((e) => e.key === selectedKey) } : undefined,
     beside: panes.split && panes.shown !== 'session', // where a session shows beside the list
   })
   // On a phone the list is a page of its own: back on it, the session just left stays marked (and in view),
@@ -130,9 +140,9 @@ function SessionsLayout() {
   const kept = keptEntries(entries, visible, opened, query)
 
   const knownChips = chipGroupsKnown ? chipGroups : null
-  const shownSearch = withoutDeletedChip(search, knownChips)
+  const shownSearch = withoutDeletedChip(at.search, knownChips)
   const everything = tabsShown && query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
-  const follow = useListFollow((s) => everything && open !== undefined && s.to === tabKey(open.params.daemonId, open.params.sessionId))
+  const follow = useListFollow((s) => everything && at.open !== undefined && s.to === tabKey(at.open.daemonId, at.open.sessionId))
   if (!daemons.length) return <Onboarding />
 
   // Side chats sit under the session they were asked beside, folded (one that needs you stays out);
@@ -207,11 +217,11 @@ function SessionsLayout() {
                 {/* Where the page's one plan-usage chip is the list's (`panes.readingIn`: the sidebar not docked, the list
                   shown), beside the search: the title row has no room to spare for it at every width. */}
                 {panes.readingIn !== 'list' ? (
-                  <SearchField search={search} />
+                  <SearchField search={at.search} />
                 ) : (
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
-                      <SearchField search={search} />
+                      <SearchField search={at.search} />
                     </div>
                     <PlanUsageChip density="compact" />
                   </div>
@@ -220,6 +230,7 @@ function SessionsLayout() {
                 <ProjectChips
                   query={query}
                   search={search}
+                  shown={at.search}
                   entries={entries}
                   groups={chipGroups}
                   loading={!chipGroupsKnown}

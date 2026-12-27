@@ -45,6 +45,7 @@ import { FullScreenItem } from '@/features/sessions/components/full-screen-item'
 import { canFullScreen, usePanes } from '@/lib/layout-prefs'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { ShowPanes } from '../-panes'
+import { useSayDrawn } from '@/features/sessions/hooks/use-list-after'
 import { SessionHeader } from '@/features/sessions/components/session-header'
 import { UnansweredNotice } from '@/features/sessions/components/unanswered'
 import { InterruptedState } from '@/features/sessions/components/interrupted'
@@ -341,6 +342,11 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // background: the click that opened the session paints first, and a quick click on to another session
   // is not held up by this one's views. Their room is kept meanwhile, so nothing moves.
   const viewsReady = useDeferredValue(true, false)
+  useSayDrawn(
+    daemonId,
+    session.id,
+    viewsReady && (hidden || view === 'terminal' || conversation.data !== undefined || !!conversation.error),
+  )
   const fullScreen = canFullScreen()
   // What the header shows follows the width (a phone's keeps the view switch and the menu; read aloud goes into
   // the menu); how large its controls are follows the pointer (40 px for a finger).
