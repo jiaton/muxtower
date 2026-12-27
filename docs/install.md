@@ -209,7 +209,7 @@ Installed with Homebrew, the hub never updates itself from the app (brew owns it
 
 Computers joined to a hub never ask: they follow their hub's version as `hub.update` says ([More than one computer](multi-machine.md)), so update the hub and they come along.
 
-**From the next version**, on a computer joined to a hub, `muxtower pair`, `--join`, `--leave` and `--revoke` no longer wait for a paired device: whoever can run commands as you there, your agents included, can use them. The hub gets a notice.
+**From 0.1.404**, on a computer joined to a hub, `muxtower pair`, `--join`, `--leave` and `--revoke` no longer wait for a paired device: whoever can run commands as you there, your agents included, can use them. The hub gets a notice.
 
 **From 0.1.403** the `muxtower` command talks to its daemon over a private socket on the same machine, and there is no `cli-token` file. Normal use needs no step. If a command says it is older than the daemon, update that install, or open a new terminal.
 
