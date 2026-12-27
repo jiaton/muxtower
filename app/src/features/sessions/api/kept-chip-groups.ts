@@ -6,7 +6,8 @@ import type { ChipGroup } from '../model/chip-groups'
 /**
  * The owner's chip groups as their keeper (the hub) last gave them, per daemon, kept in this browser: the
  * row shows them while the hub restarts or the app opens again, instead of none, until it answers. And its owner's order
- * of projects, kept the same way: the list is drawn in it from the first.
+ * of projects, kept the same way: the list is drawn in it from the first. Written whole by each page: of two of one browser,
+ * one may put back what it knew before the other's change, until it hears of it from the hub itself.
  */
 interface KeptChipGroups {
   byDaemon: Record<string, ChipGroup[]>

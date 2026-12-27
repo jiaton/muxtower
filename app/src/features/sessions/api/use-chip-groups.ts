@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
@@ -7,6 +7,7 @@ import type { ChipGroup } from '../model/chip-groups'
 import { useKeptChipGroups } from './kept-chip-groups'
 
 const NONE: ChipGroup[] = []
+const CHANGE = ['change-chip-groups']
 
 /** The daemon that keeps the groups: the first one this device talks to (the hub; while it is down, a
  *  node of it, which asks the hub and fails until it is back). */
@@ -41,9 +42,10 @@ export function useChipGroupsState(): { groups: ChipGroup[]; known: boolean; ans
       }
     },
   })
+  const changing = useIsMutating({ mutationKey: CHANGE }) > 0 // shown at once, but the hub may refuse it: kept once it has not
   useEffect(() => {
-    if (keeper && query.data) keep(keeper.id, query.data)
-  }, [keeper, query.data, keep])
+    if (keeper && query.data && !changing) keep(keeper.id, query.data)
+  }, [keeper, query.data, changing, keep])
   if (query.data) return { groups: query.data, known: true, answered: true }
   if (kept) return { groups: kept, known: true, answered: false }
   // Not answered after its retries (a hub still down): none, as known.
@@ -56,6 +58,7 @@ export function useSaveChipGroups() {
   const client = useQueryClient()
   const key = daemonKey(keeper?.id ?? '-', 'chip-groups')
   return useMutation({
+    mutationKey: CHANGE,
     mutationFn: async (groups: ChipGroup[]) => {
       if (!keeper) throw new Error('No daemon to keep the groups')
       return unwrap(await createDaemonClient(keeper).PUT('/v1/chip-groups', { body: { groups } })).groups.map((g) => ({

@@ -342,3 +342,31 @@ it('a hub too old to keep an order is no hub that has not answered: a move is as
   await MOVES[2]![1]()
   await waitFor(() => expect(asked).toBe(1))
 })
+
+it('a project in hand as the hub goes away is put back: nothing is saved', async () => {
+  const save = vi.fn()
+  const list = (ready: boolean) => (
+    <SessionList
+      groups={groupEntries(sessions, 'project', [])}
+      foldScope="project"
+      ordering={{ stored: ready ? ['acme/api', 'acme/shop', 'acme/web', 'acme/elsewhere'] : [], save, ready }}
+    />
+  )
+  const { rerender } = render(list(true), { wrapper: wrapper() })
+  stack()
+  const drag = async (meanwhile: () => void) => {
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Move acme/api' }), { button: 0, clientX: 5, clientY: 50 })
+    fireEvent.mouseMove(document, { clientX: 5, clientY: 60 })
+    await waitFor(() => expect(document.body.textContent).toMatch(/Picked up acme\/api/))
+    fireEvent.mouseMove(document, { clientX: 5, clientY: 260 })
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    meanwhile()
+    fireEvent.mouseUp(document)
+    await letGoOfDrag()
+  }
+  await drag(() => rerender(list(false)))
+  expect(save).not.toHaveBeenCalled()
+  rerender(list(true))
+  await drag(() => {})
+  expect(save).toHaveBeenCalledOnce() // the same drag, with the hub there
+})

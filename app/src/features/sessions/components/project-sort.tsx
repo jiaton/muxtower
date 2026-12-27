@@ -111,6 +111,7 @@ export function ProjectSort({
       onDragEnd={(e: DragEndEvent) => {
         setLifted(null)
         if (!e.over || e.active.id === e.over.id) return
+        if (!ordering.ready) return // the hub went away with the project in hand: what is stored now is not its order
         ordering.save(movedTo(ordering.stored, ids.map(labelOf), labelOf(String(e.active.id)), ids.indexOf(String(e.over.id))))
       }}
     >
