@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 
+from muxtower.auth.device_name import allowed_name
 from muxtower.auth.limits import Windows
 from muxtower.auth.models import ClaimResult, PairCode
 from muxtower.auth.service import TokenService
@@ -99,12 +100,17 @@ class PairingService:
         return str(made[0]) if made else ""
 
     def claim(self, code: str, device_name: str, client: str) -> tuple[ClaimResult, str]:
-        """The device's token, and who made the code it redeemed (a device's name, or the command's)."""
+        """The device's token, and who made the code it redeemed (a device's name, or the command's). Invalid, with
+        the code still good, for a name no device may have."""
+        try:
+            name = allowed_name(device_name)
+        except ValueError as exc:
+            raise Invalid(str(exc)) from exc
         made_by = self.redeem(code, client)
         if self.settings.mode == PairingMode.SHARED:
             if not self.settings.shared_token:
                 raise Invalid("pairing.mode is 'shared' but pairing.shared_token is not set")
             shared = ClaimResult(token=self.settings.shared_token, device_name="shared", daemon_name=self.daemon_name)
             return shared, made_by
-        device, token = self.tokens.create(self.tokens.unique_name(device_name.strip()))
+        device, token = self.tokens.create(self.tokens.unique_name(name))
         return ClaimResult(token=token, device_name=device.name, daemon_name=self.daemon_name), made_by

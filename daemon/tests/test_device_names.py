@@ -165,3 +165,39 @@ def test_its_direct_token_on_a_node_goes_too(make_app: Callable[..., FastAPI], t
                 assert _names(node) == [token_name(name)] and nodes.repo.revocations("box") == (token_name(name),)
                 asyncio.run(nodes.attach("box", Link(), hello))  # type: ignore[arg-type]
             assert _names(node) == [] and nodes.repo.revocations("box") == (), name
+
+
+REFUSED = {
+    "": "a device name needs a visible character",
+    " \t\n": "a device name needs a visible character",
+    ".": 'a device name cannot be "." or ".."',
+    " .. ": 'a device name cannot be "." or ".."',
+    "a\nb": "a device name holds no control characters or line breaks",
+    "a\tb": "a device name holds no control characters or line breaks",
+    "a\x00b": "a device name holds no control characters or line breaks",
+    "a\u2028b": "a device name holds no control characters or line breaks",
+    "direct:phone": 'a device name cannot begin with "direct:"',
+    " direct:": 'a device name cannot begin with "direct:"',
+}
+
+
+def test_a_name_no_device_may_have_is_refused_and_the_code_still_works(app: FastAPI, client: TestClient) -> None:
+    phone = _bearer(_store(app, "phone"))
+    code = client.post("/v1/pair/codes", headers=phone).json()["code"]
+    for name, why in REFUSED.items():
+        answer = client.post("/v1/pair/claim", json={"code": code, "device_name": name or " "})
+        assert answer.status_code == 400 and answer.json() == {"detail": why}, name
+        assert _names(app) == ["phone"], name
+    kept = client.post("/v1/pair/claim", json={"code": code, "device_name": " my/phone "})  # the same code, a slash
+    assert kept.status_code == 200 and kept.json()["device_name"] == "my/phone", kept.text
+
+
+def test_a_pairing_request_takes_no_name_the_claim_refuses(app: FastAPI, client: TestClient) -> None:
+    """Else it would be allowed, and refused only as the waiting device claims its codes."""
+    phone = _bearer(_store(app, "phone"))
+    for name in [".", "..", "direct:phone", "\u200bdirect:phone", " .\u200b"]:
+        assert client.post("/v1/pair/requests", json={"device_name": name}).status_code == 422, name
+    made = client.post("/v1/pair/requests", json={"device_name": "a/b"}).json()
+    renamed = {"id": made["id"], "device_name": "direct:phone", "targets": []}
+    assert client.post("/v1/pair/requests/allow", headers=phone, json=renamed).status_code == 422
+    assert client.post("/v1/pair/requests/allow", headers=phone, json=renamed | {"device_name": "c/d"}).is_success
