@@ -5,9 +5,9 @@ import type { ReactNode } from 'react'
 import { expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
-import { addDaemon } from '@/test/render'
+import { addDaemon, testClient, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { useHideSession, useMarkRead, useSendRead, useSessionAutoRead, useSessionNotify } from './use-session-marks'
+import { useHideSession, useMarkRead, usePinSession, useSendRead, useSessionAutoRead, useSessionNotify } from './use-session-marks'
 
 it('tells the daemon and shows the session read at once', async () => {
   const daemon = addDaemon()
@@ -116,4 +116,81 @@ it('marks a session read automatically, on its daemon and in the list at once', 
   expect(listed?.unread).toBe(false) // its finished turns no longer count
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
   expect(bodies).toEqual([{ auto_read: true }])
+})
+
+/** Two sessions listed, `s1` as `pinned` says; the requests to pin it wait for their answers (`answer`, in turn). */
+function pinning(pinned: boolean, token: string | null = 'good') {
+  const daemon = addDaemon(token)
+  const waiting: ((ok: boolean) => void)[] = []
+  server.use(
+    http.post(
+      `${DAEMON_URL}/v1/sessions/s1/pin`,
+      () =>
+        new Promise<Response>((done) =>
+          waiting.push((ok) => done(ok ? new HttpResponse(null, { status: 204 }) : HttpResponse.json({ detail: 'busy' }, { status: 503 }))),
+        ),
+    ),
+  )
+  const client = testClient()
+  const key = daemonKey(daemon.id, 'sessions')
+  client.setQueryData(key, [
+    { id: 's1', pinned, name: 'Plan' },
+    { id: 's2', pinned },
+  ] as Session[])
+  const { result } = renderHook(() => usePinSession(), { wrapper: wrapper(client) })
+  const sent = () => client.getMutationCache().getAll()
+  return {
+    list: () => client.getQueryData<Session[]>(key)!.map((s) => s.pinned),
+    name: () => client.getQueryData<Session[]>(key)![0]!.name,
+    change: (patch: Partial<Session>) =>
+      client.setQueryData<Session[]>(key, (list) => list!.map((s) => (s.id === 's1' ? { ...s, ...patch } : s))),
+    pin: (on: boolean) => result.current.mutate({ daemonId: daemon.id, sessionId: 's1', pinned: on }),
+    answer: async (n: number, ok: boolean) => {
+      await waitFor(() => expect(waiting.length).toBeGreaterThan(n))
+      waiting[n]!(ok)
+      await waitFor(() => expect(sent()[n]!.state.status).toBe(ok ? 'success' : 'error'))
+    },
+    failed: () => waitFor(() => expect(sent().at(-1)!.state.status).toBe('error')),
+  }
+}
+
+it.each([true, false])('puts a pin back that could not be saved (pinned before: %s), and nothing else of the list', async (before) => {
+  const { pin, list, name, change, answer } = pinning(before)
+  pin(!before)
+  await waitFor(() => expect(list()).toEqual([!before, before]))
+  change({ name: 'Renamed meanwhile' })
+  await answer(0, false)
+  expect(list()).toEqual([before, before])
+  expect(name()).toBe('Renamed meanwhile')
+})
+
+it('leaves a pin as pressed since when an earlier request fails late', async () => {
+  const { pin, list, answer } = pinning(false)
+  pin(true)
+  pin(false)
+  await answer(1, true)
+  await answer(0, false)
+  expect(list()[0]).toBe(false)
+  pin(true)
+  pin(false)
+  pin(true)
+  await answer(4, true)
+  await answer(2, false) // it set the same value, but is not the one that counts
+  expect(list()[0]).toBe(true)
+})
+
+it('leaves a pin that another device changed meanwhile', async () => {
+  const { pin, list, change, answer } = pinning(false)
+  pin(true)
+  await waitFor(() => expect(list()[0]).toBe(true))
+  change({ pinned: false })
+  await answer(0, false)
+  expect(list()[0]).toBe(false)
+})
+
+it('puts a pin back that could not even be sent: no token for its daemon', async () => {
+  const { pin, list, failed } = pinning(true, null)
+  pin(false)
+  await failed()
+  expect(list()).toEqual([true, true])
 })

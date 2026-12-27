@@ -94,15 +94,30 @@ export interface PinSession {
   pinned: boolean
 }
 
+const PIN = ['pin-session']
+
+/** A pin that could not be saved, or not even sent, is put back as it was: only what this request set, so not one
+ *  pressed again since (its own request counts), nor one that another device changed meanwhile. */
 export function usePinSession() {
   const patch = usePatch()
+  const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: PIN,
     mutationFn: async ({ daemonId, sessionId, pinned }: PinSession) => {
       const client = clientOf(daemonId)
-      if (client)
-        check(await client.POST('/v1/sessions/{session_id}/pin', { params: { path: { session_id: sessionId } }, body: { pinned } }))
+      if (!client) throw new Error('This device is not paired with its daemon.')
+      check(await client.POST('/v1/sessions/{session_id}/pin', { params: { path: { session_id: sessionId } }, body: { pinned } }))
     },
     onMutate: ({ daemonId, sessionId, pinned }) => patch(daemonId, sessionId, { pinned }),
+    onError: (_, asked) => {
+      const { daemonId, sessionId, pinned } = asked
+      const last = queryClient
+        .getMutationCache()
+        .findAll({ mutationKey: PIN })
+        .map((m) => m.state.variables as PinSession | undefined)
+        .findLast((v) => v?.daemonId === daemonId && v.sessionId === sessionId)
+      if (last === asked) patch(daemonId, sessionId, (s) => ({ pinned: s.pinned === pinned ? !pinned : s.pinned }))
+    },
   })
 }
 
