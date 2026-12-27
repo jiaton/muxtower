@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent, type RefObject } from 'react'
 import { useListFollow } from '../follow-store'
+import { placeKey } from '../model/tabs'
 import { scrollerOf } from './use-fold-anchor'
 
 /** The keys that scroll what was pressed last. */
@@ -28,16 +29,20 @@ export function useRowInView(
   const last = useRef(selectedKey)
   /** The list was used since the session was opened. */
   const usedSince = useRef(false)
-  /** The session whose row or tab was clicked last, and whether the list was used since; until it, or another, is open. */
+  /** The session (`placeKey`) whose row or tab was clicked last, and whether the list was used since; until it, or another, is open. */
   const opening = useRef<{ key: string; used: boolean } | null>(null)
 
   useEffect(() => {
     if (last.current !== selectedKey) {
+      const [was, place] = [placeKey(last.current), placeKey(selectedKey)]
       last.current = selectedKey
       shown.current = undefined // another selection: its row is brought again, whatever was open in between
-      // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
-      usedSince.current = opening.current !== null && opening.current.key === selectedKey && opening.current.used
-      opening.current = null
+      // The same session by its other name (its hub gone away, or back) is no other: what was used since stays so.
+      if (place !== was) {
+        // Another session opened instead (its row listed or not): the click is over, and says nothing of a later opening.
+        usedSince.current = opening.current !== null && opening.current.key === place && opening.current.used
+        opening.current = null
+      }
     }
     if (wentTo) {
       if (wentTo.current === selectedKey) shown.current = selectedKey
@@ -62,7 +67,7 @@ export function useRowInView(
       useListFollow.subscribe((now, was) => {
         if (!now.to || now.to === was.to) return
         opening.current = { key: now.to, used: false }
-        if (now.to === last.current) usedSince.current = false // the open one's own
+        if (now.to === placeKey(last.current)) usedSince.current = false // the open one's own
       }),
     [],
   )
@@ -71,7 +76,7 @@ export function useRowInView(
       onClickCapture: (e: MouseEvent) => {
         if (e.ctrlKey || e.metaKey || e.shiftKey) return // opened elsewhere
         const row = (e.target as Element).closest('[data-row-link]')?.closest<HTMLElement>('[data-row]')
-        if (row) opening.current = { key: row.dataset.row!, used: false }
+        if (row) opening.current = { key: placeKey(row.dataset.row)!, used: false }
       },
       onPointerDownCapture: used,
       onKeyDownCapture: used,

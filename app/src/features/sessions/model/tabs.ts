@@ -16,6 +16,12 @@ export function tabKey(daemonId: string, sessionId: string): string {
 }
 export const tabKeyOf = ({ daemon, session }: SessionEntry) => tabKey(daemon.id, session.id)
 
+/** The `tabKey` of a session known by its row's key (`entryKey`), which has another name while its hub is away. */
+export function placeKey(key: string | undefined): string | undefined {
+  const at = key?.indexOf('/') ?? -1
+  return key && at > 0 ? tabKey(key.slice(0, at), key.slice(at + 1)) : key
+}
+
 /** The sessions that have a tab, by `tabKey`: the pinned ones, the assistant and those set aside (hidden, archived,
  *  interrupted) left out, as the list of all sessions leaves them out of its pinned ones. A hub's word alone, its last one
  *  while it is away: a computer reached directly keeps marks of its own, not the hub's. */

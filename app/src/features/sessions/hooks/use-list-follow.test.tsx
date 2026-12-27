@@ -148,3 +148,59 @@ it('moves nothing when the chosen tab’s session is opened later by a click in 
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(0)
 })
+
+// With its hub away a session goes by two names: the hub's, and the one its computer has it by, reached directly.
+const AT_HUB = 'd1/laptop~late'
+const DIRECT = 'd1~laptop/late'
+const row = (key: string) => ({ ...entry('late'), key })
+const listed = (key: string): Group[] => [...BEFORE, { ...project('kitchen', []), entries: [row(key)] }]
+
+it.each([
+  ['the computer’s name for it', [DIRECT]],
+  ['the hub’s name for it, then the computer’s', [AT_HUB, DIRECT]],
+])('stays where the owner went after a tab was chosen with its hub away, the session opened by %s', (_, names) => {
+  const at = (groups: Group[], open: string) => (
+    <div data-box style={{ overflowY: 'auto' }}>
+      <SessionList groups={groups} selectedKey={open} />
+    </div>
+  )
+  const { rerender } = render(at(BEFORE, 'd1/one'), { wrapper: wrapper() })
+  brought = []
+  followTab(AT_HUB, {}, true)
+  wheel()
+  for (const name of names) rerender(at(BEFORE, name))
+  rerender(at(listed(DIRECT), DIRECT)) // a new list
+  expect(brought).toEqual([])
+  rerender(at(listed(DIRECT), 'd1/one'))
+  rerender(at(listed(DIRECT), DIRECT)) // opened anew
+  expect(brought).toEqual(['d1/one', DIRECT])
+})
+
+it.each([
+  ['stays where the owner went', true, []],
+  ['keeps the open session in view, the list untouched', false, [AT_HUB]],
+])('its hub back, %s', (_, used, then) => {
+  const at = (key: string) => (
+    <div data-box style={{ overflowY: 'auto' }}>
+      <SessionList groups={listed(key)} selectedKey={key} />
+    </div>
+  )
+  const { rerender } = render(at(DIRECT), { wrapper: wrapper() })
+  brought = []
+  if (used) wheel()
+  rerender(at(AT_HUB))
+  expect(brought).toEqual(then)
+})
+
+it('starts fresh with the open session’s own tab clicked again, its hub away', () => {
+  const at = (groups: Group[]) => (
+    <div data-box style={{ overflowY: 'auto' }}>
+      <SessionList groups={groups} selectedKey={DIRECT} />
+    </div>
+  )
+  const { rerender } = render(at(BEFORE), { wrapper: wrapper() })
+  wheel()
+  followTab(AT_HUB, {}, true)
+  rerender(at(listed(DIRECT)))
+  expect(brought).toEqual([DIRECT])
+})
