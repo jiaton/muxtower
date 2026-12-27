@@ -15,6 +15,9 @@ export function scrollerOf(el: HTMLElement | null): HTMLElement | null {
  * room left to scroll (the browser would clamp it, and the header slide down): `spacer`, an element at the
  * list's end, then gives that room, and is cut again as the reader scrolls up past it, unseen. A sticky group
  * header stuck at the top stays at the top when its group folds.
+ *
+ * `hold` starts it for a header. `release` ends it, what room is out of view taken back: the reader scrolls, presses or
+ * drags, and the list is theirs from there (held on, it undid their scroll, and moved the list under a drag).
  */
 /** Takes back the room given at the end as far as it is below the view (nothing shown moves). */
 function trim(box: HTMLElement, room: HTMLElement | null) {
@@ -36,7 +39,13 @@ export function useFoldAnchor(root: RefObject<HTMLElement | null>, spacer: RefOb
     return () => box.removeEventListener('scroll', onScroll)
   }, [root, spacer])
 
-  return useCallback(
+  const release = useCallback(() => {
+    cancelAnimationFrame(frame.current)
+    const box = scrollerOf(root.current)
+    if (box) trim(box, spacer.current)
+  }, [root, spacer])
+
+  const hold = useCallback(
     (header: HTMLElement) => {
       const box = scrollerOf(root.current)
       const room = spacer.current
@@ -62,4 +71,5 @@ export function useFoldAnchor(root: RefObject<HTMLElement | null>, spacer: RefOb
     },
     [root, spacer],
   )
+  return { hold, release }
 }

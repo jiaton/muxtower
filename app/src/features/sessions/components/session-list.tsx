@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn'
 import { stayHere } from '../follow-store'
 import { useFoldAnchor } from '../hooks/use-fold-anchor'
 import { useFollowedGroup } from '../hooks/use-list-follow'
-import { useRowInView } from '../hooks/use-row-in-view'
+import { useRowInView, type Used } from '../hooks/use-row-in-view'
 import { useRowMoves } from '../hooks/use-row-moves'
 import { buildList, type GroupNode, type Held, type RowNode, type SectionNode } from '../model/list'
 import type { Group } from '../model/query'
@@ -61,6 +61,7 @@ function FoldButton({
       variant="plain"
       {...extra}
       aria-expanded={!folded}
+      data-folds
       onClick={onToggle ? (e: MouseEvent<HTMLButtonElement>) => onToggle(e.currentTarget) : undefined}
       disabled={!onToggle}
       className={cn('flex w-full items-center text-left', extra?.className, className)}
@@ -318,7 +319,7 @@ export function SessionList({
   const spacer = useRef<HTMLDivElement>(null)
   const collapsed = useListPrefs((s) => s.collapsed)
   const toggleCollapsed = useListPrefs((s) => s.toggleCollapsed)
-  const hold = useFoldAnchor(root, spacer)
+  const { hold, release } = useFoldAnchor(root, spacer)
   const toggle = useCallback<Toggle>(
     (key, header) => {
       // Focus in what is about to fold away goes to its header.
@@ -339,7 +340,16 @@ export function SessionList({
     instant.current = null // only for the change it was set for
   })
   const wentTo = useRef<string | undefined>(undefined)
-  const watch = useRowInView(root, selectedKey, stayHere, wentTo, settling)
+  const onUsed = useCallback(
+    (e: Used) => {
+      stayHere()
+      // A header pressed is about to fold, held anew by its click: let go now, it could slip from under the pointer.
+      const folds = e.type === 'pointerdown' && e.target instanceof Element && e.target.closest('[data-folds]')
+      if (!folds) release()
+    },
+    [release],
+  )
+  const watch = useRowInView(root, selectedKey, onUsed, wentTo, settling)
   const tree = buildList(groups, held, { scope: foldScope, collapsed, foldedFirst, unfolded })
   const goes = useFollowedGroup(root, tree, { selectedKey, follow, memory, wentTo })
   useRowMoves(root, new Map(tree.flatMap((g) => placed(g, g.id))))

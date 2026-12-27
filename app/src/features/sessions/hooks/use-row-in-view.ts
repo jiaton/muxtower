@@ -3,6 +3,9 @@ import { useListFollow } from '../follow-store'
 import { placeKey } from '../model/tabs'
 import { scrollerOf } from './use-fold-anchor'
 
+/** What the reader used the list with. */
+export type Used = Pick<Event, 'type' | 'target'>
+
 /** The keys that scroll what was pressed last. */
 const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']
 
@@ -21,13 +24,13 @@ const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'
  * (the keyboard's focus coming into it is a use then too), or opens another session.
  *
  * `watch` goes on the list's root, to know of both (`useBoxUsed`: the rest of the box that scrolls it); `onUsed` hears of
- * each use too (the same function at each draw). `wentTo`: the session the list was just scrolled to
+ * each use too, with its event (the same function at each draw). `wentTo`: the session the list was just scrolled to
  * (`useFollowedGroup`). It is not brought into view once more: its row may still be sliding there.
  */
 export function useRowInView(
   root: RefObject<HTMLElement | null>,
   selectedKey: string | undefined,
-  onUsed?: () => void,
+  onUsed?: (e: Used) => void,
   wentTo?: RefObject<string | undefined>,
   settling = false,
 ) {
@@ -86,15 +89,18 @@ export function useRowInView(
     if (!settling) letGo() // after the scroll: the browser then holds the place the row came to
   })
 
-  const used = useCallback(() => {
-    usedSince.current = true
-    letGo()
-    if (opening.current) opening.current.used = true
-    onUsed?.()
-  }, [onUsed, letGo])
+  const used = useCallback(
+    (e: Used) => {
+      usedSince.current = true
+      letGo()
+      if (opening.current) opening.current.used = true
+      onUsed?.(e)
+    },
+    [onUsed, letGo],
+  )
   const focused = useCallback(
     (e: Event) => {
-      if (keep.current !== 'over' && e.target instanceof Element && e.target.matches(':focus-visible')) used()
+      if (keep.current !== 'over' && e.target instanceof Element && e.target.matches(':focus-visible')) used(e)
     },
     [used],
   )
@@ -132,7 +138,7 @@ export function useRowInView(
  * list goes to the page's body when what was pressed last, in the list, takes no focus. `focused` hears of the focus
  * coming anywhere into the box: what stands over the list (an alert) too.
  */
-function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void, focused: (e: Event) => void) {
+function useBoxUsed(root: RefObject<HTMLElement | null>, used: (e: Used) => void, focused: (e: Event) => void) {
   useEffect(() => {
     const box = scrollerOf(root.current)
     if (!box) return
@@ -141,12 +147,12 @@ function useBoxUsed(root: RefObject<HTMLElement | null>, used: () => void, focus
     const onPress = (e: Event) => {
       pressed = e.target instanceof Node && box.contains(e.target)
       held = e.target === box
-      if (pressed) used()
+      if (pressed) used(e)
     }
     const onKey = (e: Event) => {
-      if (pressed && e.target === document.body && SCROLL_KEYS.includes((e as KeyboardEvent).key)) used()
+      if (pressed && e.target === document.body && SCROLL_KEYS.includes((e as KeyboardEvent).key)) used(e)
     }
-    const onScroll = () => held && used()
+    const onScroll = (e: Event) => held && used(e)
     const letGo = () => (held = false)
     const heard: [EventTarget, string, (e: Event) => void][] = [
       [window, 'pointerdown', onPress],

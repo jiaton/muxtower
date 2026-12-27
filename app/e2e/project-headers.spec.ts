@@ -43,27 +43,118 @@ test('Move down and Move up, one after the other, each by the order as it is the
   await expect.poll(() => projects(page)).toEqual([c, b, a, ...rest])
 })
 
+const header = (page: Page, project: string) => list(page).getByRole('heading', { level: 3 }).filter({ hasText: project }).first()
+const fold = (page: Page, project: string) => header(page, project).locator('button[aria-expanded]:not([aria-haspopup])')
+async function foldAway(page: Page, project: string) {
+  await fold(page, project).click()
+  await expect(fold(page, project)).toHaveAttribute('aria-expanded', 'false')
+}
+
+/** Drags project `a` by its handle just past `b`, the next one, and lets go. */
+async function dragPast(page: Page, a: string, b: string) {
+  const handle = page.getByRole('button', { name: `Move ${a}`, exact: true })
+  // The hover brings the header into view, and a list still held in place for a fold goes back: until the handle, which
+  // shows on hover, is what lies under the pointer where it is drawn, three frames later too.
+  await expect(async () => {
+    await header(page, a).hover()
+    await page.evaluate(async () => {
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame)
+    })
+    const reached = await handle.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    expect(reached).toBe(true)
+  }).toPass({ timeout: 10_000 })
+  const from = (await handle.boundingBox())!
+  const to = (await header(page, b).boundingBox())!
+  const [x, y] = [from.x + from.width / 2, from.y + from.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y + 8, { steps: 4 })
+  await page.mouse.move(x, to.y + to.height * 0.8, { steps: 10 })
+  await expect(page.getByText(`${a} moved to place 2 of `)).toBeAttached() // a drop goes by the place last drawn
+  await page.mouse.up()
+}
+
 test('dragged by its handle past the next one, a project stays there; the drop folds nothing', async ({ page }) => {
   await openedTwo(page)
   const [a, b, ...rest] = await projects(page)
-  const header = (project: string) => list(page).getByRole('heading', { level: 3 }).filter({ hasText: project }).first()
-  const fold = (project: string) => header(project).locator('button[aria-expanded]:not([aria-haspopup])')
   // Folded, so that the next one is near.
-  for (const p of [a!, b!]) {
-    await fold(p).click()
-    await expect(fold(p)).toHaveAttribute('aria-expanded', 'false')
-  }
+  for (const p of [a!, b!]) await foldAway(page, p)
   await settled(page) // the folds played
-  await header(a!).hover()
-  const from = (await page.getByRole('button', { name: `Move ${a}`, exact: true }).boundingBox())!
-  const to = (await header(b!).boundingBox())!
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 8, { steps: 4 })
-  await page.mouse.move(from.x + from.width / 2, to.y + to.height * 0.8, { steps: 10 })
-  await page.mouse.up()
+  await dragPast(page, a!, b!)
   await expect.poll(() => projects(page)).toEqual([b, a, ...rest])
-  await expect(fold(a!)).toHaveAttribute('aria-expanded', 'false')
+  await expect(fold(page, a!)).toHaveAttribute('aria-expanded', 'false')
+})
+
+/** The list is held in place for the next fold for as long as `LONG`, not a quarter of a second: on a slow machine what
+ *  comes next (a scroll, a drag) falls into it. The page's clock stands still from the click on. */
+const LONG = 1500
+const heldLong = (page: Page) =>
+  page.evaluate((ms) => {
+    const clock = performance.now.bind(performance)
+    const stop = () => {
+      const at = clock()
+      performance.now = () => (clock() - at < ms ? at : clock())
+    }
+    addEventListener('click', stop, { capture: true, once: true })
+  }, LONG)
+
+test('a project dragged while the list is still held for a fold lands where it was let go', async ({ page }) => {
+  await openedTwo(page)
+  const [a, b, ...rest] = await projects(page)
+  await foldAway(page, b!)
+  await settled(page)
+  await heldLong(page)
+  await foldAway(page, a!)
+  await settled(page)
+  await dragPast(page, a!, b!)
+  await expect.poll(() => projects(page)).toEqual([b, a, ...rest])
+})
+
+test('a header pressed by a finger while the list is held for a fold, and dragged without letting go, lands where it was let go', async ({
+  browser,
+}) => {
+  const screen = { width: 832, height: 838 }
+  const page = await openDemo(browser, '#/d/demo/s/docs', { viewport: screen, screen, hasTouch: true, isMobile: true })
+  await expect(more(page).nth(2)).toBeVisible()
+  const [a, b, ...rest] = await projects(page)
+  await foldAway(page, b!)
+  await settled(page)
+  await heldLong(page)
+  await foldAway(page, a!)
+  await settled(page) // the fold played; the list is still held
+  const at = (await fold(page, a!).boundingBox())!
+  const to = (await header(page, b!).boundingBox())!
+  const [x, y] = [at.x + 60, at.y + at.height / 2]
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
+  await touch('touchStart', y)
+  await expect(page.getByText(`Picked up ${a}, `)).toBeAttached() // held long enough: in hand
+  const end = to.y + to.height * 0.8
+  for (let i = 1; i <= 10; i++) await touch('touchMove', y + ((end - y) * i) / 10)
+  await expect(page.getByText(`${a} moved to place 2 of `)).toBeAttached()
+  await touch('touchEnd')
+  await expect.poll(() => projects(page)).toEqual([b, a, ...rest])
+  await page.context().close()
+})
+
+test('a scroll right after a fold is not undone', async ({ page }) => {
+  await openedTwo(page)
+  const [, b] = await projects(page)
+  const scroller = list(page).locator('.overflow-y-auto').first()
+  const top = () => scroller.evaluate((el) => el.scrollTop)
+  await heldLong(page)
+  await foldAway(page, b!)
+  await settled(page)
+  const before = await top()
+  await page.mouse.wheel(0, 200)
+  await expect.poll(top).toBeGreaterThan(before + 100)
+  const there = await top()
+  await page.waitForTimeout(LONG) // the hold's whole length
+  expect(await top()).toBe(there)
 })
 
 test('its + asks for a new session in that project', async ({ page }) => {
