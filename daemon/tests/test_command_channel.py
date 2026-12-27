@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth.ports import CLI_TOKEN_NAME
@@ -289,3 +290,14 @@ def test_a_command_from_before_the_socket_is_told_to_update(port: TestClient, tm
     assert incidents.counted == 6
     path.mkdir()
     assert port.get("/v1/devices", headers=bearer).status_code == 401
+
+
+class Nothing(BaseModel):
+    pass
+
+
+def test_a_local_tool_says_why_the_socket_did_not_answer(tmp_path: Path) -> None:
+    overrides = {"state_dir": tmp_path / "s", "host": "192.0.2.1"}
+    settings = load_settings(config_file=tmp_path / "none.toml", env={}, overrides=overrides)
+    with pytest.raises(DaemonError, match="No such file.*must listen on loopback"):
+        LocalDaemon(settings).local_tool("made_up", Nothing())

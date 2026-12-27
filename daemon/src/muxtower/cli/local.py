@@ -84,8 +84,12 @@ def _connection(settings: Settings, timeout: float) -> tuple[http.client.HTTPCon
         return link.by_port(_loopback(settings), timeout), {"Authorization": f"Bearer {token}"}
     try:
         return link.by_socket(settings.state_dir, timeout), {}
-    except link.NoSocket:
-        return link.reach(settings.state_dir, _loopback(settings), timeout)
+    except link.NoSocket as exc:
+        try:
+            url = _loopback(settings)
+        except LocalError as nor:
+            raise LocalError(f"{exc}; {nor}") from exc
+        return link.reach(settings.state_dir, url, timeout)
 
 
 def local_tool(settings: Settings, name: str, arguments: BaseModel, timeout: float) -> str:
