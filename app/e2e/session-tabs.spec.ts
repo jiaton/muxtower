@@ -52,7 +52,21 @@ test('a pin adds a tab at the end and × takes it away, the session untouched; a
   await row(page, 'pm').locator('[data-row-link]').first().click()
   await expect(tab(page, 'pm')).toHaveAttribute('data-tab-active', 'true')
 
-  // Dragged onto the tab before it.
+  await tab(page, 'pm').getByRole('button', { name: 'Unpin Plan 2.5' }).click()
+  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api'])
+  await expect(page).toHaveURL(/\/s\/pm/)
+  await expect(header(page)).toContainText('Plan 2.5')
+  await chooseInMenu(page, 'pm', /^Pin/)
+  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api', 'pm'])
+  await page.context().close()
+})
+
+test('a tab dragged onto the one before it stays there after a reload', async ({ page }) => {
+  await page.setViewportSize(DESKTOP.viewport)
+  await pin(page, ['web-app', 'pm', 'shop-api'])
+  await openDemo(page, '?keep#/d/demo/s/docs')
+  const first = ['web-app', 'pm', 'shop-api']
+  await expect.poll(() => tabIds(page)).toEqual(first)
   const from = (await tab(page, 'pm').boundingBox())!
   const to = (await tab(page, 'web-app').boundingBox())!
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
@@ -66,14 +80,6 @@ test('a pin adds a tab at the end and × takes it away, the session untouched; a
   await page.reload()
   await demoReady(page)
   await expect.poll(() => tabIds(page)).toEqual(moved)
-
-  await tab(page, 'pm').getByRole('button', { name: 'Unpin Plan 2.5' }).click()
-  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api'])
-  await expect(page).toHaveURL(/\/s\/pm/)
-  await expect(header(page)).toContainText('Plan 2.5')
-  await chooseInMenu(page, 'pm', /^Pin/)
-  await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api', 'pm'])
-  await page.context().close()
 })
 
 test('switched off in Settings the list has its Pinned group again, and there is no tab', async ({ browser }) => {
