@@ -52,18 +52,21 @@ const keyOf = ({ open }: ListAt) => open && tabKey(open.daemonId, open.sessionId
  * session with the tab's group in the address: rare, nothing is lost.
  */
 export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLElement | null>): ListAt {
+  // The page whose list is due: all that is ever queued, as a tab chosen while it waits its turn goes before it, and what is
+  // set while drawing (`list`) would then be undone by it. Drawn late, it names a page that is no longer there.
+  const [due, setDue] = useState<ListAt | null>(null)
   const [list, setList] = useState({ at, shown: at, late: 0 })
   const key = keyOf(at)
   const chosen = useListFollow((s) => s.to !== null && s.to === key)
   if (list.at !== at) {
     const waits = beside && chosen && keyOf(list.at) !== key && !sameSearch(list.shown.search, at.search)
     setList({ ...list, at, shown: waits ? list.shown : at })
-  }
+  } else if (due === at && list.shown !== at) setList({ at, shown: at, late: list.late + 1 })
 
   const waiting = list.shown !== at
   useEffect(() => {
     if (!waiting) return
-    const change = () => setList((l) => (l.at === at && l.shown !== at ? { at, shown: at, late: l.late + 1 } : l))
+    const change = () => setDue(at)
     const inPieces = () => startTransition(change)
     const onceDrawn = () => useOnScreen.getState().key === key && inPieces()
     onceDrawn()

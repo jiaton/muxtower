@@ -269,7 +269,7 @@ test('sessions changing all the time do not keep the new list from coming, and i
 test('what is done while the new list is drawn wins: another tab, Back, a chip, a search; the list before it never flashes', async ({
   browser,
 }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   const page = await (await browser.newContext(UNFOLDED)).newPage()
   await keepPins(page)
   await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
@@ -285,7 +285,8 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
     ['a search', () => field.fill('web'), 'web-app Product web'],
   ]
   for (const [what, act, end] of then)
-    for (const after of [120, 260]) {
+    // By the last its drawing has begun, and is put off for what is done: slowed so, that is where it could come up after all.
+    for (const after of what === 'another tab' || what === 'Back' ? [120, 260, 400] : [120, 260]) {
       await tab(page, 'laptop~infra').tap()
       await expect(chosen(page)).toHaveText(/^Ops/)
       await field.fill('')
