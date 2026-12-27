@@ -31,20 +31,49 @@ export const tabsOf = (entries: SessionEntry[]): Tabs =>
 const PLACES_KEPT = 300
 
 /**
- * The tabs' order (`kept`, this browser's) brought up to date: one no longer pinned gives its place up, one it does not
- * hold yet goes to the end; several at once, so all of them at first, by project as the list has them, then by name. A
- * session not listed now (its hub or computer away) keeps its place. Only a hub's word takes one away: a computer reached
- * directly does not know what is pinned.
+ * The order the tabs show in: `kept`, this browser's, then those it does not hold; several at once, so all of them at
+ * first, by project as the list has them, then by name. What it holds that has no tab now (its hub away, hidden, or not
+ * heard of here yet) keeps its place.
  */
 export function orderTabs(kept: readonly string[], entries: SessionEntry[], projectOrder: readonly string[]): string[] {
-  const gone = new Set(entries.filter((e) => !e.session.pinned && !e.daemon.via).map(tabKeyOf))
   const held = new Set(kept)
   const added = [...tabsOf(entries)].filter(([key]) => !held.has(key))
   const { keyOf, kind, label } = placeGroups(added.map(([, e]) => e), belongingsOf(entries)) // prettier-ignore
   const places = orderPlaces([...new Set(keyOf.values())], (k) => kind.get(k)!, (k) => label.get(k)!, projectOrder) // prettier-ignore
   const place = (e: SessionEntry) => places.indexOf(keyOf.get(e.key)!)
   added.sort(([, a], [, b]) => place(a) - place(b) || a.session.name.localeCompare(b.session.name) || a.key.localeCompare(b.key))
-  return [...kept.filter((key) => !gone.has(key)), ...added.map(([key]) => key)].slice(-PLACES_KEPT)
+  return [...kept, ...added.map(([key]) => key)].slice(-PLACES_KEPT)
+}
+
+/** What a window last heard of each session: it has a tab, is pinned without one (hidden), or is not pinned. */
+export type Heard = ReadonlyMap<string, 'tab' | 'pinned' | 'not'>
+
+/** `before`, brought up to date; a session not listed now stays as it was last heard of. */
+export function hear(before: Heard, entries: SessionEntry[]): Heard {
+  const tabs = tabsOf(entries)
+  const now = entries
+    .filter((e) => !e.daemon.via)
+    .map((e) => [tabKeyOf(e), tabs.has(tabKeyOf(e)) ? 'tab' : e.session.pinned ? 'pinned' : 'not'] as const)
+  return new Map([...before, ...now])
+}
+
+/**
+ * The order to keep now that this window has heard `now` after `before`; null: as it is. Only by what changed for this
+ * window itself (all it hears first counts): one no longer pinned gives its place up, a new tab goes to the end. A window
+ * that has yet to hear of a pin, or missed it, leaves alone what another wrote for it: else the two would write in turn
+ * without an end.
+ */
+export function orderToKeep(
+  kept: readonly string[],
+  before: Heard,
+  now: Heard,
+  entries: SessionEntry[],
+  projectOrder: readonly string[],
+): string[] | null {
+  const became = (key: string, what: 'tab' | 'not') => now.get(key) === what && before.get(key) !== what
+  const left = kept.filter((key) => !became(key, 'not'))
+  const added = [...now.keys()].some((key) => became(key, 'tab') && !kept.includes(key))
+  return added || left.length < kept.length ? orderTabs(left, entries, projectOrder) : null
 }
 
 /** Where a tab's session belongs: in full, and in as few of its last parts as tell the tabs' places apart. */

@@ -155,6 +155,53 @@ test('two windows of one browser keep one order', async ({ browser }) => {
   await one.context().close()
 })
 
+/** Counts what each page writes of the tabs' order. */
+const countWrites = (page: Page) =>
+  page.addInitScript(() => {
+    const write = Storage.prototype.setItem
+    Object.assign(window, { writes: 0 })
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.endsWith('muxtower.session-tabs')) (window as unknown as { writes: number }).writes++
+      write.call(this, key, value)
+    }
+  })
+const writes = (page: Page) => page.evaluate(() => (window as unknown as { writes: number }).writes)
+
+test('two windows whose lists disagree about a pin: one write for it, and a move made meanwhile stays', async ({ browser }) => {
+  // Each window of the demo has a hub of its own: the second never hears of the first's pin, as with its stream down.
+  const one = await (await browser.newContext(DESKTOP)).newPage()
+  const two = await one.context().newPage()
+  for (const page of [one, two]) {
+    await countWrites(page)
+    await openDemo(page, '?keep&pins#/d/demo/s/docs')
+    await expect.poll(() => tabIds(page)).toEqual(SEVEN)
+  }
+  const before = [await writes(one), await writes(two)]
+  const since = async () => [(await writes(one)) - before[0]!, (await writes(two)) - before[1]!]
+  await one.bringToFront()
+  await chooseInMenu(one, 'shop-api', /^Pin/)
+  await expect.poll(() => tabIds(one)).toEqual([...SEVEN, 'shop-api'])
+  await one.waitForTimeout(500) // time for the windows to answer each other
+  expect(await since()).toEqual([1, 0])
+  expect(await tabIds(two)).toEqual(SEVEN)
+
+  await tab(one, 'shop-api').getByRole('link').focus()
+  await one.keyboard.press('Space')
+  await expect(one.getByText(/^Picked up shop-api, tab 8 of 8/)).toBeAttached()
+  await one.keyboard.press('ArrowLeft')
+  await expect(one.getByText('Moved to place 7 of 8.')).toBeAttached()
+  await one.keyboard.press('Space')
+  const moved = [...SEVEN.slice(0, 6), 'shop-api', 'nightly-train']
+  await expect.poll(() => tabIds(one)).toEqual(moved)
+  await two.bringToFront()
+  await chooseInMenu(two, 'shop-api', /^Pin/) // now it hears of the pin too
+  await expect.poll(() => tabIds(two)).toEqual(moved)
+  await two.waitForTimeout(500)
+  expect(await tabIds(one)).toEqual(moved)
+  expect(await since()).toEqual([2, 0])
+  await one.context().close()
+})
+
 test('Back, Forward and a reload go by the session’s own address, and bring its row into view', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
   await pin(page, ['web-app', 'laptop~dotfiles'])

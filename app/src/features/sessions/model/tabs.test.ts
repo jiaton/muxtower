@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from './facets'
-import { orderTabs, tabKey, tabPlaces, tabsOf } from './tabs'
+import { hear, orderTabs, orderToKeep, tabKey, tabPlaces, tabsOf } from './tabs'
 
 const hub = { id: 'hub', name: 'hub' } as Daemon
 /** The laptop, reached directly while its hub is away. */
@@ -58,21 +58,61 @@ describe('their order', () => {
     expect(orderTabs(['hub/c', 'hub/b'], [a, b, c], ['web'])).toEqual(['hub/c', 'hub/b', 'hub/a'])
   })
 
+  /** A window that hears these lists one after another, the order kept by all windows given and returned. */
+  function window() {
+    let heard = new Map() as ReturnType<typeof hear>
+    return (kept: string[], entries: SessionEntry[]) => {
+      const before = heard
+      heard = hear(before, entries)
+      return orderToKeep(kept, before, heard, entries, [])
+    }
+  }
+
   it('one unpinned gives its place up, and pinned again is at the end', () => {
-    const kept = orderTabs(['hub/a', 'hub/b', 'hub/c'], [unpinned(a), b, c], [])
-    expect(kept).toEqual(['hub/b', 'hub/c'])
-    expect(orderTabs(kept, [a, b, c], [])).toEqual(['hub/b', 'hub/c', 'hub/a'])
+    const hears = window()
+    expect(hears(['hub/a', 'hub/b', 'hub/c'], [a, b, c])).toBeNull()
+    expect(hears(['hub/a', 'hub/b', 'hub/c'], [unpinned(a), b, c])).toEqual(['hub/b', 'hub/c'])
+    expect(hears(['hub/b', 'hub/c'], [a, b, c])).toEqual(['hub/b', 'hub/c', 'hub/a'])
+  })
+
+  it('and so does one unpinned while no window was open', () => {
+    expect(window()(['hub/a', 'hub/b'], [unpinned(a), b])).toEqual(['hub/b'])
   })
 
   it('one not listed for a while keeps its place, and so does a hidden one', () => {
     const kept = ['hub/a', 'hub/b', 'hub/c']
-    expect(orderTabs(kept, [a, c], [])).toEqual(kept)
-    expect(orderTabs(kept, [], [])).toEqual(kept)
-    expect(orderTabs(kept, [a, entry('b', 'api', { hidden: true }), c], [])).toEqual(kept)
+    const hears = window()
+    for (const entries of [[a, b, c], [a, c], [], [a, entry('b', 'api', { hidden: true }), c], [a, b, c]]) {
+      expect(hears(kept, entries)).toBeNull()
+      expect(orderTabs(kept, entries, [])).toEqual(kept)
+    }
+  })
+
+  it('one hidden when it was pinned goes to the end once it is shown', () => {
+    const hears = window()
+    expect(hears(['hub/b'], [entry('a', 'web', { hidden: true }), b])).toBeNull()
+    expect(hears(['hub/b'], [a, b])).toEqual(['hub/b', 'hub/a'])
   })
 
   it('a computer reached directly, which knows no pins, takes no place away', () => {
-    expect(orderTabs(['hub/laptop~a', 'hub/b'], [entry('a', 'web', { pinned: false }, direct)], [])).toEqual(['hub/laptop~a', 'hub/b'])
+    expect(window()(['hub/laptop~a', 'hub/b'], [entry('a', 'web', { pinned: false }, direct)])).toBeNull()
+  })
+
+  it('a window writes nothing for what another one wrote, however long their lists disagree', () => {
+    const [one, two] = [window(), window()]
+    const start = ['hub/b', 'hub/c']
+    const [without, all] = [[unpinned(a), b, c], [a, b, c]] // prettier-ignore
+    for (const hears of [one, two]) expect(hears(start, without)).toBeNull()
+    const pinned = one(start, all)!
+    expect(pinned).toEqual(['hub/b', 'hub/c', 'hub/a'])
+    expect([two(pinned, without), one(pinned, all)]).toEqual([null, null])
+    const dragged = ['hub/a', 'hub/b', 'hub/c']
+    expect([two(dragged, without), two(dragged, all), one(dragged, all)]).toEqual([null, null, null])
+    // And unpinned in the first, the second behind again: its tab is at the end there, and nothing is written.
+    const left = one(dragged, without)!
+    expect(left).toEqual(start)
+    expect(two(left, all)).toBeNull()
+    expect(two(left, without)).toBeNull()
   })
 
   it('keeps no more places than it needs: the oldest go first', () => {

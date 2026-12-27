@@ -28,7 +28,7 @@ import { useProjectColours } from '../api/use-project-colours'
 import { useChooseTab } from '../hooks/use-choose-tab'
 import type { SessionEntry } from '../model/facets'
 import { movedTo } from '../model/project-order'
-import { orderTabs, tabKey, tabPlaces, type Tabs } from '../model/tabs'
+import { hear, orderTabs, orderToKeep, tabKey, tabPlaces, type Heard, type Tabs } from '../model/tabs'
 import { useSessionTabs } from '../tabs-store'
 
 const DRAG_PX = 6
@@ -84,11 +84,17 @@ export function SessionTabBar({
   const order = useMemo(() => orderTabs(kept, entries, projectOrder), [kept, entries, projectOrder])
   const ids = useMemo(() => order.filter((key) => tabs.has(key)), [order, tabs])
   const places = useMemo(() => tabPlaces(tabs, entries), [tabs, entries])
-  // Kept once all that decides the first order is here, and no pin is on its way: one put back keeps its place.
+  // Kept once all that decides the first order is here, and no pin is on its way: one put back keeps its place. Not on a
+  // change of the order itself: that was this window's drag, or another window (`orderToKeep`).
   const pinning = useIsMutating({ mutationKey: PIN }) > 0
+  const heard = useRef<Heard>(new Map())
   useEffect(() => {
-    if (!loading && orderKnown && !pinning && order.join() !== kept.join()) setOrder(order)
-  }, [loading, orderKnown, pinning, order, kept, setOrder])
+    if (loading || !orderKnown || pinning) return
+    const before = heard.current
+    heard.current = hear(before, entries)
+    const next = orderToKeep(useSessionTabs.getState().order, before, heard.current, entries, projectOrder)
+    if (next) setOrder(next)
+  }, [loading, orderKnown, pinning, entries, projectOrder, setOrder])
 
   const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 
