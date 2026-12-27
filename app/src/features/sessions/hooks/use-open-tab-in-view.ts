@@ -17,7 +17,7 @@ export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey
     if (!shown || !el) return
     let frame = 0
     let width = el.clientWidth
-    let touched = false
+    let finger: Node | null = null // what it went down on: a tab gone since hears nothing of its lifting
     let waiting = false
     const bring = () => {
       const tab = el.querySelector<HTMLElement>('[data-tab-active="true"]')
@@ -28,13 +28,13 @@ export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey
     }
     const later = () => {
       cancelAnimationFrame(frame)
-      if (touched) waiting = true
+      if (finger && el.contains(finger)) waiting = true
       else frame = requestAnimationFrame(bring)
     }
     show.current = later
     const onTouch = (e: TouchEvent) => {
-      touched = e.touches.length > 0
-      if (touched || !waiting) return
+      finger = e.touches.length ? (e.target as Node) : null
+      if (finger || !waiting) return
       waiting = false
       later()
     }
