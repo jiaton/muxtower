@@ -219,7 +219,7 @@ def test_the_command_still_asks_a_daemon_from_before_the_socket(
 ) -> None:
     command = _command(tmp_path, older.port)
     monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # no proxy is told the token
-    with pytest.raises(DaemonError, match="restart the daemon"):
+    with pytest.raises(DaemonError, match="try again in a few seconds"):
         command.request("GET", "/v1/devices")
     assert not (tmp_path / "s").exists()  # the file is the daemon's to make
     (tmp_path / "s").mkdir()

@@ -3,16 +3,18 @@
 Opened before the network port, so a command that finds the port finds the socket too; what connects meanwhile waits in
 its queue. It answers once uvicorn has started (`accept`), through what `lan/live.py` uses of uvicorn as well.
 
-One daemon listens for one state folder: it holds a lock file beside the socket while it runs. A socket left by one that
-was killed is replaced, only when nobody answers on it. Where no place will do, the daemon serves on without the
-command, and its log says so."""
+One daemon listens for one state folder: it holds a lock file beside the socket until it stops, and one that finds it
+held tries again (`_keep`). A socket left by one that was killed is replaced, only when nobody answers on it. Where no
+place will do, the daemon serves on without the command, and its log says so."""
 
 import asyncio
+import contextlib
 import fcntl
 import logging
 import os
 import socket
 import stat
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,7 @@ from muxtower.command.places import Place, Unusable, places, private_folder, pri
 logger = logging.getLogger("muxtower")
 
 BACKLOG = 128
+RETRY_SECONDS = 1.0  # looks at its own file, or whether the place is free by now
 ANSWER_SECONDS = 1.0  # for a socket found in our place: whether somebody listens on it
 
 
@@ -96,26 +99,38 @@ class CommandSocket:
         self._server: asyncio.Server | None = None
         self._lock: int | None = None
         self._file: tuple[int, int] | None = None  # the socket's own file: never another's in its place
+        self._protocol: Callable[[], asyncio.Protocol] | None = None  # once uvicorn has started
+        self._keeper: asyncio.Task[None] | None = None
+        self._said = ""  # why it is not open: told once, not at each try
+        self._ended = False
 
     def open(self) -> None:
-        """Listens, in the first place that will do. Never raises."""
+        """Listens, in the first place that will do, or says why not. Never raises; nothing after `close`."""
+        if self._ended:
+            return
         uid = os.geteuid()
         tried: list[str] = []
         for place in places(self.state_dir, [uid]):
             try:
                 self._open(place, uid)
-                if tried:
-                    logger.warning("the muxtower command's socket is %s: %s", place.socket, "; ".join(tried))
-                return
             except Taken as exc:  # its commands are that daemon's: a second place would split them
                 tried = [str(exc)]
                 break
             except (OSError, Unusable) as exc:
                 tried.append(str(exc))
+            else:
+                if tried:
+                    logger.warning("the muxtower command's socket is %s: %s", place.socket, "; ".join(tried))
+                if self._said:
+                    logger.info("the muxtower command reaches this daemon at %s", place.socket)
+                    self._said = ""
+                return
         self._say("; ".join(tried))
 
     def _say(self, why: str) -> None:
-        logger.error("the muxtower command cannot reach this daemon, everything else works: %s", why)
+        if why != self._said:
+            logger.error("the muxtower command cannot reach this daemon, everything else works: %s", why)
+        self._said = why
 
     def _open(self, place: Place, uid: int) -> None:
         _folder(place.folder, uid)
@@ -131,13 +146,12 @@ class CommandSocket:
             self._sock.listen(BACKLOG)
             self._sock.setblocking(False)
         except BaseException:
-            self.close()
+            self._shut()
             raise
 
     async def accept(self, config: Any, state: Any, app_state: Any) -> None:
-        """Answers from now on. `config`, `state`, `app_state`: the running uvicorn server's own. Never raises."""
-        if self._sock is None:
-            return
+        """Answers from now on, and keeps the socket open until `close`. `config`, `state`, `app_state`: the running
+        uvicorn server's own. Never raises."""
         try:
             own: Any = uvicorn.Config(
                 CommandOnly(config.loaded_app), proxy_headers=False, lifespan="off", log_config=None,
@@ -153,31 +167,64 @@ class CommandSocket:
                 return made
 
             protocol()  # a uvicorn that makes them another way says so here, not at the first command
-            self._server = await loop.create_unix_server(protocol, sock=self._sock)
+            self._protocol = protocol
+            await self._answer()
         except Exception as exc:  # noqa: BLE001 - uvicorn's internals; the daemon serves on
             self.close()  # a command is refused at once, and does not wait in the queue
             self._say(f"this uvicorn ({uvicorn.__version__}) is not as expected: {exc}")
+            return
+        self._keeper = loop.create_task(self._keep())
 
-    def stop(self) -> None:
-        """No new command; its file goes, if it is still the one made here. The lock stays until `close`."""
+    async def _answer(self) -> None:
+        if self._sock is None or self._protocol is None:
+            return
+        loop = asyncio.get_running_loop()
+        # Not serving at once: that would wait before `close` could know of the server.
+        self._server = await loop.create_unix_server(self._protocol, sock=self._sock, start_serving=False)
+        await self._server.start_serving()
+
+    async def _keep(self) -> None:
+        """Opens it once another daemon has let go of it, and again where its file is gone. A few file calls on the
+        loop, so that `close`, on the loop too, comes before one or after it."""
+        while not self._ended:
+            await asyncio.sleep(RETRY_SECONDS)
+            if self._ours():
+                continue
+            self._shut()
+            self.open()
+            try:
+                await self._answer()
+            except OSError as exc:
+                self._shut()
+                self._say(str(exc))
+
+    def _ours(self) -> bool:
+        """Whether it is open, and its file still the one made here."""
+        if self.place is None:
+            return False
+        try:
+            found = self.place.socket.lstat()
+        except OSError:
+            return False
+        return (found.st_dev, found.st_ino) == self._file
+
+    def _shut(self) -> None:
+        if self._ours() and self.place is not None:
+            with contextlib.suppress(OSError):
+                self.place.socket.unlink()
         if self._server is not None:
             self._server.close()
-            self._server = None
         if self._sock is not None:
             self._sock.close()
-            self._sock = None
-        if self.place is not None and self._file is not None:
-            try:
-                found = self.place.socket.lstat()
-                if (found.st_dev, found.st_ino) == self._file:
-                    self.place.socket.unlink()
-            except OSError:
-                pass
-        self.place = self._file = None
-
-    def close(self) -> None:
-        """Idempotent."""
-        self.stop()
         if self._lock is not None:
             os.close(self._lock)
-            self._lock = None
+        self.place = self._file = self._server = self._sock = self._lock = None
+
+    def close(self) -> None:
+        """No new command, for good; its file goes, and the lock, so that a daemon that starts while this one still
+        ends its connections gets both. Idempotent."""
+        self._ended = True
+        if self._keeper is not None:
+            self._keeper.cancel()
+            self._keeper = None
+        self._shut()

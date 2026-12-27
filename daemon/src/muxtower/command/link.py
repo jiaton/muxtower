@@ -102,5 +102,6 @@ def reach(state_dir: Path, url: str, timeout: float) -> tuple[http.client.HTTPCo
             return by_port(url, timeout), {"Authorization": f"Bearer {token}"}
         raise NoSocket(
             f"the daemon at {url} runs, but its command socket does not answer here ({exc}). Run this as the user, "
-            "and on the machine or in the container, that the daemon runs on. If you do, restart the daemon"
+            "and on the machine or in the container, that the daemon runs on. If you do, try again in a few seconds: "
+            "the daemon may just have started. If that does not help, restart it"
         ) from exc

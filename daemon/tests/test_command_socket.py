@@ -3,6 +3,7 @@ its start to one after it was killed. Folders of the test's own, free ports."""
 
 import asyncio
 import contextlib
+import fcntl
 import os
 import shutil
 import signal
@@ -22,7 +23,7 @@ import uvicorn
 
 from muxtower.cli.client import DaemonError, LocalDaemon
 from muxtower.command import listener, places
-from muxtower.command.link import OLD_TOKEN, NoSocket, by_socket
+from muxtower.command.link import OLD_TOKEN, NoSocket, by_port, by_socket, version
 from muxtower.command.listener import CommandSocket
 from muxtower.config import load_settings
 
@@ -190,6 +191,13 @@ def test_a_uvicorn_that_is_not_as_expected_leaves_no_socket(
 # --- muxtower serve -------------------------------------------------------------------------------------------------
 
 
+def until(seen: Callable[[], bool], seconds: float = 45) -> None:
+    end = time.monotonic() + seconds
+    while not seen():
+        assert time.monotonic() < end
+        time.sleep(0.05)
+
+
 class Serving:
     """`muxtower serve` with a HOME, a state folder and a port of its own."""
 
@@ -205,16 +213,26 @@ class Serving:
         overrides = {"state_dir": state, "port": self.port}
         self.command = LocalDaemon(load_settings(config_file=folder / "config.toml", env={}, overrides=overrides))
 
-    def start(self) -> subprocess.Popen[bytes]:
-        home = self.folder / "home"
-        env = {
-            "HOME": str(home), "PATH": os.environ["PATH"], "MUXTOWER_STATE_DIR": str(self.state),
-            "TMUX_TMPDIR": str(home), "XDG_CONFIG_HOME": str(home / "c"), "LANG": "C.UTF-8", "MUXTOWER_NO_SETUP": "1",
+        home = folder / "home"
+        self.env = {
+            "HOME": str(home), "PATH": os.environ["PATH"], "MUXTOWER_STATE_DIR": str(state),
+            "MUXTOWER_PORT": str(self.port), "TMUX_TMPDIR": str(home), "XDG_CONFIG_HOME": str(home / "c"),
+            "LANG": "C.UTF-8", "MUXTOWER_NO_SETUP": "1",
         }  # fmt: skip
+
+    def run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        argv = [sys.executable, "-m", "muxtower", *args]
+        return subprocess.run(  # noqa: S603
+            argv, env=self.env, cwd=self.folder, capture_output=True, text=True, timeout=30
+        )
+
+    def start(self) -> subprocess.Popen[bytes]:
         argv = [sys.executable, "-m", "muxtower", "serve", "--config", str(self.folder / "config.toml")]
         with self.log.open("ab") as log:
             self.running.append(
-                subprocess.Popen([*argv, "--port", str(self.port)], env=env, cwd=home, stdout=log, stderr=log)  # noqa: S603
+                subprocess.Popen(  # noqa: S603
+                    [*argv, "--port", str(self.port)], env=self.env, cwd=self.folder, stdout=log, stderr=log
+                )
             )
         return self.running[-1]
 
@@ -264,6 +282,8 @@ def test_a_command_works_from_a_start_to_one_after_it_was_killed(
     daemon = one.start()
     one.answers(daemon)
     assert one.command.running()
+    asked = one.run("trigger", "--list")  # the command itself, as from a terminal
+    assert asked.returncode == 0, asked.stderr
     daemon.send_signal(signal.SIGTERM)
     assert daemon.wait(20) in (0, -signal.SIGTERM) and not path.exists()
     assert "Traceback" not in one.log.read_text()
@@ -297,3 +317,81 @@ def test_a_start_that_fails_on_the_port_leaves_the_older_daemons_commands(
     with socket.create_server(("127.0.0.1", one.port)):
         assert one.start().wait(45) != 0
     assert (state / OLD_TOKEN).read_text() == "made-up" and not (state / "run" / "command.sock").exists()
+
+
+def test_a_daemon_that_finds_the_place_held_gets_it_once_it_is_free(
+    short: Path, serving: Callable[[Path], Serving]
+) -> None:
+    """As when it starts while one before it still ends."""
+    state = short / "s"
+    (state / "run").mkdir(parents=True, mode=0o700)
+    one = serving(state)
+    held = os.open(state / "run" / "command.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    daemon = one.start()
+    until(lambda: version(by_port(one.command.url, 1)) is not None)
+    time.sleep(2.5)  # it looked again meanwhile
+    with pytest.raises(DaemonError, match="try again in a few seconds"):
+        one.command.request("GET", "/v1/devices")
+    os.close(held)
+    one.answers(daemon)
+    log = one.log.read_text()
+    assert log.count("another daemon holds") == 1 and log.count("the muxtower command reaches this daemon") == 1
+
+
+def test_of_two_started_at_once_the_one_that_serves_gets_it(short: Path, serving: Callable[[Path], Serving]) -> None:
+    one = serving(short / "s")
+    for _ in range(2):
+        one.start()
+    until(lambda: any(d.poll() is not None for d in one.running))
+    [serves] = [d for d in one.running if d.poll() is None]
+    one.answers(serves)
+    assert one.start().wait(45) != 0  # nor does one that fails on the port later take it away
+    one.answers(serves)
+
+
+def test_one_started_while_another_ends_its_connections_answers(
+    short: Path, serving: Callable[[Path], Serving]
+) -> None:
+    one = serving(short / "s")
+    first = one.start()
+    one.answers(first)
+    with socket.create_connection(("127.0.0.1", one.port)) as unfinished:
+        unfinished.sendall(b"POST /v1/pair/claim HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 9\r\n\r\n{")
+        time.sleep(0.3)
+        first.terminate()
+        until(lambda: version(by_port(one.command.url, 1)) is None)
+        second = one.start()
+        one.answers(second)
+        assert first.poll() is None  # it still waits for that request
+    first.wait(20)
+    one.answers(second)  # what the first removes as it ends is its own
+
+
+def test_a_socket_whose_file_is_gone_is_opened_again(short: Path, serving: Callable[[Path], Serving]) -> None:
+    one = serving(short / "s")
+    daemon = one.start()
+    one.answers(daemon)
+    (short / "s" / "run" / "command.sock").unlink()
+    one.answers(daemon)
+    shutil.rmtree(short / "s" / "run")  # its lock too
+    one.answers(daemon)
+
+
+def test_after_its_end_it_opens_nothing(
+    short: Path, opened: Callable[[Path], CommandSocket], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(listener, "RETRY_SECONDS", 0.01)
+    first, second = opened(short / "s"), opened(short / "s")
+    running = SimpleNamespace(loaded_app=None, access_log=False)
+
+    async def ends() -> None:
+        await second.accept(running, uvicorn.server.ServerState(), {})
+        await asyncio.sleep(0.05)
+        second.close()
+        first.close()
+        await asyncio.sleep(0.05)
+
+    asyncio.run(ends())
+    second.open()
+    assert second.place is None and not list((short / "s" / "run").glob("*.sock"))

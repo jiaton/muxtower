@@ -119,7 +119,7 @@ class LanServer(uvicorn.Server):
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         if self.command is not None:
-            self.command.stop()
+            self.command.close()
         if self.before_stop is not None:
             await asyncio.to_thread(self.before_stop)
         self.close_all()  # before uvicorn's graceful wait, which a reconnecting phone would otherwise fill
