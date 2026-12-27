@@ -2,13 +2,17 @@
 serve`'s and `pair`'s warning, and in the error of a session that cannot start."""
 
 import argparse
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from muxtower.app import create_app
 from muxtower.cli import pair
+from muxtower.config import load_settings
 from muxtower.infra.requirements import install_hint, tmux_missing
+from muxtower.infra.tmux import TmuxCli
 from tests.fakes import FakeTmux
 
 
@@ -43,6 +47,20 @@ def test_a_start_refuses_with_it(client: TestClient, auth: dict[str, str], tmux:
     assert (
         started.status_code == 409 and "tmux is not installed: sessions can't start here. Install it: " in started.text
     )
+
+
+@pytest.mark.parametrize("ran_before", [False, True])
+def test_the_daemon_starts_and_answers_without_it(tmp_path: Path, ran_before: bool) -> None:
+    own = {"state_dir": tmp_path / "state", "config_dir": tmp_path / "config", "serve_ui": False}
+    settings = load_settings(config_file=tmp_path / "none.toml", env={}, overrides=own)
+    if ran_before:
+        create_app(settings, tmux=FakeTmux(), run_loops=False)
+    assert (settings.state_dir / "muxtower.db").exists() is ran_before
+    app = create_app(settings, tmux=TmuxCli("no-such-tmux"), run_loops=False)
+    _, token = app.state.tokens.create("phone")
+    phone = TestClient(app, headers={"Authorization": f"Bearer {token}"})
+    for path in ("/v1/health", "/v1/sessions", "/v1/settings"):
+        assert phone.get(path).status_code == 200, path
 
 
 def test_pair_warns_first_when_tmux_is_not_on_the_path(
