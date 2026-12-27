@@ -13,6 +13,7 @@ import uvicorn
 
 from muxtower.app import create_app
 from muxtower.cli.listeners import listeners
+from muxtower.command.listener import CommandSocket
 from muxtower.config import Settings, config_path, load_settings
 from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.restart import RESTARTED_ENV, wait_for_port
@@ -176,6 +177,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     restarter = app.state.restarter
     restarter.bind(lambda: setattr(server, "should_exit", True))
     server.before_stop = app.state.hub_installer.stop
+    server.command = CommandSocket(settings.state_dir)
+    server.command.open()  # before the network port: a command that finds the port finds this too
     fixed_warnings: list[str] = []
     try:
         if settings.extra_hosts:
@@ -194,6 +197,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             server.run()
     finally:
         server.close_all()  # idempotent: before an update execs, no LAN listener is left open
+        server.command.close()
     restarter.after_serve()  # execs when an update asked for it; else returns
     return 0
 

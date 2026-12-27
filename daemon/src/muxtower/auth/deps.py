@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 from starlette.requests import HTTPConnection
 
+from muxtower.auth.command import command_caller, from_command
 from muxtower.auth.failed import FailedTokens
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
@@ -16,9 +17,9 @@ WS_SUBPROTOCOL = "muxtower"
 # proxy or gate in front of it refused the request" (which says nothing about the token).
 DAEMON_AUTH_HEADER = {"X-Muxtower-Auth": "invalid-credentials"}
 
-# What the `muxtower` command (`cli/`) writes with its token: `run`, `pair` (a code, joining or leaving a hub,
-# revoking a device), `trigger`, starting interrupted sessions again, `restore-continued`. Any process of the
-# owner's can read that token, an agent's too: it reads anything, writes only these, and starts a session here only,
+# What the `muxtower` command (`cli/`) writes: `run`, `pair` (a code, joining or leaving a hub, revoking a device),
+# `trigger`, starting interrupted sessions again, `restore-continued`. Any process of the owner's on this machine can
+# open its socket, an agent's too: it reads anything, writes only these, and starts a session here only,
 # on no node (`sessions/routes.py`). Anything else written is a device's, the owner's.
 CLI_WRITES = frozenset(
     {
@@ -45,7 +46,9 @@ def get_token_service(request: Request) -> TokenService:
 
 def verified(conn: HTTPConnection, tokens: TokenService, presented: str) -> DeviceToken | None:
     """The device whose token was presented: the one way a request's token is checked, as the limiter on failed
-    tokens has a say in what is compared."""
+    tokens has a say in what is compared. Or the command, which presents none (`auth/command.py`)."""
+    if from_command(conn):
+        return command_caller()
     failed: FailedTokens = conn.app.state.failed_tokens
     guessable = bool(presented and tokens.guessable) and failed.may_guess(conn)
     device = tokens.verify(presented, guessable=guessable)
@@ -58,7 +61,8 @@ def verified(conn: HTTPConnection, tokens: TokenService, presented: str) -> Devi
 
 def require_device(request: Request, tokens: Annotated[TokenService, Depends(get_token_service)]) -> DeviceToken:
     scheme, _, presented = request.headers.get("authorization", "").partition(" ")
-    device = verified(request, tokens, presented) if scheme.lower() == "bearer" else None
+    asks = scheme.lower() == "bearer" or from_command(request)
+    device = verified(request, tokens, presented) if asks else None
     if device is None:
         mark(request.scope, FailureKind.DEVICE_TOKEN if presented.strip() else NotAGuess.NO_CREDENTIAL)
         raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
@@ -72,15 +76,15 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
 
 
 def require_owner_device(device: Annotated[DeviceToken, Depends(require_device)]) -> DeviceToken:
-    """A device's token, not the `muxtower` command's: what only the owner reads (409 for the command's, a valid
-    token refused for its kind)."""
+    """A device's, not the `muxtower` command: what only the owner reads (409 for the command: a caller that is
+    known, refused for its kind)."""
     if device.name == CLI_TOKEN_NAME:
         raise HTTPException(status_code=409, detail=NOT_THE_CLIS)
     return device
 
 
 def is_cli(device: DeviceToken) -> bool:
-    """The `muxtower` command's token (`CLI_WRITES`), not a device's."""
+    """The `muxtower` command (`CLI_WRITES`), not a device."""
     return device.name == CLI_TOKEN_NAME
 
 
