@@ -357,18 +357,37 @@ const quantile = (xs: number[], q: number) => {
 }
 const median = (xs: number[]) => quantile(xs, 0.5)
 
-async function open(page: Page, url: string, sessions: number, cpu: number, long = 0) {
+async function open(page: Page, url: string, sessions: number, cpu: number, long = 0, tabs = 0) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.addInitScript(installResultWatch)
   if (PROFILE) await page.addInitScript(installReactProfile)
-  const query = new URLSearchParams({ ...(sessions ? { sessions: String(sessions) } : {}), ...(long ? { long: String(long) } : {}) })
+  const query = new URLSearchParams({
+    ...(sessions ? { sessions: String(sessions) } : {}),
+    ...(long ? { long: String(long) } : {}),
+    ...(tabs ? { keep: '' } : {}),
+  })
   await page.goto(`${url}${query.size ? `?${query}` : ''}#/d/demo/s/web-app`)
+  // As this browser left them pinned (`?keep`, `src/demo/pins-knob.ts`): the long conversation and the next the hub lists.
+  if (tabs) {
+    await page.evaluate(
+      async ([n, first]) => {
+        type Listed = { id: string; name: string; role?: string; archived_at?: string; hidden?: boolean; interrupted_at?: string }
+        const answer = await fetch('https://daemon.demo.invalid/v1/sessions', { headers: { Authorization: 'Bearer demo' } })
+        const all = ((await answer.json()) as Listed[]).filter((s) => !s.role && !s.archived_at && !s.hidden && !s.interrupted_at)
+        const pinned = [...all.filter((s) => s.name === first), ...all.filter((s) => s.name !== first)].slice(0, n)
+        localStorage.setItem('muxtower.demo-pins', JSON.stringify(Object.fromEntries(pinned.map((s) => [s.id, true]))))
+      },
+      [tabs, LONG_NAME] as const,
+    )
+    await page.reload()
+  }
   // web-app waits on a question: its prompt is docked where the message box is (the box kept, hidden, so the
   // `section:has(textarea)` the switches wait for still names the session's pane). Left as the owner finds
   // it: nothing is clicked, before or inside the timed switches.
   await expect(page.getByRole('region', { name: 'Needs you' })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('section:has(textarea) header h1')).toBeVisible()
   await expect(list(page).locator('[data-row-link]').first()).toBeVisible()
+  await expect(page.locator('[data-tab-id]')).toHaveCount(tabs)
   await page.waitForTimeout(1500)
   const cdp = await page.context().newCDPSession(page)
   if (cpu > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu })
@@ -754,12 +773,12 @@ const TARGETS = (process.env.MUXTOWER_SWITCH_URLS ?? '')
   .map((t) => t.split('=') as [string, string])
 const LABELS = TARGETS.length ? TARGETS.map(([l]) => l) : ['this build']
 
-async function pagesFor(browser: Browser, sessions: number, cpu: number, long = 0): Promise<Page[]> {
+async function pagesFor(browser: Browser, sessions: number, cpu: number, long = 0, tabs = 0): Promise<Page[]> {
   const urls = TARGETS.length ? TARGETS.map(([, u]) => u) : [base]
   const pages: Page[] = []
   for (const url of urls) {
     const page = await (await browser.newContext()).newPage()
-    await open(page, url, sessions, cpu, long)
+    await open(page, url, sessions, cpu, long, tabs)
     pages.push(page)
   }
   return pages
@@ -832,5 +851,22 @@ if (REPORT) {
     test.setTimeout(180_000)
     const [page] = await pagesFor(browser, 0, 1, LONG)
     await guard(browser, page!, 0, conversationOpen, BUDGETS.longConversation, MEDIAN_BUDGETS.longConversation)
+  })
+
+  // With pinned sessions as tabs. A miss is not run again, on GitHub either.
+  test.describe('session tabs', () => {
+    test.describe.configure({ retries: 0 })
+    test('a session switch keeps to its budget with 30', async ({ browser }) => {
+      test.setTimeout(180_000)
+      const [page] = await pagesFor(browser, 80, 1, 0, 30)
+      await guard(browser, page!, 80, sessionSwitch, BUDGETS.sessionSwitch, MEDIAN_BUDGETS.sessionSwitch)
+    })
+    // By the medians alone, so a coarse guard: for a gross slowdown, not for 10 ms. The cheapest click, 34 sessions, means of
+    // five runs (2026-12): 2.84 without tabs (0.1.403), 2.98 / 2.98 / 3.14 with 7 / 15 / 30; single runs with 7 and 15 were over 3.
+    test(`a ${LONG}-item conversation, a tab itself, keeps to the medians' budget with 15`, async ({ browser }) => {
+      test.setTimeout(180_000)
+      const [page] = await pagesFor(browser, 34, 1, LONG, 15)
+      await guard(browser, page!, 34, conversationOpen, Infinity, MEDIAN_BUDGETS.longConversation)
+    })
   })
 }

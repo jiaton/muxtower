@@ -75,7 +75,8 @@ export function installDemo() {
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
-  const world = new World([...cast, ...crowd(listed, total)], (run, ms) => void setTimeout(() => held || run(), ms))
+  const more = crowd(listed, total).map((s) => ({ ...s, session: { ...s.session, ...pinsKnob(query, s.session.id) } }))
+  const world = new World([...cast, ...more], (run, ms) => void setTimeout(() => held || run(), ms))
   const origin = new URL(DEMO_DAEMON.url).origin
   const at = (url: string, place: string) => new URL(url).origin.replace(/^ws/, 'http') === place
   const hubDown = new URLSearchParams(location.search).get('hub') === 'down'
