@@ -266,12 +266,12 @@ test('a tab dragged over another is put back: let go off the bar, a second finge
   await page.context().close()
 })
 
-test('a finger taps a tab, twice: its session opens, stays pinned, and no × is under it', async ({ browser }) => {
+test('a finger taps a tab: its session opens, stays pinned, and no × is under it', async ({ browser }) => {
   const page = await touch(browser, '?pins#/', FOLD)
   await expectTabs(page, true)
-  for (const id of ['lead', 'bill-lead']) {
+  for (const id of ['lead', 'pm']) {
     const at = (await page.locator(`[data-tab-id="demo/${id}"]`).boundingBox())!
-    for (let i = 0; i < 2; i++) await page.touchscreen.tap(at.x + at.width - 12, at.y + 22)
+    await page.touchscreen.tap(Math.min(at.x + at.width, FOLD[0]) - 12, at.y + 22)
     await expect(page).toHaveURL(new RegExp(`/s/${id}`))
     await expect(session(page)).toBeVisible()
     await expectTabs(page, true)
@@ -283,7 +283,7 @@ test('a finger taps a tab, twice: its session opens, stays pinned, and no × is 
   await menu.tap()
   await page.getByRole('menuitem', { name: 'Unpin' }).tap()
   await expect(tabs(page)).toHaveCount(6)
-  await expect(page).toHaveURL(/\/s\/bill-lead/)
+  await expect(page).toHaveURL(/\/s\/pm/)
   await page.context().close()
 })
 
@@ -298,6 +298,65 @@ const inView = (page: Page) => expect.poll(() => outOfView(page)).toBe(0)
 const scrollStrip = (page: Page, to: number) =>
   tabBar(page).evaluate((nav, x) => void (nav.querySelector('[data-scroll-row]')!.scrollLeft = x), to)
 const LAST = 'nightly-train'
+
+// Brought in only as far as it was cut: in the middle, the second tap would be on another tab.
+for (const text of ['100%', '130%'])
+  test(`a tab cut at the strip’s edge and tapped twice, with text at ${text}: it opens in full view, and stays under the finger`, async ({
+    browser,
+  }) => {
+    const page = await touch(browser, '?pins#/', FOLD)
+    await page.addStyleTag({ content: `html { font-size: ${text} }` })
+    for (const [id, edge, cut] of [
+      ['laptop~mobile-push', 'right', 20],
+      ['web-app', 'left', 20],
+      ['bill-lead', 'right', 20],
+      ['pm', 'left', 20],
+      ['laptop~mobile-push', 'right', 0], // whole, until the open one is wider
+    ] as const) {
+      const spot = await tabBar(page).evaluate(
+        (nav, [id, edge, cut]) => {
+          const strip = nav.querySelector('[data-scroll-row]')!
+          const box = strip.getBoundingClientRect()
+          const its = () => nav.querySelector(`[data-tab-id="demo/${id}"]`)!.getBoundingClientRect()
+          strip.scrollLeft += edge === 'right' ? its().right - box.right - cut : its().left - box.left + cut
+          const is = Math.round(edge === 'right' ? its().right - box.right : box.left - its().left)
+          return { is, x: edge === 'right' ? box.right - 6 : box.left + 6 }
+        },
+        [id, edge, cut] as const,
+      )
+      expect(Math.abs(spot.is - cut)).toBeLessThanOrEqual(1) // a browser may scroll by whole pixels
+      for (let taps = 1; taps <= 2; taps++) {
+        await page.touchscreen.tap(spot.x, 22)
+        await page.waitForTimeout(300) // the strip has moved by then
+        await expect(page).toHaveURL(new RegExp(`/s/${id}(\\?|$)`))
+        await inView(page)
+        expect(
+          await page.evaluate((x) => document.elementFromPoint(x, 22)?.closest('[data-tab-id]')?.getAttribute('data-tab-id'), spot.x),
+        ).toBe(`demo/${id}`)
+      }
+    }
+    await page.context().close()
+  })
+
+test('the open tab, scrolled out of view, comes to the middle when the screen is turned', async ({ browser }) => {
+  const page = await touch(browser, '?pins#/d/demo/s/lead', FOLD)
+  await inView(page)
+  await scrollStrip(page, 0)
+  await tabBar(page).evaluate((nav) => (nav.querySelector<HTMLElement>('[data-tab-id="demo/laptop~web-pm"]')!.style.minWidth = '600px'))
+  await expect.poll(() => outOfView(page)).toBeGreaterThan(128)
+  await page.setViewportSize({ width: 790, height: 880 })
+  await expect
+    .poll(() =>
+      tabBar(page).evaluate((nav) => {
+        const [strip, tab] = [nav.querySelector('[data-scroll-row]')!, nav.querySelector('[data-tab-active]')!].map((el) =>
+          el.getBoundingClientRect(),
+        )
+        return Math.round(Math.abs(strip!.left + strip!.right - tab!.left - tab!.right) / 2)
+      }),
+    )
+    .toBeLessThanOrEqual(1)
+  await page.context().close()
+})
 
 test('the open tab is in view however its session opened, turned, folded, and wherever its place goes', async ({ browser }) => {
   const page = await touch(browser, `?pins&keep#/d/demo/s/${LAST}`, FOLD)

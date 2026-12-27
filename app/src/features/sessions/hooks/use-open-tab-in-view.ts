@@ -23,8 +23,11 @@ export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey
       const tab = el.querySelector<HTMLElement>('[data-tab-active="true"]')
       if (!tab) return
       const [box, its] = [el.getBoundingClientRect(), tab.getBoundingClientRect()]
-      if (its.left >= box.left && its.right <= box.right) return
-      el.scrollLeft += its.left - box.left - (el.clientWidth - its.width) / 2
+      const [before, after] = [box.left - its.left, its.right - box.right]
+      if (before <= 0 && after <= 0) return
+      // Only cut at an edge: no further than that, in the whole pixels WebKit scrolls by, so what was tapped stays under a second tap. Else to the middle.
+      if (its.right > box.left && its.left < box.right) el.scrollLeft += after > 0 ? Math.ceil(after) : -Math.ceil(before)
+      else el.scrollLeft += its.left - box.left - (el.clientWidth - its.width) / 2
     }
     const later = () => {
       cancelAnimationFrame(frame)
