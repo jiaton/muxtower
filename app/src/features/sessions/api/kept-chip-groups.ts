@@ -12,6 +12,22 @@ interface KeptChipGroups {
   keep: (daemonId: string, groups: ChipGroup[]) => void
 }
 
+// Above the store: it reads what is kept as soon as it is made, and a check that is not there yet would throw, unheard.
+const isGroup = (g: unknown): g is ChipGroup => {
+  const v = g as Partial<ChipGroup> | null
+  return typeof v === 'object' && v !== null && typeof v.id === 'string' && typeof v.name === 'string' && Array.isArray(v.projects)
+}
+
+/** What an older or broken version kept: only each daemon's list of well-formed groups. */
+function readable(byDaemon: unknown): Record<string, ChipGroup[]> {
+  if (!byDaemon || typeof byDaemon !== 'object' || Array.isArray(byDaemon)) return {}
+  const kept: Record<string, ChipGroup[]> = {}
+  for (const [id, groups] of Object.entries(byDaemon))
+    if (Array.isArray(groups) && groups.every(isGroup))
+      kept[id] = groups.map((g) => ({ ...g, sessions: Array.isArray(g.sessions) ? g.sessions : [] }))
+  return kept
+}
+
 export const useKeptChipGroups = create<KeptChipGroups>()(
   persist(
     (set) => ({
@@ -27,18 +43,3 @@ export const useKeptChipGroups = create<KeptChipGroups>()(
     },
   ),
 )
-
-const isGroup = (g: unknown): g is ChipGroup => {
-  const v = g as Partial<ChipGroup> | null
-  return typeof v === 'object' && v !== null && typeof v.id === 'string' && typeof v.name === 'string' && Array.isArray(v.projects)
-}
-
-/** What an older or broken version kept: only each daemon's list of well-formed groups. */
-function readable(byDaemon: unknown): Record<string, ChipGroup[]> {
-  if (!byDaemon || typeof byDaemon !== 'object' || Array.isArray(byDaemon)) return {}
-  const kept: Record<string, ChipGroup[]> = {}
-  for (const [id, groups] of Object.entries(byDaemon))
-    if (Array.isArray(groups) && groups.every(isGroup))
-      kept[id] = groups.map((g) => ({ ...g, sessions: Array.isArray(g.sessions) ? g.sessions : [] }))
-  return kept
-}
