@@ -38,14 +38,17 @@ def test_the_command_fits_the_platform_and_its_package_manager(platform: str, ma
 def test_nothing_is_said_when_tmux_is_there() -> None:
     assert tmux_missing(True) is None
     said = tmux_missing(False, "linux", lambda name: "/usr/bin/apt-get" if name == "apt-get" else None)
-    assert said == "tmux is not installed: sessions can't start here. Install it: sudo apt install tmux"
+    assert (
+        said == "tmux is not installed or cannot be found: sessions can't start here. Install it: sudo apt install tmux"
+    )
 
 
 def test_a_start_refuses_with_it(client: TestClient, auth: dict[str, str], tmux: FakeTmux, tmp_path: Any) -> None:
     tmux.missing = {"tmux"}
     started = client.post("/v1/sessions", headers=auth, json={"runtime": "claude", "cwd": str(tmp_path)})
     assert (
-        started.status_code == 409 and "tmux is not installed: sessions can't start here. Install it: " in started.text
+        started.status_code == 409
+        and "tmux is not installed or cannot be found: sessions can't start here. Install it: " in started.text
     )
 
 
@@ -71,7 +74,9 @@ def test_pair_warns_first_when_tmux_is_not_on_the_path(
     monkeypatch.setattr(pair.shutil, "which", lambda name: None)
     with pytest.raises(RuntimeError):
         pair.cmd_pair(args, daemon)  # type: ignore[arg-type]
-    assert capsys.readouterr().err.startswith("warning: tmux is not installed: sessions can't start here. Install it: ")
+    assert capsys.readouterr().err.startswith(
+        "warning: tmux is not installed or cannot be found: sessions can't start here. Install it: "
+    )
     monkeypatch.setattr(pair.shutil, "which", lambda name: f"/usr/bin/{name}")
     with pytest.raises(RuntimeError):
         pair.cmd_pair(args, daemon)  # type: ignore[arg-type]
