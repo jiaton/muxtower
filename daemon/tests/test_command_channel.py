@@ -264,3 +264,27 @@ def test_in_a_session_it_fires_with_the_sessions_token_at_the_port(
         with pytest.raises(DaemonError) as refused:  # known, and there is no such trigger
             command.request("POST", "/v1/triggers/fire-by-name", {"name": "nightly"}, as_session=True)
     assert refused.value.status == 404
+
+
+def test_a_command_from_before_the_socket_is_told_to_update(port: TestClient, tmp_path: Path) -> None:
+    """It made itself a token where it found none, and sends that."""
+    path = tmp_path / "state" / OLD_TOKEN
+    incidents = port.app.state.incidents.tracker  # type: ignore[attr-defined]
+    bearer = {"Authorization": f"Bearer {MADE_UP}"}
+    packet = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    path.write_text(MADE_UP + "\n")
+    for answer in (
+        port.get("/v1/devices", headers=bearer),
+        port.post("/v1/pair/codes", headers=bearer),
+        port.post("/v1/mcp", headers=bearer, json=packet),
+    ):
+        assert answer.status_code == 409 and "older than the daemon: update it" in answer.json()["detail"]
+    assert incidents.counted == 0
+    for kept in ("", "\n", None):  # a file that says nothing is nobody's
+        path.unlink() if kept is None else path.write_text(kept)
+        for sent in ({}, {"Authorization": "Bearer "}, bearer):
+            assert port.get("/v1/devices", headers=sent).status_code == 401
+            assert port.post("/v1/mcp", headers=sent, json=packet).status_code == 401
+    assert incidents.counted == 6
+    path.mkdir()
+    assert port.get("/v1/devices", headers=bearer).status_code == 401

@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import ValidationError
 
 from muxtower import __version__
-from muxtower.auth.command import from_command
+from muxtower.auth.command import OLDER, from_command, from_older_command
 from muxtower.auth.deps import DAEMON_AUTH_HEADER, get_token_service, verified
 from muxtower.auth.routes import Audit
 from muxtower.auth.service import TokenService
@@ -71,6 +71,8 @@ def require_caller(request: Request, tokens: Annotated[TokenService, Depends(get
                 # never what it sent, which a header that is no `${…}` could make a secret.
                 request.app.state.mcp_unexpanded_told = True
                 logger.warning(UNEXPANDED)
+        elif from_older_command(request, presented):
+            raise HTTPException(status_code=409, detail=OLDER)
         elif parse_session_token(presented):
             mark(request.scope, FailureKind.SESSION_TOKEN)
         elif presented.strip():

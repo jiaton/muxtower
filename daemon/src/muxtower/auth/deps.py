@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 from starlette.requests import HTTPConnection
 
-from muxtower.auth.command import command_caller, from_command
+from muxtower.auth.command import OLDER, command_caller, from_command, from_older_command
 from muxtower.auth.failed import FailedTokens
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.service import TokenService
@@ -64,6 +64,8 @@ def require_device(request: Request, tokens: Annotated[TokenService, Depends(get
     asks = scheme.lower() == "bearer" or from_command(request)
     device = verified(request, tokens, presented) if asks else None
     if device is None:
+        if from_older_command(request, presented):
+            raise HTTPException(status_code=409, detail=OLDER)
         mark(request.scope, FailureKind.DEVICE_TOKEN if presented.strip() else NotAGuess.NO_CREDENTIAL)
         raise HTTPException(status_code=401, detail="missing or invalid bearer token", headers=DAEMON_AUTH_HEADER)
     if device.name == CLI_TOKEN_NAME and request.method not in READS:
