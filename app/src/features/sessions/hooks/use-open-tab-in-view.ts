@@ -1,0 +1,61 @@
+import { useEffect, useRef, type RefObject } from 'react'
+
+/**
+ * The open session's tab stays in view in the strip that scrolls: when another session opens (`activeKey`), when its own
+ * place changes (`at`: a tab moved, came or went before it), and when the strip gets another width (a foldable folded or
+ * turned, a pane resized). Not otherwise: a reader who scrolled on to other tabs is left there. While a finger is on the
+ * strip it waits until that is lifted.
+ *
+ * Measured at the next frame, before its paint: read during the commit it forced a layout of the whole page in the middle
+ * of a switch.
+ */
+export function useOpenTabInView(strip: RefObject<HTMLElement | null>, activeKey: string | undefined, at: number, shown: boolean) {
+  const show = useRef<() => void>(undefined)
+
+  useEffect(() => {
+    const el = strip.current
+    if (!shown || !el) return
+    let frame = 0
+    let width = el.clientWidth
+    let touched = false
+    let waiting = false
+    const bring = () => {
+      const tab = el.querySelector<HTMLElement>('[data-tab-active="true"]')
+      if (!tab) return
+      const [box, its] = [el.getBoundingClientRect(), tab.getBoundingClientRect()]
+      if (its.left >= box.left && its.right <= box.right) return
+      el.scrollLeft += its.left - box.left - (el.clientWidth - its.width) / 2
+    }
+    const later = () => {
+      cancelAnimationFrame(frame)
+      if (touched) waiting = true
+      else frame = requestAnimationFrame(bring)
+    }
+    show.current = later
+    const onTouch = (e: TouchEvent) => {
+      touched = e.touches.length > 0
+      if (touched || !waiting) return
+      waiting = false
+      later()
+    }
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            if (el.clientWidth === width) return
+            width = el.clientWidth
+            later()
+          })
+    resize?.observe(el)
+    el.addEventListener('touchstart', onTouch, { passive: true })
+    for (const type of ['touchend', 'touchcancel'] as const) el.addEventListener(type, onTouch)
+    return () => {
+      cancelAnimationFrame(frame)
+      resize?.disconnect()
+      el.removeEventListener('touchstart', onTouch)
+      for (const type of ['touchend', 'touchcancel'] as const) el.removeEventListener(type, onTouch)
+    }
+  }, [strip, shown])
+
+  useEffect(() => show.current?.(), [activeKey, at, shown])
+}

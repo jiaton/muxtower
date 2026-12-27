@@ -26,6 +26,7 @@ import { needsYou } from '@/lib/needs-you'
 import { PIN, usePinSession } from '../api/use-session-marks'
 import { useProjectColours } from '../api/use-project-colours'
 import { useChooseTab } from '../hooks/use-choose-tab'
+import { useOpenTabInView } from '../hooks/use-open-tab-in-view'
 import { dropClick, usePutBack } from '../hooks/use-tab-drag'
 import type { SessionEntry } from '../model/facets'
 import { movedTo } from '../model/project-order'
@@ -100,22 +101,7 @@ export function SessionTabBar({
 
   const sensors = useSensors(useSensor(MouseSensor, MOUSE), useSensor(TouchSensor, TOUCH), useSensor(KeyboardSensor, KEYBOARD))
 
-  // Keep the active tab visible inside the horizontal scroll row when switching sessions. Measured at the next frame,
-  // before its paint: read during the commit it forced a layout of the whole page in the middle of a switch.
-  useLayoutEffect(() => {
-    const show = () => {
-      const el = rowRef.current
-      const activeEl = el?.querySelector<HTMLElement>('[data-tab-active="true"]')
-      if (!el || !activeEl) return
-      const left = activeEl.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft
-      const width = activeEl.getBoundingClientRect().width
-      if (left < el.scrollLeft || left + width > el.scrollLeft + el.clientWidth) {
-        el.scrollLeft = left - el.clientWidth / 2 + width / 2
-      }
-    }
-    const frame = requestAnimationFrame(show)
-    return () => cancelAnimationFrame(frame)
-  }, [activeKey, ids.length])
+  useOpenTabInView(rowRef, activeKey, activeKey ? ids.indexOf(activeKey) : -1, ids.length > 0)
 
   // The same functions at each draw, so that a tab is drawn again only when its own state changes.
   const now = useRef({ ids, tabs })

@@ -1,7 +1,7 @@
 // The session tabs on a touch screen: which sizes have them, and a foldable folded and unfolded with a session open. The
 // same page all along: the session, its draft and places kept, its terminal asked for once; tabs or the Pinned group.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { openDemo } from './demo'
+import { demoReady, openDemo } from './demo'
 
 const tabBar = (page: Page) => page.getByRole('navigation', { name: 'Pinned sessions' })
 const tabs = (page: Page) => page.locator('[data-tab-id]')
@@ -29,9 +29,13 @@ async function expectTabs(page: Page, shown: boolean) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
 }
 
+/** The foldable the bar is made for: the list beside the session either way round. */
+const FOLD: Size = [832, 838]
+
 const SIZES: [what: string, size: Size, screen: Size, shown: boolean][] = [
+  ['a foldable', FOLD, FOLD, true],
+  ['a foldable sideways', [923, 745], [923, 745], true],
   ['the smallest foldable', [692, 717], [692, 717], true],
-  ['another', [750, 832], [750, 832], true],
   ['a tall one', [673, 841], [673, 841], true],
   ['just large enough', [600, 767], [600, 767], true],
   ['just too small', [599, 768], [599, 768], false],
@@ -78,10 +82,7 @@ test('nothing pinned: no bar, and no room held for one', async ({ browser }) => 
   await page.context().close()
 })
 
-for (const unfolded of [
-  [852, 883],
-  [692, 717],
-] as const)
+for (const unfolded of [FOLD, [692, 717]] as const)
   test(`folded and unfolded with a session open (${unfolded.join('x')}): the same page, its draft, its places, one terminal`, async ({
     browser,
   }) => {
@@ -178,12 +179,12 @@ async function asBefore(page: Page, act: () => Promise<unknown>) {
   await expect(page.locator('[role="dialog"][aria-modal="true"], [role="menu"]')).toHaveCount(0)
 }
 
-for (const [where, path] of [
-  ['the list', '?pins#/'],
-  ['a session with two views', '?pins#/d/demo/s/web-app'],
+for (const [where, path, size] of [
+  ['the list', '?pins#/', [692, 717]],
+  ['a session with two views', '?pins#/d/demo/s/web-app', FOLD],
 ] as const) {
   test(`over ${where}, a swipe along the bar scrolls it, begun at once or after a rest, and opens no drawer`, async ({ browser }) => {
-    const page = await touch(browser, path, [692, 717])
+    const page = await touch(browser, path, size)
     await expectTabs(page, true)
     for (const rest of [0, 80]) {
       const at = await left(page, 'laptop~web-pm')
@@ -200,7 +201,7 @@ for (const [where, path] of [
   })
 
   test(`over ${where}, a tab held and let go stays where it was, and opens nothing`, async ({ browser }) => {
-    const page = await touch(browser, path, [692, 717])
+    const page = await touch(browser, path, size)
     await expectTabs(page, true)
     const at = await middle(page, 'pm')
     await asBefore(page, () => finger(page, at, 0, 0, HOLD))
@@ -225,7 +226,7 @@ for (const [where, path] of [
 }
 
 test('a held tab shows that it is lifted before it moves; moved over the one before, it stays there', async ({ browser }) => {
-  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 717])
+  const page = await touch(browser, '?pins#/d/demo/s/docs', FOLD)
   await expectTabs(page, true)
   const [from, first, url] = [await middle(page, 'pm'), await order(page), page.url()]
   const seen = expect(lifted(page)).toHaveCount(1)
@@ -241,7 +242,7 @@ test('a held tab shows that it is lifted before it moves; moved over the one bef
 })
 
 test('a tab dragged over another is put back: let go off the bar, a second finger, the app left', async ({ browser }) => {
-  const page = await touch(browser, '?pins#/d/demo/s/docs', [692, 717])
+  const page = await touch(browser, '?pins#/d/demo/s/docs', FOLD)
   await expectTabs(page, true)
   const from = await middle(page, 'pm')
   const over = { ...from, x: from.x - 115 }
@@ -265,7 +266,7 @@ test('a tab dragged over another is put back: let go off the bar, a second finge
 })
 
 test('a finger taps a tab, twice: its session opens, stays pinned, and no × is under it', async ({ browser }) => {
-  const page = await touch(browser, '?pins#/', [692, 717])
+  const page = await touch(browser, '?pins#/', FOLD)
   await expectTabs(page, true)
   for (const id of ['lead', 'bill-lead']) {
     const at = (await page.locator(`[data-tab-id="demo/${id}"]`).boundingBox())!
@@ -282,6 +283,87 @@ test('a finger taps a tab, twice: its session opens, stays pinned, and no × is 
   await page.getByRole('menuitem', { name: 'Unpin' }).tap()
   await expect(tabs(page)).toHaveCount(6)
   await expect(page).toHaveURL(/\/s\/bill-lead/)
+  await page.context().close()
+})
+
+/** How far the open tab sticks out of the strip on either side; 0: in full view. */
+const outOfView = (page: Page) =>
+  tabBar(page).evaluate((nav) => {
+    const strip = nav.querySelector('[data-scroll-row]')!.getBoundingClientRect()
+    const tab = nav.querySelector('[data-tab-active]')?.getBoundingClientRect()
+    return tab ? Math.round(Math.max(0, strip.left - tab.left, tab.right - strip.right)) : 'no open tab'
+  })
+const inView = (page: Page) => expect.poll(() => outOfView(page)).toBe(0)
+const scrollStrip = (page: Page, to: number) =>
+  tabBar(page).evaluate((nav, x) => void (nav.querySelector('[data-scroll-row]')!.scrollLeft = x), to)
+const LAST = 'nightly-train'
+
+test('the open tab is in view however its session opened, turned, folded, and wherever its place goes', async ({ browser }) => {
+  const page = await touch(browser, `?pins&keep#/d/demo/s/${LAST}`, FOLD)
+  await expectTabs(page, true)
+  await inView(page) // a link or a notification, at the start
+  await page.reload()
+  await demoReady(page)
+  await expectTabs(page, true)
+  await inView(page)
+  await page.locator('[data-component="session list"] [data-row="demo/web-app"] [data-row-link]').first().tap()
+  await expect(page).toHaveURL(/web-app/)
+  await inView(page)
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(LAST))
+  await inView(page)
+  for (const size of [[923, 745], FOLD, [692, 717], FOLD, [411, 914], FOLD] as Size[]) {
+    await turn(page, size)
+    await expect(tabs(page)).toHaveCount(size[0] < 600 ? 0 : 7)
+    if (size[0] >= 600) await inView(page)
+  }
+  // Its place, as another window of this browser moves it: to the start, and back to the end.
+  const place = (first: boolean) =>
+    page.evaluate(
+      async ([id, first]) => {
+        const { useSessionTabs } = await import('/src/features/sessions/tabs-store.ts' as string)
+        const rest = useSessionTabs.getState().order.filter((k: string) => k !== id)
+        useSessionTabs.getState().setOrder(first ? [id, ...rest] : [...rest, id])
+      },
+      [`demo/${LAST}`, first] as const,
+    )
+  for (const first of [true, false]) {
+    await place(first)
+    await expect.poll(async () => (await order(page)).at(first ? 0 : -1)).toBe(LAST)
+    await inView(page)
+  }
+  await page.context().close()
+})
+
+test('a reader who scrolled the strip is left there: not brought back on news, nor under a finger', async ({ browser }) => {
+  const page = await touch(browser, `?pins#/d/demo/s/${LAST}`, FOLD)
+  await expectTabs(page, true)
+  await inView(page)
+  await scrollStrip(page, 0)
+  expect(await outOfView(page)).toBeGreaterThan(50)
+  const rename = (name: string) =>
+    page.evaluate(
+      (n) =>
+        fetch('https://daemon.demo.invalid/v1/sessions/pm', {
+          method: 'PATCH',
+          headers: { Authorization: 'Bearer demo', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: n }),
+        }).then((r) => r.ok),
+      name,
+    )
+  expect(await rename('Plan')).toBe(true)
+  await expect(page.locator('[data-tab-id="demo/pm"]')).toContainText('Plan')
+  await page.waitForTimeout(400)
+  expect(await left(page, 'laptop~web-pm')).toBe(320)
+  // Turned with a finger on the strip: only once it is lifted.
+  const at = await middle(page, 'web-app')
+  const held = fingers(page, [[[at], 60], [[{ ...at, x: at.x - 9 }], 1200], [[]]])
+  await page.waitForTimeout(200)
+  await turn(page, [923, 745])
+  await page.waitForTimeout(500)
+  expect(await outOfView(page)).toBeGreaterThan(50)
+  await held
+  await inView(page)
   await page.context().close()
 })
 
