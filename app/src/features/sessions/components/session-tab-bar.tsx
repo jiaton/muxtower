@@ -79,6 +79,7 @@ export function SessionTabBar({
   const rowRef = useRef<HTMLDivElement>(null)
   const still = useReducedMotion()
   const [lifted, setLifted] = useState<{ id: string; width?: number } | null>(null)
+  const [waited, setWaited] = useState(false)
   const droppedAt = useRef(Number.NEGATIVE_INFINITY)
 
   const order = useMemo(() => orderTabs(kept, entries, projectOrder), [kept, entries, projectOrder])
@@ -145,8 +146,10 @@ export function SessionTabBar({
     }
   }, [])
 
-  // Tabs were here last time, and will be again: their room is held.
-  if (!ids.length) return loading && kept.length ? <TabStripSkeleton tabs={Math.min(kept.length, 10)} /> : null
+  // Tabs were here last time, and will be again: their room is held. Once: a hub that does not answer is asked again and
+  // again, each time as if for the first.
+  if (!loading && !waited) setWaited(true)
+  if (!ids.length) return loading && !waited && kept.length ? <TabStripSkeleton tabs={Math.min(kept.length, 10)} /> : null
 
   const at = (id: UniqueIdentifier) => ids.indexOf(String(id)) + 1
   const nameOf = (id: UniqueIdentifier) => tabs.get(String(id))?.session.name ?? ''

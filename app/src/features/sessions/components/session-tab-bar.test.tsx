@@ -246,4 +246,17 @@ describe('while the sessions are on their way', () => {
     expect(room()).toBeNull()
     expect(shown()).toEqual(['s1', 's2', 's4', 's3'])
   })
+
+  it('holds it once: a hub that does not answer is asked again and again, and moves nothing each time', async () => {
+    useSessionTabs.setState({ order: keyed('s1', 's2') })
+    const { container, give } = await renderBar({ entries: [], loading: true })
+    const room = () => container.querySelector('[data-component="session tabs loading"]')
+    expect(room()).not.toBeNull()
+    give({ loading: false })
+    expect(room()).toBeNull()
+    give({ loading: true })
+    expect(room()).toBeNull()
+    give({ entries: four(), loading: false })
+    expect(bar()).toBeInTheDocument()
+  })
 })
