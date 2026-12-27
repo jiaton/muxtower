@@ -18,11 +18,12 @@ export const onlyChip = (search: ListSearch, own: GroupBy): boolean =>
   Boolean(search.chip) && !narrowsChip(search) && (search.group ?? own) === 'project'
 
 /** A tab is chosen while the list shows `search`, and takes it to `chip` (none: All sessions): it is put aside when more
- *  has to change for the tab than the chip. */
+ *  has to change for the tab than the chip. A mere chip left for All sessions too, but never over more than that. */
 export function followTab(to: string, search: ListSearch, own: GroupBy, chip?: string): void {
-  useListFollow.setState((s) => {
-    if (narrowsChip(search) || (search.group ?? own) !== 'project' || (search.chip && !chip)) return { to, aside: search }
-    return { to, aside: chip && s.aside && onlyChip(s.aside, own) ? null : s.aside }
+  useListFollow.setState(({ aside }) => {
+    if (narrowsChip(search) || (search.group ?? own) !== 'project') return { to, aside: search }
+    const more = aside && !onlyChip(aside, own) ? aside : null
+    return { to, aside: more ?? (chip ? null : search.chip ? search : aside) }
   })
 }
 

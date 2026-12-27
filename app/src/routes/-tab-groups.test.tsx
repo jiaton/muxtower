@@ -171,6 +171,17 @@ it('a search within a group is put aside, the group kept, and is there again wit
   expect(p.opened()).toBe('oven')
 })
 
+it('a search put aside stays the way back when the tabs go on to a group, and from there to a session in none', async () => {
+  const p = await page('/?q=leaf', [ONE, TWO])
+  await choose(p, 'oven')
+  expect(p.search()).toEqual({ chip: 'two' })
+  await choose(p, 'alone')
+  expect(p.search()).toEqual({})
+  await waitFor(() => expect(back()?.textContent).toBe('Back to “leaf”'))
+  fireEvent.click(back()!)
+  await waitFor(() => expect(p.search()).toEqual({ q: 'leaf' }))
+})
+
 it('a group chosen by hand forgets the way back, as any narrowing does', async () => {
   const p = await page('/?view=unread', [ONE, TWO])
   await choose(p, 'leaf')
