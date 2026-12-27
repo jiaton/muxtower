@@ -34,7 +34,11 @@ import { HandoffRoleDialog } from './handoff-role-dialog'
 export interface ProjectOrdering {
   stored: readonly string[]
   save: (projects: string[]) => void
+  /** Whether `stored` is the hub's answer. Until then no project can be moved: the order is saved whole. */
+  ready: boolean
 }
+
+const NOT_READY = 'Projects can be moved once the hub has sent their order'
 
 /** What a project's header gets to be put in order: its ⋮⋮ handle (a mouse, the keyboard), what its fold
  *  button takes (a held finger; the click a drop ends with is no fold), and Move up / Move down (none at an end). */
@@ -142,7 +146,9 @@ export function SortableGroup({
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id,
     transition: still ? null : undefined,
+    disabled: !ordering.ready,
   })
+  const { ready } = ordering
   const swallowDropClick = useDropClick(id)
   const at = ids.indexOf(id)
   const first = at <= 0
@@ -159,7 +165,13 @@ export function SortableGroup({
       ordering.save(movedTo(ordering.stored, ids.map(labelOf), label, ids.indexOf(id) + by))
     }
     return {
-      handle: { ...attributes, ...listeners, ref: setActivatorNodeRef, label: `Move ${label}` },
+      handle: {
+        ...attributes,
+        ...listeners,
+        ref: setActivatorNodeRef,
+        label: `Move ${label}`,
+        ...(ready ? {} : { 'aria-disabled': true, title: NOT_READY, className: 'cursor-not-allowed' }),
+      },
       hold: {
         onTouchStart: listeners?.onTouchStart as ((e: TouchEvent) => void) | undefined,
         onContextMenu: (e) => {
@@ -169,10 +181,10 @@ export function SortableGroup({
         onClickCapture: swallowDropClick,
         className: sortLook.hold,
       },
-      up: first ? undefined : step(-1),
-      down: last ? undefined : step(1),
+      up: first || !ready ? undefined : step(-1),
+      down: last || !ready ? undefined : step(1),
     }
-  }, [id, label, first, last, attributes, listeners, setActivatorNodeRef, swallowDropClick])
+  }, [id, label, first, last, ready, attributes, listeners, setActivatorNodeRef, swallowDropClick])
   return (
     <section
       ref={setNodeRef}
@@ -186,7 +198,7 @@ export function SortableGroup({
 }
 
 /** A project header's "⋯": Move up and Move down, the way to put it in order without dragging (off where it
- *  has nowhere to go), its default hand-off role (whom its Todo items go to), its team trust (muxtower trusts
+ *  has nowhere to go, or the order is not here yet), its default hand-off role (whom its Todo items go to), its team trust (muxtower trusts
  *  the project's own repository for the owner; read when the menu opens) and its colour (`ProjectHuePicker`),
  *  kept on the hub and shown everywhere at once. */
 export function ProjectMenu({ label, sort }: { label: string; sort?: HeaderSort }) {

@@ -143,3 +143,22 @@ it('and so is one unpinned from its row’s menu', async () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Unpin/ }))
   })
 })
+
+/** The hub sends one of the lists it keeps whole late: what changes it is off until then. */
+async function onlyOnceAnswered(path: string, answer: object, change: () => HTMLElement, off: (el: HTMLElement) => boolean) {
+  let late = () => {}
+  const asked = new Promise<void>((done) => (late = done))
+  server.use(http.get(`${DAEMON_URL}/v1/${path}`, () => asked.then(() => HttpResponse.json(answer))))
+  await page()
+  await waitFor(() => expect(off(change())).toBe(true))
+  late()
+  await waitFor(() => expect(off(change())).toBe(false))
+}
+
+it('projects are moved only once the hub has sent their order', () =>
+  onlyOnceAnswered(
+    'project-order',
+    { projects: [] },
+    () => screen.getByRole('button', { name: 'Move web' }),
+    (handle) => handle.getAttribute('aria-disabled') === 'true',
+  ))

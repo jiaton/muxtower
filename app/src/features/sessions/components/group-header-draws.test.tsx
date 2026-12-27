@@ -58,7 +58,7 @@ const list = (entries: SessionEntry[], selectedKey: string, stored: string[] = [
     selectedKey={selectedKey}
     foldScope="project"
     context={{}}
-    ordering={{ stored, save: (projects) => save(projects) }}
+    ordering={{ stored, save: (projects) => save(projects), ready: true }}
   />
 )
 

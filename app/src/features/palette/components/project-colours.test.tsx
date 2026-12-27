@@ -65,7 +65,7 @@ function show() {
     component: () => (
       <>
         <SessionsNav />
-        <SessionList groups={groupEntries(entries, 'project')} foldScope="project" ordering={{ stored: [], save: () => {} }} />
+        <SessionList groups={groupEntries(entries, 'project')} foldScope="project" ordering={{ stored: [], save: () => {}, ready: true }} />
         <SessionHeader daemonId={entries[0]!.daemon.id} session={sessions[0]!} />
         <PaletteHost />
       </>

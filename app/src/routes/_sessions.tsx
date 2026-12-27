@@ -61,7 +61,7 @@ export const Route = createFileRoute('/_sessions')({ validateSearch: parseListSe
 function SessionsLayout() {
   const search = Route.useSearch()
   const { groups: chipGroups, known: chipGroupsKnown } = useChipGroupsState()
-  const { order: projectOrder, known: orderKnown } = useProjectOrderState()
+  const { order: projectOrder, known: orderKnown, answered: orderAnswered } = useProjectOrderState()
   const saveOrder = useSaveProjectOrder()
   const group = useListPrefs((s) => s.group)
   // The same object while the search and the chips are (what is given it is drawn again only on a change).
@@ -241,7 +241,9 @@ function SessionsLayout() {
                     memory={listKey}
                     settling={settling}
                     ordering={
-                      query.group === 'project' ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects) } : undefined
+                      query.group === 'project'
+                        ? { stored: projectOrder, save: (projects) => saveOrder.mutate(projects), ready: orderAnswered }
+                        : undefined
                     }
                     selectedKey={markedKey}
                     foldScope={query.view === 'archived' ? `archived:${query.group}` : query.group}

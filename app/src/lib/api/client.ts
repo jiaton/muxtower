@@ -41,6 +41,12 @@ export class ApiError extends Error {
     return this.status === 401 && this.fromDaemon
   }
 
+  /** The daemon has no such address: it is from before it (its own words, which nothing in front of it that finds no daemon
+   *  just now says). */
+  get noSuchAddress() {
+    return this.status === 404 && this.message === 'Not Found'
+  }
+
   /** A proxy or sign-in gate in front of the daemon refused the request. */
   get blockedByGate() {
     return (this.status === 401 || this.status === 403) && !this.fromDaemon

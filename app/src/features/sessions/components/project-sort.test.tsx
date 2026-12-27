@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { letGoOfDrag } from '@/test/drag'
 import { DAEMON_URL, server } from '@/test/server'
-import { useProjectOrder, useSaveProjectOrder } from '../api/use-project-order'
+import { useProjectOrderState, useSaveProjectOrder } from '../api/use-project-order'
 import type { SessionEntry } from '../model/facets'
 import { groupEntries } from '../model/query'
 import { useListPrefs } from '../store'
@@ -34,13 +35,13 @@ const sessions = [
 
 /** The list grouped by project, its order read from and kept on the (mocked) hub, as the route wires it. */
 function Harness({ entries }: { entries: SessionEntry[] }) {
-  const order = useProjectOrder()
+  const { order, answered } = useProjectOrderState()
   const save = useSaveProjectOrder()
   return (
     <SessionList
       groups={groupEntries(entries, 'project', order)}
       foldScope="project"
-      ordering={{ stored: order, save: (projects) => save.mutate(projects) }}
+      ordering={{ stored: order, save: (projects) => save.mutate(projects), ready: answered }}
     />
   )
 }
@@ -65,6 +66,13 @@ afterEach(() => vi.restoreAllMocks())
 
 const headers = () => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.replace(/\d+$/, ''))
 
+/** Drawn, and the hub's order here: from then on projects can be moved. */
+async function show(list: ReactNode) {
+  const shown = render(list, { wrapper: wrapper() })
+  await waitFor(() => expect(screen.queryAllByTitle('Projects can be moved once the hub has sent their order')).toEqual([]))
+  return shown
+}
+
 /** Each group 100 px tall, stacked in the order drawn (dnd-kit measures them). */
 function stack() {
   return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -76,7 +84,7 @@ function stack() {
 }
 
 it('shows the projects by name until put in order; Move down and Move up keep the order on the hub', async () => {
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   await waitFor(() => expect(headers()).toEqual(['acme/api', 'acme/shop', 'acme/web', 'Other']))
   fireEvent.keyDown(screen.getByRole('button', { name: 'More for acme/api' }), { key: 'Enter' })
   const menu = await screen.findByRole('menu')
@@ -94,7 +102,7 @@ it('shows the projects by name until put in order; Move down and Move up keep th
 }, 15_000) // two menus opened: slow on a busy runner
 
 it('only projects are put in order: Other and folder groups have no handle and no menu', async () => {
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   await screen.findByRole('button', { name: 'Move acme/api' })
   expect(screen.getAllByRole('button', { name: /^Move / }).map((b) => b.getAttribute('aria-label'))).toEqual([
     'Move acme/api',
@@ -106,7 +114,7 @@ it('only projects are put in order: Other and folder groups have no handle and n
 
 it('a project dragged by its handle with the mouse lands where it is let go, and the drop folds nothing', async () => {
   const rect = stack()
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   const handle = await screen.findByRole('button', { name: 'Move acme/api' })
   fireEvent.mouseDown(handle, { button: 0, clientX: 5, clientY: 10 })
   fireEvent.mouseMove(document, { clientX: 5, clientY: 20 }) // past a few pixels: lifted
@@ -120,7 +128,7 @@ it('a project dragged by its handle with the mouse lands where it is let go, and
 })
 
 it('a click on the handle without moving is no drag, and a header still folds on a click', async () => {
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   const handle = await screen.findByRole('button', { name: 'Move acme/api' })
   fireEvent.mouseDown(handle, { button: 0, clientX: 5, clientY: 10 })
   fireEvent.mouseUp(document, { clientX: 6, clientY: 11 })
@@ -132,14 +140,14 @@ it('a click on the handle without moving is no drag, and a header still folds on
 
 it('a header folds on a click in a page younger than the drop window: no drop yet swallows no click', async () => {
   vi.spyOn(performance, 'now').mockReturnValue(100) // a page (or a test file) just started
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   fireEvent.click(await screen.findByRole('button', { name: /^acme\/api/, expanded: true }))
   expect(useListPrefs.getState().collapsed).toHaveLength(1)
 })
 
 it('by keyboard: Space lifts it (announced by name), the arrows move it, Space puts it down and keeps it', async () => {
   const rect = stack()
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   const handle = await screen.findByRole('button', { name: 'Move acme/api' })
   expect(handle).toHaveAttribute('aria-roledescription', 'sortable')
   handle.focus()
@@ -153,7 +161,7 @@ it('by keyboard: Space lifts it (announced by name), the arrows move it, Space p
 })
 
 it('Escape puts a lifted project back unchanged', async () => {
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   const handle = await screen.findByRole('button', { name: 'Move acme/web' })
   handle.focus()
   fireEvent.keyDown(handle, { code: 'Space', key: ' ' })
@@ -166,7 +174,7 @@ it('Escape puts a lifted project back unchanged', async () => {
 it('a finger that moves on a header before the hold is a scroll: nothing is lifted', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
-    render(<Harness entries={sessions} />, { wrapper: wrapper() })
+    await show(<Harness entries={sessions} />)
     const header = await screen.findByRole('button', { name: /^acme\/api/, expanded: true })
     fireEvent.touchStart(header, { touches: [{ clientX: 50, clientY: 50 }] })
     fireEvent.touchMove(header, { touches: [{ clientX: 50, clientY: 90 }] }) // a swipe up the list
@@ -183,7 +191,7 @@ it('a finger held still on a header picks the project up', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const rect = stack()
   try {
-    render(<Harness entries={sessions} />, { wrapper: wrapper() })
+    await show(<Harness entries={sessions} />)
     const header = await screen.findByRole('button', { name: /^acme\/api/, expanded: true })
     fireEvent.touchStart(header, { touches: [{ clientX: 50, clientY: 50 }] })
     vi.advanceTimersByTime(400)
@@ -198,7 +206,7 @@ it('a finger held still on a header picks the project up', async () => {
 
 it('in a narrowed view (a chip) a project moves past the shown ones alone, the hidden ones kept in place', async () => {
   stored = ['acme/web', 'acme/api', 'acme/shop'] // acme/shop, last, is not shown here
-  render(<Harness entries={sessions.filter((e) => e.session.project !== 'acme/shop')} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions.filter((e) => e.session.project !== 'acme/shop')} />)
   await waitFor(() => expect(headers()).toEqual(['acme/web', 'acme/api', 'Other']))
   fireEvent.keyDown(screen.getByRole('button', { name: 'More for acme/web' }), { key: 'Enter' })
   fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Move down' }))
@@ -207,7 +215,7 @@ it('in a narrowed view (a chip) a project moves past the shown ones alone, the h
 })
 
 it('a view with one project shows its handle disabled, saying why, and still its menu', async () => {
-  render(<Harness entries={[sessions[0]!, sessions[3]!]} />, { wrapper: wrapper() }) // acme/web and Other
+  await show(<Harness entries={[sessions[0]!, sessions[3]!]} />) // acme/web and Other
   const handle = await screen.findByRole('button', { name: 'Move acme/web' })
   expect(handle).toHaveAttribute('aria-disabled', 'true')
   expect(handle).toHaveAttribute('title', expect.stringMatching(/only project shown here/))
@@ -216,7 +224,7 @@ it('a view with one project shows its handle disabled, saying why, and still its
 })
 
 it('a wheel over a header is left to the list: nothing takes it, nothing is lifted', async () => {
-  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await show(<Harness entries={sessions} />)
   const header = await screen.findByRole('button', { name: /^acme\/api/, expanded: true })
   for (const [deltaX, deltaY] of [
     [0, 240], // a mouse wheel
@@ -240,7 +248,7 @@ it('on a phone the header’s ⋯ is a sheet with the colour picker in it; a pic
     }),
   )
   try {
-    render(<Harness entries={sessions} />, { wrapper: wrapper() })
+    await show(<Harness entries={sessions} />)
     fireEvent.keyDown(await screen.findByRole('button', { name: 'More for acme/api' }), { key: 'Enter' })
     const sheet = await screen.findByRole('menu')
     expect(sheet).toHaveAttribute('data-sheet')
@@ -252,4 +260,85 @@ it('on a phone the header’s ⋯ is a sheet with the colour picker in it; a pic
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+// The order is saved whole: a project moved before the hub's own is here would replace it with one made from none.
+const MOVES: [string, () => Promise<void>][] = [
+  [
+    'its handle, dragged',
+    async () => {
+      const handle = screen.getByRole('button', { name: 'Move acme/api' })
+      fireEvent.mouseDown(handle, { button: 0, clientX: 5, clientY: 50 })
+      fireEvent.mouseMove(document, { clientX: 5, clientY: 60 })
+      await act(() => new Promise((r) => setTimeout(r, 20)))
+      fireEvent.mouseMove(document, { clientX: 5, clientY: 260 })
+      await act(() => new Promise((r) => setTimeout(r, 20)))
+      fireEvent.mouseUp(document)
+      await letGoOfDrag()
+    },
+  ],
+  [
+    'the keyboard',
+    async () => {
+      const handle = screen.getByRole('button', { name: 'Move acme/api' })
+      handle.focus()
+      for (const code of ['Space', 'ArrowDown', 'Space']) {
+        fireEvent.keyDown(document.activeElement!, { code })
+        await act(() => new Promise((r) => setTimeout(r, 20)))
+      }
+    },
+  ],
+  [
+    'its menu',
+    async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: 'More for acme/api' }), { button: 0, ctrlKey: false })
+      fireEvent.click(await screen.findByRole('menuitem', { name: /^Move down/ }))
+      await act(() => new Promise((r) => setTimeout(r, 20)))
+    },
+  ],
+]
+const UNANSWERED: [string, () => Response | Promise<Response>][] = [
+  ['has not answered yet', () => new Promise<never>(() => {})],
+  ['cannot answer', () => new HttpResponse(null, { status: 502 })],
+  ['is not found by what stands in front of it', () => new HttpResponse('404 page not found', { status: 404 })],
+]
+describe.each(UNANSWERED)('while the hub %s', (_, answer) => {
+  it.each(MOVES)('no project is moved by %s, and nothing is saved', async (_, move) => {
+    let asked = 0
+    server.use(http.get(`${DAEMON_URL}/v1/project-order`, () => (asked++, answer())))
+    render(<Harness entries={sessions} />, { wrapper: wrapper() })
+    await waitFor(() => expect(asked).toBeGreaterThan(0))
+    await act(() => new Promise((r) => setTimeout(r, 30)))
+    stack()
+    const before = headers()
+    await move()
+    expect(puts).toEqual([])
+    expect(headers()).toEqual(before)
+    const handle = screen.getByRole('button', { name: 'Move acme/api' })
+    expect(handle).toHaveAttribute('aria-disabled', 'true')
+    expect(handle).toHaveAttribute('title', 'Projects can be moved once the hub has sent their order')
+  })
+})
+
+it.each(MOVES)('once it has answered, one is moved by %s from the owner’s order', async (_, move) => {
+  stored = ['acme/api', 'acme/web', 'acme/shop', 'acme/elsewhere']
+  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await waitFor(() => expect(headers().slice(0, 3)).toEqual(['acme/api', 'acme/web', 'acme/shop']))
+  stack()
+  await move()
+  await waitFor(() => expect(puts).toHaveLength(1))
+  expect(puts[0]!.at(-1)).toBe('acme/elsewhere') // what is not shown is not lost
+  expect(puts[0]![0]).toBe('acme/web')
+})
+
+it('a hub too old to keep an order is no hub that has not answered: a move is asked of it as ever', async () => {
+  let asked = 0
+  server.use(
+    http.get(`${DAEMON_URL}/v1/project-order`, () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })),
+    http.put(`${DAEMON_URL}/v1/project-order`, () => (asked++, HttpResponse.json({ detail: 'Not Found' }, { status: 404 }))),
+  )
+  render(<Harness entries={sessions} />, { wrapper: wrapper() })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Move acme/api' })).not.toHaveAttribute('aria-disabled', 'true'))
+  await MOVES[2]![1]()
+  await waitFor(() => expect(asked).toBe(1))
 })
