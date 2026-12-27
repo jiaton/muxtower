@@ -74,6 +74,20 @@ def test_with_no_signed_in_runtime_it_is_off_and_none_starts(make_app: Callable[
     assert app.state.concierge.ensure() is False and app.state.concierge.session_id is None
 
 
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.usefixtures("signed_in")
+def test_without_tmux_it_is_off_until_tmux_is_there(
+    make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, restarted: bool
+) -> None:
+    tmux.missing.add("tmux")
+    app = make_app(**home(tmp_path))
+    assert _view(app).value is False and app.state.concierge.ensure() is False
+    assert _stored(tmp_path) == []  # worked out anew at each look
+    tmux.missing.clear()
+    app = make_app(**home(tmp_path)) if restarted else app
+    assert _view(app).value is True and app.state.concierge.ensure() is True
+
+
 @pytest.mark.usefixtures("signed_in")
 def test_on_a_node_it_is_off_and_none_starts(make_app: Callable[..., FastAPI], tmp_path: Path) -> None:
     make_app()
