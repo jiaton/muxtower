@@ -76,6 +76,21 @@ jobs:
           test-uv: "true"
       - run: cd daemon && poetry run mypy src && poetry run pytest -q
 
+  daemon-macos:
+    # The muxtower command's socket on macOS, whose rules for sockets and for /tmp are its own: a real `muxtower serve`
+    # answers a command, is killed (-9) and started again, and has a state folder with a long path. The rest of the
+    # daemon's tests run on Linux only.
+    name: daemon (macOS, the command's socket)
+    needs: private
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+      - run: cd daemon && poetry run pytest -q tests/test_command_socket.py tests/test_command_channel.py
+
   e2e-app:
     name: e2e-app (${{ matrix.shard }})
     needs: private
@@ -297,7 +312,7 @@ jobs:
     # above succeeded (a skipped or cancelled one fails it too). The homebrew jobs count only where DEPLOY_HOMEBREW is
     # "true", and not when HOMEBREW_RC_REQUIRED is "false": the escape for a release that cannot wait on the formula
     # (a security fix), after which the tap skips that version (docs/release.md › Homebrew).
-    needs: [private, check, daemon, e2e-app, e2e-speed, e2e-report, homebrew-resolve, homebrew-rc]
+    needs: [private, check, daemon, daemon-macos, e2e-app, e2e-speed, e2e-report, homebrew-resolve, homebrew-rc]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
