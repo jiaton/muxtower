@@ -34,6 +34,7 @@ class LanServer(uvicorn.Server):
         self._closed = False
         self.before_stop: Callable[[], None] | None = None  # blocking: what cannot wait for the connections to end
         self.command: CommandSocket | None = None  # the `muxtower` command's own socket
+        self.after_start: Callable[[], None] | None = None  # once every address listens
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets=sockets)
@@ -42,6 +43,8 @@ class LanServer(uvicorn.Server):
         if self.command is not None:
             config: Any = self.config
             await self.command.accept(config, self.server_state, self.lifespan.state)
+        if self.after_start is not None:
+            self.after_start()
 
     @property
     def ready(self) -> bool:

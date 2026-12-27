@@ -22,7 +22,7 @@ import uvicorn
 
 from muxtower.cli.client import DaemonError, LocalDaemon
 from muxtower.command import listener, places
-from muxtower.command.link import NoSocket, by_socket
+from muxtower.command.link import OLD_TOKEN, NoSocket, by_socket
 from muxtower.command.listener import CommandSocket
 from muxtower.config import load_settings
 
@@ -250,11 +250,12 @@ def test_a_command_works_from_a_start_to_one_after_it_was_killed(
 ) -> None:
     state = short / "s"
     state.mkdir()
+    (state / OLD_TOKEN).write_text("made-up")
     one = serving(state)
     path = state / "run" / "command.sock"
     daemon = one.start()
     one.answers(daemon)
-    assert mode(path) == 0o600
+    assert not (state / OLD_TOKEN).exists() and mode(path) == 0o600
     daemon.kill()  # -9
     daemon.wait(10)
     assert path.is_socket() and not one.command.running()
@@ -284,3 +285,15 @@ def test_a_command_works_where_the_state_folder_has_a_long_path(
             daemon.wait(20)
         place.lock.unlink(missing_ok=True)
     assert not place.socket.exists()
+
+
+def test_a_start_that_fails_on_the_port_leaves_the_older_daemons_commands(
+    short: Path, serving: Callable[[Path], Serving]
+) -> None:
+    state = short / "s"
+    state.mkdir()
+    (state / OLD_TOKEN).write_text("made-up")
+    one = serving(state)
+    with socket.create_server(("127.0.0.1", one.port)):
+        assert one.start().wait(45) != 0
+    assert (state / OLD_TOKEN).read_text() == "made-up" and not (state / "run" / "command.sock").exists()

@@ -13,6 +13,7 @@ import uvicorn
 
 from muxtower.app import create_app
 from muxtower.cli.listeners import listeners
+from muxtower.command.link import OLD_TOKEN
 from muxtower.command.listener import CommandSocket
 from muxtower.config import Settings, config_path, load_settings
 from muxtower.infra.requirements import tmux_missing
@@ -136,6 +137,17 @@ def fixed_only(settings: Settings) -> bool:
         return False
 
 
+def forget_old_token(state_dir: Path) -> None:
+    """The command's token of versions before its socket: nothing takes it any more. Once this daemon listens, so one
+    that could not start leaves an older one's in place. Removed, never emptied: an older version, put back, makes
+    itself a new one."""
+    path = state_dir / OLD_TOKEN
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        logging.getLogger("muxtower").warning("could not remove %s, which nothing uses any more: %s", path, exc)
+
+
 GRACEFUL_SECONDS = 10  # open connections given this long when the daemon stops (an update's restart)
 
 
@@ -179,6 +191,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     server.before_stop = app.state.hub_installer.stop
     server.command = CommandSocket(settings.state_dir)
     server.command.open()  # before the network port: a command that finds the port finds this too
+    server.after_start = lambda: forget_old_token(settings.state_dir)
     fixed_warnings: list[str] = []
     try:
         if settings.extra_hosts:
