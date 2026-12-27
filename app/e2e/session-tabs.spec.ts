@@ -30,6 +30,12 @@ async function chooseInMenu(page: Page, id: string, item: RegExp) {
   await page.getByRole('menuitem', { name: item }).click()
 }
 
+/** A tab is lifted by a key, and its next key is heard: dnd-kit says the first a timer's turn before it listens for more. */
+async function pickedUp(page: Page, said: RegExp) {
+  await expect(page.getByText(said)).toBeAttached()
+  await page.evaluate(() => new Promise((heard) => requestAnimationFrame(() => setTimeout(heard, 50))))
+}
+
 test('a pin adds a tab at the end and × takes it away, the session untouched; a click on any other session adds none', async ({
   browser,
 }) => {
@@ -136,7 +142,7 @@ test('a tab moved by keys stays where they put it, though the mouse was nudged e
   const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
   await tab(page, 'web-app').getByRole('link').focus()
   await page.keyboard.press('Space')
-  await expect(page.getByText(/^Picked up web-app, tab 2 of 7/)).toBeAttached()
+  await pickedUp(page, /^Picked up web-app, tab 2 of 7/)
   await page.keyboard.press('ArrowLeft')
   await expect(page.getByText('Moved to place 1 of 7.')).toBeAttached()
   await page.mouse.move(900, 600)
@@ -180,7 +186,7 @@ test('two windows of one browser keep one order', async ({ browser }) => {
   await expect.poll(() => tabIds(two)).toEqual(SEVEN)
   await tab(two, 'web-app').getByRole('link').focus()
   await two.keyboard.press('Space')
-  await expect(two.getByText(/^Picked up web-app, tab 2 of 7/)).toBeAttached()
+  await pickedUp(two, /^Picked up web-app, tab 2 of 7/)
   await two.keyboard.press('ArrowLeft')
   await expect(two.getByText('Moved to place 1 of 7.')).toBeAttached()
   await two.keyboard.press('Space')
@@ -222,7 +228,7 @@ test('two windows whose lists disagree about a pin: one write for it, and a move
 
   await tab(one, 'shop-api').getByRole('link').focus()
   await one.keyboard.press('Space')
-  await expect(one.getByText(/^Picked up shop-api, tab 8 of 8/)).toBeAttached()
+  await pickedUp(one, /^Picked up shop-api, tab 8 of 8/)
   await one.keyboard.press('ArrowLeft')
   await expect(one.getByText('Moved to place 7 of 8.')).toBeAttached()
   await one.keyboard.press('Space')
