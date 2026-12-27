@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { create } from 'zustand'
 import { afterFrame } from '@/components/ui/gesture'
 import { useListFollow } from '../follow-store'
@@ -13,6 +13,10 @@ export interface ListAt {
 
 /** A conversation not drawn by then (it still loads, or its session is gone) is not waited for. */
 const WAIT_MS = 500
+
+/** The list is drawn in pieces, so that a finger or a key in the conversation need not wait for all of it. What else changes
+ *  meanwhile starts it anew, and sessions may change all the time: not there by then, it is drawn in one go. */
+const LATEST_MS = 1000
 
 /** No press is dropped later than this after the list's change: whatever its clock says, or a frame that never came. */
 const DROP_MS = 3000
@@ -38,7 +42,8 @@ const keyOf = ({ open }: ListAt) => open && tabKey(open.daemonId, open.sessionId
 
 /**
  * What the list `pane` shows for the page `at`. That; but a chosen tab whose list is another (its session's group of
- * projects) has its conversation drawn first: until then all of the list is as it was, then changes in one step. Only where
+ * projects) has its conversation drawn first: until then all of the list is as it was. The new one is
+ * drawn beside it, unseen, and changes places with it in one step. Only where
  * it is `beside` the session, and only for the tab: whatever else changes the address, the list shows at once.
  *
  * A press made on the old list and taken up on the new one (the browser was busy drawing it) does nothing: something else
@@ -50,18 +55,25 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
   const [list, setList] = useState({ at, shown: at, late: 0 })
   const key = keyOf(at)
   const chosen = useListFollow((s) => s.to !== null && s.to === key)
-  const drawn = useOnScreen((s) => s.key !== null && s.key === key)
   if (list.at !== at) {
     const waits = beside && chosen && keyOf(list.at) !== key && !sameSearch(list.shown.search, at.search)
     setList({ ...list, at, shown: waits ? list.shown : at })
-  } else if (list.shown !== at && drawn) setList({ at, shown: at, late: list.late + 1 })
+  }
 
   const waiting = list.shown !== at
   useEffect(() => {
     if (!waiting) return
-    const timer = setTimeout(() => setList((l) => (l.at === at ? { at, shown: at, late: l.late + 1 } : l)), WAIT_MS)
-    return () => clearTimeout(timer)
-  }, [waiting, at])
+    const change = () => setList((l) => (l.at === at && l.shown !== at ? { at, shown: at, late: l.late + 1 } : l))
+    const inPieces = () => startTransition(change)
+    const onceDrawn = () => useOnScreen.getState().key === key && inPieces()
+    onceDrawn()
+    const off = useOnScreen.subscribe(onceDrawn)
+    const timers = [setTimeout(inPieces, WAIT_MS), setTimeout(change, LATEST_MS)]
+    return () => {
+      off()
+      timers.forEach(clearTimeout)
+    }
+  }, [waiting, at, key])
 
   // Before the paint, and taken back in the commit that changes the list, before the list goes to its session.
   useLayoutEffect(() => {

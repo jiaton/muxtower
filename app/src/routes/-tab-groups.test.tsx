@@ -119,7 +119,8 @@ const rows = () =>
 const back = () => screen.queryByRole('button', { name: /^Back to/ })
 /** Pressed once the list has changed for the tab, and is painted: a press before is on the old one (`useListAfter`). */
 async function press(what: () => HTMLElement | null) {
-  await act(() => new Promise((done) => setTimeout(done, 150)))
+  await waitFor(() => expect(useListFollow.getState().waits).toBe(false))
+  await act(() => new Promise((done) => setTimeout(done, 50)))
   fireEvent.click(what()!)
 }
 async function choose(p: Page, id: string) {

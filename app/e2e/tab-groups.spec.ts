@@ -207,3 +207,111 @@ test('the old list scrolled while the new one is awaited: the new one still come
   expect(await page.evaluate(() => document.documentElement.dataset.turnedOver)).toMatch(/^Product/)
   await expect(row(page, 'docs-site')).toBeInViewport({ ratio: 1 })
 })
+
+// Drawn in pieces, the new list is begun anew by whatever else changes: here a session's name, twenty times a second, on a
+// page four times slower.
+test('sessions changing all the time do not keep the new list from coming, and it never shows half', async ({ browser }) => {
+  test.setTimeout(60_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+  await routeDrawn(tab(page, 'web-app'))
+  await choose(page, 'web-app')
+  await choose(page, 'laptop~infra')
+  await settled(page)
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await page.evaluate(() => {
+    const w = window as unknown as { shown: string[]; came: number }
+    const headers = { Authorization: 'Bearer demo', 'Content-Type': 'application/json' }
+    let n = 0
+    setInterval(
+      () =>
+        void fetch('https://daemon.demo.invalid/v1/sessions/shop-api', {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ name: `shop-api ${n++}` }),
+        }),
+      50,
+    )
+    w.shown = []
+    addEventListener(
+      'click',
+      (e) => {
+        const look = () => {
+          const list = document.querySelector('[data-component="session list"]')!
+          const chip = list.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent
+          const now = `${chip}: ${list.querySelectorAll('[data-row]').length} rows, ${list.querySelector('[data-row]:has([aria-current="page"])')?.getAttribute('data-row')}`
+          if (w.shown.at(-1) !== now) w.shown.push(now)
+          if (chip?.startsWith('Product')) w.came ??= performance.now() - e.timeStamp
+          requestAnimationFrame(look)
+        }
+        look()
+      },
+      { once: true, capture: true },
+    )
+  })
+  await tab(page, 'web-app').tap()
+  await expect(chosen(page)).toHaveText(/^Product/)
+  await settled(page)
+  const { shown, came } = await page.evaluate(() => {
+    const { shown, came } = window as unknown as { shown: string[]; came: number }
+    return { shown, came }
+  })
+  expect(shown).toHaveLength(2)
+  expect(shown[1]).toMatch(/^Product.*demo\/web-app$/)
+  expect(came).toBeLessThan(4000) // one second and its drawing; without that limit it had not come after five
+})
+
+test('what is done while the new list is drawn wins: another tab, Back, a chip, a search; the list before it never flashes', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+  await routeDrawn(tab(page, 'web-app'))
+  await choose(page, 'web-app')
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  const field = list(page).getByRole('searchbox', { name: 'Search sessions' })
+  const chip = (name: RegExp) => chips(page).getByRole('link', { name })
+  const then: [string, () => Promise<unknown>, string][] = [
+    ['another tab', () => tab(page, 'docs-site').dispatchEvent('click'), 'docs-site All'],
+    ['Back', () => page.evaluate(() => history.back()), 'laptop~infra Ops'],
+    ['a chip', () => chip(/^PMs/).dispatchEvent('click'), '* PMs'],
+    ['a search', () => field.fill('web'), 'web-app Product web'],
+  ]
+  for (const [what, act, end] of then)
+    for (const after of [120, 260]) {
+      await tab(page, 'laptop~infra').tap()
+      await expect(chosen(page)).toHaveText(/^Ops/)
+      await field.fill('')
+      await settled(page)
+      await page.evaluate(() => {
+        const w = window as unknown as { seen: string[]; watch?: MutationObserver }
+        w.seen = []
+        w.watch?.disconnect()
+        w.watch = new MutationObserver(() => {
+          const chosen = document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'All'
+          const typed = document.querySelector<HTMLInputElement>('[data-component="session list"] input[type="search"]')?.value ?? ''
+          const now = `${chosen.replace(/\d+$/, '')} ${typed}`.trim()
+          if (w.seen.at(-1) !== now) w.seen.push(now)
+        })
+        w.watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+      })
+      await tab(page, 'web-app').dispatchEvent('click')
+      await page.waitForTimeout(after)
+      const had = await page.evaluate(() => (window as unknown as { seen: string[] }).seen.length)
+      await act()
+      const [id, ...shows] = end.split(' ')
+      const now = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+      await expect.poll(async () => (await now()).at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
+      await settled(page)
+      const seen = await now()
+      expect(seen.at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
+      // From then on straight to it: the tab's own list only if it was there already, or is what shows now.
+      if (what !== 'a search')
+        expect(seen.slice(Math.max(1, had)).filter((s) => s === 'Product').length, `${what} after ${after} ms: ${seen.join(', ')}`).toBe(0)
+      if (id !== '*') await expect(page).toHaveURL(new RegExp(`/s/${id}`))
+      if (id !== '*' && what !== 'a search') await expect(row(page, id!).locator('[aria-current="page"]')).toBeVisible()
+    }
+})
