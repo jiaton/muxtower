@@ -37,6 +37,26 @@ const arrived = async (page: Page, id: string) => {
   await expect.poll(() => title(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
 }
 
+/** The title bar as it is without a finger: nothing over it, nothing moved, hidden or cut off, all of `id`'s lines shown. */
+const atRest = async (page: Page, id: string, why = '') => {
+  const left = () =>
+    page.evaluate(() => {
+      const block = document.querySelector<HTMLElement>('[data-component="session header"] [data-title-block]')
+      const lines = [...(block?.children ?? [])] as HTMLElement[]
+      return {
+        over: document.querySelectorAll('[data-component="title swipe"]').length,
+        moving: block?.getAnimations({ subtree: true }).filter((a) => a instanceof Animation && !(a instanceof CSSAnimation)).length,
+        cut: block?.style.overflowX,
+        lines: lines.map((l) =>
+          [getComputedStyle(l).transform, getComputedStyle(l).visibility, l.getBoundingClientRect().height > 0].join(),
+        ),
+      }
+    })
+  await expect.poll(left, why).toEqual({ over: 0, moving: 0, cut: '', lines: ['none,visible,true', 'none,visible,true'] })
+  await expect.poll(() => shownAt(page), why).toBe(id)
+  await expect(page.locator(`section[aria-label] [data-component="session header"]`), why).toHaveCount(1)
+}
+
 class Finger {
   private x = 0
   private y = 0
@@ -54,6 +74,8 @@ class Finger {
     }
     ;[this.x, this.y] = [this.x + dx, this.y + dy]
   }
+  /** The system takes the finger away: a call, a gesture of its own. */
+  cancel = () => this.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
   /** Another finger beside it, for a moment. */
   async second() {
     await this.send('touchStart', [{ x: this.x, y: this.y }, { x: this.x + 60, y: this.y + 200 }]) // prettier-ignore
@@ -247,3 +269,129 @@ test('with less motion asked for the session only changes; with the tabs switche
   await page.waitForTimeout(400)
   expect(await shownAt(page)).toBe('web-app')
 })
+
+/** In the page: a session deleted, as from another device. */
+const GONE = (id: string) =>
+  fetch(`https://daemon.demo.invalid/v1/sessions/${id}`, { method: 'DELETE', headers: { Authorization: 'Bearer demo' } }).then(
+    (r) => r.status,
+  )
+
+// However a swipe ends, the title bar comes back to rest.
+for (const [name, size] of [SIZES[0], SIZES[2]] as const) {
+  test(`${name}: there and back again before the other session is drawn`, async ({ browser }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    const finger = await open(page, 'web-app')
+    const words = await title(page).innerText()
+    await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    const box = (await title(page).boundingBox())!
+    for (const way of [-1, 1, -1, 1]) {
+      const far = box.width * 0.42 // past a third: a slowed page may make the finger too slow for a flick
+      await finger.down(box.x + 8 + (way < 0 ? far : 0), box.y + 9)
+      await finger.by(far * way, 0, 3)
+      await finger.up()
+    }
+    await atRest(page, 'web-app')
+    expect(await title(page).innerText()).toBe(words)
+  })
+
+  test(`${name}: back again in the same moment, so that the other session’s page is never drawn`, async ({ browser }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    await open(page, 'web-app')
+    await tabs(page)
+    const words = await title(page).innerText()
+    const drawn = await page.evaluate(async () => {
+      const block = document.querySelector<HTMLElement>('[data-component="session header"] [data-title-block]')!
+      const { left, top, width } = block.getBoundingClientRect()
+      const names = new Set([block.querySelector('h1')!.textContent])
+      const watch = new MutationObserver(() => names.add(document.querySelector('[data-component="session header"] h1')?.textContent ?? ''))
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true })
+      const touch = (type: string, x: number) => {
+        const at = new Touch({ identifier: 1, target: block, clientX: left + x, clientY: top + 9 })
+        const init = { bubbles: true, cancelable: true, changedTouches: [at], touches: type === 'touchend' ? [] : [at] }
+        block.dispatchEvent(new TouchEvent(type, init))
+      }
+      const far = width * 0.45
+      for (const [from, to] of [
+        [far + 8, 8],
+        [8, far + 8],
+      ] as const) {
+        touch('touchstart', from)
+        touch('touchmove', to)
+        await Promise.resolve() // the names are drawn; a page is not, so soon
+        touch('touchend', to)
+      }
+      await new Promise((done) => setTimeout(done, 1000))
+      watch.disconnect()
+      return [...names]
+    })
+    expect(drawn).toEqual(['web-app'])
+    await atRest(page, 'web-app')
+    expect(await title(page).innerText()).toBe(words)
+  })
+
+  test(`${name}: the other session gone as the finger lifts`, async ({ browser }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    const finger = await open(page, 'web-app')
+    const order = await tabs(page)
+    const next = order[order.indexOf('web-app') + 1]!
+    const box = (await title(page).boundingBox())!
+    await finger.down(box.x + box.width / 2, box.y + 9)
+    await finger.by(-box.width * 0.45)
+    await expect(over(page)).toHaveCount(1)
+    await page.evaluate(GONE, next)
+    await page.waitForTimeout(500)
+    await finger.up(true)
+    await atRest(page, 'web-app')
+  })
+
+  test(`${name}: the system takes the finger away, before the names show and after`, async ({ browser }) => {
+    const page = await (await browser.newContext(size)).newPage()
+    const finger = await open(page, 'web-app')
+    const box = (await title(page).boundingBox())!
+    for (const dx of [-6, -box.width * 0.45, box.width * 0.45]) {
+      await finger.down(box.x + box.width / 2, box.y + 9)
+      await finger.by(dx)
+      await finger.cancel()
+      await atRest(page, 'web-app', `after ${Math.round(dx)} px`)
+    }
+    await swipe(page, finger, -0.45, true) // and the next one goes
+    await expect.poll(() => shownAt(page)).not.toBe('web-app')
+  })
+}
+
+for (const [name, from, to] of [
+  ['unfolded', PHONE, UNFOLDED],
+  ['folded', UNFOLDED, PHONE],
+] as const)
+  test(`the phone ${name} during a swipe: the names stand where the title now is, and its new width decides`, async ({ browser }) => {
+    test.setTimeout(60_000)
+    const page = await (await browser.newContext({ ...from, screen: UNFOLDED.screen })).newPage()
+    const finger = await open(page, 'web-app')
+    const order = await tabs(page)
+    const next = order[order.indexOf('web-app') + 1]!
+    const half = { ...from.viewport }
+    for (const end of ['cancel', 'too short', 'far enough'] as const) {
+      await page.setViewportSize(half)
+      await atRest(page, 'web-app', `before: ${end}`)
+      const box = (await title(page).boundingBox())!
+      const wide = to === UNFOLDED
+      const x = box.x + box.width * 0.42 + 10
+      await finger.down(x, box.y + 9)
+      await finger.by(-40)
+      await expect(over(page)).toHaveCount(1)
+      await page.setViewportSize(to.viewport)
+      const now = async () => (await title(page).boundingBox())!
+      await expect.poll(async () => (await now()).width > box.width).toBe(wide)
+      await expect
+        .poll(async () => {
+          const [names, block] = [(await over(page).boundingBox())!, await now()]
+          return [names.x - block.x, names.y - block.y, names.width - block.width].map(Math.round)
+        }, end)
+        .toEqual([0, 0, 0])
+      const third = (await now()).width / 3
+      await finger.by(-(third * (end === 'far enough' ? 1.15 : 0.85) - 40))
+      if (end === 'cancel') await finger.cancel()
+      else await finger.up(true)
+      await atRest(page, end === 'far enough' ? next : 'web-app', end)
+    }
+  })

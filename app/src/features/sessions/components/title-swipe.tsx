@@ -41,6 +41,11 @@ const sessionAt = (path: string): string | undefined => {
 }
 
 const titleOf = (within: HTMLElement | null) => within?.querySelector<HTMLElement>('[data-title-swipe] [data-title-block]') ?? null
+const boxOf = (title: HTMLElement): Names['box'] => {
+  const { left, top, width, height } = title.getBoundingClientRect()
+  return { left, top, width, height, line: title.children[0]!.getBoundingClientRect().height }
+}
+const sameBox = (a: Names['box'], b: Names['box']) => (Object.keys(b) as (keyof Names['box'])[]).every((k) => a[k] === b[k])
 const lines = (title: HTMLElement | null) => (title ? ([...title.children] as HTMLElement[]) : [])
 
 /**
@@ -114,6 +119,15 @@ export function TitleSwipe({
     setNames(null)
   }, [])
 
+  /** A swipe let go that went on is over: at rest if the address is at the session shown (there and back again, or it went
+   *  nowhere). Else its page is still to come, and takes the names away (below). */
+  const settle = useCallback(() => {
+    const landing = landed.current
+    if (!landing || swipe.current?.axis || landing.ends > performance.now() + 1) return
+    if (sessionAt(router.latestLocation.pathname) === now.current.open) rest(titleOf(page.current))
+  }, [page, rest, router])
+  useEffect(() => router.subscribe('onResolved', settle), [router, settle]) // the address, moved after it had landed
+
   // The other session's page is there: its own title goes on from where its name was, and takes that one's place.
   const was = useRef(open)
   useLayoutEffect(() => {
@@ -186,14 +200,19 @@ export function TitleSwipe({
       const title = titleOf(root)
       if (!title) return
       if (began) rest(title) // what the swipe before left on its way
+      const box = boxOf(title)
       setNames((n) => {
-        if (n && !began && n.side === side) return n
-        const [box, line] = [title.getBoundingClientRect(), title.children[0]!.getBoundingClientRect()]
+        if (n && !began && n.side === side && sameBox(n.box, box)) return n
         const from = g.from !== undefined && g.from !== open ? nameOf(g.from) : undefined
-        const at = { left: box.left, top: box.top, width: box.width, height: box.height, line: line.height }
-        return { box: at, side, coming: key && nameOf(key), from }
+        return { box, side, coming: key && nameOf(key), from }
       })
       if (shown.current) place(title, g.dx, shown.current)
+    }
+    // Folded or unfolded, or turned, under the finger: the title is elsewhere, and as wide as it now is.
+    const resized = () => {
+      const title = titleOf(root)
+      if (title && swipe.current?.axis) setNames((n) => n && { ...n, box: boxOf(title) })
+      else if (landed.current) rest(title)
     }
 
     const end = (e?: TouchEvent) => {
@@ -203,12 +222,19 @@ export function TitleSwipe({
       release()
       if (g.axis !== 'x') return
       const title = titleOf(root)
-      const width = names?.box.width ?? title?.getBoundingClientRect().width ?? root.clientWidth
+      const width = title?.getBoundingClientRect().width ?? root.clientWidth
       const speed = g.speed.get(e?.timeStamp)
       const [to, key] = [landing(g.dx, speed, g.dx), g.dx < 0 ? g.next : g.previous]
-      const goes = e !== undefined && key !== undefined && Math.sign(to) === Math.sign(g.dx) && Math.abs(to) >= width / 3
+      const goes =
+        e !== undefined &&
+        key !== undefined &&
+        now.current.ids.includes(key) &&
+        Math.sign(to) === Math.sign(g.dx) &&
+        Math.abs(to) >= width / 3
       if (names) land(title, names, g.dx, speed, goes)
+      else rest(title)
       if (goes) now.current.onChoose(key)
+      settle()
     }
     const cancel = () => end()
 
@@ -227,19 +253,21 @@ export function TitleSwipe({
       for (const line of lines(title)) slide(line, 0)
       const inner = slide(coming.current, names.side * full) ?? slide(going.current, 0)
       slide(going.current, 0)
-      if (!goes && !inner) return rest(title)
-      if (!inner) return
+      if (!inner) return rest(title) // let go before the names were drawn
       const mine = { inner, ends: performance.now() + ms }
       landed.current = mine
-      if (!goes) inner.onfinish = () => landed.current === mine && rest(title)
+      inner.onfinish = () => landed.current === mine && (goes ? settle() : rest(titleOf(root)))
     }
 
     root.addEventListener('touchstart', start, { passive: true })
+    const size = typeof ResizeObserver === 'function' ? new ResizeObserver(resized) : undefined
+    size?.observe(root)
     return () => {
       root.removeEventListener('touchstart', start)
+      size?.disconnect()
       release()
     }
-  }, [page, router, place, rest])
+  }, [page, router, place, rest, settle])
 
   if (!names) return null
   const { left, top, width, height, line } = names.box
