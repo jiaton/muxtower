@@ -150,7 +150,8 @@ def _ask(connection: http.client.HTTPConnection, headers: dict[str, str], path: 
 def test_only_a_request_on_the_socket_that_names_nobody_is_the_commands(
     paired: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(logging.getLogger("uvicorn.access"), "propagate", True)
+    for name in ("uvicorn", "uvicorn.access"):  # an earlier test may have left uvicorn's own settings on either
+        monkeypatch.setattr(logging.getLogger(name), "propagate", True)
     caplog.set_level(logging.INFO, logger="uvicorn.access")
     settings = paired.state.settings
     phone = f"Bearer {paired.state.tokens.create('tablet')[1]}"
