@@ -28,7 +28,7 @@ logger = logging.getLogger("muxtower")
 
 BACKLOG = 128
 RETRY_SECONDS = 1.0  # looks at its own file, or whether the place is free by now
-ANSWER_SECONDS = 1.0  # for a socket found in our place: whether somebody listens on it
+ANSWER_SECONDS = 0.1  # whether somebody listens on a socket found in our place: asked on the event loop, too
 
 
 class Taken(Exception):
@@ -119,6 +119,9 @@ class CommandSocket:
             except (OSError, Unusable) as exc:
                 tried.append(str(exc))
             else:
+                if self._ended:  # closed during this very try
+                    self._shut()
+                    return
                 if tried:
                     logger.warning("the muxtower command's socket is %s: %s", place.socket, "; ".join(tried))
                 if self._said:
@@ -188,15 +191,14 @@ class CommandSocket:
         loop, so that `close`, on the loop too, comes before one or after it."""
         while not self._ended:
             await asyncio.sleep(RETRY_SECONDS)
-            if self._ours():
-                continue
-            self._shut()
-            self.open()
             try:
-                await self._answer()
-            except OSError as exc:
+                if not self._ours():
+                    self._shut()
+                    self.open()
+                    await self._answer()
+            except Exception as exc:  # noqa: BLE001 - whatever it is, the next look may find it gone
                 self._shut()
-                self._say(str(exc))
+                self._say(f"{type(exc).__name__}: {exc}")
 
     def _ours(self) -> bool:
         """Whether it is open, and its file still the one made here."""

@@ -3,6 +3,7 @@ its start to one after it was killed. Folders of the test's own, free ports."""
 
 import asyncio
 import contextlib
+import errno
 import fcntl
 import os
 import shutil
@@ -395,3 +396,110 @@ def test_after_its_end_it_opens_nothing(
     asyncio.run(ends())
     second.open()
     assert second.place is None and not list((short / "s" / "run").glob("*.sock"))
+
+
+def _held(folder: Path) -> list[str]:
+    """What this process has open there, sockets by their number."""
+    fds = [os.path.join("/proc/self/fd", fd) for fd in os.listdir("/proc/self/fd")]
+    found = [os.readlink(fd) for fd in fds if os.path.lexists(fd)]
+    return sorted(name for name in found if name.startswith((str(folder), "socket:")))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="/proc")
+def test_a_try_that_fails_or_is_ended_keeps_nothing_open(
+    short: Path,
+    opened: Callable[[Path], CommandSocket],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    before = _held(short)
+    first = opened(short / "s")
+    with_first = _held(short)
+    waiting = opened(short / "s")
+    for _ in range(3):
+        waiting.open()
+    assert _held(short) == with_first and caplog.text.count("another daemon holds") == 1
+    first.close()
+    clear = listener._clear
+
+    def ended_now(path: Path, uid: int) -> None:
+        clear(path, uid)
+        waiting.close()
+
+    monkeypatch.setattr(listener, "_clear", ended_now)
+    waiting.open()
+    assert waiting.place is None and _held(short) == before
+    assert not (short / "s" / "run" / "command.sock").exists()
+
+
+def test_a_second_close_leaves_what_the_next_daemon_opened(
+    short: Path, opened: Callable[[Path], CommandSocket]
+) -> None:
+    first = opened(short / "s")
+    first.close()
+    second = opened(short / "s")
+    first.close()
+    assert at(second).is_socket()
+    by_socket(short / "s", 1).close()
+
+
+def test_a_surprise_does_not_end_the_looking(
+    short: Path,
+    opened: Callable[[Path], CommandSocket],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(listener, "RETRY_SECONDS", 0.01)
+    command = opened(short / "s")
+    running = SimpleNamespace(loaded_app=None, access_log=False)
+    folder = listener._folder
+
+    def surprise(path: Path, uid: int) -> None:
+        raise RuntimeError("made up")
+
+    async def looks() -> None:
+        await command.accept(running, uvicorn.server.ServerState(), {})
+        monkeypatch.setattr(listener, "_folder", surprise)
+        at(command).unlink()
+        await asyncio.sleep(0.1)
+        assert command.place is None
+        monkeypatch.setattr(listener, "_folder", folder)
+        await asyncio.sleep(0.1)
+        assert at(command).is_socket()
+        command.close()
+
+    asyncio.run(looks())
+    assert caplog.text.count("made up") == 1
+
+
+def test_a_daemon_that_starts_has_a_time_not_a_number_of_tries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    daemon = LocalDaemon(load_settings(config_file=tmp_path / "none", env={}, overrides={"state_dir": tmp_path}))
+    monkeypatch.setattr("muxtower.cli.client.START_SECONDS", 0.5)
+    tries: list[float] = []
+
+    def slow() -> bool:
+        tries.append(time.monotonic())
+        time.sleep(0.2)
+        return False
+
+    monkeypatch.setattr(daemon, "running", slow)
+    assert not daemon._comes_up() and len(tries) <= 2
+
+
+@pytest.mark.skipif(not os.environ.get("MUXTOWER_TEST_OTHER_USER"), reason="needs another user, and sudo to be it")
+def test_another_user_is_refused_by_the_system(short: Path, opened: Callable[[Path], CommandSocket]) -> None:
+    short.chmod(0o755)  # what refuses is its own folder, then the socket
+    path = at(opened(short / "s"))
+    (short / "s").chmod(0o755)
+    connect = "import socket, sys; print(socket.socket(socket.AF_UNIX).connect_ex(sys.argv[1]))"
+    python = ["/usr/bin/python3", "-c", connect, str(path)]
+    other = ["sudo", "-n", "-u", os.environ["MUXTOWER_TEST_OTHER_USER"]]
+
+    def answer(argv: list[str]) -> str:
+        return subprocess.run(argv, cwd="/", capture_output=True, text=True, timeout=30, check=True).stdout.strip()  # noqa: S603
+
+    assert answer(python) == "0" and answer([*other, *python]) == str(errno.EACCES)
+    path.parent.chmod(0o755)
+    assert answer([*other, *python]) == str(errno.EACCES)
+    path.chmod(0o666)
+    assert answer([*other, *python]) == "0"  # it can get there: the modes were what refused it
