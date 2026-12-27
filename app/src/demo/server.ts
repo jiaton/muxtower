@@ -17,6 +17,7 @@ import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
+import { keepPin } from './pins-knob'
 import { wholeThought } from './scenes/thinking'
 import { keptSpoken, speakLatest, voiceStatus } from './spoken'
 import { withAttachments } from './upload'
@@ -316,7 +317,12 @@ const SESSION_ROUTES: Record<string, Handler> = {
   'DELETE held-inputs/first': (world, id) => (resolveFirst(world, id, false) ? empty() : refuse(404, 'that message is no longer held')),
   'POST read': marked((body) => ({ unread: body.read === false })),
   'POST hide': marked((body) => ({ hidden: body.hidden !== false })),
-  'POST pin': marked((body) => ({ pinned: body.pinned !== false })),
+  'POST pin': (world, id, body) => {
+    const pinned = body.pinned !== false
+    if (!world.mark(id, { pinned })) return refuse(404, 'no such session')
+    keepPin(id, pinned)
+    return empty()
+  },
   'POST archive': marked(() => ({ archived_at: new Date().toISOString() })),
   'POST resume': (world, id) => {
     const session = world.session(id)
