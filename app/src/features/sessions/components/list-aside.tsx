@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 import { forgetAside, useListFollow } from '../follow-store'
-import { EVERYTHING, narrows, wordsOf, type ListSearch } from '../model/search'
+import { EVERYTHING, narrows, sameSearch, wordsOf, type ListSearch } from '../model/search'
 import { withoutDeletedChip, type ChipGroup } from '../model/chip-groups'
 import { DEFAULT_GROUP, groupOf } from '../model/query'
 import { useListPrefs } from '../store'
@@ -27,7 +27,7 @@ export function ListAside({
   const aside = kept && withoutDeletedChip(kept, chips)
   const saved = useListPrefs((s) => s.group)
   // Narrowed again since, in another way: the old one is no longer where to go back to.
-  const other = aside !== null && narrows(search) && JSON.stringify(aside) !== JSON.stringify(search)
+  const other = aside !== null && narrows(search) && !sameSearch(aside, search)
   useEffect(() => {
     if (other) forgetAside()
   }, [other])

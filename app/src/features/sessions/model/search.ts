@@ -126,6 +126,10 @@ export const EVERYTHING = {
 /** Whether the list shows less than All sessions (its grouping hides none). */
 export const narrows = (search: ListSearch): boolean => (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).some((k) => search[k])
 
+/** The same list, whatever the order the address names its parts in. */
+export const sameSearch = (a: ListSearch, b: ListSearch): boolean =>
+  a.group === b.group && (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).every((k) => a[k] === b[k])
+
 /** A search in a few words, for the way back to it: what it is narrowed to, else how it is grouped. `chips`: the second
  *  row's groups, by name. */
 export function wordsOf(search: ListSearch, group: GroupBy, chips: readonly { id: string; name: string }[]): string {

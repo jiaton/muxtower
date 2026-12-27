@@ -108,3 +108,9 @@ it('takes no chip for deleted before the groups are known', async () => {
   fireEvent.click(back()!)
   await waitFor(() => expect(search()).toEqual({ chip: 'focus' }))
 })
+
+it('keeps the way back to a search within a chip, in whatever order the address names the two', async () => {
+  await list('/?chip=p:web&q=web', { q: 'web', chip: 'p:web' })
+  await known()
+  expect(useListFollow.getState().aside).toEqual({ q: 'web', chip: 'p:web' })
+})
