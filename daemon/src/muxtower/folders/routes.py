@@ -1,4 +1,4 @@
-"""POST /v1/folders. A device's only, the owner's: the `muxtower` command's token, which an agent can read, gets none,
+"""POST /v1/folders. A device's only, the owner's: the `muxtower` command, which an agent can use, gets none,
 and there is no MCP tool. What is typed travels in a JSON body, never in the query: no access log (the daemon's own, a
 proxy's) holds it."""
 

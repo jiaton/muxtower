@@ -90,14 +90,14 @@ class ConnectionPath(BaseModel):
     tailnet: Tailnet | None = Field(description="null: not known (no Tailscale here, or it could not be read)")
     funnel_url: str | None = Field(
         description="the public address POST /v1/connection/funnel/off can close; null when it cannot, and for the "
-        "muxtower command's token"
+        "muxtower command"
     )
     turn_off: TurnOff
     lan: LanShown | None = Field(default=None, description="LAN mode as the config file has it; null: off")
     offers: Offers | None = Field(
         default=None,
         description="every way this daemon answers, from its own settings and Tailscale, never from this request; "
-        "null from an older daemon. Its addresses are null for the muxtower command's token",
+        "null from an older daemon. Its addresses are null for the muxtower command",
     )
 
 

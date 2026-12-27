@@ -1,6 +1,6 @@
 """What the `muxtower` command asks that the owner confirms on a device, once a device was ever paired here
 (`auth/latch.py`): a pairing code, joining or leaving a hub, revoking a device. Any process of the owner's can read
-the command's token, an agent's too, and each of these would hand out or take away the owner's own access.
+the command, run by an agent too, and each of these would hand out or take away the owner's own access.
 
 Asked, it waits (`CONFIRM_SECONDS`): one Todo item and a push say what it does (a pairing code's own code, so the
 owner matches it to the terminal) and to allow it only when at this machine's terminal now. A device allows it (it
@@ -46,7 +46,7 @@ class CliConfirmation(BaseModel):
     code: str | None = Field(
         default=None,
         description="a pairing code's: in the 202 to the command that asked, and to a device (to match the "
-        "terminal's); never to the command's token after, nor in the Inbox or a push",
+        "terminal's); never to the command after, nor in the Inbox or a push",
     )
     state: ConfirmationState
     created_at: datetime

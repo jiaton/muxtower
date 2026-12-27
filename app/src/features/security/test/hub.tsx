@@ -17,7 +17,7 @@ function paged<T>(all: T[], id: (t: T) => number, url: URL, size: number) {
 }
 
 /** A daemon with `incidents` and `events`, in pages of `size` (incidents) and twice that (events); `status`
- *  answers every request with it instead (409: the command's token). */
+ *  answers every request with it instead (409: the command). */
 export function fakeSecurity(incidents: SecurityIncident[], events: SecurityEvent[], { size = 2, status = 200 } = {}) {
   const daemon = addDaemon()
   const sent: string[] = []

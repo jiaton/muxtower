@@ -57,7 +57,7 @@ def confirms(tokens: TokenService) -> int:
 
 def waits(request: Request, device: DeviceToken, action: CliAction, what: str, do: Callable[[], object],
           code: str | None = None) -> JSONResponse | None:  # fmt: skip
-    """The command's token, once a device was ever paired here (`auth/latch.py`): asked of the owner, 202 with how
+    """The command, once a device was ever paired here (`auth/latch.py`): asked of the owner, 202 with how
     to follow it; None: go on now (a device's own call, or no device was ever paired)."""
     latch: PairingLatch = request.app.state.pairing_latch
     if not is_cli(device) or not latch.closed:
@@ -82,7 +82,7 @@ def create_pair_code(request: Request, device: CurrentDevice, pairing: Pairing, 
         audit.record(device.name, "pair-code", detail="confirmed on a device")
 
     # The code is in the 202 to the command that asked, and on a device's read; never in the Inbox, a push, or a
-    # read with the command's token: an agent polling could claim it the moment the owner allows it.
+    # read by the command: an agent polling could claim it the moment the owner allows it.
     what = "make a pairing code (the app shows it, to match the terminal's)"
     if (asked := waits(request, device, CliAction.PAIR_CODE, what, make, code)) is not None:
         return asked
@@ -106,7 +106,7 @@ def claim_pair_code(body: ClaimRequest, request: Request, pairing: Pairing, audi
 
 
 def _shown(confirmation: CliConfirmation, device: DeviceToken) -> CliConfirmation:
-    """A pairing code's own code for a device only: the command's token (an agent can read it) never reads it."""
+    """A pairing code's own code for a device only: the command (an agent can use it) never reads it."""
     return confirmation.model_copy(update={"code": None}) if is_cli(device) else confirmation
 
 

@@ -2606,7 +2606,7 @@ export interface paths {
          * Check Now
          * @description Looks on PyPI now ("Check for updates", or the hub's page opened with `stale`), then says what it found, as
          *     `GET /v1/update`: a newer release is in `available` at once. At most once a minute: inside it, the last answer.
-         *     Any paired device but the local CLI's token (409, as for anything it may not write). Off (`updates.check`, a
+         *     Any paired device but the local `muxtower` command (409, as for anything it may not write). Off (`updates.check`, a
          *     node, a source checkout): nothing asked, `enabled` false. The day's own look goes on as before.
          */
         post: operations["check_now_v1_update_check_post"];
@@ -2650,7 +2650,7 @@ export interface paths {
          * @description Installs `available.latest` on the hub and starts it again on it, sessions kept: fetched first (nothing
          *     changes when the network fails), installed in place with the tool that made the install, checked, put back as
          *     it was on any failure. Follow it on `GET /v1/update` (`run`), then `GET /v1/health` while the hub restarts.
-         *     Any paired device but the local CLI's token (409, as for anything it may not write); 409 too on a node, a
+         *     Any paired device but the local `muxtower` command (409, as for anything it may not write); 409 too on a node, a
          *     source checkout, an install it cannot update itself (the reason), another run, or a `version` that is not the
          *     newest release (no downgrade).
          */
@@ -3213,7 +3213,7 @@ export interface components {
             action: components["schemas"]["CliAction"];
             /**
              * Code
-             * @description a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command's token after, nor in the Inbox or a push
+             * @description a pairing code's: in the 202 to the command that asked, and to a device (to match the terminal's); never to the command after, nor in the Inbox or a push
              */
             code?: string | null;
             /**
@@ -3299,7 +3299,7 @@ export interface components {
             funnel_steps: components["schemas"]["Step"][];
             /**
              * Funnel Url
-             * @description the public address POST /v1/connection/funnel/off can close; null when it cannot, and for the muxtower command's token
+             * @description the public address POST /v1/connection/funnel/off can close; null when it cannot, and for the muxtower command
              */
             funnel_url: string | null;
             kind: components["schemas"]["PathKind"];
@@ -3307,7 +3307,7 @@ export interface components {
             lan?: components["schemas"]["LanShown"] | null;
             /** @description which of the daemon's listeners took the request */
             listener: components["schemas"]["Listener"];
-            /** @description every way this daemon answers, from its own settings and Tailscale, never from this request; null from an older daemon. Its addresses are null for the muxtower command's token */
+            /** @description every way this daemon answers, from its own settings and Tailscale, never from this request; null from an older daemon. Its addresses are null for the muxtower command */
             offers?: components["schemas"]["Offers"] | null;
             reach: components["schemas"]["Reach"];
             /**

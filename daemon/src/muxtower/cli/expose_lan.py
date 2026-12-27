@@ -3,7 +3,7 @@ network (`lan/`), on networks and address ranges the owner approved or on every 
 
 Asked for, it is turned on: a router whose MAC address cannot be read is no reason to refuse, only a line that says
 so. It writes the config file only (`lan`, `lan_networks`, `lan_name`, and extra_hosts when it moves a fixed
-listener over); a running daemon reads it again within seconds. The command's token gets no new power: nothing here
+listener over); a running daemon reads it again within seconds. The command gets no new power: nothing here
 goes through the API."""
 
 import argparse

@@ -15,7 +15,7 @@ class Caller:
     # A device's token was shown: the owner's. Said where one is (`mcp/routes.py`, a node that says so:
     # `nodes/asked.py`); anything else, a caller built without it included, is not the owner.
     device: bool = False
-    # The `muxtower` command's token (`auth.ports.CLI_TOKEN_NAME`): any process of the owner's can read it, an
+    # The `muxtower` command (`auth.ports.CLI_TOKEN_NAME`): any process of the owner's can use it, an
     # agent's too, so it is never the owner's, and has none of a device's exemptions (`is_owner`).
     cli: bool = False
     direct: bool = False  # unforwarded loopback HTTP request, never set by a node
@@ -25,7 +25,7 @@ class Caller:
     def is_owner(self) -> bool:
         """A device (its token: the app, the glasses, a paired script; or a device on a node, as the node says):
         the owner's own call. A session (an agent, the concierge, a node's session) is not, nor the `muxtower`
-        command's token (`cli`), nor an unknown caller."""
+        command (`cli`), nor an unknown caller."""
         return self.session_id is None and self.device and not self.cli
 
 
