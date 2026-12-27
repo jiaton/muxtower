@@ -78,8 +78,8 @@ jobs:
 
   daemon-macos:
     # The muxtower command's socket on macOS, whose rules for sockets and for /tmp are its own: a real `muxtower serve`
-    # answers a command, is killed (-9) and started again, and has a state folder with a long path. The rest of the
-    # daemon's tests run on Linux only.
+    # answers a command, is killed (-9) and started again, has a state folder with a long path, and opens a socket
+    # again that was deleted. The rest of the daemon's tests run on Linux only.
     name: daemon (macOS, the command's socket)
     needs: private
     runs-on: macos-latest
@@ -90,6 +90,8 @@ jobs:
         with:
           daemon: "true"
       - run: cd daemon && poetry run pytest -q tests/test_command_socket.py tests/test_command_channel.py
+        env:
+          MUXTOWER_TEST_OTHER_USER: nobody # a second user for the socket's test, through the runner's sudo
 
   e2e-app:
     name: e2e-app (${{ matrix.shard }})
