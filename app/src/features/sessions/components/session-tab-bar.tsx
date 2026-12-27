@@ -18,7 +18,7 @@ import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS as DndCSS } from '@dnd-kit/utilities'
 import { useIsMutating } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
@@ -296,6 +296,13 @@ const TabFace = memo(function TabFace({
   // A link stays a link to a screen reader: only how to move it is added.
   const { role: _role, 'aria-roledescription': _description, 'aria-pressed': _pressed, ...described } = attributes
   const { label, place, detail, emphasis, dim } = view
+  // Not the router's `<Link>`: each one works its address out again at every navigation. For the browser's own ways to
+  // open it (Ctrl, middle click, copy): a plain click is `onChoose`.
+  const router = useRouter()
+  const href = useMemo(() => {
+    const to = router.buildLocation({ to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId } })
+    return router.history.createHref(to.publicHref)
+  }, [router, daemonId, sessionId])
   return (
     <TabStripItem
       ref={setNodeRef}
@@ -313,10 +320,9 @@ const TabFace = memo(function TabFace({
       dragProps={{ ...described, ...listeners }}
       style={{ transform, transition: still ? undefined : transition }}
       link={
-        <Link
-          to="/d/$daemonId/s/$sessionId"
-          params={{ daemonId, sessionId }}
-          search={true}
+        <a
+          href={href}
+          aria-current={active ? 'page' : undefined}
           onClick={(e) => {
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return // a drag's end, or the browser's own
             e.preventDefault()

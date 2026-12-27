@@ -112,6 +112,26 @@ for (const [name, viewport, shown] of [
   })
 }
 
+test('a tab’s address is its session’s own, the same whatever is open or filtered, and opens it elsewhere', async ({ browser }) => {
+  const page = await openDemo(browser, '?pins#/d/demo/s/docs?view=working', DESKTOP)
+  const hrefs = () =>
+    tabBar(page)
+      .locator('a')
+      .evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href))
+  const before = await hrefs()
+  expect(before.map((href) => href.split('/s/')[1])).toEqual(SEVEN)
+  await tab(page, 'web-app').getByRole('link').click()
+  await expect(page).toHaveURL(/\/s\/web-app/)
+  await expect(tab(page, 'web-app').getByRole('link')).toHaveAttribute('aria-current', 'page')
+  await expect(tabBar(page).locator('[aria-current]')).toHaveCount(1)
+  expect(await hrefs()).toEqual(before)
+  const other = await page.context().newPage()
+  await other.goto(before[SEVEN.indexOf('pm')]!)
+  await demoReady(other)
+  await expect(other.locator('[data-component="session header"] h1')).toHaveText('PM')
+  await page.context().close()
+})
+
 test('a tab moved by keys stays where they put it, though the mouse was nudged elsewhere', async ({ browser }) => {
   const page = await openDemo(browser, '?pins#/d/demo/s/docs', DESKTOP)
   await tab(page, 'web-app').getByRole('link').focus()
