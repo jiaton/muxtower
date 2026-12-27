@@ -418,6 +418,41 @@ const LONG = Number(process.env.MUXTOWER_SWITCH_LONG ?? 400)
 const LAST_SEQ = Math.max(LONG, 19)
 const LONG_NAME = 'Plan the launch'
 
+/** A click on a tab: it is the open one, and its row in the list marked. */
+async function tabChosen(tab: Locator) {
+  const link = tab.getByRole('link')
+  const key = (await tab.getAttribute('data-tab-id')) ?? ''
+  await link.scrollIntoViewIfNeeded()
+  return {
+    act: () => link.click(),
+    conditions: [
+      { sel: `[data-tab-id="${key}"] a[aria-current="page"]` },
+      { sel: `[data-component="session list"] [data-row="${key}"] a[aria-current="page"]` },
+    ],
+  }
+}
+
+/** Another tab, spread over the strip: many of them in another group of projects, so that the list changes with it. */
+const tabSwitch: Kind = {
+  name: 'tab switch',
+  step: async (page, i) => {
+    const tabs = page.locator('[data-tab-id]')
+    const tab = tabs.nth((i * 7 + 3) % (await tabs.count()))
+    return (await tab.getByRole('link').getAttribute('aria-current')) === 'page' ? null : tabChosen(tab)
+  },
+}
+
+/** From a tab in a group to one in none: the list draws all it left out. The dearest step, so it is told on its own. */
+const tabToAll: Kind = {
+  name: 'tab, group to all',
+  step: async (page) => {
+    await page.locator('[data-tab-id="demo/web-app"]').getByRole('link').click()
+    await expect(chips(page).locator('a[data-current="true"]')).toHaveCount(1)
+    await page.waitForTimeout(400)
+    return tabChosen(page.locator('[data-tab-id="demo/docs-site"]'))
+  },
+}
+
 /** A long conversation opened: from another session, a click on "Plan the launch" (a conversation, no
  *  terminal), its header shown and its last item drawn. Each step first goes back to another session (not
  *  measured), so every click opens the conversation. */
@@ -860,6 +895,12 @@ if (REPORT) {
       test.setTimeout(180_000)
       const [page] = await pagesFor(browser, 80, 1, 0, 30)
       await guard(browser, page!, 80, sessionSwitch, BUDGETS.sessionSwitch, MEDIAN_BUDGETS.sessionSwitch)
+    })
+    test('a tab chosen among 30, the list going to its group, keeps to the budget of a switch', async ({ browser }) => {
+      test.setTimeout(180_000)
+      const [page] = await pagesFor(browser, 80, 1, 0, 30)
+      await guard(browser, page!, 80, tabSwitch, BUDGETS.sessionSwitch, MEDIAN_BUDGETS.sessionSwitch)
+      print('no budget', 80, 1, (await measure([page!], tabToAll, 3))[0]!)
     })
     // By the medians alone, so a coarse guard: for a gross slowdown, not for 10 ms. The cheapest click, 34 sessions, means of
     // five runs (2026-12): 2.84 without tabs (0.1.403), 2.98 / 2.98 / 3.14 with 7 / 15 / 30; single runs with 7 and 15 were over 3.

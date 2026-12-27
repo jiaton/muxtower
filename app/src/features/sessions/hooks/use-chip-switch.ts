@@ -4,6 +4,7 @@ import { chipMembers, projectChips, type ChipGroup } from '../model/chip-groups'
 import { chipLanding, NO_CHIP, stepChip, type SessionRef } from '../model/chip-switch'
 import type { SessionEntry } from '../model/facets'
 import { scopeSearch, toQuery, type ListSearch } from '../model/search'
+import { forgetAside, useListFollow } from '../follow-store'
 import { useChipMemory, useListPrefs } from '../store'
 import { useChipStepping } from './use-chip-keys'
 
@@ -55,7 +56,11 @@ export function useChipSwitch(
   // second at most: Back may come to that chip again later), a step goes on from it, not from the one shown.
   const pending = useRef<{ shown: string; next: string; at: number } | null>(null)
 
+  // A tab chosen since goes to a chip of its own: a step goes on from that one.
+  useEffect(() => useListFollow.subscribe((now, was) => void (now.to && now !== was && (pending.current = null))), [])
+
   const go = (next: string) => {
+    if (next) forgetAside() // narrowed by hand, in another way
     pending.current = { shown: chip, next, at: performance.now() }
     const target = scopeSearch(search, { chip: next })
     const query = { ...toQuery(target, group), chip: chipMembers(next || undefined, groups) ?? undefined }

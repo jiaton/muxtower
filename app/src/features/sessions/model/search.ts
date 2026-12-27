@@ -126,6 +126,9 @@ export const EVERYTHING = {
 /** Whether the list shows less than All sessions (its grouping hides none). */
 export const narrows = (search: ListSearch): boolean => (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).some((k) => search[k])
 
+/** Whether it shows less than its chip holds: what a chosen tab puts aside, whichever chip it goes to. */
+export const narrowsChip = (search: ListSearch): boolean => narrows({ ...search, chip: undefined })
+
 /** The same list, whatever the order the address names its parts in. */
 export const sameSearch = (a: ListSearch, b: ListSearch): boolean =>
   a.group === b.group && (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).every((k) => a[k] === b[k])

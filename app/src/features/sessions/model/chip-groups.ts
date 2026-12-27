@@ -90,6 +90,14 @@ export function chipMembers(id: string | undefined, groups: ChipGroup[]): ChipMe
   return group ? { projects: group.projects, sessions: group.sessions ?? [], roles: group.roles ?? [] } : null
 }
 
+/** The chip a chosen tab's session is shown under: the one chosen now (`current`) if it holds it, else the first group in
+ *  the row's order that does; none when no group does. A project's own chip (`p:`) counts only while there are no groups. */
+export function chipHolding(entry: SessionEntry, groups: ChipGroup[], current: string | undefined, places: Belongings): string | undefined {
+  const chosen = groups.length && current?.startsWith('p:') ? null : chipMembers(current, groups)
+  if (chosen && inChip(entry, chosen, places)) return current
+  return groups.find((g) => inChip(entry, g, places))?.id
+}
+
 /** A search without a group since deleted, which narrows the list to nothing any more. `groups`: null while not known. */
 export const withoutDeletedChip = (search: ListSearch, groups: ChipGroup[] | null): ListSearch =>
   search.chip && groups && !chipMembers(search.chip, groups) ? { ...search, chip: undefined } : search

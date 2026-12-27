@@ -63,6 +63,35 @@ test('a search is put aside for the chosen tab, and one click brings it back', a
   await expect(page).toHaveURL(/\/s\/shop-api/)
 })
 
+test('by the keyboard too: session and group go together, also Back and Forward, and the search put aside stays one click away', async ({
+  page,
+}) => {
+  const chosen = page.locator('nav[aria-label="Projects"] a[data-current="true"]')
+  const back = list(page).getByRole('button', { name: 'Back to “page”' })
+  await pinByHand(page, ['web-app', 'laptop~infra'])
+  await list(page).getByRole('searchbox').fill('page')
+  await expect(page).toHaveURL(/q=page/)
+  for (const [id, group] of [
+    ['web-app', /^Product/],
+    ['laptop~infra', /^Ops/],
+  ] as const) {
+    await tab(page, id).press('Enter')
+    await expect(chosen).toHaveText(group)
+    await expect(row(page, id).locator('[aria-current="page"]')).toBeVisible()
+    await expect(back).toBeVisible()
+  }
+  await page.goBack()
+  await expect(page).toHaveURL(/\/s\/web-app/)
+  await expect(chosen).toHaveText(/^Product/)
+  await expect(row(page, 'web-app').locator('[aria-current="page"]')).toBeVisible()
+  await page.goForward()
+  await expect(page).toHaveURL(/\/s\/laptop~infra/)
+  await expect(chosen).toHaveText(/^Ops/)
+  await back.click()
+  await expect(list(page).getByRole('searchbox')).toHaveValue('page')
+  await expect(page).toHaveURL(/\/s\/laptop~infra/)
+})
+
 for (const id of ['laptop~dotfiles', 'web-app'])
   test(`from another grouping the list goes to ${id} in its project, and stays there while its row slides`, async ({ page }) => {
     await pinByHand(page, [id], '#/d/demo/s/docs?group=status')

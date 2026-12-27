@@ -39,7 +39,7 @@ it('keeps the same tabs in the same order while its hub is away and once it is b
     component: function Page() {
       const down = useFallback((f) => f.down)
       const entries = 'hub' in down ? [...HUBS, ...DIRECT] : HUBS // the hub's last list is kept while it is away
-      return <SessionTabBar entries={entries} tabs={tabsOf(entries)} open={page.useParams()} projectOrder={NONE} orderKnown />
+      return <SessionTabBar entries={entries} tabs={tabsOf(entries)} open={page.useParams()} projectOrder={NONE} groups={[]} orderKnown />
     },
   })
   const router = createRouter({
@@ -86,7 +86,7 @@ it('its × asks the hub, never the computer, also when the computer has a pin of
   useFallback.setState({ down: { hub: Date.now() } })
   const entries = [...HUBS, entry(direct, 'a', true)]
   const root = createRootRoute({
-    component: () => <SessionTabBar entries={entries} tabs={tabsOf(entries)} projectOrder={NONE} orderKnown />,
+    component: () => <SessionTabBar entries={entries} tabs={tabsOf(entries)} projectOrder={NONE} groups={[]} orderKnown />,
   })
   const Wrapper = wrapper()
   render(

@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
+import { followTab } from '../follow-store'
 import type { ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
 import type { ListSearch } from '../model/search'
@@ -139,6 +140,14 @@ describe('useChipSwitch', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('a tab chosen right after a step ends it: the next step goes on from the chip shown', () => {
+    setup({ search: {} })
+    act(() => void key(']'))
+    act(() => followTab('d1/api-1', {}, 'project'))
+    act(() => void key(']'))
+    expect(navigate.mock.calls.map(([to]) => (to as { search: ListSearch }).search.chip)).toEqual(['a', 'a'])
   })
 
   it('opens the chip’s first session when the remembered one is gone', () => {

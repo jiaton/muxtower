@@ -28,6 +28,7 @@ import { PIN, usePinSession } from '../api/use-session-marks'
 import { useChooseTab } from '../hooks/use-choose-tab'
 import { useOpenTabInView } from '../hooks/use-open-tab-in-view'
 import { dropClick, usePutBack } from '../hooks/use-tab-drag'
+import type { ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
 import { movedTo } from '../model/project-order'
 import { hear, orderTabs, orderToKeep, tabKey, tabPlaces, type Heard, type Tabs } from '../model/tabs'
@@ -60,6 +61,7 @@ export function SessionTabBar({
   loading = false,
   projectOrder,
   orderKnown,
+  groups,
 }: {
   entries: SessionEntry[]
   /** The pinned ones among them (`tabsOf`). */
@@ -71,9 +73,11 @@ export function SessionTabBar({
   /** The owner's order of projects, and whether it is known yet. */
   projectOrder: string[]
   orderKnown: boolean
+  /** The owner's groups of projects (none while not known): a chosen tab chooses the one its session is in. */
+  groups: ChipGroup[]
 }) {
   const activeKey = open && tabKey(open.daemonId, open.sessionId)
-  const choose = useChooseTab()
+  const choose = useChooseTab(entries, groups)
   const { mutate: pin } = usePinSession()
   const kept = useSessionTabs((s) => s.order)
   const setOrder = useSessionTabs((s) => s.setOrder)

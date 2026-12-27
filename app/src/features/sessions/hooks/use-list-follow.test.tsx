@@ -64,7 +64,7 @@ const scrolled = () => document.querySelector('[data-box]')!.scrollTop
 
 /** A tab is chosen whose session is not listed yet: its hub is still loading, or away. */
 function chosenEarly() {
-  followTab('d1/late', {}, true)
+  followTab('d1/late', {}, 'project')
   return render(<List groups={BEFORE} open="late" />, { wrapper: wrapper() })
 }
 
@@ -94,7 +94,7 @@ it.each([
 function openedSlowly(meanwhile?: () => void) {
   const { rerender } = render(<List groups={AFTER} open="one" />, { wrapper: wrapper() })
   brought = []
-  followTab('d1/late', {}, true)
+  followTab('d1/late', {}, 'project')
   meanwhile?.()
   rerender(<List groups={AFTER} open="late" />)
   return (open: string) => rerender(<List groups={AFTER} open={open} />)
@@ -119,7 +119,7 @@ it('stays where the owner went between the click on a tab and its session openin
 it('starts fresh with a tab clicked again after the list was used', () => {
   openedSlowly(() => {
     wheel()
-    followTab('d1/late', {}, true)
+    followTab('d1/late', {}, 'project')
   })
   expect(scrolled()).toBe(TOP)
   expect(brought).toEqual([]) // it is there already
@@ -128,7 +128,7 @@ it('starts fresh with a tab clicked again after the list was used', () => {
 it('starts fresh with the open session’s own tab clicked again, the session still not listed', () => {
   const { rerender } = chosenEarly()
   wheel()
-  followTab('d1/late', {}, true)
+  followTab('d1/late', {}, 'project')
   rerender(<List groups={AFTER} open="late" />)
   expect(scrolled()).toBe(TOP)
   expect(brought).toEqual([]) // it is there already
@@ -166,7 +166,7 @@ it.each([
   )
   const { rerender } = render(at(BEFORE, 'd1/one'), { wrapper: wrapper() })
   brought = []
-  followTab(AT_HUB, {}, true)
+  followTab(AT_HUB, {}, 'project')
   wheel()
   for (const name of names) rerender(at(BEFORE, name))
   rerender(at(listed(DIRECT), DIRECT)) // a new list
@@ -200,7 +200,7 @@ it('starts fresh with the open session’s own tab clicked again, its hub away',
   )
   const { rerender } = render(at(BEFORE), { wrapper: wrapper() })
   wheel()
-  followTab(AT_HUB, {}, true)
+  followTab(AT_HUB, {}, 'project')
   rerender(at(listed(DIRECT)))
   expect(brought).toEqual([DIRECT])
 })

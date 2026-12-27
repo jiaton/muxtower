@@ -36,7 +36,7 @@ import { facetsOf } from '@/features/sessions/model/counts'
 import { filterEntries, groupEntries, queryTitle } from '@/features/sessions/model/query'
 import { foldForks } from '@/features/sessions/model/forks'
 import { foldSideChats } from '@/features/sessions/model/side-chats'
-import { narrows, parseListSearch, toQuery } from '@/features/sessions/model/search'
+import { narrowsChip, parseListSearch, toQuery } from '@/features/sessions/model/search'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrderState, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
 import { chipMembers, withoutDeletedChip } from '@/features/sessions/model/chip-groups'
@@ -131,7 +131,7 @@ function SessionsLayout() {
 
   const knownChips = chipGroupsKnown ? chipGroups : null
   const shownSearch = withoutDeletedChip(search, knownChips)
-  const everything = tabsShown && query.group === 'project' && !narrows(shownSearch) // what a chosen tab makes it show
+  const everything = tabsShown && query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
   const follow = useListFollow((s) => everything && open !== undefined && s.to === tabKey(open.params.daemonId, open.params.sessionId))
   if (!daemons.length) return <Onboarding />
 
@@ -147,7 +147,15 @@ function SessionsLayout() {
 
   // Over the session; with one pane at a time, over whichever shows, so that a tab is always one tap away.
   const tabBar = tabsShown ? (
-    <SessionTabBar entries={entries} tabs={tabs} open={open?.params} loading={loading} projectOrder={hubsOrder} orderKnown={orderKnown} />
+    <SessionTabBar
+      entries={entries}
+      tabs={tabs}
+      open={open?.params}
+      loading={loading}
+      projectOrder={hubsOrder}
+      orderKnown={orderKnown}
+      groups={chipGroups}
+    />
   ) : null
 
   return (

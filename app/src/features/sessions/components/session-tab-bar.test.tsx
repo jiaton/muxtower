@@ -53,6 +53,7 @@ async function renderBar(first: Given, path = 's1') {
           open={{ daemonId, sessionId }}
           loading={loading}
           projectOrder={projectOrder}
+          groups={[]}
           orderKnown={orderKnown}
         />
       )
