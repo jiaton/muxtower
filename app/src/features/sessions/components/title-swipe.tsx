@@ -54,7 +54,8 @@ const lines = (title: HTMLElement | null) => (title ? ([...title.children] as HT
  * comes in; past a third of the title, or quickly let go, the session changes as the finger lifts, else the title goes back.
  * From a session that is no tab: the first one, or the last. No further than the first and the last.
  *
- * It begins on the title, its state and its second line, not on a button, nor by the screen's edge. Its listeners are on
+ * It begins on the title, its state and its second line, the ⓘ there included (its 40 px lie over both lines, elsewhere for
+ * each session), which a swipe does not press; not on another button, nor by the screen's edge. Its listeners are on
  * `page`, which outlives the header (another for each session), the finger's own on what it came down on: that hears it to
  * its end, also once it is gone. The tab beside is counted from the address, so a second swipe goes on from the first.
  */
@@ -156,7 +157,8 @@ export function TitleSwipe({
       if (swipe.current) return end() // a second finger: no swipe
       const [touch, target] = [e.touches[0]!, e.target as Element]
       const header = target.closest<HTMLElement>('[data-title-swipe]')
-      if (!header || e.touches.length > 1 || target.closest('button, a, input, [role="button"]')) return
+      const control = target.closest('button, a, input, [role="button"]')
+      if (!header || e.touches.length > 1 || (control && !control.matches('[data-swipe-too]'))) return
       if (touch.clientX < EDGE_PX || touch.clientX > window.innerWidth - EDGE_PX) return
       const { ids } = now.current
       const from = sessionAt(router.latestLocation.pathname)
@@ -169,7 +171,7 @@ export function TitleSwipe({
       swipe.current = g
       const letGo = holdScroll(target as HTMLElement, () => g.axis === 'x')
       target.addEventListener('touchmove', move as EventListener, { passive: true })
-      target.addEventListener('touchend', end as EventListener)
+      target.addEventListener('touchend', end as EventListener, { passive: false })
       target.addEventListener('touchcancel', cancel)
       release = () => {
         letGo()
@@ -221,6 +223,7 @@ export function TitleSwipe({
       const names = shown.current
       release()
       if (g.axis !== 'x') return
+      if (e?.cancelable) e.preventDefault() // no tap on what it began on, however little it moved in the end
       const title = titleOf(root)
       const width = title?.getBoundingClientRect().width ?? root.clientWidth
       const speed = g.speed.get(e?.timeStamp)

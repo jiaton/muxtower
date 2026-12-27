@@ -270,6 +270,81 @@ test('with less motion asked for the session only changes; with the tabs switche
   expect(await shownAt(page)).toBe('web-app')
 })
 
+test('the ⓘ of the title’s second line: a tap opens it, also one that moves a little; a swipe from it goes on and does not', async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext(PHONE)).newPage()
+  const finger = await open(page, 'web-app')
+  const order = await tabs(page)
+  const info = title(page).locator('button[aria-label="Session details"]')
+  const details = page.getByRole('dialog', { name: 'Session details' })
+  const middle = async () => {
+    const box = (await info.boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+  for (const [dx, dy] of [
+    [0, 0],
+    [7, 3],
+    [-8, 0],
+  ] as const) {
+    await finger.down(...(await middle()))
+    if (dx || dy) await finger.by(dx, dy, 3)
+    await finger.up()
+    await expect(details, `a tap that moved ${dx}, ${dy}`).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(details).toBeHidden()
+    await page.waitForTimeout(300)
+  }
+  // A swipe that ends where it began is none of a tap either.
+  await finger.down(...(await middle()))
+  await finger.by(-30)
+  await expect(over(page)).toHaveCount(1)
+  await finger.by(29)
+  await finger.up(true)
+  await atRest(page, 'web-app')
+  await page.waitForTimeout(400)
+  await expect(details).toHaveCount(0)
+  await finger.down(...(await middle()))
+  await finger.by(-(await title(page).boundingBox())!.width * 0.45)
+  await finger.up(true)
+  await atRest(page, order[order.indexOf('web-app') + 1]!)
+  await page.waitForTimeout(400)
+  await expect(details).toHaveCount(0)
+})
+
+test('a second swipe begun where the first was goes on, also where the new session has its ⓘ there', async ({ browser }) => {
+  test.setTimeout(60_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  const finger = await open(page, 'web-app')
+  const order = await tabs(page)
+  const here = order.indexOf('web-app')
+  const info = title(page).locator('button[aria-label="Session details"]')
+  await swipe(page, finger, -0.45, true)
+  await atRest(page, order[here + 1]!)
+  const its = (await info.boundingBox())!
+  const [x, y] = [its.x + its.width / 2, its.y + its.height / 2]
+  await swipe(page, finger, 0.45, true)
+  await atRest(page, 'web-app')
+  const far = (await title(page).boundingBox())!.width * 0.4
+  for (let i = 0; i < 5; i++) {
+    for (const way of [-1, -1, 1, 1]) {
+      await finger.down(x, y)
+      await finger.by(far * way)
+      await finger.up()
+      await page.waitForTimeout(300)
+    }
+    await atRest(page, 'web-app', `round ${i + 1}`)
+  }
+  await finger.down(x, y)
+  await finger.by(-far)
+  await finger.up()
+  await page.waitForTimeout(300)
+  await finger.down(x, y)
+  await finger.by(-far)
+  await finger.up()
+  await atRest(page, order[here + 2]!)
+})
+
 /** In the page: a session deleted, as from another device. */
 const GONE = (id: string) =>
   fetch(`https://daemon.demo.invalid/v1/sessions/${id}`, { method: 'DELETE', headers: { Authorization: 'Bearer demo' } }).then(
