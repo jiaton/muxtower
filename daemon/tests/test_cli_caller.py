@@ -4,6 +4,7 @@ as from an agent); over the API it reads anything and writes only what the comma
 and starts a session here only (no node). Every `muxtower` subcommand's request still goes through."""
 
 import contextvars
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -124,7 +125,9 @@ def test_every_write_the_command_makes_is_a_route_it_may_use(app: FastAPI) -> No
     """`muxtower run`, `pair`, `pair --join/--leave/--revoke`, `trigger`, starting sessions again,
     `restore-continued` (`cli/`): each is a route, so a renamed one fails here, not on the owner's machine."""
     routes = {(method.upper(), path) for path, ops in app.openapi()["paths"].items() for method in ops}
-    assert CLI_WRITES <= routes, CLI_WRITES - routes
+    # The schema writes `{name:any_text}` as `{name}`.
+    writes = {(method, re.sub(r":\w+}", "}", path)) for method, path in CLI_WRITES}
+    assert writes <= routes, writes - routes
     assert READS_BY_POST <= routes, READS_BY_POST - routes
 
 

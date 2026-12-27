@@ -4,6 +4,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
+from starlette.convertors import PathConvertor, register_url_convertor
 
 from muxtower.auth.confirm import CliAction, CliConfirmation, CliConfirmations
 from muxtower.auth.deps import CurrentDevice, get_token_service, is_cli
@@ -16,6 +17,15 @@ from muxtower.errors import Conflict, NotFound
 from muxtower.infra.audit import AuditLog
 
 router = APIRouter(prefix="/v1", tags=["devices"])
+
+
+class AnyText(PathConvertor):
+    """The whole rest of a path, whatever a name holds: slashes, line breaks (which `path` leaves out), nothing."""
+
+    regex = r"[\s\S]*"
+
+
+register_url_convertor("any_text", AnyText())
 
 
 def get_pairing(request: Request) -> PairingService:
@@ -143,7 +153,8 @@ def list_devices(device: CurrentDevice, tokens: Tokens) -> list[Device]:
     ]
 
 
-@router.delete("/devices/{name}", status_code=204, response_model=None, responses=ASKS)
+# Takes every path below /devices/: a route added there has to stand before it.
+@router.delete("/devices/{name:any_text}", status_code=204, response_model=None, responses=ASKS)
 def revoke_device(name: str, request: Request, device: CurrentDevice, tokens: Tokens, audit: Audit) -> Any:
     """Revokes a device here and on the nodes. The command's waits for a device's confirmation (202)."""
     if not tokens.exists(name):

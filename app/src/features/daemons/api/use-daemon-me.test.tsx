@@ -5,7 +5,7 @@ import { ApiError } from '@/lib/api/client'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
-import { fetchDaemonMe, useDaemonMe, useExpiredLogins } from './use-daemon-me'
+import { fetchDaemonMe, useDaemonMe, useExpiredLogins, useRevokeDevice } from './use-daemon-me'
 
 it('sends the bearer token and returns the token name', async () => {
   server.use(
@@ -114,4 +114,53 @@ it.each(['pair', 'remove', 'reject', 'url', 'newer', 'abort'])('ignores a late n
   finish()
   await request
   expect(state().daemons).toBe(before)
+})
+
+/** The path a revoke of this device really asks for, as the daemon gets it. */
+async function revokedPath(name: string) {
+  const asked: string[] = []
+  server.use(
+    http.delete(/.*/, ({ request }) => {
+      asked.push(new URL(request.url).pathname)
+      return new HttpResponse(null, { status: 204 })
+    }),
+  )
+  const { id } = addDaemon('good')
+  const { result } = renderHook(() => useRevokeDevice(id), { wrapper: wrapper() })
+  await result.current.mutateAsync(name)
+  expect(asked).toHaveLength(1)
+  return asked[0]
+}
+
+it.each([
+  'phone 2',
+  'a/b',
+  '/',
+  '//',
+  'a/',
+  'a/../b',
+  '?x',
+  '#x',
+  '%',
+  '%2F',
+  '',
+  ' a',
+  'a\nb',
+  'a\n/b',
+  '-x',
+  '\u202eab',
+  'é/中',
+  '{name}',
+])('revokes a device by its whole name: %j', async (name) => {
+  const path = await revokedPath(name)
+  expect(path.startsWith('/v1/devices/')).toBe(true)
+  expect(decodeURIComponent(path.slice('/v1/devices/'.length))).toBe(name)
+})
+
+// A browser shortens such a path before it asks. `muxtower pair --revoke=..` on that computer revokes them.
+it.each([
+  ['.', '/v1/devices/'],
+  ['..', '/v1/'],
+])('cannot revoke a device named %s', async (name, path) => {
+  expect(await revokedPath(name)).toBe(path)
 })

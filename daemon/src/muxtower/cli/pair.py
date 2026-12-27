@@ -142,7 +142,7 @@ def cmd_pair(args: argparse.Namespace, daemon: LocalDaemon) -> int:
         print(f"warning: {missing}", file=sys.stderr)
     if args.join or args.leave:
         return cmd_join(args, daemon)
-    if args.revoke:
+    if args.revoke is not None:  # a device may have an empty name
         if not confirmed(daemon, daemon.request("DELETE", f"/v1/devices/{quote(args.revoke)}")):
             return 1
         print(f"revoked {args.revoke!r}")

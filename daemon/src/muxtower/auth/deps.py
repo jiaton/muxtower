@@ -29,7 +29,7 @@ CLI_WRITES = frozenset(
         ("POST", "/v1/pair/codes"),
         ("POST", "/v1/hub"),
         ("DELETE", "/v1/hub"),
-        ("DELETE", "/v1/devices/{name}"),
+        ("DELETE", "/v1/devices/{name:any_text}"),
     }
 )
 READS = frozenset({"GET", "HEAD"})
