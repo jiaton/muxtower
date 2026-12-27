@@ -33,7 +33,7 @@ export const tabsOf = (entries: SessionEntry[]): Tabs =>
       .map((e) => [tabKeyOf(e), e]),
   )
 
-/** How many places are kept, those of sessions no longer listed among them. */
+/** How many places are kept, those of sessions that have no tab now among them. */
 const PLACES_KEPT = 300
 
 /**
@@ -48,7 +48,10 @@ export function orderTabs(kept: readonly string[], entries: SessionEntry[], proj
   const places = orderPlaces([...new Set(keyOf.values())], (k) => kind.get(k)!, (k) => label.get(k)!, projectOrder) // prettier-ignore
   const place = (e: SessionEntry) => places.indexOf(keyOf.get(e.key)!)
   added.sort(([, a], [, b]) => place(a) - place(b) || a.session.name.localeCompare(b.session.name) || a.key.localeCompare(b.key))
-  return [...kept, ...added.map(([key]) => key)].slice(-PLACES_KEPT)
+  const order = [...kept, ...added.map(([key]) => key)]
+  const tabs = tabsOf(entries)
+  let over = order.length - PLACES_KEPT
+  return order.filter((key) => tabs.has(key) || over-- <= 0) // the oldest go first, never one that has a tab
 }
 
 /** What a window last heard of each session: it has a tab, is pinned without one (hidden), or is not pinned. */

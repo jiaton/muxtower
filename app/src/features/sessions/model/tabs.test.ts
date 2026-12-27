@@ -121,6 +121,13 @@ describe('their order', () => {
     expect(kept).toHaveLength(300)
     expect(kept.slice(-2)).toEqual(['hub/gone-399', 'hub/a'])
   })
+
+  it('and never the place of one that has a tab, however old', () => {
+    const many = Array.from({ length: 400 }, (_, i) => `hub/gone-${i}`)
+    const kept = orderTabs(['hub/b', ...many, 'hub/a'], [a, b], [])
+    expect(kept).toHaveLength(300)
+    expect([kept[0], kept[1], kept.at(-1)]).toEqual(['hub/b', 'hub/gone-102', 'hub/a'])
+  })
 })
 
 it('names a tab’s project in as few of its last parts as tell the tabs’ projects apart', () => {
