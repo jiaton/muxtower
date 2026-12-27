@@ -253,9 +253,11 @@ export function TitleSwipe({
           easing: ease,
           fill: 'forwards',
         })
-      for (const line of lines(title)) slide(line, 0)
-      const inner = slide(coming.current, names.side * full) ?? slide(going.current, 0)
-      slide(going.current, 0)
+      const placed = lines(title)[0]?.style.transform
+      const [own] = lines(title).map((line) => slide(line, 0))
+      const [out, into] = [slide(going.current, 0), slide(coming.current, names.side * full)]
+      // By the first or the last tab there may be no name to draw: the title alone goes back.
+      const inner = into ?? out ?? (placed && names.coming === undefined && names.from === undefined ? own : undefined)
       if (!inner) return rest(title) // let go before the names were drawn
       const mine = { inner, ends: performance.now() + ms }
       landed.current = mine

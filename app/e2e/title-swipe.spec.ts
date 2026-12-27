@@ -141,14 +141,36 @@ test('no further than the first and the last tab; from a session that is none, t
   const order = await tabs(page)
   await swipe(page, finger, 0.45, true)
   await arrived(page, order.at(-1)!)
-  await swipe(page, finger, -0.45) // nothing after it
-  await arrived(page, order.at(-1)!)
+  // Where the title is as the finger lifts, once the swipe has heard of it.
+  await page.evaluate(() => {
+    const w = window as unknown as { lifted: number[] }
+    w.lifted = []
+    addEventListener('touchend', () => {
+      const line = document.querySelector('[data-component="session header"] [data-title-block]')!.children[0]!
+      w.lifted.push(line.getAnimations().length && Math.round(new DOMMatrixReadOnly(getComputedStyle(line).transform).m41))
+    })
+  })
+  const lifted = () => page.evaluate(() => (window as unknown as { lifted: number[] }).lifted.at(-1)!)
+  await swipe(page, finger, -0.45) // nothing after it: the title gives a little, and goes back from there
+  expect(await lifted()).toBeLessThan(-10)
+  await atRest(page, order.at(-1)!)
+  // A finger on it again before it is back has it for good.
+  await swipe(page, finger, -0.45)
+  const box = (await title(page).boundingBox())!
+  await finger.down(box.x + box.width / 2, box.y + 9)
+  await finger.by(-60, 0, 3)
+  await page.waitForTimeout(600)
+  const at = () => title(page).evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el.children[0]!).transform).m41)
+  expect(await at()).toBeLessThan(-10)
+  await finger.up(true)
+  await atRest(page, order.at(-1)!)
   await page.evaluate(() => void (location.hash = '/d/demo/s/shop-api'))
   await expect(heading(page)).toHaveText('shop-api')
   await swipe(page, finger, -0.45, true)
   await arrived(page, order[0]!)
   await swipe(page, finger, 0.45)
-  await arrived(page, order[0]!)
+  expect(await lifted()).toBeGreaterThan(10)
+  await atRest(page, order[0]!)
 })
 
 test('not from a button, which is not pressed either, nor by the screen’s edge, nor up or down, nor with two fingers', async ({
