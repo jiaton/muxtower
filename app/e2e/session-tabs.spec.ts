@@ -1,6 +1,6 @@
 // The pinned sessions as tabs, on wide screens: pin, open, put in order, unpin, a reload, Back, the switch in Settings,
 // their room by device, their sizes, and a first load that moves nothing.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { demoReady, openDemo, routeDrawn } from './demo'
 
 const DESKTOP = { viewport: { width: 1440, height: 900 } }
@@ -57,6 +57,12 @@ test('a pin adds a tab at the end and × takes it away, the session untouched; a
   await expect(tabBar(page).locator('[data-tab-active]')).toHaveCount(0)
   await row(page, 'pm').locator('[data-row-link]').first().click()
   await expect(tab(page, 'pm')).toHaveAttribute('data-tab-active', 'true')
+  // The strip and its other tabs have the title bar's ground, the open one another.
+  await page.mouse.move(900, 600) // off the tabs: under the mouse one has a ground of its own
+  const ground = (of: Locator) => of.evaluate((el) => getComputedStyle(el).backgroundColor)
+  const bar = await ground(header(page))
+  expect([await ground(tabBar(page)), await ground(tab(page, 'web-app')), await ground(tab(page, 'shop-api'))]).toEqual([bar, bar, bar])
+  expect(await ground(tab(page, 'pm'))).not.toBe(bar)
 
   await tab(page, 'pm').getByRole('button', { name: 'Unpin Plan 2.5' }).click()
   await expect.poll(() => tabIds(page)).toEqual(['web-app', 'shop-api'])
