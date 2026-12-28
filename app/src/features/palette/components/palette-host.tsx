@@ -12,6 +12,7 @@ import { SessionActions, type SessionAction } from '@/features/sessions/componen
 import { belongingsOf, type Belonging } from '@/features/sessions/model/belongs'
 import { isAssistant, machineShown, entryKey, roleNameOf, type SessionEntry } from '@/features/sessions/model/facets'
 import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
+import { useOpenSession } from '@/features/sessions/hooks/use-open-session'
 import { chipMembers } from '@/features/sessions/model/chip-groups'
 import { inScope, presetForScope, presetForSession, type NewSessionPreset } from '@/features/sessions/model/new-here'
 import { parseListSearch, toQuery } from '@/features/sessions/model/search'
@@ -107,7 +108,8 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
   const nodes = useNodeNames(current?.daemon.id ?? '')
   // Where the list is narrowed to, as its URL says.
   const search = useSearch({ strict: false, select: (s) => parseListSearch(s as Record<string, unknown>), structuralSharing: true })
-  const { groups } = useChipGroupsState()
+  const { groups, known } = useChipGroupsState()
+  const openSession = useOpenSession(entries, known ? groups : null)
   const group = useListPrefs((s) => s.group)
   const narrowed = useMemo(
     () => ({ ...toQuery(search, group), chip: chipMembers(search.chip, groups) ?? undefined }),
@@ -171,8 +173,6 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
       run: () => void navigate({ to: '/settings/$category', params: { category: c.id } }),
     })
 
-  const openSession = (e: SessionEntry) =>
-    void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: e.daemon.id, sessionId: e.session.id }, search: true })
   const sections: PaletteSection[] = [
     {
       id: 'sessions',
@@ -181,7 +181,7 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
         id: e.key,
         label: e.session.name,
         children: <SessionItem session={e.session} place={places(e)} />,
-        onSelect: () => openSession(e),
+        onSelect: () => openSession(e.daemon.id, e.session.id),
       })),
     },
     {
@@ -205,11 +205,7 @@ function Palette({ entries, current, actions = [] }: { entries: SessionEntry[]; 
           children: <HitItem hit={hit} name={entry?.session.name ?? hit.session_id} />,
           onSelect: () => {
             jump(key, hit.seq)
-            void navigate({
-              to: '/d/$daemonId/s/$sessionId',
-              params: { daemonId: text.hubId ?? '', sessionId: hit.session_id },
-              search: true,
-            })
+            openSession(text.hubId ?? '', hit.session_id)
           },
         }
       }),

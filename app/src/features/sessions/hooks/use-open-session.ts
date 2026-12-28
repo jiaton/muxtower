@@ -1,0 +1,51 @@
+import { useNavigate, useRouter } from '@tanstack/react-router'
+import { useCallback, useLayoutEffect, useRef } from 'react'
+import { followTab } from '../follow-store'
+import { useLookedAt } from '../looked-at-store'
+import { belongingsOf } from '../model/belongs'
+import type { ChipGroup } from '../model/chip-groups'
+import type { SessionEntry } from '../model/facets'
+import { listGoesTo } from '../model/going'
+import { groupOf, DEFAULT_GROUP } from '../model/query'
+import { moreThanChip, parseListSearch, searchAt } from '../model/search'
+import { keyAt, tabKey, tabKeyOf } from '../model/tabs'
+import { useListMemory, useListPrefs } from '../store'
+import { useTabRoom } from '../tabs-room'
+
+/** Opens a session from outside the list: a notification, the search. The list goes with it only from a group that does not
+ *  hold it (`listGoesTo`), a search or filter put aside as by a tab; where there is no room for tabs (a phone, a foldable
+ *  folded), a list with one stays as it is. A session not known here, or groups not known yet (null): the list as it was.
+ *  From a page without the list, by what it last showed. The same function at each draw. */
+export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | null) {
+  const navigate = useNavigate()
+  const router = useRouter()
+  const room = useTabRoom()
+  const now = useRef({ entries, groups, room })
+  useLayoutEffect(() => {
+    now.current = { entries, groups, room }
+  }, [entries, groups, room])
+  return useCallback(
+    (daemonId: string, sessionId: string) => {
+      const { entries, groups, room } = now.current
+      const key = tabKey(daemonId, sessionId)
+      const entry = entries.find((e) => tabKeyOf(e) === key)
+      const { pathname, search: shown } = router.latestLocation
+      const search = pathname === '/' || pathname.startsWith('/d/') ? parseListSearch(shown) : useListMemory.getState().lastSearch
+      const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
+      const goes =
+        entry && groups && (room || !moreThanChip(search, own))
+          ? listGoesTo(entry, 'link', {
+              chosen: search.chip,
+              lookedAt: useLookedAt.getState().chips[key],
+              open: keyAt(pathname) === key,
+              groups,
+              places: belongingsOf(entries),
+            })
+          : null
+      if (goes) followTab(key, search, own, goes.chip)
+      const to = { to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId } } as const
+      void navigate({ ...to, search: goes ? searchAt(goes.chip, own) : search })
+    },
+    [navigate, router],
+  )
+}

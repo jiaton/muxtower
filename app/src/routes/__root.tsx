@@ -9,7 +9,7 @@ import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner
 import { NewSessionHost } from '@/features/sessions/components/new-session-host'
 import { PaletteHost } from '@/features/palette/components/palette-host'
 import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-subscriptions'
-import { settledIn, useCloseSettledNotifications, useNotificationClicks } from '@/features/push/hooks/use-notifications'
+import { settledIn, useCloseSettledNotifications } from '@/features/push/hooks/use-notifications'
 import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useProjectOrder } from '@/features/sessions/api/use-project-order'
@@ -39,6 +39,7 @@ import { look } from '@/components/ui/intents'
 import { PlanUsageIsland } from '@/features/plan-usage/components/plan-usage-island'
 import { useWatchSettingsReturn } from '@/features/settings/model/return-to'
 
+import { NotificationClicks } from './-notification-clicks'
 import { Sidebar } from './-sidebar'
 
 export const Route = createRootRoute({ component: RootLayout })
@@ -100,7 +101,6 @@ function RootLayout() {
   useHubFallback()
   useRecheckRejected()
   useKeepPushSubscriptions()
-  useNotificationClicks()
   useReportPushLog()
   useForgetRemovedScreens()
   useWatchSettingsReturn()
@@ -138,6 +138,7 @@ function RootLayout() {
       <PaletteHost />
       <QuickAdd />
       <SettledNotifications />
+      <NotificationClicks />
       <ReadyMark />
       <ProjectOrderAhead />
       <NavigationBar />

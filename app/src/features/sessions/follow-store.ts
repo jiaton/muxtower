@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { GroupBy } from './model/query'
-import { narrowsChip, type ListSearch } from './model/search'
+import { moreThanChip, type ListSearch } from './model/search'
 
 interface ListFollow {
   /** The session whose tab was chosen (`tabKey`), while the list has still to go to it: until it is the open session and
@@ -17,14 +17,13 @@ interface ListFollow {
 export const useListFollow = create<ListFollow>()(() => ({ to: null, aside: null, waits: false }))
 
 /** Only a chip, by project: the chips themselves are the way back to it from another. `own`: the grouping kept on the device. */
-export const onlyChip = (search: ListSearch, own: GroupBy): boolean =>
-  Boolean(search.chip) && !narrowsChip(search) && (search.group ?? own) === 'project'
+export const onlyChip = (search: ListSearch, own: GroupBy): boolean => Boolean(search.chip) && !moreThanChip(search, own)
 
 /** A tab is chosen while the list shows `search`, and takes it to `chip` (none: All sessions): it is put aside when more
  *  has to change for the tab than the chip. A mere chip left for All sessions too, but never over more than that. */
 export function followTab(to: string, search: ListSearch, own: GroupBy, chip?: string): void {
   useListFollow.setState(({ aside }) => {
-    if (narrowsChip(search) || (search.group ?? own) !== 'project') return { to, aside: search }
+    if (moreThanChip(search, own)) return { to, aside: search }
     const more = aside && !onlyChip(aside, own) ? aside : null
     return { to, aside: more ?? (chip ? null : search.chip ? search : aside) }
   })

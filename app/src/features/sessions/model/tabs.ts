@@ -16,6 +16,16 @@ export function tabKey(daemonId: string, sessionId: string): string {
 }
 export const tabKeyOf = ({ daemon, session }: SessionEntry) => tabKey(daemon.id, session.id)
 
+/** The session an address of the app is at, by its path: the one on its way, while its page is not drawn yet. */
+export function sessionAt(path: string): { daemonId: string; sessionId: string } | undefined {
+  const at = /^\/d\/([^/]+)\/s\/([^/]+)/.exec(path)
+  return at ? { daemonId: decodeURIComponent(at[1]!), sessionId: decodeURIComponent(at[2]!) } : undefined
+}
+export const keyAt = (path: string): string | undefined => {
+  const at = sessionAt(path)
+  return at && tabKey(at.daemonId, at.sessionId)
+}
+
 /** The `tabKey` of a session known by its row's key (`entryKey`), which has another name while its hub is away. */
 export function placeKey(key: string | undefined): string | undefined {
   const at = key?.indexOf('/') ?? -1

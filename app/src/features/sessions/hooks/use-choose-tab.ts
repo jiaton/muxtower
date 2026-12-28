@@ -8,7 +8,7 @@ import type { SessionEntry } from '../model/facets'
 import { useLookedAt } from '../looked-at-store'
 import { listGoesTo } from '../model/going'
 import { groupOf, DEFAULT_GROUP } from '../model/query'
-import { EVERYTHING, narrowsChip, parseListSearch } from '../model/search'
+import { moreThanChip, parseListSearch, searchAt } from '../model/search'
 import { tabKeyOf } from '../model/tabs'
 import { useListPrefs } from '../store'
 import { useTabRoom } from '../tabs-room'
@@ -40,7 +40,7 @@ export function useChooseTab(entries: SessionEntry[], groups: ChipGroup[]) {
       const to = { to: '/d/$daemonId/s/$sessionId', params: { daemonId: entry.daemon.id, sessionId: entry.session.id }, replace } as const
       const search = parseListSearch(router.latestLocation.search)
       const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
-      const narrowed = narrowsChip(search) || (search.group ?? own) !== 'project'
+      const narrowed = moreThanChip(search, own)
       if (!room && narrowed) return void navigate({ ...to, search: true })
       const { chip } = listGoesTo(entry, 'pin', {
         chosen: search.chip,
@@ -54,10 +54,7 @@ export function useChooseTab(entries: SessionEntry[], groups: ChipGroup[]) {
         return void navigate({ ...to, search: true })
       }
       followTab(key, search, own, chip)
-      void navigate({
-        ...to,
-        search: (kept) => ({ ...kept, ...EVERYTHING, group: own === 'project' ? undefined : ('project' as const), chip }),
-      })
+      void navigate({ ...to, search: (kept) => ({ ...kept, ...searchAt(chip, own) }) })
     },
     [navigate, router],
   )

@@ -129,6 +129,14 @@ export const narrows = (search: ListSearch): boolean => (Object.keys(EVERYTHING)
 /** Whether it shows less than its chip holds: what a chosen tab puts aside, whichever chip it goes to. */
 export const narrowsChip = (search: ListSearch): boolean => narrows({ ...search, chip: undefined })
 
+/** Whether it shows more than a chip by project would: a search, a filter, another grouping. `own`: the grouping kept on
+ *  the device. */
+export const moreThanChip = (search: ListSearch, own: GroupBy): boolean => narrowsChip(search) || (search.group ?? own) !== 'project'
+
+/** All of a group of projects, by project (none: All sessions), as params to go to. */
+export const searchAt = (chip: string | undefined, own: GroupBy) =>
+  ({ ...EVERYTHING, group: own === 'project' ? undefined : ('project' as const), chip }) satisfies ListSearch
+
 /** The same list, whatever the order the address names its parts in. */
 export const sameSearch = (a: ListSearch, b: ListSearch): boolean =>
   a.group === b.group && (Object.keys(EVERYTHING) as (keyof typeof EVERYTHING)[]).every((k) => a[k] === b[k])

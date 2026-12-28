@@ -10,7 +10,7 @@ import { withoutDeletedChip, type ChipGroup } from '../model/chip-groups'
 import { DEFAULT_GROUP, GROUP_LABEL, groupOf } from '../model/query'
 import { useListPrefs } from '../store'
 
-/** The way back to what the list showed before a chosen tab moved it. */
+/** The way back to what the list showed before a chosen tab, a notification or the search moved it. */
 export function ListAside({
   chips,
   search,

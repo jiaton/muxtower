@@ -1,5 +1,4 @@
-import { useRouter } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { Session } from '@/lib/api/types'
 import type { PushClickRecord } from '@/lib/push-click'
 import { takePushClicks } from '@/lib/push-click-store'
@@ -23,11 +22,14 @@ interface NavigateMessage {
 }
 
 /** A notification tapped while the app is open: the service worker asks the app to go there (it cannot
- *  navigate a page it does not control), and the app goes, without reloading, and says so on the port the
+ *  navigate a page it does not control), and the app goes (`go`), without reloading, and says so at once on the port the
  *  message came with (else the worker falls back: `lib/push-click.ts`). Both sides' records of the click
  *  are posted to the daemon: the worker's from IndexedDB, at start and after a click. */
-export function useNotificationClicks() {
-  const router = useRouter()
+export function useNotificationClicks(go: (url: string) => void) {
+  const goes = useRef(go)
+  useLayoutEffect(() => {
+    goes.current = go
+  }, [go])
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const workers = navigator.serviceWorker
@@ -37,7 +39,7 @@ export function useNotificationClicks() {
       const data = e.data as NavigateMessage | null
       if (data?.type !== 'navigate' || typeof data.url !== 'string') return
       const from = location.pathname
-      router.history.push(data.url)
+      goes.current(data.url)
       e.ports[0]?.postMessage({ type: 'navigated' })
       if (data.click) void postClicks([appRecord(data.click, from, import.meta.env.BASE_URL)], data.url)
       clearTimeout(later)
@@ -52,7 +54,7 @@ export function useNotificationClicks() {
       clearTimeout(later)
       workers.removeEventListener('message', message)
     }
-  }, [router])
+  }, [])
 }
 
 /** Whether daemon `daemonId`'s session `sessionId` is settled (seen and answered), by what the app knew

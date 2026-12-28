@@ -252,7 +252,7 @@ function SessionsLayout() {
                   onChoose={chooseChip}
                 />
                 <ScopeChip query={query} search={search} />
-                {swipes ? <ListAside chips={knownChips} search={shownSearch} shown={everything} /> : null}
+                <ListAside chips={knownChips} search={shownSearch} shown={everything} />
               </PaneHeader>
               <PaneBody ref={listRef}>
                 <DaemonAlerts daemons={daemons} />

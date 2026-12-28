@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { axisOf, holdScroll, landCurve, landing, LAND_EASE, Speed } from '@/components/ui/gesture'
 import { PassingTitle } from '@/components/ui/pane'
 import { useReducedMotion } from '@/components/ui/sortable'
-import { tabKey } from '../model/tabs'
+import { keyAt } from '../model/tabs'
 
 const EDGE_PX = 24 // from the screen's sides the browser's own Back begins
 const GAP_PX = 24 // between the two names
@@ -32,12 +32,6 @@ interface Names {
   coming?: string
   side: 1 | -1
   from?: string
-}
-
-/** The session the address is at: the one on its way, while its page is not drawn yet. */
-const sessionAt = (path: string): string | undefined => {
-  const at = /^\/d\/([^/]+)\/s\/([^/]+)/.exec(path)
-  return at ? tabKey(decodeURIComponent(at[1]!), decodeURIComponent(at[2]!)) : undefined
 }
 
 const titleOf = (within: HTMLElement | null) => within?.querySelector<HTMLElement>('[data-title-swipe] [data-title-block]') ?? null
@@ -124,7 +118,7 @@ export function TitleSwipe({
   const settle = useCallback(() => {
     const landing = landed.current
     if (!landing || swipe.current?.axis || landing.ends > performance.now() + 1) return
-    if (sessionAt(router.latestLocation.pathname) === now.current.open) rest(titleOf(page.current))
+    if (keyAt(router.latestLocation.pathname) === now.current.open) rest(titleOf(page.current))
   }, [page, rest, router])
   useEffect(() => router.subscribe('onResolved', settle), [router, settle]) // the address, moved after it had landed
 
@@ -160,7 +154,7 @@ export function TitleSwipe({
       if (!header || e.touches.length > 1 || (control && !control.matches('[data-swipe-too]'))) return
       if (touch.clientX < EDGE_PX || touch.clientX > window.innerWidth - EDGE_PX) return
       const { ids } = now.current
-      const from = sessionAt(router.latestLocation.pathname)
+      const from = keyAt(router.latestLocation.pathname)
       if (!ids.some((key) => key !== from)) return
       const at = from === undefined ? -1 : ids.indexOf(from)
       const [next, previous] = at < 0 ? [ids[0], ids.at(-1)] : [ids[at + 1], ids[at - 1]]

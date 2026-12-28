@@ -5,8 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { noteTags } from '@/lib/shown-tags'
 import { useCloseSettledNotifications, useNotificationClicks, settledIn, settledTags } from './use-notifications'
 
-const push = vi.fn()
-vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ history: { push } }) }))
+const go = vi.fn()
 const posted = vi.hoisted(() => [] as { records: unknown[]; url?: string }[])
 const kept = vi.hoisted(() => ({ records: [] as unknown[] }))
 vi.mock('../api/report-clicks', async (actual) => ({
@@ -56,14 +55,14 @@ describe('useNotificationClicks', () => {
   it('goes where a notification tapped while the app is open points, and says so on its port', () => {
     const container = browser([])
     container.startMessages = vi.fn()
-    renderHook(() => useNotificationClicks())
+    renderHook(() => useNotificationClicks(go))
     expect(container.startMessages).toHaveBeenCalled() // the queue is not left shut until the page has loaded
     const port = { postMessage: vi.fn() }
     container.dispatchEvent(navigate({ type: 'navigate', url: '/d/nas/s/s2' }, port))
     container.dispatchEvent(navigate({ type: 'other' }))
-    expect(push.mock.calls).toEqual([['/d/nas/s/s2']])
+    expect(go.mock.calls).toEqual([['/d/nas/s/s2']])
     expect(port.postMessage).toHaveBeenCalledWith({ type: 'navigated' })
-    expect(push.mock.invocationCallOrder[0]).toBeLessThan(port.postMessage.mock.invocationCallOrder[0]!)
+    expect(go.mock.invocationCallOrder[0]).toBeLessThan(port.postMessage.mock.invocationCallOrder[0]!)
   })
 
   it("posts the worker's record with its own part, and the records kept from earlier clicks", async () => {
@@ -71,7 +70,7 @@ describe('useNotificationClicks', () => {
     posted.length = 0
     kept.records.push({ id: 'old', stage: 'sw' })
     const container = browser([])
-    renderHook(() => useNotificationClicks())
+    renderHook(() => useNotificationClicks(go))
     await vi.waitFor(() => expect(posted).toEqual([{ records: [{ id: 'old', stage: 'sw' }], url: undefined }])) // at start
     const at = new Date(Date.now() - 120).toISOString()
     const click = {
