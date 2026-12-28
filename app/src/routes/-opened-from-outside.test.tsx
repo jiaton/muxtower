@@ -13,6 +13,7 @@ import { parseListSearch, type ListSearch } from '@/features/sessions/model/sear
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { wholeSession } from '@/fixtures/session'
+import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { SIDEBAR_QUERY, SPLIT_QUERY } from '@/lib/use-media-query'
 import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -183,6 +184,32 @@ it('from Todo on a phone, a page of its own: by the group chosen before it', asy
   await p.notified('oven')
   expect(p.search()).toEqual({ chip: 'two' })
 })
+
+for (const way of ['a notification', 'the search'] as const)
+  it(`from Todo on a phone by ${way}, then Back: the group is still the one chosen, on the list and in its drawer`, async () => {
+    const p = await page('/', { room: false })
+    await act(() => p.router.navigate({ to: '/', search: { chip: 'one' } } as never))
+    await waitFor(() => expect(chosen()).toMatch(/^Group one/))
+    await act(() => p.router.navigate({ to: '/inbox' } as never))
+    if (way === 'a notification') await p.notified('leaf')
+    else {
+      act(() => usePalette.getState().setOpen(true))
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'leaf' } })
+      fireEvent.click(await screen.findByRole('option', { name: /^leaf/ }))
+      await waitFor(() => expect(p.path()).toMatch(/\/leaf$/))
+    }
+    act(() => useLayoutDrawer.getState().setOpen(true))
+    await waitFor(() => expect(chosen()).toMatch(/^Group one/))
+    act(() => useLayoutDrawer.getState().setOpen(false))
+    const seen: string[] = []
+    for (let i = 0; i < 2; i++) {
+      act(() => p.router.history.back())
+      await act(() => new Promise((done) => setTimeout(done, 200)))
+      seen.push(`${p.path()} ${JSON.stringify(p.search())} ${chosen()}`)
+    }
+    // Todo first, a sheet over a list its address says nothing of; then the list as it was left.
+    expect(seen).toEqual(['/inbox {} none', '/ {"chip":"one"} Group one1'])
+  })
 
 it('from Todo beside the list, which shows All sessions there: it stays', async () => {
   const shows = () => [
