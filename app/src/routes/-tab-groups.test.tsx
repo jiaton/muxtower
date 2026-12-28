@@ -1,7 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useKeptChipGroups } from '@/features/sessions/api/kept-chip-groups'
 import { useListFollow } from '@/features/sessions/follow-store'
 import { useLookedAt } from '@/features/sessions/looked-at-store'
@@ -13,6 +13,7 @@ import { useSessionTabs } from '@/features/sessions/tabs-store'
 import { wholeSession } from '@/fixtures/session'
 import type { Session } from '@/lib/api/types'
 import { SIDEBAR_QUERY, SPLIT_QUERY } from '@/lib/use-media-query'
+import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { addDaemon, preloadRoute, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { Route } from './_sessions'
@@ -177,6 +178,17 @@ it('of several groups, the one it was last looked at in', async () => {
   const p = await page('/', [ONE, BOTH, TWO])
   await go(p, 'leaf', 'both')
   await waitFor(() => expect(looked()).toEqual({ leaf: 'both' }))
+  await go(p, 'oven', 'two')
+  await choose(p, 'leaf')
+  expect(p.search()).toEqual({ chip: 'both' })
+})
+
+it('and that is the later one, when another that holds it too is chosen while it is open', async () => {
+  const p = await page('/', [ONE, BOTH, TWO])
+  await go(p, 'leaf', 'one')
+  await waitFor(() => expect(looked()).toEqual({ leaf: 'one' }))
+  await press(() => screen.getByRole('link', { name: /Group both/ }))
+  await waitFor(() => expect(looked()).toMatchObject({ leaf: 'both' }))
   await go(p, 'oven', 'two')
   await choose(p, 'leaf')
   expect(p.search()).toEqual({ chip: 'both' })
@@ -401,4 +413,61 @@ it('the old list used while the new one is awaited does not keep the new one fro
   expect(goes()).toBe(true)
   fireEvent.wheel(list())
   expect(goes()).toBe(false)
+})
+
+// One pane at a time: the pinned sessions are a strip of tabs at the top of the list, on its page and in its drawer.
+describe('on a phone', () => {
+  const list = () => document.querySelector<HTMLElement>('[data-component="session list"]')!
+  const strips = () => [...document.querySelectorAll<HTMLElement>('[data-component="session tabs"]')]
+  const pinnedGroup = () => list().querySelector('section[aria-label="Pinned"]')
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }))
+    useLayoutDrawer.setState({ open: false })
+  })
+
+  it('the list has them at its top, one strip, and no Pinned group: each stands in its own project', async () => {
+    await page('/', [ONE, TWO])
+    expect(strips()).toHaveLength(1)
+    expect(list().contains(strips()[0]!)).toBe(true)
+    expect(strips()[0]!.compareDocumentPosition(list().querySelector('header')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(pinnedGroup()).toBeNull()
+    expect(rows().sort()).toEqual(['alone', 'leaf', 'oven', 'planner', 'root'])
+  })
+
+  it('switched off: the Pinned group, and no strip', async () => {
+    await page('/', [ONE, TWO])
+    act(() => useSessionTabs.setState({ enabled: false }))
+    expect(strips()).toHaveLength(0)
+    expect(pinnedGroup()).not.toBeNull()
+  })
+
+  it('from the list a tab opens its session, in its group; Back is the list as it was', async () => {
+    const p = await page('/?chip=one', [ONE, TWO])
+    await choose(p, 'oven')
+    expect(p.search()).toEqual({ chip: 'two' })
+    act(() => p.router.history.back())
+    await waitFor(() => expect(p.router.state.location.pathname).toBe('/'))
+    expect(p.search()).toEqual({ chip: 'one' })
+  })
+
+  it('with a session open the strip is in the list’s drawer alone; a tab there takes its place, and closes the drawer', async () => {
+    const p = await page('/?chip=one', [ONE, TWO])
+    await choose(p, 'leaf')
+    act(() => useLayoutDrawer.setState({ open: true }))
+    await waitFor(() => expect(strips()).toHaveLength(1))
+    expect(strips()[0]!.closest('[data-drawer]')).not.toBeNull()
+    await choose(p, 'oven')
+    expect(p.search()).toEqual({ chip: 'two' })
+    await waitFor(() => expect(useLayoutDrawer.getState().open).toBe(false))
+    act(() => p.router.history.back())
+    await waitFor(() => expect(p.router.state.location.pathname).toBe('/'))
+    expect(p.search()).toEqual({ chip: 'one' })
+  })
+
+  it('a list with a search stays as it is', async () => {
+    const p = await page('/?chip=one&q=ea', [ONE, TWO])
+    await choose(p, 'oven')
+    expect(p.search()).toEqual({ chip: 'one', q: 'ea' })
+    expect(useListFollow.getState()).toMatchObject({ to: null, aside: null })
+  })
 })

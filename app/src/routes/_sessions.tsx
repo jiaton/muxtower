@@ -1,6 +1,6 @@
 import { Outlet, createFileRoute, useMatch } from '@tanstack/react-router'
 import { Archive, BellOff, CheckCheck, EyeOff, RotateCcw, SearchX } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
@@ -48,7 +48,7 @@ import { chipMembers, withoutDeletedChip } from '@/features/sessions/model/chip-
 import { ProjectChips } from '@/features/sessions/components/project-chips'
 import { useKeepLookedAt } from '@/features/sessions/looked-at-store'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
-import { useTabsShown } from '@/features/sessions/tabs-room'
+import { usePhoneStrip, useTabsShown } from '@/features/sessions/tabs-room'
 import { cn } from '@/lib/cn'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { LIST_WIDTH_MIN, LIST_WIDTH_MAX, MAIN_MIN_WIDTH, paneStyle, useLayoutPrefs, usePanes } from '@/lib/layout-prefs'
@@ -100,7 +100,8 @@ function SessionsLayout() {
   // A pinned session has a tab or a place in the list's Pinned group, by this alone: both are drawn from it at once.
   const tabsShown = useTabsShown()
   const pinned = useMemo(() => tabsOf(entries), [entries])
-  const tabs = tabsShown ? pinned : NO_TABS
+  const phoneStrip = usePhoneStrip()
+  const tabs = tabsShown || phoneStrip ? pinned : NO_TABS
   const { order, ids } = useTabOrder({ entries, tabs: pinned, loading, projectOrder: hubsOrder, orderKnown })
   const chooseTab = useChooseTab(entries, chipGroups)
   // Along the title bar, with a finger, wherever tabs are switched on: also where there is no room to show them.
@@ -108,6 +109,12 @@ function SessionsLayout() {
   const openPage = useRef<HTMLDivElement>(null)
   const tabbed = (e: SessionEntry) => tabs.has(tabKeyOf(e))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
+  // A tab of the list's own strip, as one of its rows: from the drawer in place of the page it opened on (Back closed it).
+  const inPlace = useRef(asDrawer)
+  useLayoutEffect(() => {
+    inPlace.current = asDrawer
+  }, [asDrawer])
+  const chooseInList = useCallback((key: string) => chooseTab(key, { replace: inPlace.current }), [chooseTab])
   const dockedList = panes.split && !asDrawer
   const splitContainer = useRef<HTMLDivElement>(null)
   const listWidth = useLayoutPrefs((s) => s.listWidth)
@@ -171,9 +178,8 @@ function SessionsLayout() {
   const counted = `${count} session${count === 1 ? '' : 's'}`
 
   // Over the session; with one pane at a time, over whichever shows, so that a tab is always one tap away.
-  const tabBar = tabsShown ? (
-    <SessionTabBar entries={entries} tabs={tabs} order={order} ids={ids} open={open?.params} loading={loading} onChoose={chooseTab} />
-  ) : null
+  const bar = { entries, tabs, order, ids, open: open?.params, loading }
+  const tabBar = tabsShown ? <SessionTabBar {...bar} onChoose={chooseTab} /> : null
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -195,6 +201,7 @@ function SessionsLayout() {
           >
             {/* In a shut drawer (a phone, a session open): drawn after what shows, shown once the drawer is wanted. */}
             <DrawerContent>
+              {phoneStrip ? <SessionTabBar {...bar} onChoose={chooseInList} /> : null}
               <PaneHeader
                 // One panel-left, never the layout switch (the sidebar it opens has that at its top-left): the row's
                 // icon buttons are all one `HeaderButton` of the pointer's size, one gap apart.

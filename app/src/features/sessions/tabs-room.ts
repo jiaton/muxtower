@@ -1,4 +1,4 @@
-import { SIDEBAR_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
+import { SIDEBAR_QUERY, SPLIT_QUERY, TOUCH_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useSessionTabs } from './tabs-store'
 
 /** A touch screen of 600 px or more both ways: a tablet's, or a foldable's unfolded; a phone's is lower one way, however
@@ -18,9 +18,18 @@ export function useTabRoom(): boolean {
   return touch ? touchWide && large : wide
 }
 
-/** The tabs are switched on and there is room for them: the one thing that decides, with what is pinned (`tabsOf`), whether a
- *  pinned session has a tab or stands in the list's Pinned group. */
+/** The tabs are switched on and there is room for them, over the open session. */
 export function useTabsShown(): boolean {
   const room = useTabRoom()
   return useSessionTabs((s) => s.enabled) && room
+}
+
+/** They are switched on, there is no such room, and one pane shows at a time (a phone, a foldable folded, a window as
+ *  narrow): then they are a strip at the top of the list, on its page and in its drawer. Never both; and where it is
+ *  neither (a phone sideways, a small window, the list beside the session), a pinned session stands in the list's Pinned
+ *  group. */
+export function usePhoneStrip(): boolean {
+  const room = useTabRoom()
+  const split = useMediaQuery(SPLIT_QUERY)
+  return useSessionTabs((s) => s.enabled) && !room && !split
 }

@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { useTabRoom, useTabsShown } from './tabs-room'
+import { usePhoneStrip, useTabRoom, useTabsShown } from './tabs-room'
 import { useSessionTabs } from './tabs-store'
 
 /** A window of `width` on a screen of `screen`, a finger its main pointer or not. */
@@ -49,6 +49,25 @@ it('a tablet’s on-screen keyboard, which makes the window low, takes no tabs a
   device(1180, [820, 1180], true)
   vi.stubGlobal('innerHeight', 330)
   expect(renderHook(() => useTabsShown()).result.current).toBe(true)
+})
+
+it.each<[string, number, [number, number], boolean, boolean]>([
+  ['a phone upright', 390, [390, 844], true, true],
+  ['a foldable folded', 411, [411, 914], true, true],
+  ['a small phone sideways', 740, [740, 360], true, true],
+  ['a desktop window as narrow as a phone', 600, [1440, 900], false, true],
+  ['a phone sideways, the list beside the session', 844, [844, 390], true, false],
+  ['a desktop window made narrow', 900, [1440, 900], false, false],
+  ['a foldable unfolded', 692, [692, 717], true, false],
+  ['a tablet upright', 820, [820, 1180], true, false],
+  ['a desktop', 1440, [1440, 900], false, false],
+])('%s: whether the list has the strip', (_, width, screen, touch, strip) => {
+  device(width, screen, touch)
+  useSessionTabs.setState({ enabled: true })
+  expect(renderHook(() => usePhoneStrip()).result.current).toBe(strip)
+  expect(renderHook(() => [usePhoneStrip(), useTabsShown()]).result.current).not.toEqual([true, true])
+  useSessionTabs.setState({ enabled: false })
+  expect(renderHook(() => usePhoneStrip()).result.current).toBe(false)
 })
 
 it('switched off, there are none however wide', () => {

@@ -1,5 +1,6 @@
 // The session tabs on a touch screen: which sizes have them, and a foldable folded and unfolded with a session open. The
-// same page all along: the session, its draft and places kept, its terminal asked for once; tabs or the Pinned group.
+// same page all along: the session, its draft and places kept, its terminal asked for once; tabs, the list's own strip of
+// them (one pane at a time: `phone-strip.spec.ts`), or the Pinned group.
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { demoReady, openDemo } from './demo'
 
@@ -16,11 +17,13 @@ const touch = (browser: Browser, path: string, [width, height]: Size, screen: Si
 /** Folded, unfolded or turned: Playwright gives the page a screen of the same size. */
 const turn = (page: Page, [width, height]: Size) => page.setViewportSize({ width, height })
 
-/** Tabs and no Pinned group, or the other way round; the bar over the session alone where the list is beside it. */
-async function expectTabs(page: Page, shown: boolean) {
+/** Tabs and no Pinned group, or the other way round; the bar over the session alone where the list is beside it. `strip`: in
+ *  the list, on its page or in its drawer. */
+async function expectTabs(page: Page, shown: boolean | 'strip') {
   await expect(tabs(page)).toHaveCount(shown ? 7 : 0)
   await expect(pinned(page)).toHaveCount(shown ? 0 : 1)
-  if (!shown) return
+  await expect(page.locator('[data-component="session list"] [data-component="session tabs"]')).toHaveCount(shown === 'strip' ? 1 : 0)
+  if (shown !== true) return
   const width = page.viewportSize()!.width
   // Asked until it is so: turned across 48rem, the bar is drawn anew at its other place.
   const bar = () => tabBar(page).evaluate((el) => (({ x, y, right }) => [x, y, right].map(Math.round))(el.getBoundingClientRect()))
@@ -43,22 +46,24 @@ const SIZES: [what: string, size: Size, screen: Size, shown: boolean][] = [
   ['the list not yet beside', [767, 768], [767, 768], true],
   ['folded', [411, 914], [411, 914], false],
 ]
+/** Without room for tabs: the strip while one pane shows at a time, else the Pinned group. */
+const without = (width: number) => (width < 768 ? 'strip' : false)
 for (const [what, size, screen, shown] of SIZES)
-  test(`${what}, ${size.join('x')}: ${shown ? 'tabs' : 'the Pinned group'}, on the list and on a session, both ways round`, async ({
+  test(`${what}, ${size.join('x')}: ${shown ? 'tabs' : 'no tabs over the session'}, on the list and on a session, both ways round`, async ({
     browser,
   }) => {
     for (const path of ['?pins#/', '?pins#/d/demo/s/docs']) {
       const page = await touch(browser, path, size, screen)
-      await expectTabs(page, shown)
+      await expectTabs(page, shown || without(size[0]))
       await turn(page, [size[1], size[0]])
-      await expectTabs(page, shown)
+      await expectTabs(page, shown || without(size[1]))
       await page.context().close()
     }
   })
 
-test('a split screen: tabs while the window has 600 px of a large screen, the Pinned group with less', async ({ browser }) => {
+test('a split screen: tabs while the window has 600 px of a large screen, the list’s strip with less', async ({ browser }) => {
   for (const [width, shown] of [
-    [599, false],
+    [599, 'strip'],
     [600, true],
   ] as const) {
     const page = await touch(browser, '?pins#/d/demo/s/docs', [width, 820], [1180, 820])
@@ -117,11 +122,11 @@ for (const unfolded of [FOLD, [692, 717]] as const)
     const url = page.url()
 
     for (const [size, shown] of [
-      [[411, 914], false],
+      [[411, 914], 'strip'],
       [unfolded, true],
       [[unfolded[1], unfolded[0]], true],
       [unfolded, true],
-    ] as [Size, boolean][]) {
+    ] as [Size, boolean | 'strip'][]) {
       await turn(page, size)
       await expectTabs(page, shown)
       expect(page.url()).toBe(url)
@@ -374,7 +379,7 @@ test('the open tab is in view however its session opened, turned, folded, and wh
   await inView(page)
   for (const size of [[923, 745], FOLD, [692, 717], FOLD, [411, 914], FOLD] as Size[]) {
     await turn(page, size)
-    await expect(tabs(page)).toHaveCount(size[0] < 600 ? 0 : 7)
+    await expect(tabs(page)).toHaveCount(7) // folded, in the list's drawer
     if (size[0] >= 600) await inView(page)
   }
   // Its place, as another window of this browser moves it: to the start, and back to the end.

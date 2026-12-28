@@ -104,7 +104,7 @@ test('switched off in Settings the list has its Pinned group again, and there is
 })
 
 for (const [name, viewport, shown] of [
-  ['a phone upright', { width: 390, height: 844 }, false],
+  ['a phone upright', { width: 390, height: 844 }, true], // in the list (`phone-strip.spec.ts`)
   ['a phone sideways', { width: 932, height: 430 }, false],
   ['a tablet upright', { width: 820, height: 1180 }, true],
   ['a tablet sideways', { width: 1180, height: 820 }, true],
