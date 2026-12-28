@@ -1,3 +1,4 @@
+import { useRouterState } from '@tanstack/react-router'
 import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { create } from 'zustand'
 import { afterFrame } from '@/components/ui/gesture'
@@ -17,6 +18,9 @@ const WAIT_MS = 500
 /** The list is drawn in pieces, so that a finger or a key in the conversation need not wait for all of it. What else changes
  *  meanwhile starts it anew, and sessions may change all the time: not there by then, it is drawn in one go. */
 const LATEST_MS = 1000
+
+/** Not refused for longer: the page on its way may never come (its code hangs). */
+const LEAVE_MS = 5000
 
 /** No press is dropped later than this after the list's change: whatever its clock says, or a frame that never came. */
 const DROP_MS = 3000
@@ -58,10 +62,22 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
   const [list, setList] = useState({ at, shown: at, late: 0 })
   const key = keyOf(at)
   const chosen = useListFollow((s) => s.to !== null && s.to === key)
+  // Something else is chosen, and its address is still to come: what is due may be drawn before that, and is not wanted any more.
+  // Left again for the same page, it comes once the router is at rest. Asked only until the list is there: no draw for it after.
+  const onScreen = useRef(at)
+  const leaving = useRouterState({ select: ({ status }) => due === at && onScreen.current !== at && status === 'pending' })
+  const [given, setGiven] = useState<ListAt | null>(null)
   if (list.at !== at) {
     const waits = beside && chosen && keyOf(list.at) !== key && !sameSearch(list.shown.search, at.search)
     setList({ ...list, at, shown: waits ? list.shown : at })
-  } else if (due === at && list.shown !== at) setList({ at, shown: at, late: list.late + 1 })
+  } else if (due === at && (!leaving || given === at) && list.shown !== at) setList({ at, shown: at, late: list.late + 1 })
+
+  useLayoutEffect(() => void (onScreen.current = list.shown), [list.shown])
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => setGiven(at), LEAVE_MS)
+    return () => clearTimeout(timer)
+  }, [leaving, at])
 
   const waiting = list.shown !== at
   useEffect(() => {

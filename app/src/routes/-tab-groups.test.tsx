@@ -44,6 +44,8 @@ const TWO = group('two', { projects: ['kitchen'] })
 let answer: () => Response | Promise<Response>
 /** Whether a session's page gets to draw its conversation. */
 let drawn = true
+/** How long a session's page loads before it is there. Infinity: it never is. */
+let loads = 0
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -61,6 +63,7 @@ beforeEach(() => {
     http.get(`${DAEMON_URL}/v1/nodes`, () => HttpResponse.json([])),
   )
   drawn = true
+  loads = 0
   useSessionTabs.setState({ enabled: true, order: [] })
   useKeptChipGroups.setState({ byDaemon: {}, orders: {} })
   useListFollow.setState({ to: null, aside: null })
@@ -92,6 +95,7 @@ async function page(at: string, groups: ChipGroup[] | null, kept?: ChipGroup[]) 
   const sessionPage = createRoute({
     getParentRoute: () => layout,
     path: '/d/$daemonId/s/$sessionId',
+    beforeLoad: () => (loads ? new Promise<void>((done) => loads < Infinity && setTimeout(done, loads)) : undefined),
     component: function Session() {
       const { daemonId, sessionId } = sessionPage.useParams()
       useSayDrawn(daemonId, sessionId, drawn)
@@ -470,4 +474,101 @@ describe('on a phone', () => {
     expect(p.search()).toEqual({ chip: 'one', q: 'ea' })
     expect(useListFollow.getState()).toMatchObject({ to: null, aside: null })
   })
+})
+
+// A choice is heard before its address is there. A list that is due just then is the one of the tab chosen before.
+describe('something else is chosen just as a tab’s list comes: that list never shows', () => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+  const real = globalThis.setTimeout
+  const wait = (ms: number) => new Promise((done) => real(done, ms))
+  afterEach(() => void (env.IS_REACT_ACT_ENVIRONMENT = true))
+  const chip = () => document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent?.replace(/\d+$/, '') ?? 'All'
+  const more = Array.from({ length: 60 }, (_, n) => session(`more-${n}`, 'kitchen', { pinned: false }))
+
+  for (const [when, listed, at] of [
+    // The list drawn in pieces is put off all the time, as by sessions that change: its last timer brings it.
+    ['its last timer has run, and it is not drawn yet', SESSIONS, { timer: 1000, after: 0, load: 0 }],
+    ['it is being drawn in pieces, and the next page still loads', [...SESSIONS, ...more], { timer: 500, after: 25, load: 1500 }],
+  ] as const)
+    it.each<[string, (p: Page) => void, string]>([
+      ['another tab', () => tab('alone').click(), 'All'],
+      ['Back', (p) => p.router.history.back(), 'Group one'],
+      ['a chip', () => screen.getByRole('link', { name: /Group pms/ }).click(), 'Group pms'],
+    ])(
+      `${when}: %s`,
+      async (_, next, last) => {
+        const { timer, after, load } = at
+        let then: (() => void) | undefined
+        vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+          real(() => {
+            const its = then && /setDue|startTransition/.test(String(run)) // of `useListAfter`
+            if (its && ms !== timer) return
+            run()
+            if (!its) return
+            if (after) real(then!, after)
+            else then!() // in the same turn: before React's next one
+            then = undefined
+          }, ms)) as typeof setTimeout)
+        server.use(http.get(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json(listed)))
+        const p = await page('/', [ONE, TWO, PMS])
+        await choose(p, 'leaf')
+        await waitFor(() => expect(useListFollow.getState().waits).toBe(false))
+        await act(() => wait(100))
+        drawn = false
+        env.IS_REACT_ACT_ENVIRONMENT = false // React in its own time, as in the browser
+        const shown: string[] = []
+        const watch = new MutationObserver(() => shown.at(-1) !== chip() && shown.push(chip()))
+        let heard = ''
+        then = () => {
+          heard = chip()
+          loads = load
+          watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+          next(p)
+        }
+        tab('oven').click()
+        await vi.waitFor(() => expect(heard).toBe('Group one'), { timeout: 3000 })
+        await wait(load + 1200)
+        await vi.waitFor(() => expect(chip()).toBe(last), { timeout: 8000 })
+        watch.disconnect()
+        expect(shown).not.toContain('Group two')
+      },
+      20_000,
+    )
+
+  it('it comes after all, once, if the page of the next choice never does', async () => {
+    let left = 0
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) =>
+      real(() => {
+        const its = !left && /setDue|startTransition/.test(String(run)) // of `useListAfter`: its last one, as above
+        if (its && ms !== 1000) return
+        run()
+        if (!its) return
+        left = performance.now()
+        loads = Infinity
+        tab('alone').click()
+      }, ms)) as typeof setTimeout)
+    const p = await page('/', [ONE, TWO, PMS])
+    await choose(p, 'leaf')
+    await waitFor(() => expect(useListFollow.getState().waits).toBe(false))
+    await act(() => wait(100))
+    drawn = false
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    const shown: { list: string; at: number }[] = [{ list: chip(), at: 0 }]
+    const watch = new MutationObserver(() => shown.at(-1)!.list !== chip() && shown.push({ list: chip(), at: performance.now() }))
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true })
+    tab('oven').click()
+    await vi.waitFor(() => expect(left).not.toBe(0), { timeout: 3000 })
+    await vi.waitFor(() => expect(chip()).toBe('Group two'), { timeout: 12_000 })
+    await wait(1200)
+    expect(shown.map(({ list }) => list)).toEqual(['Group one', 'Group two'])
+    expect(shown[1]!.at - left).toBeGreaterThan(4900)
+
+    loads = 0
+    tab('oven').click()
+    await wait(1200)
+    expect(chip()).toBe('Group two')
+    tab('leaf').click()
+    await vi.waitFor(() => expect(chip()).toBe('Group one'), { timeout: 8000 })
+    watch.disconnect()
+  }, 40_000)
 })

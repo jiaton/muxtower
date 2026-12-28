@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useListFollow } from '../follow-store'
 import { useListAfter, type ListAt } from './use-list-after'
 
+// The address comes with the choice here, so the router is always at rest. The gap between them: `-tab-groups.test.tsx`.
+vi.mock('@tanstack/react-router', () => ({
+  useRouterState: ({ select }: { select: (s: { status: string }) => boolean }) => select({ status: 'idle' }),
+}))
+
 const page = (id: string): ListAt => ({ search: { chip: id }, open: { daemonId: 'demo', sessionId: id } })
 
 let address: ListAt
