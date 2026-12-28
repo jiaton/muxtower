@@ -4,6 +4,7 @@ import { followTab } from '../follow-store'
 import { belongingsOf } from '../model/belongs'
 import type { ChipGroup } from '../model/chip-groups'
 import type { SessionEntry } from '../model/facets'
+import { useLookedAt } from '../looked-at-store'
 import { listGoesTo } from '../model/going'
 import { groupOf, DEFAULT_GROUP } from '../model/query'
 import { EVERYTHING, narrowsChip, parseListSearch } from '../model/search'
@@ -37,7 +38,12 @@ export function useChooseTab(entries: SessionEntry[], groups: ChipGroup[]) {
       const search = parseListSearch(router.latestLocation.search)
       const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
       if (!room && (narrowsChip(search) || (search.group ?? own) !== 'project')) return void navigate({ ...to, search: true })
-      const { chip } = listGoesTo(entry, 'pin', { chosen: search.chip, groups, places: belongingsOf(entries) })
+      const { chip } = listGoesTo(entry, 'pin', {
+        chosen: search.chip,
+        lookedAt: useLookedAt.getState().chips[key],
+        groups,
+        places: belongingsOf(entries),
+      })
       followTab(key, search, own, chip)
       void navigate({
         ...to,

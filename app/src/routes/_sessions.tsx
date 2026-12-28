@@ -46,6 +46,7 @@ import { useChipGroupsState } from '@/features/sessions/api/use-chip-groups'
 import { useProjectOrderState, useSaveProjectOrder } from '@/features/sessions/api/use-project-order'
 import { chipMembers, withoutDeletedChip } from '@/features/sessions/model/chip-groups'
 import { ProjectChips } from '@/features/sessions/components/project-chips'
+import { useKeepLookedAt } from '@/features/sessions/looked-at-store'
 import { useListMemory, useListPrefs } from '@/features/sessions/store'
 import { useTabsShown } from '@/features/sessions/tabs-room'
 import { cn } from '@/lib/cn'
@@ -151,9 +152,12 @@ function SessionsLayout() {
   )
   const kept = keptEntries(entries, visible, opened, query)
 
+  const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
   const knownChips = chipGroupsKnown ? chipGroups : null
   const shownSearch = withoutDeletedChip(at.search, knownChips)
   const everything = query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
+  const openEntry = open && entries.find((e) => tabKeyOf(e) === tabKey(open.params.daemonId, open.params.sessionId))
+  useKeepLookedAt(openEntry, search.chip, knownChips, places)
   const follow = useListFollow((s) => everything && at.open !== undefined && s.to === tabKey(at.open.daemonId, at.open.sessionId))
   if (!daemons.length) return <Onboarding />
 
@@ -161,7 +165,6 @@ function SessionsLayout() {
   // forks are listed under the session they were forked from.
   const { shown: unfolded, sideChats } = foldSideChats(visible)
   const { shown, forks } = foldForks(unfolded)
-  const places = belongingsOf(entries) // where each belongs among every known session, not only those shown
   const groups = [...groupEntries(shown, query.group, projectOrder, places, tabbed), ...keptGroups(kept)]
   const count = visible.filter((e) => !isAssistant(e.session)).length
   const { title, short, within } = queryTitle(query)

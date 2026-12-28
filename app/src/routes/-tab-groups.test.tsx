@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { useKeptChipGroups } from '@/features/sessions/api/kept-chip-groups'
 import { useListFollow } from '@/features/sessions/follow-store'
+import { useLookedAt } from '@/features/sessions/looked-at-store'
 import { useSayDrawn } from '@/features/sessions/hooks/use-list-after'
 import type { ChipGroup } from '@/features/sessions/model/chip-groups'
 import { parseListSearch, type ListSearch } from '@/features/sessions/model/search'
@@ -64,6 +65,7 @@ beforeEach(() => {
   useListFollow.setState({ to: null, aside: null })
   useListPrefs.setState({ group: null, collapsed: [] })
   useChipMemory.setState({ last: {} })
+  useLookedAt.setState({ chips: {} })
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -162,6 +164,41 @@ it.each([
   const p = await page(at ? `/?chip=${encodeURIComponent(at)}` : '/', groups)
   await choose(p, id)
   expect(p.search()).toEqual(chip ? { chip } : {})
+})
+
+const looked = () => Object.fromEntries(Object.entries(useLookedAt.getState().chips).map(([key, chip]) => [key.split('/').at(-1), chip]))
+const go = (p: Page, id: string, chip?: string) =>
+  act(async () => {
+    const daemonId = document.querySelector('[data-tab-id]')!.getAttribute('data-tab-id')!.split('/')[0]!
+    await p.router.navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId: id }, search: { chip } } as never)
+  })
+
+it('of several groups, the one it was last looked at in', async () => {
+  const p = await page('/', [ONE, BOTH, TWO])
+  await go(p, 'leaf', 'both')
+  await waitFor(() => expect(looked()).toEqual({ leaf: 'both' }))
+  await go(p, 'oven', 'two')
+  await choose(p, 'leaf')
+  expect(p.search()).toEqual({ chip: 'both' })
+})
+
+it('All sessions, a project’s chip, a deleted group and one that does not hold it are not looked at in', async () => {
+  const p = await page('/', [ONE, TWO])
+  for (const chip of [undefined, 'p:garden', 'gone', 'two']) {
+    await go(p, 'leaf', chip)
+    await waitFor(() => expect(p.search()).toEqual(chip ? { chip } : {}))
+  }
+  await go(p, 'root', 'one')
+  await waitFor(() => expect(looked()).toEqual({ root: 'one' }))
+})
+
+it('nor is any group before they are known', async () => {
+  const p = await page('/', null)
+  await go(p, 'leaf', 'one')
+  await act(() => new Promise((done) => setTimeout(done, 100)))
+  expect(looked()).toEqual({})
+  p.come([ONE])
+  await waitFor(() => expect(looked()).toEqual({ leaf: 'one' }))
 })
 
 it('a group left for All sessions is the way back, until a tab chooses a group', async () => {
