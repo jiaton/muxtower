@@ -42,7 +42,7 @@ Adding `"token"` to an entry skips pairing entirely, but anyone who can load the
 
 **Session names.** A name you give a session in muxtower (when starting it, or by renaming it) stays: a title Claude makes up, or one claude.ai regenerates for a Remote Control session, does not replace it. Renamed in the Claude app, a session shows that name once muxtower sees it change; to be sure, rename it in muxtower too. A session you never named goes by its agent's own name.
 
-**Pinned sessions as tabs.** On a wide window, a tablet or an unfolded foldable, the sessions you pin (*Pin to the top* in a session's menu) are tabs above the open one, in the order you drag them to on that device; elsewhere they stand first in the list. *Settings → Sessions → Pinned sessions as tabs* turns the tabs off.
+**Pinned sessions as tabs.** On a wide window, a tablet or an unfolded foldable, the sessions you pin (*Pin to the top* in a session's menu) are tabs above the open one, in the order you drag them to on that device; on a phone, or in a narrow window, they are one line of tabs at the top of the list. In between (a middle-sized window, many phones held sideways) they stand first in the list. *Settings → Sessions → Pinned sessions as tabs* turns the tabs off; pinned sessions then stand first in the list everywhere.
 
 **Moving to another device.** On a paired phone, *Daemons → Add another device* shows one QR code that pairs the other device with every daemon at once. It carries one-time codes, not tokens: each device gets its own token, and the QR stops working after one use or five minutes.
 

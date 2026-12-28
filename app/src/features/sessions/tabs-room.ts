@@ -26,8 +26,8 @@ export function useTabsShown(): boolean {
 
 /** They are switched on, there is no such room, and one pane shows at a time (a phone, a foldable folded, a window as
  *  narrow): then they are a strip at the top of the list, on its page and in its drawer. Never both; and where it is
- *  neither (a phone sideways, a small window, the list beside the session), a pinned session stands in the list's Pinned
- *  group. */
+ *  neither (768 px or more without that room: many phones sideways, a middle-sized window), a pinned session stands in the
+ *  list's Pinned group. */
 export function usePhoneStrip(): boolean {
   const room = useTabRoom()
   const split = useMediaQuery(SPLIT_QUERY)
