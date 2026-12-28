@@ -123,15 +123,31 @@ for (const [width, touch] of [
     test('the terminal view, opened with a bar already there: answering it does not resize the pane', async ({ browser }) => {
       const { page } = await start(browser, width, touch, 'permission')
       const fits: string[] = []
-      page.on('console', (m) => m.text().startsWith('[terminal] fitted') && fits.push(m.text()))
+      // From the click on Terminal on, as the page has them one after the other.
+      page.on('console', (m) => {
+        if (m.text() === 'clicked') fits.length = 0
+        else if (m.text().startsWith('[terminal] fitted')) fits.push(m.text())
+      })
+      await page.evaluate(() => addEventListener('click', () => console.info('clicked'), { capture: true, once: true }))
       await page.getByRole('radio', { name: /^Terminal/ }).click()
       const bar = page.getByRole('region', { name: 'Needs you' })
       await expect(bar.getByRole('button', { name: 'Yes', exact: true })).toBeVisible()
-      await expect.poll(() => fits.length).toBe(1)
+      // The conversation has a sheet with a "Yes" too, and a fit of its own, another size, may still come: what counts is the
+      // terminal's, the last one, once it is what shows.
+      await expect(page.getByLabel('Session output')).toBeInViewport()
+      await expect.poll(() => fits.length).toBeGreaterThan(0)
+      await page.waitForTimeout(700) // longer than a fit takes to settle
+      const before = fits.length
       await bar.getByRole('button', { name: 'Yes', exact: true }).click()
       await expect(bar).toHaveCount(0)
-      await page.waitForTimeout(700) // longer than a fit takes to settle
-      expect(fits).toHaveLength(1)
+      await page.waitForTimeout(700)
+      expect(fits.slice(before)).toEqual([])
+      // And it was fitted as if the bar were gone: to the lines that show now.
+      const rows = await page.getByLabel('Session output').evaluate((el) => {
+        const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(el)
+        return Math.floor((el.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight))
+      })
+      expect(fits.at(-1)).toMatch(new RegExp(`^\\[terminal\\] fitted to \\d+x${rows} `))
       await page.close()
     })
 
