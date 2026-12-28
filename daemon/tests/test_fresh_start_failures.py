@@ -145,7 +145,9 @@ def world(
 
 async def asked_while_linked(world: World, port: int) -> None:
     async with world.linked(port):
-        await until(lambda: world.hub.state.directory.find(world.listed), "listed")
+        # For the hub too: a session it knows from a link before is listed also while its node is offline.
+        node = world.hub.state.nodes.node(world.name)
+        await until(lambda: node.online and world.hub.state.directory.find(world.listed), "listed")
         await asyncio.to_thread(world.ask)
 
 
