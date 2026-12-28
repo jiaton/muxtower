@@ -33,7 +33,7 @@ export function TabStrip({
   children: ReactNode
 }) {
   return (
-    <nav aria-label={label} data-component={component} data-own-swipe className={cn(strip, reach.strip)}>
+    <nav aria-label={label} data-component={component} data-own-swipe data-keeps-drawer className={cn(strip, reach.strip)}>
       <ScrollRow ref={scrollRef} className={cn('items-stretch', reach.row)}>
         {children}
       </ScrollRow>

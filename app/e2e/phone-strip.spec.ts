@@ -165,3 +165,96 @@ test('chosen folded, opened out before the list has come to it: the list is at i
   expect(await box.evaluate((el) => el.scrollTop)).toBe(place)
   await page.context().close()
 })
+
+/** A finger drawn along `on` by `dx`, through the browser's own touch input. */
+async function draw(page: Page, from: { x: number; y: number }, dx: number, held = 0) {
+  const cdp = await page.context().newCDPSession(page)
+  const at = (x: number) => [{ x, y: from.y }]
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from.x) })
+  await page.waitForTimeout(held)
+  for (let i = 1; i <= 12; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from.x + (dx * i) / 12) })
+    await page.waitForTimeout(12)
+  }
+  await page.waitForTimeout(150) // held: no fling
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+  await page.waitForTimeout(400) // what it might have set off
+}
+
+for (const where of ['the list’s page', 'the drawer'] as const)
+  test(`eight tabs, ${where}: a finger along the strip scrolls the strip and nothing else, at its two ends too`, async ({ browser }) => {
+    test.setTimeout(60_000)
+    const inDrawer = where === 'the drawer'
+    const page = await open(browser, inDrawer ? '/d/demo/s/web-app' : '/')
+    if (inDrawer) await openDrawer(page)
+    const scroller = strip(page).locator('> div').first()
+    const place = () => scroller.evaluate((el) => Math.round(el.scrollLeft))
+    const most = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(most).toBeGreaterThan(200)
+    const url = page.url()
+    const box = (await strip(page).boundingBox())!
+    const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    // Where the strip starts, which way the finger goes, and which way that moves the strip (0: it is at that end).
+    for (const [start, dx, moves] of [
+      [0, 120, 0],
+      [0, -120, 1],
+      [100, 120, -1],
+      [100, -120, 1],
+      [most, 120, -1],
+      [most, -120, 0],
+    ] as const) {
+      await scroller.evaluate((el, x) => (el.scrollLeft = x), start)
+      const was = await place()
+      await draw(page, from, dx)
+      const what = `from ${start}, ${dx} px`
+      expect(Math.sign((await place()) - was), what).toBe(moves)
+      if (inDrawer) await expect(drawer(page), what).toBeVisible()
+      await expect(page.getByRole('dialog', { name: 'Navigation' }), what).toHaveCount(0)
+      expect(page.url(), what).toBe(url)
+      expect((await strip(page).boundingBox())!.x, what).toBe(box.x)
+    }
+    // Begun on the list below it, the same two go on as before: left closes the drawer, right brings the sidebar.
+    const below = { x: 200, y: (await list(page).getByRole('heading', { level: 1 }).boundingBox())!.y + 10 }
+    if (inDrawer) {
+      await draw(page, below, -190)
+      await expect(drawer(page)).toBeHidden()
+    } else {
+      await draw(page, { ...below, x: 60 }, 300)
+      await expect(page.locator('[data-drawer][aria-modal="true"]')).toHaveCount(1)
+    }
+    await page.context().close()
+  })
+
+test('in the drawer a tab held, moved and let go off the strip: the order as it was, no session opened, the drawer still open', async ({
+  browser,
+}) => {
+  const page = await open(browser, '/d/demo/s/web-app')
+  await openDrawer(page)
+  const before = await tabIds(page)
+  const url = page.url()
+  const cdp = await page.context().newCDPSession(page)
+  const at = (await tab(page, before[1]!).boundingBox())!
+  const [x, y] = [at.x + at.width / 2, at.y + at.height / 2]
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points })
+  for (const [down, order] of [
+    [200, 'as it was'],
+    [0, 'moved'],
+  ] as const) {
+    await send('touchStart', [{ x, y }])
+    await page.waitForTimeout(400)
+    for (let i = 1; i <= 10; i++) {
+      await send('touchMove', [{ x: x - 11 * i, y: y + (down * i) / 10 }])
+      await page.waitForTimeout(16)
+    }
+    await send('touchEnd', [])
+    await page.waitForTimeout(500)
+    const now = await tabIds(page)
+    if (order === 'as it was') expect(now).toEqual(before)
+    else expect(now.slice(0, 2)).toEqual([before[1], before[0]])
+    await expect(drawer(page)).toBeVisible()
+    expect(page.url()).toBe(url)
+  }
+  await page.context().close()
+})
