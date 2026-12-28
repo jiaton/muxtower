@@ -144,33 +144,68 @@ for (const unfolded of [FOLD, [692, 717]] as const)
 
 /** Fingers through the browser's own touch input. Each step: where they are (none: lifted), then a wait. */
 type Point = { x: number; y: number }
-async function fingers(page: Page, steps: [Point[], wait?: number][]) {
+async function fingers(
+  page: Page,
+  steps: [Point[], wait?: number][],
+  pause: (ms: number) => Promise<unknown> = (ms) => page.waitForTimeout(ms),
+) {
   const cdp = await page.context().newCDPSession(page)
   let down = 0
   for (const [touchPoints, wait = 16] of steps) {
     const type = touchPoints.length > down ? 'touchStart' : touchPoints.length < down ? 'touchEnd' : 'touchMove'
     down = touchPoints.length
     await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: touchPoints.map((p, id) => ({ ...p, id })) })
-    await page.waitForTimeout(wait)
+    await pause(wait)
   }
   await cdp.detach()
 }
 /** One finger: `held` ms still, then moved by `dx`, `dy` in steps, and let go. */
-const finger = (page: Page, from: Point, dx: number, dy = 0, held = 0) =>
-  fingers(page, [
-    [[from], held],
-    ...Array.from({ length: dx || dy ? 12 : 0 }, (_, i): [Point[]] => [
-      [{ x: from.x + (dx * (i + 1)) / 12, y: from.y + (dy * (i + 1)) / 12 }],
-    ]),
-    [[]],
-  ])
+const finger = (page: Page, from: Point, dx: number, dy = 0, held = 0, pause?: (ms: number) => Promise<unknown>) =>
+  fingers(
+    page,
+    [
+      [[from], held],
+      ...Array.from({ length: dx || dy ? 12 : 0 }, (_, i): [Point[]] => [
+        [{ x: from.x + (dx * (i + 1)) / 12, y: from.y + (dy * (i + 1)) / 12 }],
+      ]),
+      [[]],
+    ],
+    pause,
+  )
 const middle = async (page: Page, id: string) => {
   const box = (await page.locator(`[data-tab-id="demo/${id}"]`).boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 const order = (page: Page) => tabs(page).evaluateAll((all) => all.map((el) => el.dataset.tabId!.replace('demo/', '')))
 const lifted = (page: Page) => page.locator('.cursor-grabbing.shadow-card')
-const HOLD = 400 // a tab is lifted after 250 ms
+const LIFT = 250 // ms held, and a tab is lifted
+const HOLD = 400
+
+/** A swipe that reached the page as a hold, for the machine was busy: it says nothing about swipes. */
+class Held extends Error {}
+/** `finger`, meant as a swipe. How long it lay still is asked of the page's own events, before anyone looks at the bar. */
+async function swipe(page: Page, from: Point, dx: number, rest: number) {
+  await page.evaluate(() => {
+    const w = window as unknown as { rested?: { sent: number; handled: number } }
+    w.rested = undefined
+    const once = { once: true, capture: true, passive: true }
+    const down = ({ timeStamp }: Event) => {
+      const at = performance.now()
+      addEventListener('touchmove', (e) => (w.rested = { sent: e.timeStamp - timeStamp, handled: performance.now() - at }), once)
+    }
+    addEventListener('touchstart', down, once)
+  })
+  // Not the page's own wait: in a busy page that is longer.
+  await finger(page, from, dx, 0, rest, (ms) => new Promise((done) => setTimeout(done, ms)))
+  const rested = await page.evaluate(() => (window as unknown as { rested?: { sent: number; handled: number } }).rested)
+  if (!rested) throw new Error('the page got no touch, or no move')
+  const { sent, handled } = rested
+  const held = sent >= LIFT
+  console.log(
+    `swipe by ${dx}, rest ${rest}: lay still ${sent.toFixed(1)} ms, handled ${handled.toFixed(1)} ms apart${held ? ': VOID, a hold' : ''}`,
+  )
+  if (held) throw new Held(`${sent.toFixed(1)} ms`)
+}
 
 /** The bar as it was, once all is still: its order and place, the page it was over, no menu, no drawer. */
 async function asBefore(page: Page, act: () => Promise<unknown>) {
@@ -189,20 +224,34 @@ for (const [where, path, size] of [
   ['a session with two views', '?pins#/d/demo/s/web-app', FOLD],
 ] as const) {
   test(`over ${where}, a swipe along the bar scrolls it, begun at once or after a rest, and opens no drawer`, async ({ browser }) => {
-    const page = await touch(browser, path, size)
-    await expectTabs(page, true)
-    for (const rest of [0, 80]) {
+    test.setTimeout(90_000) // three pages for each rest
+    const swipes = async (page: Page, rest: number) => {
+      await expectTabs(page, true)
       const at = await left(page, 'laptop~web-pm')
       await asBefore(page, async () => {
-        await finger(page, await middle(page, 'lead'), -160, 0, rest)
+        await swipe(page, await middle(page, 'lead'), -160, rest)
         await expect.poll(() => left(page, 'laptop~web-pm')).toBeLessThan(at - 50)
         await page.waitForTimeout(500)
-        await finger(page, await middle(page, 'lead'), 250, 0, rest)
+        await swipe(page, await middle(page, 'lead'), 250, rest)
         await expect.poll(() => left(page, 'laptop~web-pm')).toBe(at)
       })
-      await asBefore(page, async () => finger(page, await middle(page, 'lead'), 200, 0, rest)) // at its start already
+      await asBefore(page, async () => swipe(page, await middle(page, 'lead'), 200, rest)) // at its start already
     }
-    await page.context().close()
+    for (const rest of [0, 80]) {
+      const held: string[] = []
+      for (let done = false; !done;) {
+        const page = await touch(browser, path, size)
+        try {
+          await swipes(page, rest)
+          done = true
+        } catch (e) {
+          // Only a hold is done again, whether or not the bar scrolled. A swipe that did not scroll it fails at once.
+          if (!(e instanceof Held)) throw e
+          if (held.push(e.message) === 3) throw new Error(`the machine was too slow for a rest of ${rest} ms: ${held.join(', ')}`)
+        }
+        await page.context().close()
+      }
+    }
   })
 
   test(`over ${where}, a tab held and let go stays where it was, and opens nothing`, async ({ browser }) => {
