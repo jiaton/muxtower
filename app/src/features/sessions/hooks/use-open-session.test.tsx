@@ -63,8 +63,8 @@ async function at(address: string, matching: string[] = ROOM, groups: ChipGroup[
   })
   render(<RouterProvider router={router as never} />)
   await screen.findByText('there')
-  return async (id: string) => {
-    await act(async () => open('home', id))
+  return async (id: string, made?: SessionEntry) => {
+    await act(async () => open('home', id, made))
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/d/home/s/${id}`))
     const { to, aside } = useListFollow.getState()
     return { search: JSON.parse(JSON.stringify(router.state.location.search)) as ListSearch, to, aside }
@@ -109,6 +109,14 @@ for (const enabled of [true, false])
     document.body.innerHTML = ''
     expect(await (await at('/?chip=one&q=roof', []))('oven')).toEqual(still({ chip: 'one', q: 'roof' }))
   })
+
+it('one just made: from a group that does not hold it to its own; the list as it is while no group holds it', async () => {
+  const make = (id: string, project: string) => entry(id, project)
+  const open = await at('/?chip=one')
+  expect(await open('new1', make('new1', 'garden'))).toEqual(still({ chip: 'one' }))
+  expect(await open('new2', make('new2', 'attic'))).toEqual(still({ chip: 'one' }))
+  expect(await open('new3', make('new3', 'kitchen'))).toEqual({ search: { chip: 'two' }, to: 'home/new3', aside: null })
+})
 
 it('from a page without the list: by what the list last showed', async () => {
   useListMemory.setState({ lastSearch: { chip: 'one' } })

@@ -1,4 +1,3 @@
-import { useNavigate } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { createDaemonClient } from '@/lib/api/client'
@@ -11,7 +10,10 @@ import { Switch } from '@/components/ui/switch'
 import { usePairedDaemons } from '@/lib/daemons/store'
 import { expandHome } from '@/lib/folder-paths'
 import { useNodes } from '@/lib/daemons/use-nodes'
+import { useChipGroupsState } from '../api/use-chip-groups'
 import { useCreateSession, useRuntimes } from '../api/use-session-mutations'
+import { useOpenSession } from '../hooks/use-open-session'
+import { entryKey, type SessionEntry } from '../model/facets'
 import { useNewSessionPrefs } from '../store'
 import { AgentMark } from './agent-mark'
 import { NewSessionDirectory, useNewSessionDirectory } from './new-session-directory'
@@ -26,6 +28,9 @@ import { ink } from '@/components/ui/intents'
 import type { ImageInput } from '@/lib/api/types'
 import type { NewSessionPreset } from '../model/new-here'
 export type { NewSessionPreset }
+
+/** The new session is given to `useOpenSession`: it is in no list yet. */
+const NO_ENTRIES: SessionEntry[] = []
 
 /** Starts a session on a daemon or its node, optionally prefilled from a folder, session or project. */
 export function NewSessionDialog({
@@ -63,7 +68,8 @@ export function NewSessionDialog({
   const here = useRuntimes(current?.id ?? '', open && !!current)
   const runtimes = node ? { data: node.runtimes } : here
   const create = useCreateSession(current?.id ?? '')
-  const navigate = useNavigate()
+  const { groups, known } = useChipGroupsState()
+  const openSession = useOpenSession(NO_ENTRIES, known ? groups : null)
   const lastRuntime = useNewSessionPrefs((s) => s.runtime)
   const rememberRuntime = useNewSessionPrefs((s) => s.setRuntime)
   const [picked, setRuntime] = useState<string | null>(null)
@@ -157,6 +163,7 @@ export function NewSessionDialog({
     // Awaited here, not in the mutation's callbacks: those are dropped when another request takes the dialog's place.
     const session = await starting.catch(() => null) // why is shown below (`create.isError`)
     if (!session) return
+    let made = session
     // Its project only when it was set; one worked out (git, a folder) the new session works out itself.
     if (preset?.project && (preset.setProject || role.trim())) {
       const body = {
@@ -164,15 +171,16 @@ export function NewSessionDialog({
         ...(preset.setProject ? { project: preset.project } : {}),
         ...(role.trim() ? { role: role.trim() } : {}),
       }
-      await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
+      const joined = await createDaemonClient(current).PUT('/v1/sessions/{session_id}/team', {
         params: { path: { session_id: session.id } },
         body,
       })
+      made = joined.data ?? made // with its project, which the first answer has not
     }
     rememberRuntime(runtime)
     pictures.clear()
     setOpen(false)
-    void navigate({ to: '/d/$daemonId/s/$sessionId', params: { daemonId: current.id, sessionId: session.id }, search: true })
+    openSession(current.id, session.id, { key: entryKey(current.id, session.id), daemon: current, session: made })
   }
 
   return (

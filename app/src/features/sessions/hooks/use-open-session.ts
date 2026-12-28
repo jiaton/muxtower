@@ -12,7 +12,8 @@ import { keyAt, tabKey, tabKeyOf } from '../model/tabs'
 import { useListMemory, useListPrefs } from '../store'
 import { useTabRoom } from '../tabs-room'
 
-/** Opens a session from outside the list: a notification, the search. The list goes with it only from a group that does not
+/** Opens a session from outside the list: a notification, the search, or as it is made (`made`: the session, in no list yet;
+ *  one that no group holds leaves the list as it is: its project may still come). The list goes with it only from a group that does not
  *  hold it (`listGoesTo`), a search or filter put aside as by a tab; where there is no room for tabs (a phone, a foldable
  *  folded), a list with one stays as it is. A session not known here, or groups not known yet (null): the list as it was.
  *  From a page without the list, by what it last showed. The same function at each draw. */
@@ -25,16 +26,16 @@ export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | nu
     now.current = { entries, groups, room }
   }, [entries, groups, room])
   return useCallback(
-    (daemonId: string, sessionId: string) => {
+    (daemonId: string, sessionId: string, made?: SessionEntry) => {
       const { entries, groups, room } = now.current
       const key = tabKey(daemonId, sessionId)
-      const entry = entries.find((e) => tabKeyOf(e) === key)
+      const entry = made ?? entries.find((e) => tabKeyOf(e) === key)
       const { pathname, search: shown } = router.latestLocation
       const search = pathname === '/' || pathname.startsWith('/d/') ? parseListSearch(shown) : useListMemory.getState().lastSearch
       const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
       const goes =
         entry && groups && (room || !moreThanChip(search, own))
-          ? listGoesTo(entry, 'link', {
+          ? listGoesTo(entry, made ? 'new' : 'link', {
               chosen: search.chip,
               lookedAt: useLookedAt.getState().chips[key],
               open: keyAt(pathname) === key,

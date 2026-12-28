@@ -2,8 +2,9 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, expect, it } from 'vitest'
+import { wholeSession } from '@/fixtures/session'
 import type { AccountInfo, NodeInfo } from '@/lib/api/types'
-import { addDaemon, wrapper } from '@/test/render'
+import { addDaemon, answered, testClient, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { NewSessionDialog, type NewSessionPreset } from './new-session-dialog'
 
@@ -654,4 +655,43 @@ it('says nothing when the folders cannot be listed: an older hub, or an error', 
   expect(screen.queryByRole('alert')).toBeNull()
   fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
   await waitFor(() => expect(sent[0]).toMatchObject({ cwd: '/srv/new' }))
+})
+
+it('opens the new one in its group, by the project it was given last; the list stays where no group holds it', async () => {
+  const groups = [
+    { id: 'one', name: 'One', projects: ['acme/docs'], sessions: [], roles: [] },
+    { id: 'two', name: 'Two', projects: ['acme/shop'], sessions: [], roles: [] },
+  ]
+  const made = { id: 'new1', name: 'new1', cwd: '/home/me/code' }
+  const start = async (project?: string) => {
+    show()
+    cleanup()
+    server.use(
+      http.get(`${DAEMON_URL}/v1/chip-groups`, () => HttpResponse.json({ groups })),
+      http.post(`${DAEMON_URL}/v1/sessions`, () => HttpResponse.json(wholeSession({ ...made, project: null }))),
+      http.put(`${DAEMON_URL}/v1/sessions/new1/team`, () => HttpResponse.json(wholeSession({ ...made, project, project_source: 'set' }))),
+    )
+    const daemon = addDaemon()
+    const preset = { daemonId: daemon.id, node: null, cwd: '/home/me/code', ...(project ? { project, setProject: true as const } : {}) }
+    const root = createRootRoute({ component: () => <NewSessionDialog open preset={preset} trigger={<span />} /> })
+    const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ['/?chip=one'] }) })
+    const client = testClient()
+    const Wrapper = wrapper(client)
+    render(
+      <Wrapper>
+        <RouterProvider router={router} />
+      </Wrapper>,
+    )
+    await screen.findByRole('button', { name: 'Start' })
+    await answered(client)
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/d/${daemon.id}/s/new1`))
+    const { chip } = router.state.location.search as { chip?: string }
+    cleanup()
+    return chip
+  }
+  expect(await start('acme/shop')).toBe('two')
+  expect(await start('acme/docs')).toBe('one')
+  expect(await start('acme/other')).toBe('one')
+  expect(await start()).toBe('one')
 })
