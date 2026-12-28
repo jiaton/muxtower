@@ -270,8 +270,21 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
   browser,
 }) => {
   test.setTimeout(120_000)
+  // Slowed four times, beside other tests, the list's drawing alone can take over three seconds, and begins one to three after
+  // the press. This test is about the order; how long it may take is held by the test above.
+  const slow = { timeout: 10_000 }
   const page = await (await browser.newContext(UNFOLDED)).newPage()
   await keepPins(page)
+  // How many lists there were when the page heard of what is done: counted there and then, before the app hears of it (its own
+  // listeners are set later), with what was changed until then told first.
+  await page.addInitScript(() => {
+    const w = window as unknown as { seen?: string[]; had: number; told?: () => void }
+    const heard = () => {
+      w.told?.()
+      w.had = w.seen?.length ?? 0
+    }
+    for (const type of ['click', 'popstate', 'input']) addEventListener(type, heard, true)
+  })
   await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
   await routeDrawn(tab(page, 'web-app'))
   await choose(page, 'web-app')
@@ -288,32 +301,38 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
     // By the last its drawing has begun, and is put off for what is done: slowed so, that is where it could come up after all.
     for (const after of what === 'another tab' || what === 'Back' ? [120, 260, 400] : [120, 260]) {
       await tab(page, 'laptop~infra').tap()
-      await expect(chosen(page)).toHaveText(/^Ops/)
+      await expect(chosen(page)).toHaveText(/^Ops/, slow)
       await field.fill('')
       await settled(page)
       await page.evaluate(() => {
-        const w = window as unknown as { seen: string[]; watch?: MutationObserver }
+        const w = window as unknown as { seen: string[]; told: () => void; watch?: MutationObserver }
         w.seen = []
         w.watch?.disconnect()
-        w.watch = new MutationObserver(() => {
+        const look = () => {
           const chosen = document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'All'
           const typed = document.querySelector<HTMLInputElement>('[data-component="session list"] input[type="search"]')?.value ?? ''
           const now = `${chosen.replace(/\d+$/, '')} ${typed}`.trim()
           if (w.seen.at(-1) !== now) w.seen.push(now)
-        })
+        }
+        w.watch = new MutationObserver(look)
+        w.told = () => void (w.watch!.takeRecords().length && look())
         w.watch.observe(document.body, { subtree: true, childList: true, attributes: true })
       })
       await tab(page, 'web-app').dispatchEvent('click')
       await page.waitForTimeout(after)
-      const had = await page.evaluate(() => (window as unknown as { seen: string[] }).seen.length)
+      await page.evaluate(() => 0) // answered between two pieces of the drawing: so what is done falls into it, not before it
       await act()
       const [id, ...shows] = end.split(' ')
       const now = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
-      await expect.poll(async () => (await now()).at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
+      await expect.poll(async () => (await now()).at(-1), `${what} after ${after} ms`, slow).toBe(shows.join(' '))
       await settled(page)
       const seen = await now()
       expect(seen.at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
-      // From then on straight to it: the tab's own list only if it was there already, or is what shows now.
+      // From then on straight to it: the tab's own list only if it was there already, or is what shows now. Known, and allowed:
+      // a list that came just before, in a page too busy to paint it, is painted after what was done; the right one follows it.
+      // A list half drawn when the next tab is chosen, and then finished all the same, is a race: caught here often, not always.
+      // `use-list-after.test.tsx` has it each time ("another tab while the list of the one before is being drawn").
+      const had = await page.evaluate(() => (window as unknown as { had: number }).had)
       if (what !== 'a search')
         expect(seen.slice(Math.max(1, had)).filter((s) => s === 'Product').length, `${what} after ${after} ms: ${seen.join(', ')}`).toBe(0)
       if (id !== '*') await expect(page).toHaveURL(new RegExp(`/s/${id}`))
