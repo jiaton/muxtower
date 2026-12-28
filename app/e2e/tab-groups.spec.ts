@@ -324,7 +324,7 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
       await act()
       const [id, ...shows] = end.split(' ')
       const now = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
-      await expect.poll(async () => (await now()).at(-1), `${what} after ${after} ms`, slow).toBe(shows.join(' '))
+      await expect.poll(async () => (await now()).at(-1), { message: `${what} after ${after} ms`, ...slow }).toBe(shows.join(' '))
       await settled(page)
       const seen = await now()
       expect(seen.at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
