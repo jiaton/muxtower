@@ -5,7 +5,15 @@ import { cn } from '@/lib/cn'
 import { ScrollRow } from './scroll-row'
 import { Skeleton } from './skeleton'
 
-const strip = 'shrink-0 border-b border-border bg-surface'
+/** The strip has the ground of the title bar under it (`PaneHeader`), and so has every tab but the open one. */
+const strip = 'shrink-0 border-b border-border bg-bg'
+/** What a tab lies on, and what the fade before its × ends in: `open`, the lifted one's too. Under the mouse a step between
+ *  the strip's ground and the open tab's where it is dark, away from the open tab's where it is light: never to be taken for
+ *  the open one. Opaque, as the fade covers the name. */
+const ground = {
+  open: '[--tab-ground:var(--color-surface)]',
+  other: '[--tab-ground:var(--color-bg)] hover:[--tab-ground:color-mix(in_oklab,var(--color-border)_15%,var(--color-bg))]',
+}
 /** A tab's height to the eye. */
 const height = 'h-9'
 /** For a finger 6 px more, unseen, over the edge of the header below, where nothing is (`e2e/foldable.spec.ts`): 42 px. */
@@ -84,8 +92,8 @@ export interface TabStripItemProps {
 }
 
 /**
- * One tab in a `TabStrip`: a status icon, its name and an ×. The active tab sits on the
- * pane's ground with an accent underline; inactive tabs brighten on hover. Under a finger there is no ×: a
+ * One tab in a `TabStrip`: a status icon, its name and an ×. The open tab is a step lighter than the strip, with an accent
+ * underline; the others have the strip's ground, and a small step under the mouse. Under a finger there is no ×: a
  * second tap on a tab just chosen would hit it. Nothing here fades: a fade that a switch starts has the strip styled
  * and painted again at each frame (with 30 tabs, all that opening a long conversation sets off: 152 ms with it, 116 without).
  */
@@ -162,14 +170,16 @@ export function TabStripItem({
       className={cn(
         'group/tab relative flex items-center [-webkit-touch-callout:none]',
         height,
+        'bg-(--tab-ground)',
+        lifted || active ? ground.open : ground.other,
         lifted
-          ? 'max-w-52 min-w-28 shrink-0 cursor-grabbing rounded-md border border-border bg-bg text-fg shadow-card'
+          ? 'max-w-52 min-w-28 shrink-0 cursor-grabbing rounded-md border border-border text-fg shadow-card'
           : cn(
               'flex-1 basis-0 border-r border-border',
               detail ? (active ? 'min-w-40' : 'min-w-36') : active ? 'min-w-32' : 'min-w-28',
               active
-                ? "max-w-64 bg-bg text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
-                : 'max-w-52 bg-surface text-fg-muted hover:bg-surface-muted/60 hover:text-fg',
+                ? "max-w-64 text-fg after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent after:content-['']"
+                : 'max-w-52 text-fg-muted hover:text-fg',
             ),
         dim && 'opacity-60',
         dragging && 'opacity-30',
@@ -188,7 +198,7 @@ export function TabStripItem({
           className={cn(
             'pointer-events-none absolute inset-y-0 right-0 flex items-center pr-1 pointer-coarse:hidden',
             !active &&
-              'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-surface-muted group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-surface-muted group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
+              'group-focus-within/tab:bg-gradient-to-l group-focus-within/tab:from-(--tab-ground) group-focus-within/tab:from-75% group-focus-within/tab:to-transparent group-focus-within/tab:pl-2 group-hover/tab:bg-gradient-to-l group-hover/tab:from-(--tab-ground) group-hover/tab:from-75% group-hover/tab:to-transparent group-hover/tab:pl-2',
           )}
         >
           <button
