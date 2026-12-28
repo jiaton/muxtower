@@ -18,6 +18,8 @@ const chosen = (page: Page) => list(page).locator('nav[aria-label="Projects"] a[
 const heading = (page: Page) => page.locator('[data-component="session header"] h1')
 const drawer = (page: Page) => page.getByRole('dialog', { name: 'Sessions' })
 const back = (page: Page) => list(page).getByRole('button', { name: /^Back to/ })
+/** What scrolls in the strip. */
+const scroller = (page: Page) => strip(page).locator('[data-scroll-row]')
 const shownAt = (page: Page) => page.evaluate(() => location.hash)
 
 async function open(browser: Browser, path: string, pins = 8) {
@@ -40,6 +42,7 @@ async function openDrawer(page: Page) {
     .first()
     .tap()
   await expect(drawer(page)).toBeVisible()
+  await expect(drawer(page)).toHaveCSS('translate', 'none') // done sliding
   await expect(strip(page)).toBeInViewport()
 }
 
@@ -47,12 +50,14 @@ for (const pins of [3, 8])
   test(`${pins} pinned: one line at the top of the list, no Pinned group, each in its own project`, async ({ browser }) => {
     const page = await open(browser, '/', pins)
     const bar = (await strip(page).boundingBox())!
-    expect([bar.x, bar.y, bar.width].map(Math.round)).toEqual([0, 0, 412])
+    const inside = await list(page).evaluate((el) => el.clientWidth) // the screen, less the line at the list's right edge
+    expect(inside).toBeGreaterThanOrEqual(411)
+    expect([bar.x, bar.y, bar.width].map(Math.round)).toEqual([0, 0, inside])
     expect(bar.height).toBeLessThan(40)
     await expect(list(page).locator('section[aria-label="Pinned"]')).toHaveCount(0)
     await expect(row(page, 'web-app')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
-    const goesOn = await strip(page).evaluate((el) => el.firstElementChild!.scrollWidth > el.clientWidth)
+    const goesOn = await scroller(page).evaluate((el) => el.scrollWidth > el.clientWidth)
     expect(goesOn).toBe(pins === 8)
     await page.context().close()
   })
@@ -76,6 +81,7 @@ test('a cutout: its room is taken once over the strip, on the list’s page and 
 
 test('a tab opens its session, in its group; Back is the list as it was; the session’s own page has no strip', async ({ browser }) => {
   const page = await open(browser, '/?chip=product')
+  await page.setViewportSize({ width: 412, height: 600 }) // more rows than fit
   await routeDrawn(row(page, 'web-app'))
   await list(page).locator('[data-row]').last().scrollIntoViewIfNeeded()
   const box = list(page).locator('.overflow-y-auto').first()
@@ -135,13 +141,19 @@ test('in the drawer a tab opens its session in place of the one shown, in its gr
   await expect(heading(page)).toHaveText('infra')
   await expect(drawer(page)).toBeHidden()
   expect(await shownAt(page)).toBe('#/d/demo/s/laptop~infra?chip=ops')
-  await page.goBack() // the page the drawer was opened on is gone: its own entry is stepped over
+  await page.goBack() // as after a row there: it took the drawer's place in the history, not the session's under it
+  await expect(heading(page)).toHaveText('web-app')
+  expect(await shownAt(page)).toBe('#/d/demo/s/web-app?chip=product')
+  await expect(drawer(page)).toBeHidden()
+  await page.goBack()
   await expect(chosen(page)).toHaveText(/^Product/)
   expect(await shownAt(page)).toBe('#/?chip=product')
   await page.context().close()
 })
 
-test('two tabs in the drawer one after the other, then Back: one step takes the reader to the list', async ({ browser }) => {
+test('two tabs in the drawer one after the other: Back goes through the sessions as they were opened, no drawer between', async ({
+  browser,
+}) => {
   const page = await open(browser, '/')
   await tab(page, 'web-app').tap()
   for (const [id, name] of [
@@ -153,8 +165,13 @@ test('two tabs in the drawer one after the other, then Back: one step takes the 
     await expect(heading(page)).toHaveText(name)
     await expect(drawer(page)).toBeHidden()
   }
+  for (const name of ['infra', 'web-app']) {
+    await page.goBack()
+    await expect(heading(page)).toHaveText(name)
+    await expect(drawer(page)).toBeHidden()
+  }
   await page.goBack()
-  await expect(page).toHaveURL(/#\/(\?.*)?$/)
+  await expect(page).toHaveURL(/#\/$/)
   await page.context().close()
 })
 
@@ -183,12 +200,11 @@ test('chosen folded, opened out before the list has come to it: the list is at i
   await page.context().close()
 })
 
-/** A finger drawn along `on` by `dx`, through the browser's own touch input. */
-async function draw(page: Page, from: { x: number; y: number }, dx: number, held = 0) {
+/** A finger drawn sideways by `dx`, through the browser's own touch input. */
+async function draw(page: Page, from: { x: number; y: number }, dx: number) {
   const cdp = await page.context().newCDPSession(page)
   const at = (x: number) => [{ x, y: from.y }]
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from.x) })
-  await page.waitForTimeout(held)
   for (let i = 1; i <= 12; i++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from.x + (dx * i) / 12) })
     await page.waitForTimeout(12)
@@ -205,9 +221,8 @@ for (const where of ['the list’s page', 'the drawer'] as const)
     const inDrawer = where === 'the drawer'
     const page = await open(browser, inDrawer ? '/d/demo/s/web-app' : '/')
     if (inDrawer) await openDrawer(page)
-    const scroller = strip(page).locator('> div').first()
-    const place = () => scroller.evaluate((el) => Math.round(el.scrollLeft))
-    const most = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth)
+    const place = () => scroller(page).evaluate((el) => Math.round(el.scrollLeft))
+    const most = await scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(most).toBeGreaterThan(200)
     const url = page.url()
     const box = (await strip(page).boundingBox())!
@@ -221,7 +236,7 @@ for (const where of ['the list’s page', 'the drawer'] as const)
       [most, 120, -1],
       [most, -120, 0],
     ] as const) {
-      await scroller.evaluate((el, x) => (el.scrollLeft = x), start)
+      await scroller(page).evaluate((el, x) => (el.scrollLeft = x), start)
       const was = await place()
       await draw(page, from, dx)
       const what = `from ${start}, ${dx} px`
@@ -232,9 +247,9 @@ for (const where of ['the list’s page', 'the drawer'] as const)
       expect((await strip(page).boundingBox())!.x, what).toBe(box.x)
     }
     // Begun on the list below it, the same two go on as before: left closes the drawer, right brings the sidebar.
-    const below = { x: 200, y: (await list(page).getByRole('heading', { level: 1 }).boundingBox())!.y + 10 }
+    const below = { x: 300, y: (await list(page).getByRole('heading', { level: 1 }).boundingBox())!.y + 10 }
     if (inDrawer) {
-      await draw(page, below, -190)
+      await draw(page, below, -280)
       await expect(drawer(page)).toBeHidden()
     } else {
       await draw(page, { ...below, x: 60 }, 300)

@@ -89,6 +89,7 @@ async function group(page: Page, name: string) {
   await page.getByRole('button', { name: 'List options' }).click()
   await page.getByRole('menuitemradio', { name, exact: true }).click()
   await expect(page.getByRole('menuitemradio', { name, exact: true })).toHaveCount(0)
+  await page.mouse.move(0, 0) // off the rows: left where the choice was, it may rest on a cut folder, which then hides the role
 }
 
 for (const width of [320, 368, 1280]) {

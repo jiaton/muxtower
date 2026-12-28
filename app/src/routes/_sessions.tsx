@@ -110,7 +110,7 @@ function SessionsLayout() {
   const openPage = useRef<HTMLDivElement>(null)
   const tabbed = (e: SessionEntry) => tabs.has(tabKeyOf(e))
   const asDrawer = panes.listInDrawer // beside an open session the layout leaves out, as on a phone
-  // A tab of the list's own strip, as one of its rows: from the drawer in place of the page it opened on (Back closed it).
+  // A tab of the list's own strip, as one of its rows: from the drawer in place of the drawer's own entry in the history.
   const inPlace = useRef(asDrawer)
   useLayoutEffect(() => {
     inPlace.current = asDrawer
