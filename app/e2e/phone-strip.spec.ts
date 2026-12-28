@@ -57,6 +57,23 @@ for (const pins of [3, 8])
     await page.context().close()
   })
 
+test('a cutout: its room is taken once over the strip, on the list’s page and in its drawer', async ({ browser }) => {
+  for (const path of ['/', '/d/demo/s/web-app']) {
+    const page = await open(browser, path)
+    if (path !== '/') await openDrawer(page)
+    const at = async () => {
+      const [bar, title] = [await strip(page).boundingBox(), await list(page).getByRole('heading', { level: 1 }).boundingBox()]
+      return [bar!.y, title!.y].map(Math.round)
+    }
+    const [bar, title] = await at()
+    expect(bar).toBe(0)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 40, topMax: 40, left: 0, right: 0, bottom: 0 } } as never)
+    await expect.poll(at).toEqual([40, title! + 40])
+    await page.context().close()
+  }
+})
+
 test('a tab opens its session, in its group; Back is the list as it was; the session’s own page has no strip', async ({ browser }) => {
   const page = await open(browser, '/?chip=product')
   await routeDrawn(row(page, 'web-app'))
