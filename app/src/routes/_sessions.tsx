@@ -129,7 +129,13 @@ function SessionsLayout() {
   const setSidebarSlot = useLayoutDrawer((s) => s.setSidebarSlot)
   const withSidebar = asDrawer && panes.split // the sidebar beside the list in the drawer, as they dock
   useScrollMemory(listRef, listKey, !asDrawer || drawerOpen, !loading)
-  useEffect(() => useListMemory.setState({ lastSearch: search }), [search])
+  // Todo's address says nothing of the list. Beside it the list shows All sessions, and that counts; with one pane at a time
+  // Todo is a page of its own, and what the list showed before it does.
+  const todo = useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }) === true
+  const listLeft = todo && !panes.split
+  useEffect(() => {
+    if (!listLeft) useListMemory.setState({ lastSearch: search })
+  }, [search, listLeft])
 
   const visible = useMemo(() => filterEntries(entries, query), [entries, query])
   const facets = useMemo(() => facetsOf(entries), [entries])

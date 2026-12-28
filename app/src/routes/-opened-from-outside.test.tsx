@@ -100,9 +100,10 @@ async function page(at: string, { room = true, listed = true } = {}) {
       return null
     },
   })
+  const todo = createRoute({ getParentRoute: () => layout, path: '/inbox', component: () => null }) // under the list's, as in the app
   const other = (path: string) => createRoute({ getParentRoute: () => root, path, component: () => null })
   const router = createRouter({
-    routeTree: root.addChildren([layout.addChildren([list, sessionPage]), other('/inbox'), other('/settings')]),
+    routeTree: root.addChildren([layout.addChildren([list, sessionPage, todo]), other('/settings')]),
     history: createMemoryHistory({ initialEntries: [at] }),
   })
   const Wrapper = wrapper()
@@ -170,6 +171,33 @@ for (const enabled of [true, false]) {
     expect(back()).toBeNull()
   })
 }
+
+const chosen = () => document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'none'
+
+it('from Todo on a phone, a page of its own: by the group chosen before it', async () => {
+  const p = await page('/?chip=one', { room: false })
+  await act(() => p.router.navigate({ to: '/inbox' } as never))
+  await p.notified('leaf')
+  expect(p.search()).toEqual({ chip: 'one' })
+  await act(() => p.router.navigate({ to: '/inbox' } as never))
+  await p.notified('oven')
+  expect(p.search()).toEqual({ chip: 'two' })
+})
+
+it('from Todo beside the list, which shows All sessions there: it stays', async () => {
+  const shows = () => [
+    document.querySelector('[data-component="session list"] h1')!.textContent,
+    chosen(),
+    document.querySelectorAll('[data-row]').length,
+  ]
+  const p = await page('/?chip=one')
+  expect(chosen()).toMatch(/^Group one/)
+  await act(() => p.router.navigate({ to: '/inbox' } as never))
+  await waitFor(() => expect(shows()).toEqual(['All sessions', 'none', 2])) // no group marked, every session there
+  await p.notified('oven')
+  expect(p.search()).toEqual({})
+  expect(shows()).toEqual(['All sessions', 'none', 2])
+})
 
 it('a notification before the sessions have come: opened and answered at once, the list’s address left alone', async () => {
   sessions = () => new Promise<Response>(() => {})
