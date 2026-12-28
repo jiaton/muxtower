@@ -65,6 +65,15 @@ describe('the group the list goes to with a session', () => {
     expect(goes(away, 'link', { chosen: 'kitchen' })).toBe(STAYS)
   })
 
+  it('the concierge, in the list of every group: it moves the list by its tab alone, whichever group holds it', () => {
+    for (const e of [entry('desk', 'garden', { role: 'concierge' }), entry('desk', 'attic', { role: 'concierge' })]) {
+      for (const way of ['link', 'new'] as const) expect(goes(e, way, { chosen: 'kitchen' }), way).toBe(STAYS)
+      expect(goes(e, 'start', {})).toBe(STAYS)
+    }
+    expect(goes(entry('desk', 'garden', { role: 'concierge' }), 'pin', { chosen: 'kitchen' })).toBe('first')
+    expect(goes(entry('desk', 'attic', { role: 'concierge' }), 'pin', { chosen: 'kitchen' })).toBe('All')
+  })
+
   it('the app started by its notification: its group, as none was chosen; the address as it is where none holds it', () => {
     expect(goes(LEAF, 'start', { lookedAt: 'third' })).toBe('third')
     expect(goes(LEAF, 'start', { open: true })).toBe('first')

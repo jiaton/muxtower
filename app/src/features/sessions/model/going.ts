@@ -2,7 +2,7 @@
  *  the list. A row of the list has no part in it: it never moves the list. */
 import type { Belongings } from './belongs'
 import { chipMembers, inChip, type ChipGroup } from './chip-groups'
-import { placeOf, type SessionEntry } from './facets'
+import { isAssistant, placeOf, type SessionEntry } from './facets'
 
 /** How a session is opened: `pin`, by its tab or the swipe from tab to tab; `link`, by a notification or the search; `new`,
  *  as it is made; `start`, by the notification that started the app. */
@@ -41,6 +41,7 @@ export function listGoesTo(entry: SessionEntry, way: Way, now: Now): { chip?: st
 export function listGoesTo(entry: SessionEntry, way: Way, now: Now): { chip?: string } | null {
   const chip = chipHolding(entry, now.groups, now, now.places)
   if (way === 'pin') return { chip }
+  if (isAssistant(entry.session)) return null // in the list of every group already (`filterEntries`)
   if (way === 'start') return chip && !now.chosen && placeOf(entry.session) === 'listed' ? { chip } : null
   const shown = chipMembers(now.chosen, now.groups)
   // All sessions, a chip that holds it, or a session no group shows (archived, hidden): nothing to go to.

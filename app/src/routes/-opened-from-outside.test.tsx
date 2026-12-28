@@ -242,6 +242,22 @@ it('a notification of anything but a session goes where it points, as it is; and
   expect(listen.mock.calls.filter(([type]) => type === 'message')).toHaveLength(1)
 })
 
+for (const way of ['a notification', 'the search'] as const)
+  it(`the concierge, by ${way}: in the list of the chosen group already, which stays`, async () => {
+    sessions = () => HttpResponse.json([session('leaf', 'garden'), { ...session('desk', 'attic'), role: 'concierge' }])
+    const p = await page('/?chip=one')
+    await waitFor(() => expect(document.querySelectorAll('[data-row]')).toHaveLength(2))
+    if (way === 'a notification') await p.notified('desk')
+    else {
+      act(() => usePalette.getState().setOpen(true))
+      fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'desk' } })
+      fireEvent.click(await screen.findByRole('option', { name: /^desk/ }))
+      await waitFor(() => expect(p.path()).toMatch(/\/desk$/))
+    }
+    expect(p.search()).toEqual({ chip: 'one' })
+    expect(back()).toBeNull()
+  })
+
 it('the search: a session, and words found in one, take the list to its group like a notification', async () => {
   const p = await page('/?chip=one&q=ea')
   const find = async (words: string, option: RegExp) => {
