@@ -5,6 +5,7 @@ import { watchPage } from '@/lib/watch-page'
 import { createRoot } from 'react-dom/client'
 import { listenForInstall } from './features/install/store'
 import { createHashHistory } from './lib/hash-history'
+import { readNotificationStart } from './lib/notification-start'
 import { queryClient } from './lib/query'
 import { watchForUpdates } from './lib/app-update'
 import { startWebAnalytics } from './lib/web-analytics'
@@ -19,6 +20,7 @@ const defaultErrorComponent = ({ error }: { error: unknown }) => <AppErrorScreen
 // Structural sharing: what a hook reads from the router (search params, a match's params) keeps its
 // identity while equal. Without it each step of a navigation hands every reader a new object (validated
 // search is parsed again), and the list, the sidebar and the chips drew again at each, several times a click.
+readNotificationStart(import.meta.env.BASE_URL) // before the router reads the address
 const router = createRouter(
   import.meta.env.MODE === 'demo'
     ? { routeTree, history: createHashHistory(), defaultErrorComponent, defaultStructuralSharing: true }

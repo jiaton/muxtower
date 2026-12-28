@@ -3,6 +3,7 @@ import { appBaseOf, isAppWindow, openFromNotification, sortWindows, type AppWind
 
 const BASE = 'https://app.example/'
 const TARGET = '/d/hub-7f3a/s/sess-secret-42'
+const MARKED = `${TARGET}?from=notification` // where the app starts there, it says so
 
 interface Fake extends AppWindow {
   focus: Mock<AppWindow['focus']>
@@ -66,7 +67,7 @@ describe('a tapped notification', () => {
   it('no app window (only the glasses page): a new window opens on it', async () => {
     const e = env()
     const record = await openFromNotification(TARGET, [win('/g2/')], BASE, e)
-    expect(e.openWindow).toHaveBeenCalledWith(TARGET)
+    expect(e.openWindow).toHaveBeenCalledWith(MARKED)
     expect(record).toMatchObject({ windows: [], chosen: null, message: 'none', ack: null, fallback: 'open' })
     expect(record.others).toEqual([{ path: '/g2/', visibility: 'hidden', focused: false }])
   })
@@ -75,7 +76,7 @@ describe('a tapped notification', () => {
     const deaf = win('/', { focused: true, navigate: async () => Promise.reject(new TypeError('not controlled')) })
     const e = env()
     const record = await openFromNotification(TARGET, [deaf], BASE, { ...e, ackMs: 30 })
-    expect(e.openWindow).toHaveBeenCalledWith(TARGET)
+    expect(e.openWindow).toHaveBeenCalledWith(MARKED)
     expect(deaf.focus).not.toHaveBeenCalled() // focus() would use up what openWindow() needs
     expect(record).toMatchObject({ message: 'sent', ack: false, ackMs: null, focus: 'skipped', fallback: 'open' })
   })
@@ -85,7 +86,7 @@ describe('a tapped notification', () => {
     const deaf = win('/', { navigate })
     const e = env()
     const record = await openFromNotification(TARGET, [deaf], BASE, { ...e, ackMs: 30 })
-    expect(navigate).toHaveBeenCalledWith(TARGET)
+    expect(navigate).toHaveBeenCalledWith(MARKED)
     expect(deaf.focus).toHaveBeenCalled()
     expect(e.openWindow).not.toHaveBeenCalled()
     expect(record).toMatchObject({ ack: false, fallback: 'navigate', focus: 'ok' })
@@ -95,6 +96,17 @@ describe('a tapped notification', () => {
     const stuck = win('/', { answers: true, focus: () => new Promise(() => {}) })
     const record = await openFromNotification(TARGET, [stuck], BASE, { ...env(), focusMs: 30 })
     expect(record).toMatchObject({ ack: true, focus: 'timeout' })
+  })
+
+  it.each([
+    ['/d/hub/s/one?q=a%20b&x#end', '/d/hub/s/one?q=a%20b&x&from=notification#end'],
+    ['https://app.example/d/hub/s/one', 'https://app.example/d/hub/s/one?from=notification'],
+    ['/inbox?item=3', '/inbox?item=3'],
+    ['/', '/'],
+  ])('only a session’s address says so, the rest of it as it was: %s', async (url, opened) => {
+    const e = env()
+    await openFromNotification(url, [], BASE, e)
+    expect(e.openWindow).toHaveBeenCalledWith(opened)
   })
 
   it('a failed openWindow is recorded, not thrown', async () => {

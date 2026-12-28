@@ -5,8 +5,8 @@ import { chipMembers, inChip, type ChipGroup } from './chip-groups'
 import { placeOf, type SessionEntry } from './facets'
 
 /** How a session is opened: `pin`, by its tab or the swipe from tab to tab; `link`, by a notification or the search; `new`,
- *  as it is made. */
-export type Way = 'pin' | 'link' | 'new'
+ *  as it is made; `start`, by the notification that started the app. */
+export type Way = 'pin' | 'link' | 'new' | 'start'
 
 /** The group a session is shown under: the one that counts as chosen (`chosen`; none may), if it holds it; else the one it
  *  was last looked at in (`lookedAt`), if there still is such a group and it holds it still; else the first in the row's
@@ -41,6 +41,7 @@ export function listGoesTo(entry: SessionEntry, way: Way, now: Now): { chip?: st
 export function listGoesTo(entry: SessionEntry, way: Way, now: Now): { chip?: string } | null {
   const chip = chipHolding(entry, now.groups, now, now.places)
   if (way === 'pin') return { chip }
+  if (way === 'start') return chip && !now.chosen && placeOf(entry.session) === 'listed' ? { chip } : null
   const shown = chipMembers(now.chosen, now.groups)
   // All sessions, a chip that holds it, or a session no group shows (archived, hidden): nothing to go to.
   if (now.open || !shown || inChip(entry, shown, now.places) || placeOf(entry.session) !== 'listed') return null

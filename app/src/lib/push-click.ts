@@ -101,6 +101,16 @@ const describe = (w: AppWindow, base: string): ClickWindow => ({
   focused: w.focused,
 })
 
+/** Said in a session's address when the app starts there, or starts anew: it takes the list to the session's group, which a
+ *  plain link does not, and takes this out again (`notification-start.ts`). */
+export const STARTED_BY = 'from=notification'
+function startAt(url: string, base: string): string {
+  const root = new URL(base)
+  if (!/^d\/[^/]+\/s\/[^/]+\/?$/.test(new URL(url, base).pathname.slice(root.pathname.length))) return url
+  const [address, ...hash] = url.split('#')
+  return [`${address}${address!.includes('?') ? '&' : '?'}${STARTED_BY}`, ...hash].join('#')
+}
+
 export interface ClickEnv {
   openWindow: (url: string) => Promise<unknown>
   now?: () => number
@@ -162,7 +172,7 @@ export async function openFromNotification(url: string, all: readonly AppWindow[
     ms: 0,
   }
   const open = async () => {
-    record.fallback = await env.openWindow(url).then(
+    record.fallback = await env.openWindow(startAt(url, base)).then(
       () => 'open' as const,
       () => 'open-failed' as const,
     )
@@ -189,7 +199,7 @@ export async function openFromNotification(url: string, all: readonly AppWindow[
     record.focus = await bringForward(best, focusMs)
   } else if (
     best.navigate &&
-    (await best.navigate(url).then(
+    (await best.navigate(startAt(url, base)).then(
       () => true,
       () => false,
     ))

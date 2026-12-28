@@ -16,7 +16,8 @@ import { useTabRoom } from '../tabs-room'
  *  one that no group holds leaves the list as it is: its project may still come). The list goes with it only from a group that does not
  *  hold it (`listGoesTo`), a search or filter put aside as by a tab; where there is no room for tabs (a phone, a foldable
  *  folded), a list with one stays as it is. A session not known here, or groups not known yet (null): the list as it was.
- *  From a page without the list, by what it last showed. The same function at each draw. */
+ *  From a page without the list, by what it last showed. `start`: the open one, whose notification started the app, in place;
+ *  nothing at all where the list does not go. The same function at each draw. */
 export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | null) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -26,7 +27,9 @@ export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | nu
     now.current = { entries, groups, room }
   }, [entries, groups, room])
   return useCallback(
-    (daemonId: string, sessionId: string, made?: SessionEntry) => {
+    (daemonId: string, sessionId: string, how?: SessionEntry | 'start') => {
+      const start = how === 'start'
+      const made = start ? undefined : how
       const { entries, groups, room } = now.current
       const key = tabKey(daemonId, sessionId)
       const entry = made ?? entries.find((e) => tabKeyOf(e) === key)
@@ -35,7 +38,7 @@ export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | nu
       const own = groupOf(useListPrefs.getState().group) ?? DEFAULT_GROUP
       const goes =
         entry && groups && (room || !moreThanChip(search, own))
-          ? listGoesTo(entry, made ? 'new' : 'link', {
+          ? listGoesTo(entry, start ? 'start' : made ? 'new' : 'link', {
               chosen: search.chip,
               lookedAt: useLookedAt.getState().chips[key],
               open: keyAt(pathname) === key,
@@ -43,8 +46,9 @@ export function useOpenSession(entries: SessionEntry[], groups: ChipGroup[] | nu
               places: belongingsOf(entries),
             })
           : null
+      if (start && !goes) return
       if (goes) followTab(key, search, own, goes.chip)
-      const to = { to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId } } as const
+      const to = { to: '/d/$daemonId/s/$sessionId', params: { daemonId, sessionId }, replace: start } as const
       void navigate({ ...to, search: goes ? searchAt(goes.chip, own) : search })
     },
     [navigate, router],

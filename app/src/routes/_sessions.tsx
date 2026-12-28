@@ -27,6 +27,7 @@ import { useTabOrder } from '@/features/sessions/hooks/use-tab-order'
 import { useChooseTab } from '@/features/sessions/hooks/use-choose-tab'
 import { TitleSwipe } from '@/features/sessions/components/title-swipe'
 import { useSessionTabs } from '@/features/sessions/tabs-store'
+import { useNotificationStart } from '@/features/sessions/hooks/use-notification-start'
 import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
@@ -171,6 +172,7 @@ function SessionsLayout() {
   const everything = query.group === 'project' && !narrowsChip(shownSearch) // what a chosen tab makes it show
   const openEntry = open && entries.find((e) => tabKeyOf(e) === tabKey(open.params.daemonId, open.params.sessionId))
   useKeepLookedAt(openEntry, search.chip, knownChips, places)
+  useNotificationStart(open?.params, search, entries, knownChips)
   const follow = useListFollow((s) => everything && at.open !== undefined && s.to === tabKey(at.open.daemonId, at.open.sessionId))
   if (!daemons.length) return <Onboarding />
 

@@ -27,7 +27,7 @@ const goes = (e: SessionEntry, way: Way, now: { chosen?: string; lookedAt?: stri
 }
 
 describe('the group the list goes to with a session', () => {
-  it.each<[string, SessionEntry, string | undefined, string | undefined, Record<Way, string>]>([
+  it.each<[string, SessionEntry, string | undefined, string | undefined, Record<Exclude<Way, 'start'>, string>]>([
     // what, the session, the group chosen, the one it was last looked at in: by its tab, a link to it, as a new one
     ['the chosen group holds it', LEAF, 'second', 'third', { pin: 'second', link: STAYS, new: STAYS }],
     ['another is chosen, it was last looked at in one', LEAF, 'kitchen', 'third', { pin: 'third', link: 'third', new: 'third' }],
@@ -63,6 +63,14 @@ describe('the group the list goes to with a session', () => {
   ] as [string, Partial<Session>][])('%s, it is in none of the lists a group shows: they stay', (_, over) => {
     const away = entry('leaf', 'garden', over)
     expect(goes(away, 'link', { chosen: 'kitchen' })).toBe(STAYS)
+  })
+
+  it('the app started by its notification: its group, as none was chosen; the address as it is where none holds it', () => {
+    expect(goes(LEAF, 'start', { lookedAt: 'third' })).toBe('third')
+    expect(goes(LEAF, 'start', { open: true })).toBe('first')
+    expect(goes(ALONE, 'start', {})).toBe(STAYS)
+    expect(goes(LEAF, 'start', { chosen: 'kitchen' })).toBe(STAYS)
+    expect(goes(entry('leaf', 'garden', { hidden: true }), 'start', {})).toBe(STAYS)
   })
 
   it('with no group counted as chosen: last looked at in, else the first in the row, else none', () => {
