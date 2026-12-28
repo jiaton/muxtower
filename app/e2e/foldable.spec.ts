@@ -255,6 +255,7 @@ for (const [where, path, size] of [
   })
 
   test(`over ${where}, a tab held and let go stays where it was, and opens nothing`, async ({ browser }) => {
+    test.setTimeout(90_000) // eight gestures, each looked at once all is still
     const page = await touch(browser, path, size)
     await expectTabs(page, true)
     const at = await middle(page, 'pm')
