@@ -338,8 +338,7 @@ function SessionsLayout() {
               ids={ids}
               nameOf={(key) => pinned.get(key)?.session.name ?? entries.find((e) => tabKeyOf(e) === key)?.session.name ?? ''}
               open={open && tabKey(open.params.daemonId, open.params.sessionId)}
-              // In place of the page shown; where no tabs show, a list with a search or a filter stays as it is.
-              onChoose={(key) => chooseTab(key, { replace: true, keepsNarrowed: !tabsShown })}
+              onChoose={(key) => chooseTab(key, { replace: true })} // in place of the page shown
             />
           ) : null}
         </div>
