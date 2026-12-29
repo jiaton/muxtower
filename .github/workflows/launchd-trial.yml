@@ -1,0 +1,130 @@
+name: launchd-trial
+on:
+  push:
+    branches: [launchd-trial]
+
+permissions: {}
+
+jobs:
+  trial:
+    name: a job that runs once
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Try it
+        shell: /bin/bash {0}
+        run: |
+          #!/bin/bash
+          # How launchd treats a job that runs once: signals, time limit, what is left of its process group.
+          # Everything here is made up and is removed again. Uses the system's own bash.
+          D=$(mktemp -d) || exit 1
+          G=gui/$(id -u)
+          export SEEN_IN_CALLER=1
+          launchctl print "$G" > /dev/null 2>&1 || { echo "RESULT no gui session here, nothing was tried"; exit 0; }
+          sw_vers -productVersion; /bin/bash --version | head -1
+          field() { launchctl print "$G/$1" 2> /dev/null | sed -n "s/^	$2 = //p" | head -1; }
+          here() { launchctl print "$G/$1" > /dev/null 2>&1; }
+          alive() { if kill -0 "$(cat "$D/$1" 2> /dev/null)" 2> /dev/null; then echo alive; else echo gone; fi; }
+          say() { echo "RESULT $*"; }
+          # $1 name, $2 time limit in seconds or "none"; the job's script comes on stdin
+          job() {
+            local limit=
+            { echo "D=$D"; cat; } > "$D/$1.sh"
+            [ "$2" = none ] || limit="<key>ExitTimeOut</key><integer>$2</integer>"
+            cat > "$D/$1.plist" <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>Label</key><string>example.trial.$1</string>
+          <key>ProgramArguments</key><array><string>/bin/bash</string><string>$D/$1.sh</string></array>
+          <key>RunAtLoad</key><true/><key>LaunchOnlyOnce</key><true/><key>ProcessType</key><string>Interactive</string>$limit
+          <key>StandardOutPath</key><string>$D/$1.out</string><key>StandardErrorPath</key><string>$D/$1.out</string>
+          </dict></plist>
+          P
+            plutil -lint -s "$D/$1.plist" || say "$1: the plist is not valid"
+            launchctl bootstrap "$G" "$D/$1.plist"
+          }
+          out() { echo "--- what $1 wrote"; cat "$D/$1.out" 2> /dev/null; echo "---"; }
+          stop() { local t=$SECONDS; launchctl bootout "$G/example.trial.$1"; say "$1: bootout gave $? after $((SECONDS - t)) s"; }
+          gone() { local n=0; while here "example.trial.$1"; do n=$((n + 1)); [ $n -le "$2" ] || { say "$1: still listed after $2 s"; return; }; sleep 1; done; say "$1: no longer listed after about $n s"; }
+
+          echo "== 1 a job that ends by itself, and a second start"
+          job one 60 <<'J'
+          echo "caller's variable: ${SEEN_IN_CALLER:-not set}; home ${HOME:+set}; user ${USER:+set}; tmpdir ${TMPDIR:+set}"
+          ( : < /dev/tty ) 2> /dev/null && echo "tty: yes" || echo "tty: no"
+          me=$(launchctl print "gui/$(id -u)/example.trial.one" | sed -n 's/^	pid = //p' | head -1)
+          [ "$me" = $$ ] && echo "launchd's pid is mine: yes" || echo "launchd's pid is mine: no"
+          [ "$(ps -o pgid= -p $$ | tr -d ' ')" = $$ ] && echo "leads its group: yes" || echo "leads its group: no"
+          sleep 6; exit 3
+          J
+          sleep 2; launchctl bootstrap "$G" "$D/one.plist"; say "one: second start while it runs gave $?"
+          sleep 7; say "one: after its end: pid '$(field example.trial.one pid)', state '$(field example.trial.one state)', runs '$(field example.trial.one runs)', last exit code '$(field example.trial.one 'last exit code')'"
+          launchctl bootstrap "$G" "$D/one.plist"; say "one: second start after its end gave $?"
+          sleep 2; say "one: runs '$(field example.trial.one runs)'"; out one; stop one; gone one 10
+
+          echo "== 2 TERM and the time limit: the job needs 40 s to tidy up"
+          for limit in 900 none; do
+            job "two-$limit" "$limit" <<'J'
+          trap 'echo "got TERM"; n=0; while [ $n -lt 40 ]; do sleep 1; n=$((n + 1)); echo "tidying $n"; done; echo "tidied up"; exit 0' TERM
+          echo $$ > "$D/two.pid"; while :; do sleep 1; done
+          J
+            sleep 2; stop "two-$limit"; gone "two-$limit" 60; say "two-$limit: main process $(alive two.pid)"; echo "--- last lines of two-$limit"; tail -2 "$D/two-$limit.out"
+          done
+
+          echo "== 3 who gets the TERM, and who is left"
+          job three 30 <<'J'
+          trap 'echo "main got TERM"; sleep 3; echo "main ends"; exit 0' TERM
+          /bin/bash -c 'trap "echo child in the same group got TERM" TERM; echo $$ > '"$D"'/same.pid; while :; do sleep 1; done' &
+          set -m
+          /bin/bash -c 'trap "echo child in its own group got TERM" TERM; echo $$ > '"$D"'/own.pid; while :; do sleep 1; done' &
+          set +m
+          while :; do sleep 1; done
+          J
+          sleep 2; stop three; gone three 40; sleep 2; out three
+          say "three: child in the same group $(alive same.pid), in its own group $(alive own.pid)"; kill -9 "$(cat "$D/own.pid")" 2> /dev/null
+
+          echo "== 4 the main process is killed; 5 the main process ends"
+          for how in killed ends; do
+            job "left-$how" 30 <<'J'
+          /bin/bash -c 'echo $$ > '"$D"'/same.pid; while :; do sleep 1; done' &
+          set -m
+          /bin/bash -c 'echo $$ > '"$D"'/own.pid; while :; do sleep 1; done' &
+          set +m
+          echo $$ > "$D/main.pid"; sleep 4; exit 0
+          J
+            sleep 2; [ $how = ends ] || kill -9 "$(cat "$D/main.pid")"; sleep 5
+            say "$how: child in the same group $(alive same.pid), in its own group $(alive own.pid); runs '$(field "example.trial.left-$how" runs)', last exit code '$(field "example.trial.left-$how" 'last exit code')'"
+            kill -9 "$(cat "$D/own.pid")" 2> /dev/null; stop "left-$how"
+          done
+
+          echo "== 6 a wrapper with a handler that does nothing; the inner script has a handler of its own"
+          cat > "$D/inner.sh" <<'J'
+          trap 'echo "inner got TERM"; exit 0' TERM
+          n=0; while [ $n -lt 8 ]; do sleep 1; n=$((n + 1)); done; echo "inner ended by itself"
+          J
+          job six-child 30 <<'J'
+          trap : HUP INT TERM
+          /bin/bash "$D/inner.sh"; echo "wrapper goes on"
+          J
+          job six-exec 30 <<'J'
+          trap : HUP INT TERM
+          exec /bin/bash "$D/inner.sh"
+          J
+          job six-ignored 30 <<'J'
+          trap '' HUP INT TERM
+          exec /bin/bash "$D/inner.sh"
+          J
+          sleep 2; for n in child exec ignored; do stop "six-$n"; gone "six-$n" 40; out "six-$n"; done
+
+          echo "== 7 a job starts another job and ends"
+          job other 30 <<'J'
+          echo $$ > "$D/other.pid"; while :; do sleep 1; done
+          J
+          launchctl bootout "$G/example.trial.other"; sleep 1; rm -f "$D/other.pid"
+          job starter 30 <<'J'
+          launchctl bootstrap "gui/$(id -u)" "$D/other.plist"; echo "start gave $?"; sleep 2; exit 0
+          J
+          sleep 6; out starter; stop starter; sleep 2; say "seven: the other job is $(alive other.pid)"; stop other
+
+          for n in $(launchctl list | awk '$3 ~ /^example\.trial\./ { print $3 }'); do launchctl bootout "$G/$n"; done
+          say "left over: $(launchctl list | grep -c 'example\.trial\.')"
