@@ -59,7 +59,9 @@ USAGE_STALE_SECONDS = 60.0  # a node reports what it uses every 10 s
 @dataclass(eq=False)
 class Node:
     record: NodeRecord
-    sessions: dict[str, Session] = field(default_factory=dict)  # by the node's own ids
+    sessions: dict[str, Session] = field(default_factory=dict)  # by the node's own ids; replaced, never changed
+    # Started there (`Nodes.remember`) and in no list of its since: whether one has come without it.
+    unlisted: dict[str, bool] = field(default_factory=dict)
     link: NodeLink | None = None
     screens: dict[str, list[int]] = field(default_factory=dict)  # watched here: local id -> histories
     usage: MachineUsage | None = None  # what its daemon uses, as it last said (`usage/`)
@@ -218,9 +220,14 @@ class Nodes:
             return dict(self.nodes)
 
     def remember(self, node: Node, session: Session) -> None:
-        """A session the node just started, listed before its node's next report comes."""
+        """A session the node just started (again), listed before its node's next report comes; and kept through that
+        one if it says nothing of it (`_sessions`). Any thread: a report that has it running can be here first."""
         with self._lock:
+            known = node.sessions.get(session.id)
+            if known is not None and known.archived_at is None and session.id not in node.unlisted:
+                return
             node.sessions = {**node.sessions, session.id: session}
+            node.unlisted = {**node.unlisted, session.id: False}
 
     def watch(self, node: Node, session_id: str, history: int, watching: bool) -> None:
         """Which of the node's screens are watched here (to watch again after a reconnect)."""
@@ -266,6 +273,7 @@ class Nodes:
             node.record.runtimes = [r.model_dump(mode="json") for r in hello.runtimes]
             node.record.platform = hello.platform or node.record.platform
             node.record.reported_url = hello.url
+            node.unlisted = {}  # each list of a new link is read after any start's answer over the old one
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
             node.install = hello.install
@@ -393,23 +401,37 @@ class Nodes:
         self.persist(node.record)
 
     def _sessions(self, name: str, raw: list[dict[str, Any]]) -> None:
+        """The node's list, whole. A node reads and sends its lists one after another, so of those that come after a
+        start's answer only the first can have been read before the start: a session just started stays through one
+        list without it (or with it still archived), and the next one decides. So one that ended before any list had
+        it can stay listed until then, a minute at most."""
         fresh = _parse(raw, name)
-        with self._lock:
-            node = self.nodes.get(name)
-            earlier = dict(node.sessions) if node is not None else {}
-        # Under the ids listed here, while they are still listed.
+        while True:
+            with self._lock:
+                node = self.nodes.get(name)
+                before = node.sessions if node is not None else {}
+            # Under the ids listed here, while they are still listed (it takes the lock itself).
+            listed_ids = {sid: self.listed_as(name, s) for sid, s in before.items() if sid not in fresh}
+            with self._lock:
+                node = self.nodes.get(name)
+                if node is None:
+                    return
+                if node.sessions is not before:
+                    continue  # a start's answer was taken up meanwhile
+                kept = {
+                    sid: before[sid] for sid, missed in node.unlisted.items()
+                    if not missed and ((said := fresh.get(sid)) is None or said.archived_at is not None)
+                }  # fmt: skip
+                node.unlisted = dict.fromkeys(kept, True)
+                node.sessions = fresh | kept
+                node.record.sessions = raw
+                node.record.last_seen = datetime.now(UTC)
+                break
         gone = [
-            s.model_copy(update={"id": listed})
-            for sid, s in earlier.items()
-            if sid not in fresh and (listed := self.listed_as(name, s)) is not None
+            before[sid].model_copy(update={"id": listed})
+            for sid, listed in listed_ids.items()
+            if listed is not None and sid not in kept
         ]
-        with self._lock:
-            node = self.nodes.get(name)
-            if node is None:
-                return
-            before, node.sessions = node.sessions, fresh
-            node.record.sessions = raw
-            node.record.last_seen = datetime.now(UTC)
         self.persist(node.record)
         for session in fresh.values():
             prior = before.get(session.id)
