@@ -111,6 +111,8 @@ class TerminalService:
                     pasted,
                     restricted=restricted,
                 )
+        if body.key is not None or into_dialog:  # it may answer a dialog
+            self.sessions.live_of(session_id).pressed_at = time.monotonic()
         try:
             self._type(record, body, files, text, pasted, checked, restricted)
         except Exception:

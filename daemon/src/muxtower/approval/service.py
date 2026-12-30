@@ -12,12 +12,13 @@ from muxtower.approval.models import ApprovalResult
 from muxtower.errors import Conflict, Invalid, KeysSent, NotFound, Unavailable
 from muxtower.runtimes.models import APPROVABLE_STATES, PANEL, AgentState
 from muxtower.runtimes.spec import INTERACTION_RULE, Menu, Runtime, Step
-from muxtower.sessions.live import ScreenState, same_dialog
+from muxtower.sessions.live import Effective, HookState, ScreenState, same_dialog
 from muxtower.sessions.models import StateSource
 from muxtower.sessions.owner_prompt import check_pane, check_prompt, effective_now
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord
 from muxtower.sessions.service import SessionService
+from muxtower.sessions.skipping import JUST_ANSWERED, JUST_ANSWERED_SECONDS, OTHER_PROMPT, skippable
 from muxtower.terminal.as_sent import PASTE_SECONDS, is_pasted
 from muxtower.terminal.ports import PaneRef, TmuxPort
 
@@ -99,15 +100,21 @@ class ApprovalService:
         captured: tuple[str, int | None, bool | None],
         restricted: bool = False,
     ) -> tuple[AgentState, ScreenState, StateSource]:
+        effective, screen = self._effective(record, runtime, captured)
+        if restricted:
+            check_prompt(record, runtime, screen, effective)
+        return effective.state, screen, effective.source
+
+    def _effective(
+        self, record: SessionRecord, runtime: Runtime, captured: tuple[str, int | None, bool | None]
+    ) -> tuple[Effective, ScreenState]:
+        """What the session waits on, by the screen just captured and what its hooks say now."""
         text, width, cursor = captured
         now = time.monotonic()
         screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now)
         if screen.classification.unsure:
             raise Conflict(UNSURE)
-        effective = effective_now(runtime, screen, self.sessions.live_of(record.id))
-        if restricted:
-            check_prompt(record, runtime, screen, effective)
-        return effective.state, screen, effective.source
+        return effective_now(runtime, screen, self.sessions.live_of(record.id)), screen
 
     def _runtime(self, record: SessionRecord) -> Runtime:
         runtime = self.sessions.runtime_of(record)
@@ -150,7 +157,16 @@ class ApprovalService:
         if self.guarded(record):
             raise Conflict(note_of(self.sessions.live_of(record.id)))
         self.sessions.require_pane(record)  # again: reading the dialog, and each answer of several, takes time
-        send_steps(self.sessions.tmux, record.pane, steps)
+        with self.pressing(record.id):
+            send_steps(self.sessions.tmux, record.pane, steps)
+
+    @contextmanager
+    def pressing(self, session_id: str) -> Iterator[None]:
+        """Around keys that answer its dialog, under its input lock: noted also when they went only in part."""
+        try:
+            yield
+        finally:
+            self.sessions.live_of(session_id).pressed_at = self.clock()
 
     def _pick(
         self, record: SessionRecord, runtime: Runtime, screen: ScreenState, menu: Menu, key: str, restricted: bool
@@ -302,11 +318,12 @@ class ApprovalService:
                 if self.guarded(record):
                     raise Conflict(note_of(self.sessions.live_of(record.id)))
                 self.sessions.require_pane(record)
-                if is_pasted(text):
-                    self.sessions.tmux.paste(record.pane, text)
-                    time.sleep(PASTE_SECONDS)
-                else:
-                    self.sessions.tmux.send_text(record.pane, text)
+                with self.pressing(record.id):
+                    if is_pasted(text):
+                        self.sessions.tmux.paste(record.pane, text)
+                        time.sleep(PASTE_SECONDS)
+                    else:
+                        self.sessions.tmux.send_text(record.pane, text)
                 started = True
 
             answering = TerminalAnswers(runtime, read, press, write)
@@ -346,3 +363,24 @@ class ApprovalService:
             raise Conflict("no key declines this prompt: choose an option or answer in the terminal")
         self._send(record, keys)
         return ApprovalResult(session_id=session_id, state=state, option=None)
+
+    def skip_question(self, session_id: str, asked: str) -> HookState:
+        """Under its input lock: leaves the question whose id is `asked` (`PendingAction.request_id`) by the deny keys,
+        once. A Conflict, and no key, unless its hook, read after the screen, has that very question and the screen
+        names one. Gives what its hook said of it (`SessionService.clear_question_hook`)."""
+        record = self.sessions.record(session_id)
+        runtime = self._runtime(record)
+        if self.guarded(record):
+            raise Conflict(note_of(self.sessions.live_of(record.id)))
+        live = self.sessions.live_of(record.id)
+        if live.pressed_at is not None and self.clock() - live.pressed_at < JUST_ANSWERED_SECONDS:
+            raise Conflict(JUST_ANSWERED)
+        effective, screen = self._effective(record, runtime, self._capture(record))
+        hook, pending = live.hook, effective.pending  # after the screen: another may have come up in between
+        if hook is None or pending is None or not hook.request_id == pending.request_id == asked:
+            raise Conflict(OTHER_PROMPT)
+        if not skippable(runtime, live, effective):
+            raise Conflict(OTHER_PROMPT)
+        with self.pressing(record.id):
+            send_steps(self.sessions.tmux, record.pane, runtime.deny_keys(screen.classification.rule))
+        return hook

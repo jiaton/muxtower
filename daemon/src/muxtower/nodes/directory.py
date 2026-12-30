@@ -23,6 +23,7 @@ from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
 from muxtower.sessions.names import NameSeen
+from muxtower.sessions.skipping import OTHER_PROMPT
 from muxtower.sessions.thoughts import Thinking
 from muxtower.sessions.titles import Titles
 from muxtower.shared.models import SharedFile
@@ -156,11 +157,17 @@ class HubDirectory(SessionDirectory):
     def box_state(self, session_id: str) -> BoxState:
         return self.nodes.box_state(session_id) if self._on_node(session_id) else super().box_state(session_id)
 
-    def send_held(self, session_id: str, input_id: str, *, box_unseen_ok: bool = False) -> None:
-        if self._on_node(session_id):
-            self.nodes.send_held_input(session_id, input_id, box_unseen_ok)
-        else:
-            super().send_held(session_id, input_id, box_unseen_ok=box_unseen_ok)
+    def send_held(
+        self, session_id: str, input_id: str, *, box_unseen_ok: bool = False, skip_question: str | None = None
+    ) -> None:
+        if not self._on_node(session_id):
+            super().send_held(session_id, input_id, box_unseen_ok=box_unseen_ok, skip_question=skip_question)
+            return
+        if skip_question is not None:
+            pending = self.get(session_id).pending
+            if pending is None or not pending.can_skip:  # nor does an older node, which never says so, know the word
+                raise Conflict(OTHER_PROMPT)
+        self.nodes.send_held_input(session_id, input_id, box_unseen_ok, skip_question)
 
     def upload(self, session_id: str, name: str, media_type: str) -> Upload:
         if not self._on_node(session_id):

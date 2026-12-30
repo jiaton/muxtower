@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
+import { useAnswerState, useSkipQuestion } from '@/features/approval/api/use-approval'
 import { DIALOG_STATES } from '@/lib/agent-state'
 import { check, isBoxUnseen } from '@/lib/api/client'
 import type { HeldInput, Session } from '@/lib/api/types'
@@ -57,13 +58,23 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
+  const { pending } = session
+  const skip = useSkipQuestion(daemonId, session.id, pending)
+  const answer = useAnswerState(daemonId, session.id, pending) // the question's card, or this button: one at a time
+  const asked = pending?.can_skip ? pending.request_id : null // of the question drawn here, whatever has come up since
+  const busy = !client || session.offline || resolve.isPending || skip.isPending
+  const act = (variables: NonNullable<typeof resolve.variables>) => {
+    skip.reset()
+    resolve.mutate(variables)
+  }
+  const error = resolve.error ?? skip.error
   const held = session.held_inputs ?? []
   const dialog = dialogUp(session)
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
   const showNotice = session.login_input_notice_id && !dismissed
   const notSent = session.held_not_sent ?? 0
-  if (!showNotice && !held.length && !notSent && !resolve.error) return null
+  if (!showNotice && !held.length && !notSent && !error) return null
   return (
     <div className={`${look.bar.bottom} flex shrink-0 flex-col gap-2 px-3 py-2`}>
       {showNotice ? (
@@ -103,36 +114,43 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
               size="sm"
               variant="outline"
               // A first message's Send is the ordinary one: the daemon refuses it while a dialog shows, and says so.
-              disabled={
-                !client || session.offline || resolve.isPending || (!first && !sendable && (!dialog || session.pending?.login === true))
-              }
-              onClick={() => resolve.mutate({ id, act: sendable ? 'send' : 'type-now' })}
+              disabled={busy || (!first && !sendable && (!dialog || pending?.login === true))}
+              onClick={() => act({ id, act: sendable ? 'send' : 'type-now' })}
             >
               {first ? 'Send' : sendable ? 'Send now' : 'Type it into the dialog now'}
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={!client || session.offline || resolve.isPending}
-              onClick={() => resolve.mutate({ id, act: 'cancel' })}
-            >
+            {asked && !first && item.delivery === 'owner' ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || answer.under}
+                onClick={() => {
+                  if (answer.isUnder()) return
+                  resolve.reset()
+                  skip.mutate({ id, asked })
+                }}
+              >
+                Skip question and send
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ id, act: 'cancel' })}>
               {first ? 'Cancel and delete its text and pictures' : 'Cancel'}
             </Button>
           </div>
         )
       })}
-      {resolve.error ? (
+      {error ? (
         <Banner
           tone="error"
           action={
             isBoxUnseen(resolve.error) && resolve.variables && held.some((item) => item.id === resolve.variables.id) ? (
-              <Button size="xs" variant="outline" onClick={() => resolve.mutate({ ...resolve.variables, boxUnseenOk: true })}>
+              <Button size="xs" variant="outline" onClick={() => act({ ...resolve.variables, boxUnseenOk: true })}>
                 Send anyway
               </Button>
             ) : undefined
           }
         >
-          {resolve.error.message}
+          {error.message}
         </Banner>
       ) : null}
     </div>

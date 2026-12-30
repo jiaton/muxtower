@@ -339,10 +339,25 @@ def send_held_input(
     directory: Directory,
     audit: Audit,
     box_unseen_ok: UnseenOk = False,
+    skip_question: Annotated[
+        str | None,
+        Query(
+            max_length=200,
+            description="the `request_id` of the question the owner sees, where it says `can_skip`: left first, then "
+            "the message goes. With another prompt up no key is pressed (409); a question left whose message could not "
+            "go is a 409 that says so. The message stays held either way",
+        ),
+    ] = None,
 ) -> None:
     """Send a held message as an ordinary one, once no dialog shows. Never into a dialog: that is `type-now`."""
-    directory.send_held(session_id, input_id, box_unseen_ok=box_unseen_ok)
-    audit.record(device.name, "sent held input", session_id, _anyway(box_unseen_ok))
+    try:
+        directory.send_held(session_id, input_id, box_unseen_ok=box_unseen_ok, skip_question=skip_question)
+    except Exception as error:
+        if skip_question is not None:  # its key may have gone, though the message did not
+            audit.record(device.name, "skip question failed", session_id, f"status={status_of(error)}")
+        raise
+    how = "skipped a question" if skip_question is not None else _anyway(box_unseen_ok)
+    audit.record(device.name, "sent held input", session_id, how)
 
 
 @router.delete("/sessions/{session_id}/held-inputs/{input_id}", status_code=204)

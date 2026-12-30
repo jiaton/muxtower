@@ -1,6 +1,6 @@
 import type { Session } from '@/lib/api/types'
 import { hashKey, type QueryClient, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from '@/lib/api/client'
+import { check, unwrap } from '@/lib/api/client'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { samePrompt, type Asked } from '../model/prompt-id'
@@ -95,6 +95,24 @@ export function useApprove(daemonId: string, sessionId: string, prompt?: Asked |
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
           body: { option: option ?? null, expected: prompt?.request_id ?? null },
+        }),
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
+  })
+}
+
+/** The question the owner sees (`asked`, its `request_id`) skipped, and a held message sent in its place. An answer to it
+ *  too: never under way together with one from its card. A refusal is said by the held message, not by the card. */
+export function useSkipQuestion(daemonId: string, sessionId: string, prompt?: Asked | null) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  return useMutation({
+    ...answering(queryClient, daemonId, sessionId, prompt),
+    onError: undefined,
+    mutationFn: async ({ id, asked }: { id: string; asked: string }) =>
+      check(
+        await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/send', {
+          params: { path: { session_id: sessionId, input_id: id }, query: { skip_question: asked } },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),

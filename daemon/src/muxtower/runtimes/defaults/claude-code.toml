@@ -166,6 +166,7 @@ reachable_label = "Also reachable from the Claude apps"
 # row. These three come first, each told by words of its own: a question may ask "Do you want to …?" over "1. Yes", and
 # what a plan quotes is no permission.
 name = "question"
+skippable = true # one Escape leaves all of it, from any of its steps, and ends the turn (seen in 2.1.358)
 replaces_prompt = true
 state = "needs_answer"
 pattern = '\n[ \t]*❯[ \t]*(?:\d+\.|\[)[^\n]*\n(?s:.*)(?i:Enter\s+to\s+(?:select|submit))\b'

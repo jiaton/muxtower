@@ -115,6 +115,9 @@ class RuleConfig(BaseModel):
     takes_text: StrictBool = False
     login: StrictBool = False
     deliver_after: StrictBool = False
+    # A question of the agent's that the runtime's `[deny]` keys leave whole, at once, seen on the real agent: the owner
+    # may skip it and send a held message in its place (`PendingAction.can_skip`). Off for every other dialog.
+    skippable: StrictBool = False
     # This dialog (or panel) replaces the normal input box, so it cannot be one above it: not tried while the box shows.
     replaces_prompt: StrictBool = False
     # This dialog shows under the input box, which stays drawn above it (Antigravity's quota dialog): tried only
@@ -179,6 +182,15 @@ class RuleConfig(BaseModel):
             raise ValueError("a panel asks nothing: give it a state that is no prompt, and no dialog flags")
         if self.deliver_after and (self.takes_text or self.login):
             raise ValueError("text and login dialogs cannot deliver held input")
+        if self.skippable and (
+            self.state != AgentState.NEEDS_ANSWER
+            or self.deny is not None
+            or self.kind
+            or self.takes_text
+            or self.login
+            or self.unnamed
+        ):
+            raise ValueError("skippable is for a question told by its name, left by the runtime's own deny keys")
         if (self.deny is not None or self.hold_input or self.unnamed) and self.state not in APPROVABLE_STATES:
             raise ValueError("deny, hold_input and unnamed are for a dialog: give it a dialog state")
         if self.team_trust and (self.state != AgentState.NEEDS_TRUST or not self.detail or not self.trust_option):
@@ -2603,6 +2615,10 @@ class Runtime:
 
     def has_own_deny(self, rule: str | None) -> bool:
         return any(r.deny for r in self.config.rules if r.name == rule)
+
+    def skips(self, rule: str | None) -> bool:
+        """Whether `rule` names a question that the deny keys leave whole (`RuleConfig.skippable`)."""
+        return any(r.skippable for r in self.config.rules if r.name == rule) and bool(self.deny_keys(rule))
 
     def deny_keys(self, rule: str | None) -> list[Step]:
         """The keys that say no to the dialog `rule` matched: its own (`deny`), else the runtime's."""

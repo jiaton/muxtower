@@ -10,6 +10,7 @@ from muxtower.sessions.models import Capabilities, Session
 from muxtower.sessions.naming import as_seen, chosen
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord, SessionSource
+from muxtower.sessions.skipping import skippable
 from muxtower.side_chat.adapters import ADAPTERS
 from muxtower.side_chat.identity import side_key
 
@@ -34,6 +35,8 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     if pending is not None and runtime is not None and eff.matched_rule and pending.kind != PANEL:
         if not runtime.deny_keys(eff.matched_rule):
             pending = pending.model_copy(update={"can_deny": False})
+    if pending is not None and runtime is not None and skippable(runtime, live, eff):
+        pending = pending.model_copy(update={"can_skip": True})
     if pending is not None and live.shared:
         pending = pending.model_copy(update={"note": note_of(live)})
     elif pending is not None and live.trust_note and eff.state == AgentState.NEEDS_TRUST:

@@ -123,6 +123,11 @@ class PendingAction(BaseModel):
         "`options` may be a no, else it is told so in its terminal. null: deny answers it, or not known, or from a "
         "node older than this field",
     )
+    can_skip: bool | None = Field(
+        default=None,
+        description="true: a held message that waits for the owner can go in its place: send it with `skip_question`, "
+        "this prompt's `request_id`. null: it cannot be skipped so, or from a node older than this field",
+    )
     request_id: str | None = Field(
         default=None,
         description="the id of this request, where it has one (a linked server's own, or one made of a "

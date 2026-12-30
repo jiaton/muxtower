@@ -5090,6 +5090,11 @@ export interface components {
              * @description false: no key muxtower could send says no to it (deny sends nothing): offer no Deny; one of its `options` may be a no, else it is told so in its terminal. null: deny answers it, or not known, or from a node older than this field
              */
             can_deny?: boolean | null;
+            /**
+             * Can Skip
+             * @description true: a held message that waits for the owner can go in its place: send it with `skip_question`, this prompt's `request_id`. null: it cannot be skipped so, or from a node older than this field
+             */
+            can_skip?: boolean | null;
             /** Detail */
             detail?: string | null;
             /** @description state error: why its last turn failed. null from a node older than this field */
@@ -10749,6 +10754,8 @@ export interface operations {
             query?: {
                 /** @description the owner's word to go ahead though the agent's input box cannot be seen (409, code `input_box_not_known`); not past text in it */
                 box_unseen_ok?: boolean;
+                /** @description the `request_id` of the question the owner sees, where it says `can_skip`: left first, then the message goes. With another prompt up no key is pressed (409); a question left whose message could not go is a 409 that says so. The message stays held either way */
+                skip_question?: string | null;
             };
             header?: never;
             path: {

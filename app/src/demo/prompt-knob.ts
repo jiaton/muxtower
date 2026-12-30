@@ -4,6 +4,7 @@ import type { PendingAction, Session } from '@/lib/api/types'
  *  of the agent's own, a single choice, a multi-select, a form of several questions), to see the docked prompt on each (e2e, screenshots). With
  *  `&later=<id>`, that session gets it, only when `window.muxtowerAsk()` is called (a prompt arriving while
  *  the owner types).
+ *  With `&held=<n>`, n messages of the owner's wait for its question, which can be skipped for one of them.
  *  Made-up text, some of it CJK, long enough to wrap. */
 const OPTION = (label: string, description?: string) => ({ label, description: description ?? null, preview: null })
 
@@ -138,17 +139,32 @@ const PROMPTS: Record<string, PendingAction> = {
   },
 }
 
+const HELD = ['Use the ledger service for this, and leave the retry job as it is until the refunds are through', '先看一下退款的测试']
+
 /** The fields `?prompt=<kind>` puts on its session, or none. */
 export function promptKnob(query: URLSearchParams): { id: string; fields: Partial<Session> } | null {
   const pending = PROMPTS[query.get('prompt') ?? '']
   if (!pending) return null
+  const held = HELD.slice(0, Number(query.get('held') ?? 0))
   return {
     id: 'shop-api',
     fields: {
       state: pending.state,
       needs_attention: true,
       needs_you: true,
-      pending: { ...pending, request_id: `demo-${query.get('prompt')}` },
+      pending: { ...pending, request_id: `demo-${query.get('prompt')}`, ...(held.length ? { can_skip: true } : {}) },
+      ...(held.length
+        ? {
+            held_inputs: held.map((text, n) => ({
+              id: `held-${n}`,
+              kind: 'dialog' as const,
+              delivery: 'owner' as const,
+              late: false,
+              box_unseen: false,
+              text,
+            })),
+          }
+        : {}),
     },
   }
 }

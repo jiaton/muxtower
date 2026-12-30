@@ -142,6 +142,9 @@ class Effective:
 class LiveSession:
     hook: HookState | None = None
     screen: ScreenState | None = None
+    # Monotonic time keys were last sent to answer a dialog of its, set under its input lock: what it shows right after
+    # may be the one just answered (`sessions/skipping.py`).
+    pressed_at: float | None = None
     # The dialog the owner was last told of, while the screen shows it: back after a hook hid it, it is no news.
     told: Classification | None = None
     told_at: float = 0.0  # monotonic time that dialog was last read
