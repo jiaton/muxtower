@@ -20,10 +20,11 @@ from muxtower.mcp.sender import caller_label, head
 from muxtower.mcp.tool import Tool
 from muxtower.nodes.labels import MachineLabels
 from muxtower.runtimes.models import DEFAULT_RUNTIME
+from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
-from muxtower.sessions.launch import agent_may_ask, trimmed
+from muxtower.sessions.launch import agent_may_ask, inherited_mode, trimmed
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.name_rules import SessionName
@@ -55,8 +56,8 @@ class StartArgs(BaseModel):
     cwd: str | None = Field(default=None, description="folder on that machine; default: its default folder (my_team)")
     prompt: str | None = Field(default=None, description="its first message")
     name: SessionName | None = None
-    runtime: str = Field(default=DEFAULT_RUNTIME, description="claude-code, codex, …")
-    account_id: str | None = Field(default=None, description="CLI account ID on the selected machine")
+    runtime: str | None = Field(default=None, description="claude-code, codex, …; default: yours")
+    account_id: str | None = Field(default=None, description="CLI account ID on that machine; default: yours")
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(
         default=None,
@@ -74,7 +75,7 @@ class StartArgs(BaseModel):
         "list_sessions shows it; else a new project) is set, unless the folder works it out itself and it is not set "
         "elsewhere",
     )
-    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: the owner's")
+    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: yours")
     model: str | None = Field(
         default=None,
         description="set it or effort only if the owner or the playbook asks; empty: the agent CLI's own default",
@@ -241,8 +242,9 @@ class SessionTools:
         machine has it."""
         if not args.prompt:
             return
+        runtime_name = self._runtime_name(args, self._starter_session(CALLER.get().session_id))
         try:
-            runtime = self.directory.local.resolve_runtime(args.runtime)
+            runtime = self.directory.local.resolve_runtime(runtime_name)
         except Invalid:
             return  # not one known here (a node's own): its start says so, or its node runs it
         where = f"a new {runtime.config.display_label} session"
@@ -272,15 +274,29 @@ class SessionTools:
         if args.resume and self.resume_archived and self._archived(args.resume):
             return self._resume(args, starter, written)
         node = self._node(args.machine)
-        if args.permission_mode:  # never above what the owner set up (`sessions/launch.py`)
-            local = self.directory.local
-            runtime = local.resolve_runtime(args.runtime)
-            agent_may_ask(
-                runtime.config, args.permission_mode, local.launch_defaults(runtime.name)[0], self.may_escalate()
-            )
+        parent = self._starter_session(starter)
+        runtime_name = self._runtime_name(args, parent)
+        local = self.directory.local
+        runtime: Runtime | None = None
+        try:
+            runtime = local.resolve_runtime(runtime_name)
+        except Invalid:
+            if args.permission_mode:  # nobody could check it
+                raise
+        inherited = self._inherited_mode(parent, runtime)
+        if args.permission_mode and runtime is not None:
+            # Never above what the owner set up, or gave the calling session (`sessions/launch.py`).
+            default = local.launch_defaults(runtime.name)[0]
+            agent_may_ask(runtime.config, args.permission_mode, default, self.may_escalate(), inherited)
+        runtime_name = runtime.name if runtime is not None else runtime_name
+        account_id = args.account_id
+        if account_id is None and not args.resume and parent is not None:
+            if parent.node == node and parent.runtime == runtime_name:
+                account_id = parent.account_id
         request = CreateSession(
-            runtime=args.runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
-            permission_mode=args.permission_mode, account_id=args.account_id, model=args.model, effort=args.effort,
+            runtime=runtime_name, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
+            permission_mode=args.permission_mode or inherited, account_id=account_id, model=args.model,
+            effort=args.effort,
         )  # fmt: skip
         notes: list[str] = []
         # Its pushes are set once it runs, and it may show a prompt before that: its alert waits for them.
@@ -295,6 +311,11 @@ class SessionTools:
                     raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
                 raise type(exc)(detail) from exc
             # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
+            if parent is not None and parent.auto_approve and created.can_auto_approve:
+                try:
+                    created = self.directory.update(created.id, UpdateSession(auto_approve=True))
+                except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+                    notes.append(f"auto-approve was not set ({exc})")
             try:
                 self._quiet(created.id, starter, args.notify)
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
@@ -308,7 +329,7 @@ class SessionTools:
         if self.teams is not None:
             team, team_notes = self._join_team(created, args)
             notes += team_notes
-        if args.prompt and node is None and not self._says_prompt(args.runtime):
+        if args.prompt and node is None and not self._says_prompt(runtime_name):
             notes.append("its prompt was passed as `-- <prompt>`; this runtime does not say how it takes a prompt")
         default = "" if args.cwd else " (the machine's default folder)"
         note = "".join(f" NOTE: {n}." for n in notes)
@@ -327,8 +348,7 @@ class SessionTools:
                 "the selected account differs from the archived session's account",
                 code=ConflictCode.ACCOUNT_MISMATCH,
             )
-        given = args.model_fields_set
-        if "runtime" in given and not self._same_runtime(args.runtime, archived.runtime):
+        if args.runtime is not None and not self._same_runtime(args.runtime, archived.runtime):
             raise Invalid(f"an archived session resumes as it was: runtime can't be changed here ({archived.runtime})")
         if args.machine is not None and self._node(args.machine) != archived.node:
             where = archived.node or self.hub
@@ -403,6 +423,20 @@ class SessionTools:
             return self.directory.get(session.id).folder
         except Exception:  # noqa: BLE001 - the session is already running
             return session.folder
+
+    def _starter_session(self, starter: str | None) -> Session | None:
+        """The session asking, as it is listed; None: no session asks, or it is listed no more."""
+        return self.directory.find(starter) if starter is not None else None
+
+    @staticmethod
+    def _runtime_name(args: StartArgs, parent: Session | None) -> str:
+        return args.runtime or (parent.runtime if parent else None) or DEFAULT_RUNTIME
+
+    def _inherited_mode(self, parent: Session | None, target: Runtime | None) -> str | None:
+        if parent is None or target is None:
+            return None
+        its = self.directory.local.runtimes.get(parent.runtime)
+        return inherited_mode(parent.permission_mode, its.config if its else None, target.config)
 
     def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
         """Started by another session: kept as its starter, with the pushes the owner gives such sessions

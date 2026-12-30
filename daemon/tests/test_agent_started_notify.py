@@ -18,6 +18,7 @@ from muxtower.nodes.asked import _team_tool
 from muxtower.sessions.models import CreateSession
 from tests import screens
 from tests.fakes import FakeTmux
+from tests.local_fakes import local_service
 from tests.test_inbox_mcp import _rpc, _text, _token_of
 from tests.test_marks import marks as _marks
 from tests.test_push import SUB, FakeSender
@@ -176,7 +177,7 @@ def test_a_session_started_on_a_node_gets_its_marks_on_the_hub(tmp_path: Path) -
         made.append(request)
         return SimpleNamespace(id=f"{request.node}~a1", name="web", folder=request.cwd, node=request.node)
 
-    directory = SimpleNamespace(marks=_marks(tmp_path))
+    directory = SimpleNamespace(marks=_marks(tmp_path), local=local_service(), find=lambda _: None)
     tools = SessionTools(directory, SimpleNamespace(create=create), "hub", lambda: ["build-box"])  # type: ignore[arg-type]
     tools.agent_started = lambda: "needs"
     calling = CALLER.set(Caller("session lead", "lead"))

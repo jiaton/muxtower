@@ -142,7 +142,7 @@ The mode is kept when a session is started again after a restart. Codex's modes 
 
 These modes set Codex's `--sandbox` and `--ask-for-approval`: one of these in your extra arguments as well makes Codex refuse to start.
 
-An agent starting a session over MCP (`start_session`) can ask for a mode only up to that default, and never bypass or full access, unless you turn `launch.agents_may_escalate` on.
+A session starting another over MCP (`start_session`) hands on its own runtime, permission mode, account and auto-approve unless the call says otherwise. It can ask for a mode only up to the default or its own, and never for bypass or full access unless it runs that way itself or you turn `launch.agents_may_escalate` on.
 
 A session a trigger starts uses its own mode per runtime (Settings › *Triggers*, or the config file), held to the same rule: one above the default starts in the default, and the firing's log says so.
 
