@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from muxtower.errors import Conflict
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.hub import NodeLink
 from muxtower.nodes.protocol import Hello
@@ -364,6 +365,35 @@ def test_a_question_just_answered_and_still_drawn_gets_no_escape(s: Asking, how:
     approvals.clock = lambda: now() + 2.1
     dismiss_on_escape(s.tmux, s.pane, screens.IDLE_BOX)
     assert s.skip(asked)[0] == 204 and s.pane.sent == [*pressed, ESC, *SENT]
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["typed", "typed in part"])
+def test_words_typed_slowly_into_the_dialog_count_from_their_end(
+    s: Asking, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    now, press = [1000.0], s.tmux.send_text
+    clock = SimpleNamespace(monotonic=lambda: now[0], sleep=lambda _: None)
+    monkeypatch.setattr("muxtower.terminal.service.time", clock)
+    s.app.state.approvals.clock = clock.monotonic
+
+    def slow(ref: PaneRef, text: str) -> None:
+        press(ref, text)
+        now[0] += 5
+        if fails:
+            raise RuntimeError("tmux gave no answer")
+
+    monkeypatch.setattr(s.tmux, "send_text", slow)
+    s.hold("SQLite")
+    asked, directory = s.asked, s.app.state.directory
+    second = directory.held_views(s.id)[1].id
+    if fails:
+        with pytest.raises(Conflict):
+            directory.resolve_held(s.id, second, type_now=True)
+    else:
+        directory.resolve_held(s.id, second, type_now=True)
+    pressed = list(s.pane.sent)
+    assert ("text", "SQLite") in pressed and s.skip(asked) == (409, JUST_ANSWERED)
+    assert s.pane.sent == pressed and ("also do X", "owner") in s.held()
 
 
 def test_nobody_else_skips_a_question(s: Asking) -> None:
