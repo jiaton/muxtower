@@ -618,6 +618,7 @@ def create_app(
     mcp.session_tools.may_escalate = lambda: settings.launch.agents_may_escalate
     mcp.session_tools.agent_started = lambda: settings.notify.agent_started
     mcp.session_tools.audit = audit
+    mcp.session_tools.reported = lambda name: nodes.node(name).record.runtimes
     mcp.session_tools.labels = machine_labels
     directory.labels = machine_labels
     mcp.session_tools.starting = push.starting

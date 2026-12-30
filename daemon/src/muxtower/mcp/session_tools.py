@@ -6,7 +6,7 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Literal
 
@@ -17,14 +17,15 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import project_said
 from muxtower.mcp.sender import caller_label, head
+from muxtower.mcp.taking_over import check_asked, gather, may_try_without_account
 from muxtower.mcp.tool import Tool
 from muxtower.nodes.labels import MachineLabels
 from muxtower.runtimes.models import DEFAULT_RUNTIME
-from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
-from muxtower.sessions.launch import agent_may_ask, inherited_mode, trimmed
+from muxtower.sessions.inherit import DEFAULT_LOGIN, Asked, Taken
+from muxtower.sessions.launch import trimmed
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.name_rules import SessionName
@@ -46,6 +47,10 @@ def _untitled(schema: dict[str, Any]) -> None:
             field.update(kinds[0])
 
 
+def _both(first: Exception, then: Exception) -> str:
+    return f"your account could not be used ({first}), and on the Default login: {then}"
+
+
 def _folder(path: str) -> str:
     return os.path.normpath(os.path.expanduser(path)) if path else ""
 
@@ -57,7 +62,9 @@ class StartArgs(BaseModel):
     prompt: str | None = Field(default=None, description="its first message")
     name: SessionName | None = None
     runtime: str | None = Field(default=None, description="claude-code, codex, …; default: yours")
-    account_id: str | None = Field(default=None, description="CLI account ID on that machine; default: yours")
+    account_id: str | None = Field(
+        default=None, description="account ID there, or `default` (Default login; not with resume); default: yours"
+    )
     machine: str | None = Field(default=None, description="a machine list_sessions shows (@name); default: yours")
     resume: str | None = Field(
         default=None,
@@ -75,7 +82,7 @@ class StartArgs(BaseModel):
         "list_sessions shows it; else a new project) is set, unless the folder works it out itself and it is not set "
         "elsewhere",
     )
-    permission_mode: str | None = Field(default=None, description="a runtime permission mode; default: yours")
+    permission_mode: str | None = Field(default=None, description="default: yours")
     model: str | None = Field(
         default=None,
         description="set it or effort only if the owner or the playbook asks; empty: the agent CLI's own default",
@@ -127,6 +134,8 @@ class SessionTools:
         self.clock: Callable[[], float] = time.monotonic
         # Pushes of a session another session starts (`notify.agent_started`), set by the app; unset: as any.
         self.agent_started: Callable[[], str] = lambda: "all"
+        # A node's runtimes as it told them (`RuntimeInfo`), set by the app; empty: it told none.
+        self.reported: Callable[[str], Sequence[Mapping[str, Any]]] = lambda _: ()
         self._lock = threading.Lock()
         self._starting: dict[str, threading.Lock] = {}  # one start per key at a time
         self._started: dict[str, tuple[float, str]] = {}  # key → (when, the session it started)
@@ -183,20 +192,20 @@ class SessionTools:
         if args.prompt:  # an agent's first words to it: headed with who sent them, as send_message heads its own
             label = caller_label(CALLER.get(), self.directory, self.teams)
             args = args.model_copy(update={"prompt": head(args.prompt, label)})
-            if not CALLER.get().is_owner:
-                self._refuse_shell(args)
         with self._lock:
             now = self.clock()
             self._started = {k: v for k, v in self._started.items() if now - v[0] < SAME_START_SECONDS}
             gate = self._starting.setdefault(key, threading.Lock())
         started = self.clock()
         outcome, session_id = "error", None
+        used: dict[str, str] = {}
         try:
             with gate:  # the same start asked twice at once: the second waits, then finds the first's session
                 if (earlier := self._started.get(key)) is not None and (again := self._already(earlier[1])):
                     outcome, session_id = "already started", earlier[1]
                     return again
-                text, session_id = self._start(self._in_callers_project(args), CALLER.get().session_id, written)
+                asked = self._in_callers_project(args)
+                text, session_id = self._start(asked, CALLER.get().session_id, written, used, not CALLER.get().is_owner)
                 self._started[key] = (self.clock(), session_id)
                 outcome = "started"
                 return text
@@ -205,6 +214,7 @@ class SessionTools:
                 where = args.machine or self.hub
                 took = self.clock() - started
                 detail = f"machine={where} cwd={args.cwd or '-'} outcome={outcome} took={took:.1f}s"
+                detail += "".join(f" {what}={value}" for what, value in used.items())
                 self.audit.record(CALLER.get().actor, "mcp:start_session", session_id, detail)
 
     def _in_callers_project(self, args: StartArgs) -> StartArgs:
@@ -225,7 +235,7 @@ class SessionTools:
         """Starts a session for someone not calling a tool (a trigger), the same way, never resuming one and
         never asking for another permission mode than given; its id. Audited as that actor."""
         args = args.model_copy(update={"resume": None})
-        self._refuse_shell(args)  # a trigger's prompt carries its event's data
+        self._refuse_shell(args, args.runtime or DEFAULT_RUNTIME)  # a trigger's prompt carries its event's data
         outcome, session_id = "error", None
         try:
             _, session_id = self._start(args)
@@ -236,13 +246,12 @@ class SessionTools:
                 detail = f"machine={args.machine or self.hub} cwd={args.cwd or '-'} outcome={outcome}"
                 self.audit.record(actor, "start_session", session_id, detail)
 
-    def _refuse_shell(self, args: StartArgs) -> None:
+    def _refuse_shell(self, args: StartArgs, runtime_name: str) -> None:
         """A first prompt from anyone but the owner: none of its lines would run as a shell command, and it does
         not start with a slash command agents may not send (`sessions/shell_prefix.py`); by the runtime as this
         machine has it."""
         if not args.prompt:
             return
-        runtime_name = self._runtime_name(args, self._starter_session(CALLER.get().session_id))
         try:
             runtime = self.directory.local.resolve_runtime(runtime_name)
         except Invalid:
@@ -268,54 +277,47 @@ class SessionTools:
             "2 minutes, so no second session was started."
         )
 
-    def _start(self, args: StartArgs, starter: str | None = None, written: str | None = None) -> tuple[str, str]:
+    def _start(
+        self, args: StartArgs, starter: str | None = None, written: str | None = None,
+        used: dict[str, str] | None = None, from_agent: bool = False,
+    ) -> tuple[str, str]:  # fmt: skip
         """`starter`: the session asking (None: the owner, a device, a trigger). `written`: its prompt as given,
-        before its head (an archived session resumed gets it as a task)."""
+        before its head (an archived session resumed gets it as a task). `used`: filled with what it was really
+        started with, for the audit. `from_agent`: its prompt is not the owner's."""
+        used = {} if used is None else used
         if args.resume and self.resume_archived and self._archived(args.resume):
+            if from_agent:
+                self._refuse_shell(args, args.runtime or DEFAULT_RUNTIME)
             return self._resume(args, starter, written)
         node = self._node(args.machine)
-        parent = self._starter_session(starter)
-        runtime_name = self._runtime_name(args, parent)
-        local = self.directory.local
-        runtime: Runtime | None = None
-        try:
-            runtime = local.resolve_runtime(runtime_name)
-        except Invalid:
-            if args.permission_mode:  # nobody could check it
-                raise
-        inherited = self._inherited_mode(parent, runtime)
-        if args.permission_mode and runtime is not None:
-            # Never above what the owner set up, or gave the calling session (`sessions/launch.py`).
-            default = local.launch_defaults(runtime.name)[0]
-            agent_may_ask(runtime.config, args.permission_mode, default, self.may_escalate(), inherited)
-        runtime_name = runtime.name if runtime is not None else runtime_name
-        account_id = args.account_id
-        if account_id is None and not args.resume and parent is not None:
-            if parent.node == node and parent.runtime == runtime_name:
-                account_id = parent.account_id
+        asked = Asked(args.runtime, args.permission_mode or None, args.account_id, bool(args.resume))
+        taken = gather(self.directory, self.reported, starter, asked, node)
+        runtime = args.runtime or taken.runtime  # the one, for all that follows
+        if from_agent:
+            self._refuse_shell(args, runtime)
+        check_asked(self.directory, runtime, args.permission_mode, self.may_escalate(), taken.its_own)
+        # A conversation resumed keeps the account it is known on, which "no account" means there: not the word's.
+        account_id = taken.account_id if args.account_id is None else args.account_id
+        if account_id == DEFAULT_LOGIN and not args.resume:
+            account_id = None
         request = CreateSession(
-            runtime=runtime_name, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
-            permission_mode=args.permission_mode or inherited, account_id=account_id, model=args.model,
+            runtime=runtime, cwd=args.cwd, name=args.name, resume=args.resume, prompt=args.prompt, node=node,
+            permission_mode=args.permission_mode or taken.mode, account_id=account_id, model=args.model,
             effort=args.effort,
         )  # fmt: skip
-        notes: list[str] = []
+        notes = list(taken.notes)
+        used["runtime"] = runtime
         # Its pushes are set once it runs, and it may show a prompt before that: its alert waits for them.
         with self.starting():
-            try:
-                created = self.launcher.create(request)
-            except (Conflict, Unavailable) as exc:
-                if node is None:
-                    raise
-                detail = f"could not start it on {node}: {exc}"
-                if isinstance(exc, Conflict):
-                    raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
-                raise type(exc)(detail) from exc
+            created = self._create(request, args.permission_mode, taken, notes)
             # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
-            if parent is not None and parent.auto_approve and created.can_auto_approve:
-                try:
-                    created = self.directory.update(created.id, UpdateSession(auto_approve=True))
-                except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
-                    notes.append(f"auto-approve was not set ({exc})")
+            if taken.auto_approve and starter is not None and created.can_auto_approve:
+                created = self._auto_approve(created, starter, notes)
+            used["mode"] = created.permission_mode or "default"
+            used["account"] = created.account_id or DEFAULT_LOGIN
+            used["auto-approve"] = "on" if created.auto_approve else "off"
+            if notes:
+                used["not_taken_over"] = "; ".join(notes)
             try:
                 self._quiet(created.id, starter, args.notify)
             except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
@@ -329,7 +331,7 @@ class SessionTools:
         if self.teams is not None:
             team, team_notes = self._join_team(created, args)
             notes += team_notes
-        if args.prompt and node is None and not self._says_prompt(runtime_name):
+        if args.prompt and node is None and not self._says_prompt(runtime):
             notes.append("its prompt was passed as `-- <prompt>`; this runtime does not say how it takes a prompt")
         default = "" if args.cwd else " (the machine's default folder)"
         note = "".join(f" NOTE: {n}." for n in notes)
@@ -343,7 +345,7 @@ class SessionTools:
         starts; its name, role, note, project and notifications are set as for a new one, and its prompt goes as
         a task from the caller, typed once it is first idle at its prompt (`TaskService.after_start`)."""
         archived = self.directory.get(args.resume or "")
-        if args.account_id is not None and args.account_id != archived.account_id:
+        if args.account_id is not None and args.account_id != (archived.account_id or DEFAULT_LOGIN):
             raise Conflict(
                 "the selected account differs from the archived session's account",
                 code=ConflictCode.ACCOUNT_MISMATCH,
@@ -424,19 +426,52 @@ class SessionTools:
         except Exception:  # noqa: BLE001 - the session is already running
             return session.folder
 
-    def _starter_session(self, starter: str | None) -> Session | None:
-        """The session asking, as it is listed; None: no session asks, or it is listed no more."""
-        return self.directory.find(starter) if starter is not None else None
+    def _create(self, request: CreateSession, asked_mode: str | None, taken: Taken, notes: list[str]) -> Session:
+        """Starts it. When the account it took over cannot be used, which shows before anything runs, it is started
+        once more, exactly as without a starter: on the Default login, in no mode taken over."""
+        try:
+            return self._launch(request)
+        except Conflict as refused:
+            if not may_try_without_account(self.directory, taken, asked_mode, self.may_escalate(), refused):
+                raise
+            first = refused
+        plain = request.model_copy(update={"account_id": None, "permission_mode": asked_mode})
+        try:
+            created = self._launch(plain)
+        except Conflict as exc:
+            raise Conflict(_both(first, exc), code=first.response.code, login=first.response.login) from exc
+        except (Invalid, Unavailable) as exc:
+            raise type(exc)(_both(first, exc)) from exc
+        dropped = f", in the default permission mode, not your {taken.mode}" if taken.mode else ""
+        notes.append(
+            f"your account {taken.account_id} could not be used ({first}): it runs on the Default login{dropped}"
+        )
+        return created
 
-    @staticmethod
-    def _runtime_name(args: StartArgs, parent: Session | None) -> str:
-        return args.runtime or (parent.runtime if parent else None) or DEFAULT_RUNTIME
+    def _launch(self, request: CreateSession) -> Session:
+        try:
+            return self.launcher.create(request)
+        except (Conflict, Unavailable) as exc:
+            if request.node is None:
+                raise
+            detail = f"could not start it on {request.node}: {exc}"
+            if isinstance(exc, Conflict):
+                raise Conflict(detail, code=exc.response.code, login=exc.response.login) from exc
+            raise type(exc)(detail) from exc
 
-    def _inherited_mode(self, parent: Session | None, target: Runtime | None) -> str | None:
-        if parent is None or target is None:
-            return None
-        its = self.directory.local.runtimes.get(parent.runtime)
-        return inherited_mode(parent.permission_mode, its.config if its else None, target.config)
+    def _auto_approve(self, created: Session, starter: str, notes: list[str]) -> Session:
+        """Its starter's auto-approve, as that is now: the start took a while, and the owner may have turned it off."""
+        try:
+            now = self.directory.find(starter)
+        except Exception:  # noqa: BLE001 - not known: off
+            return created
+        if now is None or now.archived_at is not None or not now.auto_approve:
+            return created
+        try:
+            return self.directory.update(created.id, UpdateSession(auto_approve=True))
+        except Exception as exc:  # noqa: BLE001 - said in the answer, the session stays
+            notes.append(f"auto-approve was not turned on ({exc})")
+            return created
 
     def _quiet(self, session_id: str, starter: str | None, asked: str | None) -> None:
         """Started by another session: kept as its starter, with the pushes the owner gives such sessions

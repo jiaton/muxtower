@@ -542,6 +542,9 @@ class PermissionMode(BaseModel):
     args: Annotated[list[str], ATOMIC]
     dangerous: bool = False  # nothing asked, or nothing sandboxed: warned about, never an agent's to pick
     usual: bool = False  # what the agent does when its own settings say nothing (its place in the order)
+    # Nothing asked and nothing sandboxed: a session in it may hand the same on to one of another runtime that has such
+    # a mode (`sessions/inherit.py`). Read from the shipped file only (`Runtime.unrestricted_mode`).
+    unrestricted: bool = False
     # The version of its CLI that no longer has this mode (asked with `RuntimeConfig.version_args`): from it on a start
     # in this mode is refused, saying so, never made in another one instead. An older CLI still starts in it.
     gone_in: str | None = Field(default=None, pattern=r"^\d+(\.\d+)*$")
@@ -1126,6 +1129,20 @@ class Runtime:
         """A shipped runtime, as shipped or under an owner's file (an overlay, `replace = true`); not one of the
         owner's own. Only such a runtime hosts the concierge unless the owner names another (`concierge/launch.py`)."""
         return self.source.startswith("builtin:") or self.shipped is not None
+
+    @property
+    def unrestricted_mode(self) -> str | None:
+        """The mode its shipped file marks `unrestricted`; None once an owner's file starts that mode otherwise, and
+        for a runtime of the owner's own."""
+        shipped = self.shipped or (self.config if self.source.startswith("builtin:") else None)
+        marked = next((m for m in shipped.permission_modes if m.unrestricted), None) if shipped else None
+        if marked is None:
+            return None
+        return (
+            marked.id
+            if any(m.id == marked.id and m.args == marked.args for m in self.config.permission_modes)
+            else None
+        )
 
     def for_concierge(self) -> "Runtime":
         """This runtime as the concierge is started with it: what else goes on its command line or into its

@@ -1,8 +1,7 @@
-"""A session started by another session (MCP start_session) inherits its parent's runtime, permission mode
-(including bypass / full-access, even across runtimes), same-machine account ID, and auto-approve setting
-where supported, across local sessions and nodes."""
+"""A session started by another session (MCP start_session) takes over its starter's runtime, permission mode (bypass
+also between Claude Code and Codex), account and auto-approve, on its own machine; other machines, nodes and what cannot
+be taken over: `test_start_takes_over.py`."""
 
-import contextvars
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,8 +14,7 @@ from fastapi.testclient import TestClient
 from muxtower.hooks.ports import MCP_TOKEN_ENV
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.session_tools import SessionTools, StartArgs
-from muxtower.nodes.asked import _team_tool
-from muxtower.sessions.models import CreateSession, Session, UpdateSession
+from muxtower.sessions.models import CreateSession, Session
 from tests.fakes import FakeTmux
 from tests.local_fakes import local_service
 from tests.test_inbox_mcp import _rpc, _text
@@ -167,7 +165,7 @@ def test_account_id_inherits_only_on_same_machine_and_runtime(tmp_path: Path) ->
         return session
 
     directory = SimpleNamespace(
-        marks=_marks(tmp_path), local=local_service(), get=sessions.__getitem__, find=sessions.get
+        marks=_marks(tmp_path), local=local_service(), get=sessions.__getitem__, find=sessions.get, concierge_id=None
     )
     tools = SessionTools(directory, SimpleNamespace(create=create), "hub", lambda: ["build-box"])  # type: ignore[arg-type]
     calling = CALLER.set(Caller("session lead", "lead"))
@@ -186,66 +184,3 @@ def test_account_id_inherits_only_on_same_machine_and_runtime(tmp_path: Path) ->
     assert (made[2].node, made[2].account_id) == ("build-box", None)
     assert (made[3].resume, made[3].account_id) == ("conv-123", None)
     assert made[4].account_id == "personal"
-
-
-def test_node_starter_passes_auto_approve_runtime_and_bypass_through_hub(hub: Hub) -> None:
-    name, _ = hub.app.state.nodes.claim("build-box")
-    hub.app.state.nodes.on_event(
-        name,
-        "sessions",
-        [
-            session_view(
-                id="s1", runtime="codex", permission_mode="full-access", auto_approve=True, can_auto_approve=True
-            ).model_dump(mode="json")
-        ],
-    )
-    arguments = {"cwd": str(hub.tmp_path), "name": "from node"}
-    params = {"tool": "start_session", "arguments": arguments, "session_id": "s1"}
-    answer = contextvars.copy_context().run(_team_tool, hub.app.state.mcp, name, params)
-    sid = answer.split("(", 1)[1].split(")", 1)[0]
-    child = hub.view(sid)
-    assert (child["runtime"], child["permission_mode"], child["auto_approve"]) == ("codex", "full-access", True)
-
-
-def test_child_started_on_a_node_inherits_auto_approve_and_bypass(tmp_path: Path) -> None:
-    parent = session_view(
-        id="lead", runtime="claude-code", permission_mode="bypassPermissions", auto_approve=True, can_auto_approve=True
-    )
-    sessions: dict[str, Session] = {"lead": parent}
-    made: list[CreateSession] = []
-    updates: list[tuple[str, UpdateSession]] = []
-
-    def create(request: CreateSession) -> Session:
-        made.append(request)
-        session = session_view(
-            id=f"{request.node}~a1", name=request.name or "web", cwd=request.cwd or "",
-            node=request.node, runtime=request.runtime, permission_mode=request.permission_mode,
-            can_auto_approve=True,
-        )  # fmt: skip
-        sessions[session.id] = session
-        return session
-
-    def update(session_id: str, patch: UpdateSession) -> Session:
-        updates.append((session_id, patch))
-        current = sessions[session_id]
-        changed: dict[str, Any] = {}
-        if patch.name is not None:
-            changed["name"] = patch.name
-        if patch.auto_approve is not None:
-            changed["auto_approve"] = patch.auto_approve
-        sessions[session_id] = current.model_copy(update=changed)
-        return sessions[session_id]
-
-    directory = SimpleNamespace(
-        marks=_marks(tmp_path), local=local_service(), get=sessions.__getitem__, find=sessions.get, update=update
-    )
-    tools = SessionTools(directory, SimpleNamespace(create=create), "hub", lambda: ["build-box"])  # type: ignore[arg-type]
-    calling = CALLER.set(Caller("session lead", "lead"))
-    try:
-        answer = tools.start_session(StartArgs(cwd="/srv", name="web", machine="build-box"))
-    finally:
-        CALLER.reset(calling)
-    assert "NOTE:" not in answer
-    assert made[0].permission_mode == "bypassPermissions"
-    assert sessions["build-box~a1"].auto_approve is True
-    assert any(sid == "build-box~a1" and patch.auto_approve is True for sid, patch in updates)

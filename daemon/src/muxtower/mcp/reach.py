@@ -50,8 +50,11 @@ OLDER_HUB = "the hub runs an older muxtower that lists no other machine for a no
 
 def _asked(name: str, args: BaseModel, forward: Forward) -> str | None:
     """The hub's answer (None: this daemon is no node). Unavailable, saying why, when it cannot be asked."""
+    asked = args.model_dump()
+    if asked.get("runtime", "") is None:  # left out: the hub takes the caller's, and an older one refuses a null
+        del asked["runtime"]
     try:
-        return forward(name, args.model_dump(), CALLER.get().session_id)
+        return forward(name, asked, CALLER.get().session_id)
     except Invalid as exc:
         if "no team tool" in str(exc):
             raise Unavailable(OLDER_HUB) from exc

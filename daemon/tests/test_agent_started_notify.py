@@ -15,12 +15,13 @@ from fastapi.testclient import TestClient
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.session_tools import SessionTools, StartArgs
 from muxtower.nodes.asked import _team_tool
-from muxtower.sessions.models import CreateSession
+from muxtower.sessions.models import CreateSession, Session
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.local_fakes import local_service
 from tests.test_inbox_mcp import _rpc, _text, _token_of
 from tests.test_marks import marks as _marks
+from tests.test_notify_text import session
 from tests.test_push import SUB, FakeSender
 
 
@@ -173,11 +174,11 @@ def test_a_node_sessions_start_through_the_hub_is_kept_on_the_hub(hub: Hub) -> N
 def test_a_session_started_on_a_node_gets_its_marks_on_the_hub(tmp_path: Path) -> None:
     made: list[CreateSession] = []
 
-    def create(request: CreateSession) -> SimpleNamespace:
+    def create(request: CreateSession) -> Session:
         made.append(request)
-        return SimpleNamespace(id=f"{request.node}~a1", name="web", folder=request.cwd, node=request.node)
+        return session(id=f"{request.node}~a1", node=request.node)
 
-    directory = SimpleNamespace(marks=_marks(tmp_path), local=local_service(), find=lambda _: None)
+    directory = SimpleNamespace(marks=_marks(tmp_path), local=local_service(), find=lambda _: None, concierge_id=None)
     tools = SessionTools(directory, SimpleNamespace(create=create), "hub", lambda: ["build-box"])  # type: ignore[arg-type]
     tools.agent_started = lambda: "needs"
     calling = CALLER.set(Caller("session lead", "lead"))

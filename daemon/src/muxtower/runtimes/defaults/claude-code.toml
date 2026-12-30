@@ -625,6 +625,7 @@ id = "bypassPermissions"
 label = "Bypass permissions"
 args = ["--permission-mode", "bypassPermissions"]
 dangerous = true
+unrestricted = true
 
 [[models]]
 id = "opus"

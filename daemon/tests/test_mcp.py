@@ -123,13 +123,15 @@ def test_start_session_starts_on_the_device_it_names() -> None:
 
     from muxtower.errors import Conflict, Invalid
     from muxtower.mcp.session_tools import SessionTools, StartArgs
+    from muxtower.sessions.models import Session
     from tests.local_fakes import local_service
+    from tests.test_notify_text import session
 
     started: list[CreateSession] = []
 
-    def create(request: CreateSession) -> SimpleNamespace:
+    def create(request: CreateSession) -> Session:
         started.append(request)
-        return SimpleNamespace(name="web", id="s9", folder=request.cwd)
+        return session(id="s9", cwd=request.cwd)
 
     launcher = SimpleNamespace(create=create)
     tools = SessionTools(SimpleNamespace(local=local_service()), launcher, "hub", lambda: ["laptop"])  # type: ignore[arg-type]

@@ -24,6 +24,8 @@ class Hub:
         self.made: dict[str, Session] = {}
         self.audit: list[tuple[str, str, str | None, str | None]] = []
         self.local = self  # its runtimes, for the shell-prefix check on a prompt: none known here
+        self.runtimes: dict[str, Any] = {}
+        self.concierge_id = None
 
     def resolve_runtime(self, name: str) -> Any:
         raise Invalid(f"unknown runtime {name!r}")

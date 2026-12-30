@@ -142,7 +142,20 @@ The mode is kept when a session is started again after a restart. Codex's modes 
 
 These modes set Codex's `--sandbox` and `--ask-for-approval`: one of these in your extra arguments as well makes Codex refuse to start.
 
-A session starting another over MCP (`start_session`) hands on its own runtime, permission mode, account and auto-approve unless the call says otherwise. It can ask for a mode only up to the default or its own, and never for bypass or full access unless it runs that way itself or you turn `launch.agents_may_escalate` on.
+A session that starts another over MCP (`start_session`) hands on what the call leaves out:
+
+| | on its own machine | on another machine |
+|---|---|---|
+| runtime | its own | its own, if that machine is known to have it; else Claude Code |
+| permission mode | its own; to another runtime only bypass or full access, between Claude Code and Codex | that machine's default |
+| account | its own, to the same runtime | the Default login |
+| auto-approve | its own, as it is once the new session runs | off |
+
+On its own machine it can ask for a mode up to the higher of your default and its own, on another one up to your default as this hub has it. Bypass or full access it gets only when it runs that way itself, there, or when you turn `launch.agents_may_escalate` on. `account_id="default"` asks for the Default login of a new session (a hub from before this refuses the word: leave the account out there). A conversation resumed by the agent's own id keeps its account, and its runtime is Claude Code unless named. A session started from a device, by a trigger or by the concierge takes nothing over.
+
+What it would hand on and cannot be used there is left out, and the answer says so: a mode that machine's agent does not have, that this hub does not know, or that its CLI has dropped in some version; an account whose login is missing or expired (the session then starts on the Default login, in the default mode). What the call names is never changed.
+
+The mode it hands on is the one it was started in, until its agent's hooks say that it is in another one (`left_mode`): from then on a new session gets your default, for example once a plan is approved. Claude Code tells this of each of its modes. Codex tells only that full access has ended, by asking again, and not whether its sandbox is back. After muxtower restarts, the mode it was started in counts until the next hook. Auto-approve is turned on just after the new session started: a prompt it shows before that waits for you.
 
 A session a trigger starts uses its own mode per runtime (Settings › *Triggers*, or the config file), held to the same rule: one above the default starts in the default, and the firing's log says so.
 

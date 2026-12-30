@@ -321,6 +321,7 @@ id = "full-access"
 label = "Full access, no sandbox"
 args = ["--dangerously-bypass-approvals-and-sandbox"]
 dangerous = true
+unrestricted = true
 
 [[effort_levels]]
 id = "low"
