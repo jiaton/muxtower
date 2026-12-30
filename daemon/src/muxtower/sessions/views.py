@@ -66,6 +66,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         may_be_blocked=live.may_be_blocked,
         suggestion=live.suggestion,
         queue=live.queue if eff.state == AgentState.BUSY else Queue.NONE,
+        background_tasks=list(live.background_tasks),
         capabilities=Capabilities(
             screen=True,
             # its transcript, or its server's (offered from its launch on: empty until its first message)

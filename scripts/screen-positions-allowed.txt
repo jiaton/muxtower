@@ -7,5 +7,6 @@ runtimes/defaults/antigravity.toml	errors.text:quota.pattern	run	1	words of one 
 runtimes/ghost.py	<module>	number	2	terminal colour numbers, no lines
 runtimes/overlay_checks.py	compiled	number	1	how often a check may drop a setting and try again, no lines
 runtimes/overlay_checks.py	validated	number	1	how often a check may drop a setting and try again, no lines
+runtimes/spec.py	Runtime.__init__	distance	1	`[background_tasks] lines` is a list of patterns, no number of lines
 runtimes/spec.py	Runtime._menu_at	number	2	cells across a row: how wide a choice is, not where it is
 runtimes/spec.py	Runtime._undrafted	number	2	past a line and the blank one under it, both just looked at

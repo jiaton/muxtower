@@ -372,3 +372,52 @@ def test_opencode_links_to_its_server_and_escalates_its_stop() -> None:
     assert config.slash_via_terminal  # its /compact, /new are its TUI's
     assert not load_runtimes(None)["claude-code"].config.slash_via_terminal
     assert config.resume == ["--session"]  # started again on its own conversation (`ses_…`)
+
+
+def test_background_tasks_are_read_from_status_area_of_claude_code() -> None:
+    cc = claude()
+    assert cc.background_tasks_of(screens.DONE_QUOTING) == ["1 shell"]
+    assert cc.background_tasks_of(screens.BUSY_BOX) == []
+    multi_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ check\n"
+        "  2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 2 local agents · 1 shell · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(multi_cc) == ["2 local agents", "1 shell"]
+    comma_cc = (
+        "✻ Cooked for 1s · done 8:02 AM · 1 shell, 1 monitor still running\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ how much longer\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(comma_cc) == ["1 shell", "1 monitor"]
+    broad_cc = (
+        "──────────────────────────────────────────────────\n"
+        "❯ \n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on · 1 background shell, 1 background monitor, 1 cron job, 2 subagents · ↓ to manage\n"
+    )
+    assert cc.background_tasks_of(broad_cc) == [
+        "1 background shell",
+        "1 background monitor",
+        "1 cron job",
+        "2 subagents",
+    ]
+    assert (
+        cc.background_tasks_of(
+            broad_cc.replace("1 background shell, 1 background monitor, 1 cron job, 2 subagents", "0 tasks")
+        )
+        == []
+    )
+    # Text typed inside the prompt box or quoted above it is never taken as a live background task.
+    draft_only = (
+        "● Summary: 3 background tasks completed earlier.\n"
+        "──────────────────────────────────────────────────\n"
+        "❯ 2 tasks\n"
+        "──────────────────────────────────────────────────\n"
+        "  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+    )
+    assert cc.background_tasks_of(draft_only) == []

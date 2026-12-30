@@ -359,6 +359,21 @@ class SendQueuedConfig(BaseModel):
         return _anchored(pattern)
 
 
+class BackgroundTasksConfig(BaseModel):
+    """Running background tasks, timers, shells, or subagents shown in the terminal's status area, surfaced in
+    the conversation view so the reader can see what is still running without switching to the terminal.
+    Each pattern in `lines` is searched across each line of the bottom status window (its group 1 becomes one
+    displayed entry)."""
+
+    lines: Annotated[list[str], ATOMIC]
+    max_items: int = Field(default=8, ge=1, le=20)
+
+    @field_validator("lines")
+    @classmethod
+    def anchored_task_patterns(cls, patterns: list[str]) -> list[str]:
+        return [_anchored(p) for p in patterns]
+
+
 class SubmitConfig(BaseModel):
     """How to tell that a message typed into the input box was sent (`terminal/submit.py`). Characters that reach
     the agent in one read with the Enter behind them can be taken for a paste, the Enter for a new line in it
@@ -804,6 +819,7 @@ class RuntimeConfig(BaseModel):
     context: Annotated[ContextConfig, MERGE_TABLE] = Field(default_factory=ContextConfig)
     suggestion: Annotated[SuggestionConfig | None, MERGE_TABLE] = None
     send_queued: Annotated[SendQueuedConfig | None, MERGE_TABLE] = None
+    background_tasks: Annotated[BackgroundTasksConfig | None, MERGE_TABLE] = None
     approve: Annotated[ApproveConfig, MERGE_TABLE] = Field(default_factory=ApproveConfig)
     deny: Annotated[DenyConfig, MERGE_TABLE] = Field(default_factory=DenyConfig)
     panel: Annotated[PanelConfig, MERGE_TABLE] = Field(default_factory=PanelConfig)
@@ -1062,6 +1078,8 @@ class Runtime:
         queued = config.send_queued
         self.queued_shown = one("send_queued.shown", queued.shown) if queued else None
         self.queued_box_empty = one("send_queued.box_empty", queued.box_empty) if queued else None
+        bg = config.background_tasks
+        self.background_task_patterns = each("background_tasks.lines", bg.lines) if bg else []
         submit = config.submit
         self.submit_box = maybe("submit.box", submit.box, MULTILINE) if submit else None
         self._two_boxes_logged = False
@@ -2012,6 +2030,50 @@ class Runtime:
         if not self.queued_shown.search("\n".join(above)):
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
+
+    def _status_window(self, lines: list[str], box: int | None | Unfinished) -> list[str]:
+        """Lines of the bottom status area (excluding the user's input box itself) for background tasks."""
+        if isinstance(box, int):
+            # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
+            # skip only the prompt cursor line itself.
+            if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
+                close = next(
+                    (
+                        i
+                        for i in range(box + 1, len(lines))
+                        if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
+                    ),
+                    box,
+                )
+                return lines[close + 1 :]
+            return lines[box + 1 :]
+        return []
+
+    def background_tasks_of(self, screen: str) -> list[str]:
+        """Running background tasks, timers, shells, or subagents currently visible in the terminal status area."""
+        cfg = self.config.background_tasks
+        if cfg is None or not self.background_task_patterns:
+            return []
+        lines = screen.rstrip().splitlines()
+        window = self._status_window(lines, self.box_at(lines))
+        found_items: list[str] = []
+        seen: set[str] = set()
+        for line in window:
+            for pat in self.background_task_patterns:
+                pos = 0
+                while pos < len(line):
+                    matched = pat.search(line[pos:])
+                    if not matched:
+                        break
+                    raw = (matched.group(1) if matched.lastindex else matched.group(0)) or ""
+                    text = " ".join(raw.split())
+                    if text and text not in seen:
+                        seen.add(text)
+                        found_items.append(text)
+                        if len(found_items) >= cfg.max_items:
+                            return found_items
+                    pos += max(matched.end(), 1)
+        return found_items
 
     def _hint(self, style: re.Match[str], typed: str) -> bool:
         """A rule with a named 'faint' group checks the attributes of its span. Another

@@ -421,6 +421,9 @@ class Monitor(Reconciler):
             queue = runtime.queue_of(text) if runtime and not live.shared else Queue.NONE
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
+            background_tasks = runtime.background_tasks_of(text) if runtime else []
+            if background_tasks != live.background_tasks:
+                live.background_tasks, result.sessions_changed = background_tasks, True
             hint = hook_transcript = live.hook_transcript
             if scoped and hook_transcript and hook_transcript == prior_hint and not accept:
                 # Supersede an old hint without clearing a concurrent hook writer's new one.
