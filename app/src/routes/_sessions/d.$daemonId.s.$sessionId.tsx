@@ -33,6 +33,7 @@ import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
+import { StillRunning } from '@/features/conversation/components/still-running'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
@@ -515,6 +516,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
                     onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's
                   />
+                  <StillRunning tasks={session.background_tasks} />
                 </>
               ) : null}
               {screen ? (
