@@ -2,6 +2,7 @@
 
 from typing import TYPE_CHECKING
 
+from muxtower.hooks.harnesses import harness
 from muxtower.runtimes.models import ATTENTION_STATES, PANEL, AgentState, Queue
 from muxtower.sessions.interrupted import interrupted_view
 from muxtower.sessions.launch import mode_of
@@ -44,11 +45,15 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
     activity = record.activity_at or record.created_at
     fork = ADAPTERS.get(runtime.config.side_fork) if runtime else None
     side = side_key(record) if fork else None
+    mode = mode_of(record.launch_args, runtime.config) if runtime else None
+    hooks, word = harness(runtime.config.hooks) if runtime else None, live.mode_word
+    still_in_it = hooks.still_in(mode, word) if hooks and mode and word else None
     shown = Session(
         id=record.id,
         name=chosen(record, live.title, as_seen(record, live.title, live.title_origin))[0],
         agent_name=live.title,
-        permission_mode=mode_of(record.launch_args, runtime.config) if runtime else None,
+        permission_mode=mode,
+        left_mode=still_in_it is False,
         runtime=record.runtime,
         account_id=record.account.id if record.account else None,
         account=account,

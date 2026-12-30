@@ -7246,6 +7246,12 @@
             ],
             "title": "Last Message"
           },
+          "left_mode": {
+            "default": false,
+            "description": "its agent's hooks last said that it is no longer in `permission_mode`, the one it was started in; false when they do not tell",
+            "title": "Left Mode",
+            "type": "boolean"
+          },
           "listing": {
             "$ref": "#/components/schemas/Listing",
             "description": "How it is listed: archived wins over hidden (an archived session is never hidden).",

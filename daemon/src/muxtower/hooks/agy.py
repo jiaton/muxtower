@@ -55,3 +55,6 @@ class AgyHooks:
             harness=self.name,
             hint=(str(event["conversationId"]), str(event["transcriptPath"])) if "conversationId" in event else None,
         )
+
+    def still_in(self, mode: str, word: str) -> bool | None:
+        return None  # its hooks say no mode

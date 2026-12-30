@@ -60,6 +60,10 @@ def hook_settings(
     return {"hooks": events}
 
 
+# The shipped permission modes (`permission_modes` ids): Claude Code's hooks say its mode in these same words.
+MODES = frozenset({"plan", "default", "acceptEdits", "auto", "bypassPermissions"})
+
+
 class ClaudeCodeHooks:
     name = "claude-code"
     asking = AskingTools(questions=frozenset({"AskUserQuestion"}), plans=frozenset({"ExitPlanMode"}))
@@ -99,3 +103,6 @@ class ClaudeCodeHooks:
             return HookEvent.model_validate_json(body)
         except ValidationError as exc:
             raise ValueError("not a Claude Code hook event") from exc
+
+    def still_in(self, mode: str, word: str) -> bool | None:
+        return word == mode if mode in MODES else None

@@ -94,3 +94,8 @@ class CodexHooks:
             return HookEvent.model_validate_json(body)
         except ValidationError as exc:
             raise ValueError("not a Codex hook event") from exc
+
+    def still_in(self, mode: str, word: str) -> bool | None:
+        """Codex says "bypassPermissions" while its approvals are "never", else "default", and nothing of its sandbox:
+        enough to tell that full access has ended, and too little of any other mode."""
+        return word == "bypassPermissions" if mode == "full-access" else None

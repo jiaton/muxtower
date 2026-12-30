@@ -6086,6 +6086,12 @@ export interface components {
             interrupted_at?: string | null;
             /** Last Message */
             last_message: string | null;
+            /**
+             * Left Mode
+             * @description its agent's hooks last said that it is no longer in `permission_mode`, the one it was started in; false when they do not tell
+             * @default false
+             */
+            left_mode: boolean;
             /** @description How it is listed: archived wins over hidden (an archived session is never hidden). */
             readonly listing: components["schemas"]["Listing"];
             /**

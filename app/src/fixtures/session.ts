@@ -52,6 +52,7 @@ export function wholeSession(fields: Pick<Session, 'id' | 'name' | 'cwd'> & Part
     },
     alt_screen: false,
     in_background: false,
+    left_mode: false,
     terminal_closed: false,
     may_be_blocked: false,
     login_terminal: false,

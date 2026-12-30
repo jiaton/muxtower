@@ -56,6 +56,11 @@ class HookHarness(Protocol):
         """Raises ValueError for a body that is not one of its events."""
         ...
 
+    def still_in(self, mode: str, word: str) -> bool | None:
+        """Whether its agent, saying `word` of the permission mode it is in now (`HookEvent.mode_word`), is still in
+        the mode with the id `mode` of the shipped runtime file. None: its words do not tell."""
+        ...
+
 
 @runtime_checkable
 class LaunchEnvironment(Protocol):

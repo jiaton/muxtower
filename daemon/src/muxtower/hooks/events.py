@@ -43,6 +43,14 @@ class HookEvent(BaseModel):
         said = (self.model_extra or {}).get("prompt")
         return said if isinstance(said, str) else None
 
+    @property
+    def mode_word(self) -> str | None:
+        """The permission mode the agent says it is in now, in its own word (`HookHarness.still_in` says what it
+        means). None: not said, or said of a subagent (`agent_id`), which has a mode of its own."""
+        extra = self.model_extra or {}
+        said = extra.get("permission_mode")
+        return said if isinstance(said, str) and said and not extra.get("agent_id") else None
+
 
 @dataclass(frozen=True)
 class AskingTools:

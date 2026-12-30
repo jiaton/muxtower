@@ -550,6 +550,11 @@ class Session(BaseModel):
     )
     project_auto: bool = Field(default=False, description="`project` was worked out by muxtower, not set")
     permission_mode: str | None = Field(default=None, description="the permission mode it was started in, if one")
+    left_mode: bool = Field(
+        default=False,
+        description="its agent's hooks last said that it is no longer in `permission_mode`, the one it was started in; "
+        "false when they do not tell",
+    )
     project_anchor: str | None = Field(
         default=None,
         description="where its project sits in its device's folder tree: the main folder of the repository most "
