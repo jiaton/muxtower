@@ -360,13 +360,12 @@ class SendQueuedConfig(BaseModel):
 
 
 class BackgroundTasksConfig(BaseModel):
-    """Running background tasks, timers, shells, or subagents shown in the terminal's status area, surfaced in
-    the conversation view so the reader can see what is still running without switching to the terminal.
-    Each pattern in `lines` is searched across each line of the bottom status window (its group 1 becomes one
-    displayed entry)."""
+    """What an agent still runs in the background, as its status bar says it under the input box: only shown
+    (`Session.background_tasks`), never a part of its state. Each pattern in `lines` is searched along each line below
+    the box, and its group 1 is one thing told: a count and a kind the pattern names, no other words of the screen.
+    Nothing is told while the box does not show: there the conversation's words could be taken for the bar's."""
 
     lines: Annotated[list[str], ATOMIC]
-    max_items: int = Field(default=8, ge=1, le=20)
 
     @field_validator("lines")
     @classmethod
@@ -1018,6 +1017,7 @@ def _notes(lines: list[str], block: range, cursor: int, column: int, is_choice: 
     return {i for i, c in values.items() if c is None and i != cursor}
 
 
+MOST_BACKGROUND_TASKS = 4  # told of one session: its line is one line
 INTERACTION_RULE = "interaction"  # `matched_rule` of a dialog told by its live interaction area (`[interaction]`)
 CHOSEN = "✔"  # marks the choice in effect (Claude Code's theme), next to the cursor or on its own
 
@@ -2031,49 +2031,27 @@ class Runtime:
             return Queue.NONE
         return Queue.READY if self.queued_box_empty.match("\n".join(lines[box:])) else Queue.DRAFT
 
-    def _status_window(self, lines: list[str], box: int | None | Unfinished) -> list[str]:
-        """Lines of the bottom status area (excluding the user's input box itself) for background tasks."""
-        if isinstance(box, int):
-            # If the prompt box is framed by horizontal rules (`─{8,}`), start below its closing rule; else
-            # skip only the prompt cursor line itself.
-            if len(lines[box]) >= 8 and set(lines[box].strip()) <= {"─", "━", "╌"}:
-                close = next(
-                    (
-                        i
-                        for i in range(box + 1, len(lines))
-                        if len(lines[i].strip()) >= 8 and set(lines[i].strip()) <= {"─", "━", "╌"}
-                    ),
-                    box,
-                )
-                return lines[close + 1 :]
-            return lines[box + 1 :]
-        return []
-
     def background_tasks_of(self, screen: str) -> list[str]:
-        """Running background tasks, timers, shells, or subagents currently visible in the terminal status area."""
-        cfg = self.config.background_tasks
-        if cfg is None or not self.background_task_patterns:
+        """What its status bar says still runs in the background (`BackgroundTasksConfig`), as "1 shell"; none when a
+        pattern ran out of time, as half a list would be a wrong one."""
+        if not self.background_task_patterns:
             return []
-        lines = screen.rstrip().splitlines()
-        window = self._status_window(lines, self.box_at(lines))
-        found_items: list[str] = []
-        seen: set[str] = set()
-        for line in window:
-            for pat in self.background_task_patterns:
-                pos = 0
-                while pos < len(line):
-                    matched = pat.search(line[pos:])
-                    if not matched:
-                        break
-                    raw = (matched.group(1) if matched.lastindex else matched.group(0)) or ""
-                    text = " ".join(raw.split())
-                    if text and text not in seen:
-                        seen.add(text)
-                        found_items.append(text)
-                        if len(found_items) >= cfg.max_items:
-                            return found_items
-                    pos += max(matched.end(), 1)
-        return found_items
+        lines = self.chat_of(screen)[0].rstrip().splitlines()
+        span = self._box_span(lines)
+        if not isinstance(span, tuple):
+            return []
+        told: list[str] = []
+        for line in lines[span[1] + 1 :]:
+            for pattern in self.background_task_patterns:
+                rest = line
+                while rest and (found := pattern.search(rest)) is not None:
+                    if found is TIMED_OUT:
+                        return []
+                    text = " ".join((found.group(1) if found.re.groups else found.group()).split())
+                    if text and text not in told:
+                        told.append(text)
+                    rest = rest[max(found.end(), 1) :]
+        return told[:MOST_BACKGROUND_TASKS]
 
     def _hint(self, style: re.Match[str], typed: str) -> bool:
         """A rule with a named 'faint' group checks the attributes of its span. Another

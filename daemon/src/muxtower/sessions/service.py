@@ -735,6 +735,7 @@ class SessionService:
             live.terminal_closed = closed
             live.screen = live.suggestion = live.suggestion_seen = live.effective = None
             live.queue, live.alt_screen, live.attached = Queue.NONE, False, False
+            live.background_tasks = []
         if closed:
             logger.warning(
                 "session %s (%s): its terminal is closed, its agent still runs: kept", record.id, record.name

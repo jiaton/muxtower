@@ -339,6 +339,7 @@ def read(cases: list[Case]) -> list[Case]:
             "live": getattr(c, "live_choices", None),  # not said by a base from before it
             "trust": [o.key for o in c.options if trusting and trusting.search(o.label)],
             "whole_repository": bool(repository), "queue": str(runtime.queue_of(case["text"])),
+            "running": getattr(runtime, "background_tasks_of", lambda _: [])(case["text"]),  # nor this
             "suggestion": runtime.suggestion_line_of(case["text"]), "typed": runtime.typed_in(case["text"]),
             "holds": str(runtime.box_state((case["text"], None))),
             "menu": [menu.cursor, *([o.key, o.label] for o in menu.options)] if menu else None,

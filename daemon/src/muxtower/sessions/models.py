@@ -448,8 +448,9 @@ class Session(BaseModel):
     )
     background_tasks: list[str] = Field(
         default_factory=list,
-        description="running background tasks, timers, shells, or subagents currently shown in the terminal's "
-        "status area, surfaced in the conversation view",
+        description="what its agent still runs in the background, as its terminal says it: a count and a kind each "
+        "(`1 shell`, `1 monitor`), four at most. Only to show: `state` says nothing of it. Empty when none is known, "
+        "which is not to say that none runs",
     )
     held_inputs: list[HeldInputView] = Field(default_factory=list, description="the owner's messages held for a dialog")
 

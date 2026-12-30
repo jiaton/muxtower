@@ -485,10 +485,12 @@ box_empty = '─{8,}[^\n]*\n❯[\s\u00a0]*(?:Press\s+up\s+to\s+edit\s+queued\s+m
 keys = [{ key = "C-x" }, { key = "C-s" }]
 
 [background_tasks]
-# Running background shells, tasks, agents, monitors, or cron jobs shown in the status bar under the prompt box
-# (e.g. "⏵⏵ auto mode on · 1 shell · ↓ to manage", "⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage").
+# What it still runs in the background, as the bar under its box says it: "⏵⏵ auto mode on · 1 shell · ↓ to manage"
+# (2.1.358; "1 shell, 1 monitor" is told of, not captured). Only a count and one of these words, and only with the hint
+# after it on the same line: the owner's own status line stands under the box too, and may say "3 agents". A narrow pane
+# cuts the hint short ("↓ to ma…"): nothing is told then.
 lines = [
-  '(?i)(?:^|[·,])[ \t]*([1-9]\d*[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|(?:sub)?agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,]|$|\()',
+  '(?i)(?:^|[·,])[ \t]*([1-9][0-9]{0,3}[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|(?:sub)?agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,][^\n]*↓[ \t]+to[ \t]+manage\b)',
 ]
 
 [submit]

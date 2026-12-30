@@ -130,7 +130,7 @@ class NodeSource(PaneInputSource):
         update: dict[str, object] = {"id": hub_id(node.record.name, session), "node": node.record.name}
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
-            update.update(can_auto_approve=False, queue=Queue.NONE)
+            update.update(can_auto_approve=False, queue=Queue.NONE, background_tasks=[])
         elif node.link is not None and not supports(node.link.protocol_version, "interrupt"):
             # Compat for a node below protocol 6 (and before its hello): a screen session is interrupted with
             # Escape as a key, as before (`interrupt`). Goes when nodes/protocol.py OLDEST reaches 6.

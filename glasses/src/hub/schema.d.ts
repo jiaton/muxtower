@@ -6007,7 +6007,7 @@ export interface components {
             auto_read: boolean;
             /**
              * Background Tasks
-             * @description running background tasks, timers, shells, or subagents currently shown in the terminal's status area, surfaced in the conversation view
+             * @description what its agent still runs in the background, as its terminal says it: a count and a kind each (`1 shell`, `1 monitor`), four at most. Only to show: `state` says nothing of it. Empty when none is known, which is not to say that none runs
              */
             background_tasks?: string[];
             /** Can Auto Approve */
