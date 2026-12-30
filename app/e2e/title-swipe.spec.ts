@@ -37,6 +37,19 @@ const arrived = async (page: Page, id: string) => {
   await expect.poll(() => title(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
 }
 
+/** The list, drawn after the conversation, has gone to the session too: on a slow page well after `arrived`. */
+const listArrived = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const { useListFollow } = await import('/src/features/sessions/follow-store.ts' as string)
+          return useListFollow.getState().to as string | null
+        }),
+      { message: 'the list went to the session', timeout: 10_000 },
+    )
+    .toBeNull()
+
 /** The title bar as it is without a finger: nothing over it, nothing moved, hidden or cut off, all of `id`'s lines shown. */
 const atRest = async (page: Page, id: string, why = '') => {
   const left = () =>
@@ -344,7 +357,7 @@ test('unfolded, the conversation comes first and the list of its group after it,
     to -= back
     await swipe(page, finger, 0.45 * back, true)
     await arrived(page, order[to]!)
-    await page.waitForTimeout(700)
+    await listArrived(page) // else its old chip is read, and one swipe too many is made
   } while (/^Product/.test((await chosen.textContent({ timeout: 500 }).catch(() => null)) ?? ''))
   const seen = (await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).filter((s) => s.startsWith(`${order[to]} `))
   expect(seen[0]).toBe(`${order[to]} Product`)
