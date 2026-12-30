@@ -115,6 +115,8 @@ WHAT = {
 SHARED_SECONDS = 5.0  # how old a list `told_list` may give at most
 IMAGE_ITEMS = 2000  # how far back in a conversation its images can be read
 VERDICT_SLACK = 3.0  # past a runtime's own submit timings (`SubmitConfig`): the capture loop's ticks that check them
+DISMISS_POLL_SECONDS = 0.05  # how often to re-read a pane while waiting for a dismissed question to close
+DISMISS_WAIT_SECONDS = 2.0  # how long to wait for the prompt box
 PICTURES_ONLY = "this session takes pictures only"  # no pane here to paste a file's path into
 TEXT_ONLY = "this session takes no pictures or files yet, only text"  # nor pictures (`Capabilities.images`)
 
@@ -246,6 +248,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         # taken one (auto-approve, `deliver_held`, a tick) would pass a session by for another's sake.
         self._input_locks: dict[str, threading.Lock] = {}
         self._held_lock = threading.Lock()
+        self._clock: Callable[[], float] = time.monotonic
+        self._sleep: Callable[[float], None] = time.sleep
+        self._dismiss_poll: float = DISMISS_POLL_SECONDS
+        self._dismiss_wait: float = DISMISS_WAIT_SECONDS
         # Where held input is kept (`held.py`), set by the app before anything sends (`load_held`); a session's whole
         # state written after each change, one write per session at a time (`_keep_held`), so the last one written is
         # the latest; a lock per stripe of sessions, so one's large pictures hold up no other.
@@ -1522,6 +1528,35 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
             self.box_unseen(session_id)
         if changed:
             self.terminal.monitor.sessions_changed()
+
+    def _wait_question_dismissed(
+        self, session_id: str, runtime: Runtime, shown: Classification
+    ) -> tuple[bool, Classification | None]:
+        """Polls the pane until the dismissed question leaves and the prompt box shows (confirmed on two reads
+        so a mid-redraw frame or follow-up dialog is never typed into)."""
+        record = self.local.record(session_id)
+        deadline = self._clock() + self._dismiss_wait
+        max_polls = max(2, int(self._dismiss_wait / self._dismiss_poll) + 2) if self._dismiss_poll > 0 else 2
+        ready = False
+        current: Classification | None = shown
+        for _ in range(max_polls):
+            screen = self.local.tmux.capture(record.pane)
+            if screen is None:
+                return False, None
+            current = runtime.classify(screen)
+            if current.login:
+                self._mark_login(session_id)
+                return False, current
+            if not shown_is_dialog(current) and not current.box_missing:
+                if ready:
+                    return True, current
+                ready = True
+            else:
+                ready = False
+            if self._clock() >= deadline:
+                return False, current
+            self._sleep(self._dismiss_poll)
+        return False, current
 
     def send_held(self, session_id: str, input_id: str, *, box_unseen_ok: bool = False) -> None:
         """The owner's Send of a held message once no dialog is up: as they would send any, told why when it cannot
