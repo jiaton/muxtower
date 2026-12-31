@@ -8,8 +8,8 @@ terminal's alternate screen, so tmux keeps no scrollback. Codex writes rollout f
 each method takes that format's key; none, from an old record, and the file's name says).
 
 A transcript is read once when its conversation is first asked for (its last part, enough for
-FIRST_ITEMS items), then followed: `poll` reads what was appended and returns the new items. Subagent
-(sidechain) and meta lines are not the conversation.
+FIRST_ITEMS items, numbered by the lines they are on in the whole file), then followed: `poll` reads what was
+appended and returns the new items. Subagent (sidechain) and meta lines are not the conversation.
 """
 
 import asyncio
@@ -19,6 +19,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -26,6 +27,7 @@ from muxtower.claude_conversation import ConversationBuilder, RawEvent
 from muxtower.infra.bus import EventBus
 from muxtower.sessions.inline import Inline
 from muxtower.sessions.inline_identity import FileVersion, LocatedImages
+from muxtower.sessions.line_counts import LineCounts
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationItemKind, ConversationNews
 from muxtower.sessions.thoughts import Thinking, Thoughts
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
@@ -75,7 +77,6 @@ class _Followed:
     partial: bytes = b""
     version: FileVersion | None = None
     warned: float = -WARN_EVERY  # monotonic: when it was last told it could not be read
-    start: int = 0  # the byte its first line read is at: a seq counts the lines from there
     builder: TranscriptFormat = field(init=False)
 
     def __post_init__(self) -> None:
@@ -141,13 +142,20 @@ class Transcripts(TranscriptReads):
     def __init__(self) -> None:
         self._followed: dict[str, _Followed] = {}
         self._lock = threading.Lock()
+        self._lines = LineCounts()
+
+    def _count_ahead(self, path: str, key: str | None) -> None:
+        """Blocking, before `_lock` is taken: the lines before the part a first read takes, which in a long transcript
+        can take seconds; under the lock only the few to where that part starts are counted."""
+        with suppress(OSError):  # said, once an hour, by the read itself
+            self._lines.before(path, os.stat(path).st_size - TAILS[0], kind_of(key, path).open)
 
     def _read(self, followed: _Followed) -> list[ConversationItem]:
         """Blocking: the lines appended since the last read, into the builder; returns new items."""
         try:
             kind = kind_of(followed.key, followed.path)
             if kind.public and not kind.public(followed.path):
-                followed.offset, followed.start, followed.partial, followed.builder = 0, 0, b"", kind.builder()
+                followed.offset, followed.partial, followed.builder = 0, b"", kind.builder()
                 return []
             st = os.stat(followed.path)
             size = st.st_size
@@ -155,7 +163,8 @@ class Transcripts(TranscriptReads):
             followed.version = FileVersion.of(followed.path, st)
             rewritten = (kind.public or kind.located_images) and old and not old.continues(followed.version)
             if rewritten or size < followed.offset:  # rewritten: start over
-                followed.offset, followed.start, followed.partial = 0, 0, b""
+                followed.offset, followed.partial = 0, b""
+                self._lines.forget(followed.path)
                 followed.builder = builder_for(followed.path, followed.key)
             if size == followed.offset:
                 return []
@@ -179,12 +188,12 @@ class Transcripts(TranscriptReads):
         if kind.parent and kind.parent(followed.path) is not None:
             return []  # stay at offset zero so later appends are checked too
         for tail in (*TAILS, size):
-            followed.builder, followed.start = builder_for(followed.path, followed.key), 0
+            followed.builder = builder_for(followed.path, followed.key)
             with kind.open(followed.path) as f:
                 if size > tail:
                     f.seek(size - tail)
                     f.readline()  # skip the cut line
-                    followed.start = f.tell()
+                    followed.builder._seq = self._lines.before(followed.path, f.tell(), kind.open)
                 chunk = f.read()
                 followed.offset = f.tell()
             items = self._feed(followed, chunk)
@@ -208,6 +217,10 @@ class Transcripts(TranscriptReads):
                                 thread=kind.agent_id(path), numbering="stored",
                                 thoughts=stored.thoughts.beside(items, stored.items, after, limit))  # fmt: skip
         with self._lock:
+            known = self._followed.get(session_id)
+        if known is None or known.path != path or known.key != key:
+            self._count_ahead(path, key)
+        with self._lock:
             followed = self._followed.get(session_id)
             if followed is None or followed.path != path or followed.key != key:
                 followed = self._followed[session_id] = _Followed(path, key)
@@ -215,11 +228,10 @@ class Transcripts(TranscriptReads):
             items = followed.builder.after(after, limit)
             latest = max(followed.builder.items, default=0)
             thoughts = followed.builder.thoughts.beside(items, followed.builder.items, after, limit)
-            numbering = f"from-{followed.start}" if followed.start else None
+        # No `numbering`: a line keeps its number, however much of the file was read.
         return Conversation(
-            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), numbering=numbering,
-            thoughts=thoughts,
-        )  # fmt: skip
+            session_id=session_id, items=items, latest_seq=latest, thread=thread_of(path), thoughts=thoughts
+        )
 
     def thinking(self, session_id: str, path: str, seq: int, thought: str, key: str | None) -> Thinking | None:
         """Blocking. A thought whole: as kept while the transcript is followed, else read again from it."""
@@ -235,6 +247,10 @@ class Transcripts(TranscriptReads):
         resume) is followed there, from its start: its items, with seqs of their own (a line's), are the whole
         conversation now, and the app, given items older than the newest it shows, reads it again in place of all."""
         news: dict[str, list[ConversationItem]] = {}
+        with self._lock:
+            moving = [(paths[s], f.key) for s, f in self._followed.items() if paths.get(s, f.path) != f.path]
+        for to, key in moving:
+            self._count_ahead(to, key)
         with self._lock:
             for session_id in list(self._followed):
                 followed, path = self._followed[session_id], paths.get(session_id)

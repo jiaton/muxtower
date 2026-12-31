@@ -143,8 +143,8 @@ class TranscriptReads:
         return False
 
     def read_thought(self, path: str, seq: int, thought: str, key: str | None) -> Thinking | None:
-        """Blocking: the thought `seq` from the line it is on, None when that is not `thought` (a long transcript read
-        from its end is numbered otherwise)."""
+        """Blocking: the thought `seq` from the line it is on, None when that is not `thought` (a seq from a daemon
+        that numbered a long transcript from the part it read)."""
         kind = kind_of(key, path)
         if kind.store is not None:
             return kind.store(path).thoughts.whole(thought)

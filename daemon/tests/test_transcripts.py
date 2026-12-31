@@ -246,7 +246,7 @@ def test_a_burst_of_items_in_one_poll_is_passed_on_whole(tmp_path: Path) -> None
     assert len(transcripts.poll({"s1": str(moved)})["s1"]) == FIRST_ITEMS
 
 
-def test_a_long_transcript_read_from_its_end_says_its_lines_are_numbered_from_there(
+def test_a_transcript_followed_and_one_read_again_from_its_end_number_their_lines_alike(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("muxtower.sessions.transcripts.TAILS", (20_000,))
@@ -270,6 +270,5 @@ def test_a_long_transcript_read_from_its_end_says_its_lines_are_numbered_from_th
     add(5, 60)
     same = before.conversation("s", str(path), 0, 5, "claude-jsonl")
     again = Transcripts().conversation("s", str(path), 0, 5, "claude-jsonl")
-    assert whole.numbering is None and same.numbering is None  # read on: numbered on
-    assert again.items[-1].text == same.items[-1].text and again.latest_seq < same.latest_seq
-    assert again.numbering and again.numbering.startswith("from-")
+    assert whole.items and again.items == same.items and again.latest_seq == same.latest_seq
+    assert whole.numbering is same.numbering is again.numbering is None  # never numbered otherwise

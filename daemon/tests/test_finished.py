@@ -507,6 +507,33 @@ def test_a_log_numbered_again_by_a_restart_is_told_from_its_own_place(
     assert '"three"' in line and f"after={latest})" in line
 
 
+@pytest.mark.parametrize("timed", [True, False])
+def test_a_long_transcript_now_numbered_by_its_true_lines_is_told_from_its_own_place(
+    concierge: Callable[[], ConciergeService], world: World, timed: bool
+) -> None:
+    """The update to it: what was told says "from-<byte>", what is read now names no numbering, its numbers higher."""
+    world.numbering = "from-4000000"
+    for text in ("zero", "one"):
+        world.add(Kind.PROMPT, "x", timed)
+        world.add(Kind.REPLY, text, timed)
+        world.text = text
+        if text == "zero":
+            service = concierge()
+            service.watch("w")
+        world.later()
+    assert len(service.updates()) == 1
+    world.renumber(5000, timed)
+    world.numbering = None
+    service = concierge()
+    assert service.updates() == [] and service.updates() == []
+    world.later()
+    world.add(Kind.REPLY, "two", timed)
+    world.text = "two"
+    [line] = service.updates()
+    assert '"two"' in line
+    assert service.updates() == [] and concierge().updates() == []
+
+
 def test_a_reply_of_a_machine_whose_clock_is_ahead_is_not_told_again_once_renumbered(
     concierge: Callable[[], ConciergeService], world: World
 ) -> None:

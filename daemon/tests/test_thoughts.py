@@ -226,7 +226,8 @@ def test_a_thought_of_a_transcript_read_from_its_end_is_never_another_ones(tmp_p
     (item,) = follower.conversation("s1", str(path), 0, 400, None).thoughts
     assert item.text == PREVIEWED and item.thought
     assert follower.thinking("s1", str(path), item.seq, item.thought, None) == Thinking(text=THOUGHT)
-    assert Transcripts().thinking("s1", str(path), item.seq, item.thought, None) is None  # not the old one
+    # A seq from a daemon that numbered from the part it read, where the old one is: not the old one.
+    assert Transcripts().thinking("s1", str(path), 15, item.thought, None) is None
 
 
 # --- live --------------------------------------------------------------------------------------------------------
