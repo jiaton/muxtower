@@ -18,7 +18,7 @@ export const CHECK_MS = 60_000
 
 /** A session's structured conversation: the latest items over HTTP, then kept live by the stream
  *  (polled while the stream is down). It always comes to agree with the daemon, with nothing done: read
- *  again on opening and when the stream opens again (`streams.ts`), each time in place of what was shown
+ *  again on opening, when the stream opens again (`streams.ts`) and when the session comes back (its node was away), each time in place of what was shown
  *  (`caughtUp`: what lies between may never have come). And a stream can stay open without carrying it: a
  *  subscription sent again on reconnecting that the daemon could not take (just after it restarted it may
  *  not know the session yet; an older daemon then never sends it). So every `CHECK_MS`, and when the
@@ -53,6 +53,17 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       return items
     },
   })
+
+  // The session has its conversation again (its node was away): it was not subscribed meanwhile, and subscribing sends the
+  // latest items only, which may leave a hole or be numbered anew. A first read already on its way is that one.
+  const active = enabled && client !== null
+  const wasActive = useRef(active)
+  useEffect(() => {
+    const back = active && !wasActive.current
+    wasActive.current = active
+    if (back)
+      void queryClient.refetchQueries({ queryKey: daemonKey(daemonId, 'conversation', sessionId), exact: true }, { cancelRefetch: false })
+  }, [active, daemonId, sessionId, queryClient])
 
   // Also after a read that failed (the hub just restarted): what is shown is still checked.
   const ready = enabled && client !== null && status === 'open' && query.data !== undefined
