@@ -7,8 +7,8 @@ import { SessionsBase } from './sessions-base'
 import { DaemonStream } from './stream'
 import { setStreamStatus } from './stream-status'
 import { ranCommands } from '../outbox'
-import { mergeItems, otherThread, startedOver, threads } from './conversation'
-import type { ServerFrame, ConversationItem, Session, StreamSubscribe } from './types'
+import { mergeItems, otherThread, startedOver, threads, type ShownConversation } from './conversation'
+import type { ServerFrame, Session, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
 const streams = new Map<string, { stream: DaemonStream; signature: string; stop: () => void }>()
@@ -101,12 +101,12 @@ export function useDaemonStreams() {
           } else if (frame.type === 'conversation') {
             settled(`${daemon.id}/${frame.session_id}`)
             const key = daemonKey(daemon.id, 'conversation', frame.session_id)
-            const shown = queryClient.getQueryData<ConversationItem[]>(key)
+            const shown = queryClient.getQueryData<ShownConversation>(key)
             const shownThread = threads.get(`${daemon.id}/${frame.session_id}`)
-            if (startedOver(shown, frame.items, frame.thread, shownThread)) {
+            if (startedOver(shown?.items, frame.items, frame.thread, shownThread)) {
               if (otherThread(shownThread, frame.thread)) ranCommands(`${daemon.id}/${frame.session_id}`, frame.thread!, Date.now())
               void queryClient.refetchQueries({ queryKey: key, exact: true })
-            } else queryClient.setQueryData<ConversationItem[]>(key, (shown) => mergeItems(shown, frame.items))
+            } else queryClient.setQueryData<ShownConversation>(key, (shown) => ({ ...shown, items: mergeItems(shown?.items, frame.items) }))
           } else if (frame.type === 'error' && frame.topic === 'conversation' && frame.session_id) {
             const sessionId = frame.session_id
             const key = `${daemon.id}/${sessionId}`

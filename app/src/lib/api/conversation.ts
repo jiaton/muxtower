@@ -28,6 +28,26 @@ export function caughtUp(shown: ConversationItem[] | undefined, latest: Conversa
   return latest.concat(shown.filter((item) => item.seq > end))
 }
 
+/** A conversation as it is shown (what the query's cache holds): its items, and which run of numbers their seqs are of
+ *  (`Conversation.numbering`; null: not known to change; undefined: its daemon did not say). Kept together, so nothing
+ *  that goes by a seq ever takes the items of one numbering for those of another. */
+export interface ShownConversation {
+  items: ConversationItem[]
+  numbering?: string | null
+}
+
+/** Whether the items shown are numbered otherwise than the daemon now says: a seq then means another item. */
+export const renumbered = (shown: ShownConversation | undefined, now: string | null | undefined) =>
+  !!shown?.items.length && shown.numbering !== undefined && now !== undefined && shown.numbering !== now
+
+/** The latest items, read again, as they are then shown. Numbered anew, they are shown in place of all: what the stream
+ *  brought under the old numbers cannot be told from newer ones. Empty, they change nothing, the numbering either: a
+ *  source may be numbered anew before its items are loaded, and is asked again until they are. */
+export function readAgain(shown: ShownConversation | undefined, read: ShownConversation): ShownConversation {
+  if (shown?.items.length && !read.items.length) return shown
+  return renumbered(shown, read.numbering) ? read : { ...read, items: caughtUp(shown?.items, read.items) }
+}
+
 /** Which of the agent's conversations each one shown is of (`Conversation.thread`), by `daemonId/sessionId`: set as
  *  it is read over HTTP. */
 export const threads = new Map<string, string | null>()

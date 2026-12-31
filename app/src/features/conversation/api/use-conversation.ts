@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { unwrap } from '@/lib/api/client'
-import { caughtUp, otherThread, threads } from '@/lib/api/conversation'
+import { otherThread, readAgain, renumbered, threads, type ShownConversation } from '@/lib/api/conversation'
 import { conversationTopic, resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
@@ -18,21 +18,23 @@ export const CHECK_MS = 60_000
 
 /** A session's structured conversation: the latest items over HTTP, then kept live by the stream
  *  (polled while the stream is down). It always comes to agree with the daemon, with nothing done: read
- *  again on opening, when the stream opens again (`streams.ts`) and when the session comes back (its node was away), each time in place of what was shown
- *  (`caughtUp`: what lies between may never have come). And a stream can stay open without carrying it: a
+ *  again on opening, when the stream opens again (`streams.ts`) and when the session comes back (its node
+ *  was away), each time in place of what was shown
+ *  (`readAgain`: what lies between may never have come). And a stream can stay open without carrying it: a
  *  subscription sent again on reconnecting that the daemon could not take (just after it restarted it may
  *  not know the session yet; an older daemon then never sends it). So every `CHECK_MS`, and when the
  *  session turns `idle` (a turn that ended has items to show), it asks the daemon for one item newer than
  *  the newest shown; if there is one, the stream fell behind: it subscribes again (what opening the view
  *  again does) and reads the latest again. So too when the agent started another conversation (its `thread`: Claude
- *  Code's /clear), which is then shown in place of all: the seqs of two say nothing of their order. */
+ *  Code's /clear), or the daemon numbered the same one anew (its `numbering`), which is then shown in place of all: the
+ *  seqs of two say nothing of their order. `numbering` is that of the items in `data`, always. */
 export function useConversation(daemonId: string, sessionId: string, enabled: boolean, idle = false) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   const status = useStreamStatus((s) => s.status[daemonId])
   const key = daemonKey(daemonId, 'conversation', sessionId)
   useStreamSubscription(daemonId, enabled ? conversationTopic(sessionId) : null)
-  const query = useQuery<ConversationItem[]>({
+  const query = useQuery<ShownConversation>({
     queryKey: key,
     enabled: enabled && client !== null,
     staleTime: Infinity,
@@ -41,21 +43,22 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     refetchInterval: status === 'open' ? false : status === 'blocked' ? 60_000 : 4000,
     queryFn: async () => {
       const asked = Date.now()
-      const { items, thread } = unwrap(
+      const { items, thread, numbering } = unwrap(
         await client!.GET('/v1/sessions/{session_id}/conversation', {
           params: { path: { session_id: sessionId }, query: { limit: LATEST, thinking: true } },
         }),
       )
       const before = threads.get(`${daemonId}/${sessionId}`)
       threads.set(`${daemonId}/${sessionId}`, thread ?? null)
-      if (!otherThread(before, thread)) return caughtUp(queryClient.getQueryData<ConversationItem[]>(key), items)
+      if (!otherThread(before, thread)) return readAgain(queryClient.getQueryData<ShownConversation>(key), { items, numbering })
       ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
-      return items
+      return { items, numbering }
     },
   })
 
-  // The session has its conversation again (its node was away): it was not subscribed meanwhile, and subscribing sends the
-  // latest items only, which may leave a hole or be numbered anew. A first read already on its way is that one.
+  // The session has its conversation again (its node was away): it was not subscribed meanwhile, and
+  // subscribing sends the latest items only, which may leave a hole or be numbered anew. A first read
+  // already on its way is that one.
   const active = enabled && client !== null
   const wasActive = useRef(active)
   useEffect(() => {
@@ -74,17 +77,26 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     let stopped = false
     const run = async () => {
       if (globalThis.document?.visibilityState === 'hidden') return
-      const last = queryClient.getQueryData<ConversationItem[]>(queryKey)?.at(-1)?.seq
+      const shown = () => queryClient.getQueryData<ShownConversation>(queryKey)
+      const last = shown()?.items.at(-1)?.seq
       if (last === undefined) return
       try {
         const asked = Date.now()
-        const { items, thread } = unwrap(
+        const { items, thread, numbering } = unwrap(
           await client!.GET('/v1/sessions/{session_id}/conversation', {
             params: { path: { session_id: sessionId }, query: { after: last, limit: 1 } },
           }),
         )
         const another = otherThread(threads.get(`${daemonId}/${sessionId}`), thread)
-        if (stopped || (!another && !items.some((item) => item.seq > last))) return
+        if (stopped) return
+        // Numbered anew: told before anything is made of the seqs. Read first, so that what subscribing sends falls
+        // on its own numbers; still without items, nothing is shown of it yet, and the next check asks again.
+        if (!another && renumbered(shown(), numbering)) {
+          await queryClient.refetchQueries({ queryKey, exact: true })
+          if (!stopped && !renumbered(shown(), numbering)) resubscribe(daemonId, conversationTopic(sessionId))
+          return
+        }
+        if (!another && !items.some((item) => item.seq > last)) return
         if (another) ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
         resubscribe(daemonId, conversationTopic(sessionId))
         void queryClient.refetchQueries({ queryKey, exact: true })
@@ -104,7 +116,22 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
   useEffect(() => {
     if (idle && ready) check.current()
   }, [idle, ready])
-  return query
+  // Getters, as the query's own are: its page is drawn again only for what it reads of it.
+  return {
+    refetch: query.refetch,
+    get data() {
+      return query.data?.items
+    },
+    get numbering() {
+      return query.data?.numbering
+    },
+    get error() {
+      return query.error
+    },
+    get fetchStatus() {
+      return query.fetchStatus
+    },
+  }
 }
 
 /** An earlier part of a conversation, from the item `seq` on (a search led there and the latest items do
