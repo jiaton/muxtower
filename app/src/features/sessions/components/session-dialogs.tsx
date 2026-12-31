@@ -107,7 +107,7 @@ const runsIn = (session: Session) => (inDesktopApp(session) ? "Claude's desktop 
 
 /** Archive, for a session muxtower cannot end: says so, and hides it here instead. */
 export function HideInsteadDialog({ daemonId, session, ...rest }: DialogProps) {
-  const hide = useHideSession()
+  const hide = useHideSession({ said: false }) // said in the dialog
   const mutation: Mutation = {
     mutate: (_, options) => hide.mutate({ daemonId, sessionId: session.id, hidden: true }, options),
     isPending: hide.isPending,

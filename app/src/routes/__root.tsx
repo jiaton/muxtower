@@ -6,6 +6,7 @@ import type { InboxProject } from '@/features/inbox/model/item'
 import { useQuickAdd } from '@/features/inbox/store'
 import { useInboxDirectory } from './-inbox-directory'
 import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner'
+import { MarkFailedBanner } from '@/features/sessions/components/mark-failed-banner'
 import { NewSessionHost } from '@/features/sessions/components/new-session-host'
 import { PaletteHost } from '@/features/palette/components/palette-host'
 import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-subscriptions'
@@ -187,6 +188,7 @@ function RootLayout() {
       {/* Pushed aside by the sidebar drawer, never resized (a terminal keeps its size): out of reach meanwhile. */}
       <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col" inert={pushed} aria-hidden={pushed || undefined}>
         <AppUpdateBanner />
+        <MarkFailedBanner />
         <main className="flex min-h-0 flex-1">
           <Outlet />
         </main>
