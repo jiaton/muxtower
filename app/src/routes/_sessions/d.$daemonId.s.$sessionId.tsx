@@ -180,10 +180,22 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const keptGone = Boolean(session.interrupted_at) && conversation.error instanceof ApiError && conversation.error.status === 503
   const hidden = Boolean(session.offline || (session.interrupted_at && (!hasConversation || keptGone)))
   // A search led here: its item, from the latest items if they reach it, else read where it is.
-  const jump = useJump((s) => (s.to?.key === key ? s.to.seq : null))
+  // Numbered anew meanwhile, its seq is another item's: the jump ends, in the render that shows the new numbers.
+  const ledTo = useJump((s) => (s.to?.key === key ? s.to : null))
   const clearJump = useJump((s) => s.clear)
+  const { numbering } = conversation
+  const [numberedAs, setNumberedAs] = useState(numbering)
+  const [endedJump, setEndedJump] = useState<typeof ledTo>(null)
+  if (numbering !== numberedAs) {
+    setNumberedAs(numbering)
+    if (numberedAs !== undefined && numbering !== undefined) setEndedJump(ledTo)
+  }
+  useEffect(() => {
+    if (endedJump && useJump.getState().to === endedJump) clearJump()
+  }, [endedJump, clearJump])
+  const jump = ledTo && ledTo !== endedJump ? ledTo.seq : null
   const inLatest = jump !== null && (conversation.data ?? []).some((i) => i.seq === jump)
-  const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null)
+  const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null, numbering)
   useEffect(() => {
     if (jump !== null && hasConversation && view !== 'conversation') setView('conversation')
   }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -512,7 +524,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     waiting={waitingNote(session)}
                     onSendAgain={writable ? reply : undefined}
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
-                    source={{ daemonId, sessionId: session.id, linkedFiles: session.capabilities.linked_files }}
+                    source={{ daemonId, sessionId: session.id, linkedFiles: session.capabilities.linked_files, numbering }}
                     working={session.state === 'busy'}
                     loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
                     onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's

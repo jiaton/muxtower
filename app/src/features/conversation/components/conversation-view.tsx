@@ -1,11 +1,12 @@
 import { ArrowDown, MessagesSquare } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import type { ShownOutgoing } from '@/lib/outbox'
 import { conversationMedia, nextReply } from '../model/gallery'
 import { conversationEntries, entryKey, estimateEntry, rowKey, type Entry } from '../model/entries'
+import { sameItemIn } from '../model/place'
 import { conversationRows, lastRun, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
@@ -44,6 +45,21 @@ function byItems<T>(cache: WeakMap<ConversationItem[], T>, items: ConversationIt
  *  open, do). */
 const rowHas = (row: Row, seq: number) =>
   row.kind === 'team' ? false : row.kind === 'tools' ? row.items.some((t) => t.seq === seq) : row.item.seq === seq
+
+/** What a row is known by: its first item. */
+const itemOf = (row: Row) => (row.kind === 'team' ? row.group.items[0]! : row.kind === 'tools' ? row.items[0]! : row.item)
+
+/** Calls `look` when `of` changes, before the page does: only a class component is told then. */
+class BeforeChange extends Component<{ of: unknown; look: () => void }> {
+  override getSnapshotBeforeUpdate(before: { of: unknown }) {
+    if (before.of !== this.props.of) this.props.look()
+    return null
+  }
+  override componentDidUpdate() {} // React asks for it beside the other
+  override render() {
+    return null
+  }
+}
 
 /** The conversation as readable text: prompts, replies, folded tool runs, prompts to answer, then what
  *  was sent and is not in it yet (`pending`), or else the next step the agent offers (`onReply` sends a
@@ -95,6 +111,7 @@ export function ConversationView({
   const scroller = useRef<HTMLDivElement>(null)
   const list = useRef<VirtualRowsHandle>(null)
   const [focused, setFocused] = useState<number | undefined>(undefined)
+  const outlined = focus === undefined ? undefined : focused // the search over (or its number another item's): none
   const [behind, setBehind] = useState(false)
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
@@ -108,13 +125,16 @@ export function ConversationView({
   }, [shown, today])
   // Team groups, closed unless the reader opened one here (kept per session on this device), or a search led
   // into it: that one opens in the same render the list is made in, so the jump lands once, on its row.
-  // Keyed by the agent's conversation too (`threads`, read with the items): after a /clear, seqs start again.
+  // Keyed by the agent's conversation too (`threads`, read with the items): after a /clear, seqs start again. And by
+  // its numbering, as all that is kept by a row's key is (`named`): numbered anew, a seq is another item's.
+  const numbering = source?.numbering ?? null
+  const named = useCallback((key: string) => (numbering ? `${numbering}/${key}` : key), [numbering])
   const groupPrefix = useMemo(() => {
     if (!source) return ''
     const session = `${source.daemonId}/${source.sessionId}`
     const thread = threads.get(session)
-    return thread ? `${session}/${thread}/` : `${session}/`
-  }, [source?.daemonId, source?.sessionId, items]) // eslint-disable-line react-hooks/exhaustive-deps -- `threads` is set as the items are read
+    return `${session}/${thread ? `${thread}/` : ''}${named('')}`
+  }, [source?.daemonId, source?.sessionId, named, items]) // eslint-disable-line react-hooks/exhaustive-deps -- `threads` is set as the items are read
   const openKeys = useTeamOpen((s) => s.open)
   const setGroupOpen = useTeamOpen((s) => s.set)
   const focusGroup = useMemo(() => {
@@ -140,14 +160,20 @@ export function ConversationView({
   )
   // What the reader opened (tool runs, long prompts), by row: a row drawn again opens as it was left.
   const opened = useRef(new Set<string>())
-  const toggle = useCallback((key: string, open: boolean) => void (open ? opened.current.add(key) : opened.current.delete(key)), [])
+  const wasOpened = (key: string) => opened.current.has(named(key))
+  const toggle = useCallback(
+    (key: string, open: boolean) => void (open ? opened.current.add(named(key)) : opened.current.delete(named(key))),
+    [named],
+  )
 
   // A run or a thought opened stays where it was tapped, at the conversation's end too. The entries as last drawn: a row
   // not drawn again (`memo`) holds an older callback, and its place in the list may have changed since.
   const drawn = useRef(entries)
+  const drawnItems = useRef(items)
   useLayoutEffect(() => {
     drawn.current = entries
-  }, [entries])
+    drawnItems.current = items
+  }, [entries, items])
   const openInPlace = (rowOf: string, key: string, open: boolean) => {
     toggle(key, open)
     const el = scroller.current
@@ -158,8 +184,38 @@ export function ConversationView({
   // A thought in a run, by the key it has as a row of its own: it stays open when it changes places.
   const thoughtIn = (run: string) => (item: ConversationItem) => {
     const key = rowKey({ kind: 'item', item })
-    return { opened: opened.current.has(key), onToggle: (open: boolean) => openInPlace(run, key, open) }
+    return { opened: wasOpened(key), onToggle: (open: boolean) => openInPlace(run, key, open) }
   }
+
+  // Numbered anew, every row is another to the list: the reader is put back where they were, by the first item they saw
+  // that is still there (`sameItemIn`), else at the end. In the same paint, so nothing is seen to move.
+  const place = useRef<{ items: ConversationItem[]; seen: { item: ConversationItem; top: number }[] } | null>(null)
+  const lookBefore = useCallback(() => {
+    const el = scroller.current
+    if (!el || !drawn.current.length) return // just opened
+    const box = el.getBoundingClientRect()
+    const seen = [...el.querySelectorAll<HTMLElement>('[data-index]')].flatMap((row) => {
+      const { top, bottom } = row.getBoundingClientRect()
+      const entry = drawn.current[Number(row.dataset.index)]
+      return entry?.kind === 'row' && bottom > box.top && top < box.bottom ? [{ item: itemOf(entry.row), top: top - box.top }] : []
+    })
+    const atEnd = el.scrollHeight - el.clientHeight - el.scrollTop <= BOTTOM_SLACK
+    place.current = { items: drawnItems.current, seen: atEnd ? [] : seen.sort((a, b) => a.top - b.top) }
+  }, [])
+  useLayoutEffect(() => {
+    const was = place.current
+    place.current = null
+    if (!was || focus !== undefined) return
+    for (const { item, top } of was.seen) {
+      const seq = sameItemIn(was.items, item, items)?.seq
+      const at =
+        seq === undefined
+          ? -1
+          : entries.findIndex((e) => e.kind === 'row' && (rowHas(e.row, seq) || (e.row.kind === 'team' && groupHas(e.row.group, seq))))
+      if (at >= 0) return list.current?.scrollToIndex(at, { top })
+    }
+    list.current?.scrollToEnd()
+  }, [numbering]) // eslint-disable-line react-hooks/exhaustive-deps -- once, as the new items are first drawn
 
   useLayoutEffect(() => {
     if (focus === undefined && list.current && !list.current.followEnd(release)) setBehind(true)
@@ -195,7 +251,7 @@ export function ConversationView({
   // The view follows the end while the reader is there, not led here by a search, nor selecting.
   const following = useCallback(() => focus === undefined && !holding(), [focus, holding])
   const reachedEnd = useCallback(() => setBehind(false), [])
-  const keyOf = useCallback((i: number) => entryKey(entries[i]!), [entries])
+  const keyOf = useCallback((i: number) => named(entryKey(entries[i]!)), [entries, named])
   const estimate = useCallback((i: number) => estimateEntry(entries[i]!), [entries])
   const lastQueued = pending.findLast((m) => m.state === 'queued')?.id
   const render = (i: number) => {
@@ -273,7 +329,7 @@ export function ConversationView({
             thoughtOpened={thoughtIn(key)}
             source={source}
             followingReply={followingReply(i, entry)}
-            opened={opened.current.has(key)}
+            opened={wasOpened(key)}
             onToggle={(open) => openInPlace(key, key, open)}
           />
         ) : row.kind === 'next' ? (
@@ -289,16 +345,16 @@ export function ConversationView({
             ) : senderOf(row.item) ? (
               <TeamPrompt
                 item={row.item}
-                focused={row.item.seq === focused}
-                opened={opened.current.has(key)}
+                focused={row.item.seq === outlined}
+                opened={wasOpened(key)}
                 onToggle={(open) => toggle(key, open)}
               />
             ) : (
               <ItemView
                 item={row.item}
                 source={source}
-                focused={row.item.seq === focused}
-                opened={opened.current.has(key)}
+                focused={row.item.seq === outlined}
+                opened={wasOpened(key)}
                 onToggle={(open) => (row.item.kind === 'thinking' ? openInPlace(key, key, open) : toggle(key, open))}
               />
             )}
@@ -313,6 +369,7 @@ export function ConversationView({
   const allMedia = useMemo(() => byItems(mediaOf, items, () => conversationMedia(shown)), [items, shown])
   const view = (
     <div className={`${look.surface} relative flex min-h-0 flex-1 flex-col overflow-hidden`}>
+      <BeforeChange of={numbering} look={lookBefore} />
       <div
         ref={scroller}
         role="log"
@@ -371,6 +428,7 @@ export function ConversationView({
     <ConversationGallery
       daemonId={source.daemonId}
       sessionId={source.sessionId}
+      numbering={numbering}
       media={allMedia}
       latest={earlier ? undefined : items} // an older part (a search's) says nothing of what is new
     >

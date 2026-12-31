@@ -28,6 +28,10 @@ export function caughtUp(shown: ConversationItem[] | undefined, latest: Conversa
   return latest.concat(shown.filter((item) => item.seq > end))
 }
 
+/** Whether two items say the same, whatever their numbers. */
+export const alike = (a: ConversationItem | undefined, b: ConversationItem) =>
+  a?.kind === b.kind && a.text === b.text && a.tool_name === b.tool_name
+
 /** A conversation as it is shown (what the query's cache holds): its items, and which run of numbers their seqs are of
  *  (`Conversation.numbering`; null: not known to change; undefined: its daemon did not say). Kept together, so nothing
  *  that goes by a seq ever takes the items of one numbering for those of another. */

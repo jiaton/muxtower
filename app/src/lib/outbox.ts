@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ShownConversation } from './api/conversation'
+import { alike, type ShownConversation } from './api/conversation'
 import type { ConversationItem } from './api/types'
 import type { Picture } from './attachment-drafts'
 import { randomId } from './id'
@@ -333,9 +333,6 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[], numbering
   }
   return done
 }
-
-const alike = (a: ConversationItem | undefined, b: ConversationItem) =>
-  a?.kind === b.kind && a.text === b.text && a.tool_name === b.tool_name
 
 /** Where in `items` the `others` begin, and how many agree from there: at least three, or all up to the end of either.
  *  Where the most do; of equal places the last, as what is taken for too late is only said not to be delivered. */

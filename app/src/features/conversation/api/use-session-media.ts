@@ -12,13 +12,14 @@ import { isGone } from './use-shared-file'
 const isVideo = (path: string) => mediaKind(path) === 'video'
 
 /** A picture or video an item shows (`ConversationItem.media`): a file it names, by its path as written, or
- *  an image inside a tool's result, by its item and place. */
-export type MediaTarget = { from: 'file'; path: string } | { from: 'inline'; seq: number; index: number; inlineId?: string }
+ *  an image inside a tool's result, by its item and place (`numbering`: of the item's seq, `ConversationSource`). */
+export type MediaTarget =
+  { from: 'file'; path: string } | { from: 'inline'; seq: number; index: number; inlineId?: string; numbering?: string | null }
 
 export const mediaKey = (daemonId: string, sessionId: string, t: MediaTarget) =>
   t.from === 'file'
     ? daemonKey(daemonId, 'media', sessionId, 'file', t.path)
-    : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index, ...(t.inlineId === undefined ? [] : [t.inlineId]))
+    : daemonKey(daemonId, 'media', sessionId, 'inline', t.seq, t.index, t.inlineId ?? null, t.numbering ?? null)
 
 /**
  * Its bytes, fetched with the daemon's token as a blob (an <img> or <video> could not send it), for an object
@@ -71,7 +72,7 @@ const NONE: ReadonlySet<string> = new Set()
 /** The gallery keys (`GalleryMedia.key`) of a session's pictures and videos that cannot show, as the query
  *  cache knows them once a thumbnail asked: any failed file or inline image, an old daemon's image by path,
  *  a shared file answered 404. The gallery leaves them out. Read from the cache; nothing is fetched here. */
-export function useUnshownMedia(daemonId: string, sessionId: string): ReadonlySet<string> {
+export function useUnshownMedia(daemonId: string, sessionId: string, numbering?: string | null): ReadonlySet<string> {
   const cache = useQueryClient().getQueryCache()
   const snapshot = useCallback(() => {
     const keys: string[] = []
@@ -80,13 +81,14 @@ export function useUnshownMedia(daemonId: string, sessionId: string): ReadonlySe
       if (session !== sessionId || !q.state.error) continue
       if (q.state.data !== undefined && isPassing(q.state.error)) continue // still shown, as it was
       if (what === 'media' && rest[0] === 'file') keys.push(`file:${String(rest[1])}`)
-      else if (what === 'media' && rest[0] === 'inline')
-        keys.push(`inline:${String(rest[1])}:${String(rest[2])}${rest[3] === undefined ? '' : ':' + String(rest[3])}`)
-      else if (what === 'image') keys.push(String(rest[0]))
+      else if (what === 'media' && rest[0] === 'inline') {
+        if (rest[4] === (numbering ?? null))
+          keys.push(`inline:${String(rest[1])}:${String(rest[2])}${rest[3] === null ? '' : ':' + String(rest[3])}`)
+      } else if (what === 'image') keys.push(String(rest[0]))
       else if (what === 'shared' && isGone(q.state.error)) keys.push(`shared:${String(rest[0])}`)
     }
     return keys.sort().join('\n')
-  }, [cache, daemonId, sessionId])
+  }, [cache, daemonId, sessionId, numbering])
   const subscribe = useCallback((changed: () => void) => cache.subscribe(changed), [cache])
   const keys = useSyncExternalStore(subscribe, snapshot, snapshot)
   return useMemo(() => (keys ? new Set(keys.split('\n')) : NONE), [keys])

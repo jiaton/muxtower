@@ -29,12 +29,15 @@ export interface ConversationSource {
   sessionId: string
   /** Whether a file its agent links in a reply can be opened (`capabilities.linked_files`). */
   linkedFiles?: boolean
+  /** Which run of numbers its items' seqs are of (`ShownConversation`): under another one a seq is another item. */
+  numbering?: string | null
 }
 
 // A row is drawn again only when what it shows changed (items that did not keep their objects, `mergeItems`):
 // a new item at the end of a long conversation does not parse every reply's Markdown again.
 const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
-  a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId && a.linkedFiles === b.linkedFiles)
+  a === b ||
+  (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId && a.linkedFiles === b.linkedFiles && a.numbering === b.numbering)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && sameSource(a.source, b.source)
 const sameRun = (a: RunProps, b: RunProps) =>

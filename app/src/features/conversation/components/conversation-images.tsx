@@ -14,16 +14,19 @@ import { Button } from '@/components/ui/button'
 import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
 
-const targetOf = (media: GalleryMedia): MediaTarget | undefined =>
+const targetOf = (media: GalleryMedia, numbering?: string | null): MediaTarget | undefined =>
   media.from === 'file'
     ? { from: 'file', path: media.path }
     : media.from === 'inline'
-      ? { from: 'inline', seq: media.seq, index: media.index, inlineId: media.inlineId }
+      ? { from: 'inline', seq: media.seq, index: media.index, inlineId: media.inlineId, numbering }
       : undefined
 
 /** The gallery keys that once showed on this page: a 404 for one of them later means it is gone, not that it
  *  never was (`mediaProblem`). */
 const shownOnce = new Set<string>()
+
+/** The numbering of the conversation around (`ConversationSource`): an inline image is known by its item's seq. */
+const Numbering = createContext<string | null | undefined>(undefined)
 
 /**
  * One picture's or video's file, as a URL for <img> or <video> (cached: a thumbnail and its large view load it
@@ -36,14 +39,17 @@ function useMediaUrl(daemonId: string, sessionId: string, media: GalleryMedia, f
   const expired = media.from === 'shared' && isExpired(media.file)
   const image = useSessionImage(daemonId, sessionId, media.from === 'path' ? media.path : '', fetch && media.from === 'path')
   const shared = useSharedFile(daemonId, sessionId, media.from === 'shared' && !expired ? media.file : undefined, fetch)
-  const ref = useSessionMedia(daemonId, sessionId, targetOf(media), fetch)
+  const numbering = useContext(Numbering)
+  const target = targetOf(media, numbering)
+  const of = target?.from === 'inline' && numbering ? `${numbering}/${media.key}` : media.key
+  const ref = useSessionMedia(daemonId, sessionId, target, fetch)
   const query = media.from === 'path' ? image : media.from === 'shared' ? shared : ref
   // A video asked for again as it opens is waited for: swapped while it plays, it would start over.
-  const url = useObjectUrl(media.kind === 'video' && query.isFetching ? undefined : query.data, media.key)
+  const url = useObjectUrl(media.kind === 'video' && query.isFetching ? undefined : query.data, of)
   // Asked again and its machine is away: what was shown stays.
   const failed = query.isError && !(query.data && isPassing(query.error))
-  if (query.data) shownOnce.add(media.key)
-  const why: MediaProblem | null = media.from !== 'shared' && failed ? mediaProblem(query.error, shownOnce.has(media.key)) : null
+  if (query.data) shownOnce.add(of)
+  const why: MediaProblem | null = media.from !== 'shared' && failed ? mediaProblem(query.error, shownOnce.has(of)) : null
   // An old daemon answers 404 by path for a file that is gone, too: named as not available, never left out.
   const problem = media.from === 'path' && why === 'hidden' ? 'failed' : why
   return {
@@ -90,12 +96,14 @@ const Gallery = createContext<((key: string) => void) | null>(null)
 export function ConversationGallery({
   daemonId,
   sessionId,
+  numbering,
   media: all,
   latest,
   children,
 }: {
   daemonId: string
   sessionId: string
+  numbering?: string | null
   media: GalleryMedia[]
   /** The latest items, when they are what is shown: a newer one asks again for the pictures. */
   latest?: ConversationItem[]
@@ -103,7 +111,7 @@ export function ConversationGallery({
 }) {
   useRefreshFileMedia(daemonId, sessionId, latest)
   // What cannot show (its thumbnail asked: gone, too large, not media, its machine away) does not count.
-  const unshown = useUnshownMedia(daemonId, sessionId)
+  const unshown = useUnshownMedia(daemonId, sessionId, numbering)
   const media = useMemo(() => withoutKeys(all, unshown), [all, unshown])
   const [index, setIndex] = useState<number | null>(null)
   const open = useCallback(
@@ -117,8 +125,8 @@ export function ConversationGallery({
     [media],
   )
   return (
-    <Gallery.Provider value={open}>
-      {children}
+    <Numbering.Provider value={numbering}>
+      <Gallery.Provider value={open}>{children}</Gallery.Provider>
       <ImageViewer
         count={media.length}
         index={index}
@@ -128,7 +136,7 @@ export function ConversationGallery({
         description={(i) => media[i]?.description}
         slide={(i) => (media[i] ? <Large key={media[i].key} daemonId={daemonId} sessionId={sessionId} media={media[i]} /> : null)}
       />
-    </Gallery.Provider>
+    </Numbering.Provider>
   )
 }
 

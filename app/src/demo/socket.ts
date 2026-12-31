@@ -83,7 +83,7 @@ export class DemoSocket {
       this.sent = message.changes ? { seq: 0, texts: new Map() } : null
       this.deliver(this.sessions(this.world.sessions(), true))
     } else if (message.topic === 'screen') this.deliver({ type: 'screen', session_id: id, ansi: this.world.screen(id) ?? '' })
-    else this.deliver({ type: 'conversation', session_id: id, items: this.world.items(id) })
+    else this.deliver({ type: 'conversation', session_id: id, items: this.world.items(id), numbering: this.world.numbering(id) })
   }
 
   close() {

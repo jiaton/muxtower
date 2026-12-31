@@ -152,11 +152,11 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
 }
 
 /** An earlier part of a conversation, from the item `seq` on (a search led there and the latest items do
- *  not reach it). */
-export function useConversationFrom(daemonId: string, sessionId: string, seq: number | null) {
+ *  not reach it). `numbering`: which run of numbers `seq` is of. */
+export function useConversationFrom(daemonId: string, sessionId: string, seq: number | null, numbering?: string | null) {
   const client = useDaemonClient(daemonId)
   return useQuery<ConversationItem[]>({
-    queryKey: daemonKey(daemonId, 'conversation-from', sessionId, seq),
+    queryKey: daemonKey(daemonId, 'conversation-from', sessionId, seq, numbering ?? null),
     enabled: seq !== null && client !== null,
     staleTime: 60_000,
     queryFn: async () =>

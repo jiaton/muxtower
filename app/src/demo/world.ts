@@ -126,6 +126,23 @@ export class World {
     return this.scenes.get(id)?.items ?? []
   }
 
+  private readonly numberings = new Map<string, string>()
+
+  /** Which run of numbers its items' seqs are of (null: never numbered otherwise). */
+  numbering(id: string): string | null {
+    return this.numberings.get(id) ?? null
+  }
+
+  /** Numbers its items anew, each `by` higher and the first `without` no longer among them, as a source that keeps them in
+   *  memory does once started again: the next thing said comes under the new numbers (`?restart`, e2e). */
+  renumber(id: string, by: number, without = 0) {
+    const scene = this.scenes.get(id)
+    if (!scene) return
+    this.numberings.set(id, `demo-${by}`)
+    scene.items = scene.items.slice(without).map((item) => ({ ...item, seq: item.seq + by }))
+    this.emit({ type: 'conversation', session_id: id, items: scene.items.slice(-1), numbering: this.numbering(id) })
+  }
+
   listen(listener: Listener): () => void {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
@@ -267,7 +284,7 @@ export class World {
       const bySeq = new Map(scene.items.map((item) => [item.seq, item]))
       for (const item of step.items) bySeq.set(item.seq, item)
       scene.items = [...bySeq.values()].sort((a, b) => a.seq - b.seq)
-      this.emit({ type: 'conversation', session_id: id, items: step.items })
+      this.emit({ type: 'conversation', session_id: id, items: step.items, numbering: this.numbering(id) })
     }
   }
 

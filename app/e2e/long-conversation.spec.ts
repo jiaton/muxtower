@@ -7,9 +7,9 @@ import { openDemo, routeDrawn } from './demo'
 
 const LAST = 400
 
-async function open(page: Page) {
+async function open(page: Page, knobs = '') {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await openDemo(page, `?long=${LAST}#/d/demo/s/plan-launch`)
+  await openDemo(page, `?long=${LAST}${knobs}#/d/demo/s/plan-launch`)
   const log = page.getByRole('log', { name: 'Conversation' })
   await routeDrawn(log)
   await expect(log.locator(`[data-seq="${LAST}"]`)).toBeVisible()
@@ -240,4 +240,52 @@ test('a search leads to an early message: drawn, in view and outlined', async ({
   const { tops, outlined } = await seen()
   expect(outlined).toBe(true) // outlined for a moment
   expect(new Set(tops).size).toBe(1) // landed once: never moved
+})
+
+test('numbered anew, it stays where the reader is, frame by frame: further up, and at its end', async ({ page }) => {
+  const log = await open(page, '&restart')
+  /** Numbers the conversation anew, its first 60 items gone, and reads each frame from then on until the new rows have been there for 20: which
+   *  message is first in view, where, and how far the end is. */
+  const renumber = (by: number) =>
+    log.evaluate(
+      (el, { by, last }) =>
+        new Promise<{ text: string; top: number; end: number }[]>((resolve) => {
+          const seen: { text: string; top: number; end: number }[] = []
+          let after = 0
+          const frame = () => {
+            const box = el.getBoundingClientRect()
+            const rows = [...el.querySelectorAll<HTMLElement>('[data-seq]')]
+            const row = rows.find((r) => r.getBoundingClientRect().top >= box.top && r.getBoundingClientRect().top < box.bottom)
+            const top = row ? Math.round(row.getBoundingClientRect().top - box.top) : -1
+            seen.push({ text: row?.textContent ?? '', top, end: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) })
+            if (rows.length && rows.every((r) => Number(r.dataset.seq) > by && Number(r.dataset.seq) <= by + last + 1000)) after++
+            if (after < 20) requestAnimationFrame(frame)
+            else resolve(seen)
+          }
+          requestAnimationFrame(frame)
+          ;(window as unknown as { muxtowerRenumber: (id: string, by: number, without: number) => void }).muxtowerRenumber(
+            'plan-launch',
+            by,
+            60,
+          )
+        }),
+      { by, last: LAST },
+    )
+
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight / 2))
+  await measuredPosition(log)
+  const up = await renumber(1000)
+  expect(up[0]!.text).not.toBe('')
+  expect(new Set(up.map((s) => s.text))).toEqual(new Set([up[0]!.text]))
+  for (const { top } of up) expect(Math.abs(top - up[0]!.top)).toBeLessThanOrEqual(1)
+
+  await log.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await expect.poll(() => fromEnd(log)).toBeLessThanOrEqual(1)
+  await expect(log.locator(`[data-seq="${LAST + 1000}"]`)).toBeInViewport()
+  const end = await renumber(3000)
+  for (const s of end) {
+    expect(s.text).not.toBe('')
+    expect(s.end).toBeLessThanOrEqual(1)
+  }
+  await expect(newMessages(page)).toHaveCount(0)
 })

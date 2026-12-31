@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
+import { useJump } from '@/features/conversation/jump'
 import { useSessionViews } from '@/features/sessions/store'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { GRACE_MS, useOutbox } from '@/lib/outbox'
@@ -72,7 +73,7 @@ async function open(read: boolean | object = true) {
     })
   }
   const pairAgain = () => useDaemonsStore.getState().update(daemon.id, { token: 'another pairing' })
-  return { key, typed, send, pairAgain }
+  return { key, typed, send, pairAgain, client }
 }
 
 const png = () => [{ id: 'p1', blob: new Blob(['png'], { type: 'image/png' }), type: 'image/png' as const }]
@@ -204,4 +205,25 @@ it('sends a message with the numbering of the conversation shown, and takes no p
   })
   expect(useOutbox.getState().sent[key]!.find((m) => m.text === 'continue')).toMatchObject({ numbering: 'second' })
   expect(useOutbox.getState().sent[key]!.find((m) => m.text === 'continue')!.seq).toBeUndefined()
+})
+
+it('ends a jump to an item once the conversation is numbered anew: its number is another item then', async () => {
+  const said = (from: number, numbering: string) => ({
+    numbering,
+    items: ['Plan the launch', 'and deploy'].map((text, n) => ({ seq: from + n, kind: 'prompt', text })),
+  })
+  const { key, client } = await open(said(16, 'first'))
+  act(() => useJump.getState().go(key, 17))
+  const outlined = () => document.querySelector('[data-seq] [class*="ring-accent"]')?.closest('[data-seq]')?.textContent
+  expect(outlined()).toContain('and deploy')
+  server.use(
+    http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () =>
+      HttpResponse.json({ session_id: 's1', latest_seq: 18, ...said(17, 'second') }),
+    ),
+  )
+  await act(() => client.refetchQueries({ queryKey: ['daemon', key.split('/')[0], 'conversation'] }))
+  expect(document.querySelector('[data-seq="17"]')!.textContent).toContain('Plan the launch') // the jump's number
+  expect(outlined()).toBeUndefined()
+  expect(useJump.getState().to).toBeNull()
+  expect(screen.queryByText(/An earlier part of the conversation/)).toBeNull()
 })

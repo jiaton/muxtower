@@ -109,6 +109,8 @@ export function installDemo() {
         for (const socket of sockets) socket.close()
         sockets.clear()
       },
+      // Its conversation numbered anew under the open page, as after an agent's server restarted.
+      muxtowerRenumber: (id: string, by: number, without?: number) => world.renumber(id, by, without),
       // Still restarting, and whether the app has connected again meanwhile.
       muxtowerRestarting: () => ({ restarting: forgets(), connected: sockets.size > 0 }),
     })

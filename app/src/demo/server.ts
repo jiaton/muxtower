@@ -273,7 +273,7 @@ const SESSION_ROUTES: Record<string, Handler> = {
   },
   'GET conversation': (world, id) => {
     const items = world.items(id)
-    return json({ session_id: id, items, latest_seq: items.at(-1)?.seq ?? 0 })
+    return json({ session_id: id, items, latest_seq: items.at(-1)?.seq ?? 0, numbering: world.numbering(id) })
   },
   'POST approve': (world, id, body) => {
     // A held message has no default: Deliver or Deny is picked.
