@@ -94,6 +94,31 @@ it('leaves links to the web, a quote’s links and other schemes as they were', 
   expect(screen.queryByRole('button')).toBeNull()
 })
 
+it.each(['[![Plan](plan.png)](notes.md)', '[**![Plan](plan.png)**](notes.md)'])(
+  'a picture in a link to a file is its own button, not one inside another: %s',
+  (text) => {
+    const open = vi.fn()
+    render(
+      <PlacedPictures value={(src) => <button type="button">{src}</button>}>
+        <FileLinks value={open}>
+          <Markdown>{text}</Markdown>
+        </FileLinks>
+      </PlacedPictures>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'plan.png' }))
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(open).not.toHaveBeenCalled()
+  },
+)
+
+it('does not keep what a Markdown file was parsed into once it closes', () => {
+  const before = parses.count
+  const text = 'A file, *closed* again.'
+  render(<MarkdownFile>{text}</MarkdownFile>).unmount()
+  render(<MarkdownFile>{text}</MarkdownFile>)
+  expect(parses.count - before).toBe(2)
+})
+
 it('a Markdown file loads nothing from the web and opens no other file; its links to the web stay', () => {
   const place = vi.fn()
   const { container } = render(
