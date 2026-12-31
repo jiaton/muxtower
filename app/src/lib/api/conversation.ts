@@ -48,6 +48,13 @@ export function readAgain(shown: ShownConversation | undefined, read: ShownConve
   return renumbered(shown, read.numbering) ? read : { ...read, items: caughtUp(shown?.items, read.items) }
 }
 
+/** What is shown once a frame's items joined it, which are not numbered otherwise (`renumbered`). The first to say a
+ *  numbering says it for all; one that says none (null: an older node, or not known to change) leaves it as it is. */
+export const joined = (shown: ShownConversation | undefined, frame: ShownConversation): ShownConversation => ({
+  items: mergeItems(shown?.items, frame.items),
+  numbering: frame.numbering ?? shown?.numbering,
+})
+
 /** Which of the agent's conversations each one shown is of (`Conversation.thread`), by `daemonId/sessionId`: set as
  *  it is read over HTTP. */
 export const threads = new Map<string, string | null>()

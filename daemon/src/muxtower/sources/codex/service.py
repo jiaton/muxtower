@@ -109,6 +109,7 @@ class CodexSource:
             if thread is None:
                 return Applied()
             result = apply(thread, message)
+            result.numbering = thread.items.numbering
             if result.gone:
                 del self.threads[thread_id]
         return result
@@ -169,7 +170,8 @@ class CodexSource:
             if result.changed:
                 bus.publish("sessions", None)
             if result.conversation:
-                bus.publish(f"conversation:{thread_id}", ConversationNews(result.conversation))
+                news = ConversationNews(result.conversation, numbering=result.numbering)
+                bus.publish(f"conversation:{thread_id}", news)
             if result.attention:
                 bus.publish(f"attention:{thread_id}", None)
 

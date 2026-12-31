@@ -6,8 +6,8 @@ import { ScreenBases } from './screen-patch'
 import { SessionsBase } from './sessions-base'
 import { DaemonStream } from './stream'
 import { setStreamStatus } from './stream-status'
-import { ranCommands } from '../outbox'
-import { mergeItems, otherThread, startedOver, threads, type ShownConversation } from './conversation'
+import { ranCommands, renumberTo } from '../outbox'
+import { joined, otherThread, renumbered, startedOver, threads, type ShownConversation } from './conversation'
 import type { ServerFrame, Session, StreamSubscribe } from './types'
 import { onResume } from '../resume'
 
@@ -106,7 +106,14 @@ export function useDaemonStreams() {
             if (startedOver(shown?.items, frame.items, frame.thread, shownThread)) {
               if (otherThread(shownThread, frame.thread)) ranCommands(`${daemon.id}/${frame.session_id}`, frame.thread!, Date.now())
               void queryClient.refetchQueries({ queryKey: key, exact: true })
-            } else queryClient.setQueryData<ShownConversation>(key, (shown) => ({ ...shown, items: mergeItems(shown?.items, frame.items) }))
+            } else if (renumbered(shown, frame.numbering ?? undefined)) {
+              // A read already on its way goes on: a reply being written sends several of these a second.
+              void queryClient.refetchQueries({ queryKey: key, exact: true }, { cancelRefetch: false })
+            } else {
+              const now = joined(shown, frame)
+              renumberTo(`${daemon.id}/${frame.session_id}`, shown, now)
+              queryClient.setQueryData<ShownConversation>(key, now)
+            }
           } else if (frame.type === 'error' && frame.topic === 'conversation' && frame.session_id) {
             const sessionId = frame.session_id
             const key = `${daemon.id}/${sessionId}`

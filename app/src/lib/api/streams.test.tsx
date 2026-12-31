@@ -132,6 +132,49 @@ it('reads a conversation again, merging nothing, when its items start again (/cl
   unmount()
 })
 
+// A frame's numbering: what its seqs are of. One that names none (an older node) is judged by its thread and seqs.
+it('reads a conversation again, merging nothing, when a frame is numbered otherwise than what is shown', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  const refetch = vi.spyOn(queryClient, 'refetchQueries').mockResolvedValue()
+  refetch.mockClear()
+  const key = daemonKey(id, 'conversation', 's1')
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const { onFrame } = made.at(-1)!
+  const frame = (seq: number, numbering?: string | null) =>
+    act(() => onFrame({ type: 'conversation', session_id: 's1', numbering, items: [{ seq, kind: 'reply', text: `at ${seq}` }] }))
+  const shown = () => {
+    const { items, numbering } = queryClient.getQueryData<ShownConversation>(key)!
+    return [items.map((i) => i.seq), numbering]
+  }
+  frame(16, 'first') // before anything is read: its items are shown, with their numbering
+  expect(shown()).toEqual([[16], 'first'])
+  frame(32, 'first')
+  frame(48) // it says none
+  frame(64, null)
+  expect(shown()).toEqual([[16, 32, 48, 64], 'first'])
+  expect(refetch).not.toHaveBeenCalled()
+  for (const seq of [16, 80]) frame(seq, 'second') // a seq shown, or a newer one: another item all the same
+  expect(shown()).toEqual([[16, 32, 48, 64], 'first'])
+  expect(refetch.mock.calls).toEqual(Array(2).fill([{ queryKey: key, exact: true }, { cancelRefetch: false }]))
+  unmount()
+})
+
+it('moves a message sent while nothing was shown to the numbering of the first items, brought by a frame', async () => {
+  const { useDaemonStreams } = await import('./streams')
+  useDaemonsStore.setState({ daemons: [] })
+  const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
+  queryClient.setQueryData<ShownConversation>(daemonKey(id, 'conversation', 's1'), { items: [], numbering: null })
+  const { add, settle } = useOutbox.getState()
+  settle(`${id}/s1`, add(`${id}/s1`, 'and deploy', -1, false, false, undefined, null))
+  const { unmount } = renderHook(() => useDaemonStreams())
+  const items: ConversationItem[] = [{ seq: 1, kind: 'prompt', text: 'and deploy' }]
+  act(() => made.at(-1)!.onFrame({ type: 'conversation', session_id: 's1', numbering: 'first', items }))
+  expect(useOutbox.getState().sent[`${id}/s1`]).toMatchObject([{ afterSeq: -1, numbering: 'first' }])
+  unmount()
+})
+
 it('tells a conversation started again by its thread, when the frame and the one shown name one', async () => {
   const { useDaemonStreams } = await import('./streams')
   const { threads } = await import('./conversation')

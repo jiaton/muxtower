@@ -3447,6 +3447,11 @@ export interface components {
         ConversationFrame: {
             /** Items */
             items: components["schemas"]["ConversationItem"][];
+            /**
+             * Numbering
+             * @description the run of numbers the items' seqs are of (`Conversation.numbering`): under another one than shown the conversation is read again, nothing merged; null: not said (an older node), or not known to change
+             */
+            numbering?: string | null;
             /** Session Id */
             session_id: string;
             /**

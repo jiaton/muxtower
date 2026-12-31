@@ -73,11 +73,13 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
   )
   const stream = made.at(-1)!
   const says = (last: number) =>
-    stream.onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: items().slice(-last) } as unknown as ServerFrame)
+    stream.onFrame({ type: 'conversation', session_id: 's1', thread: 'one', numbering: read.numbering, items: items().slice(-last) })
   asked.again = () => says(100)
   act(() => stream.onStatus('open'))
   return {
     read,
+    /** Its daemon restarts, the page's connection staying (a node's): the next line comes numbered anew. */
+    restarts: (change: Partial<typeof read>) => void Object.assign(read, change),
     /** One more line is written, and comes by the stream. */
     writes: () => {
       read.lines++
@@ -127,6 +129,34 @@ it('has no hole where a line came while the conversation, numbered anew, was rea
   await waitFor(() => expect(s.shown()[0]).toBe('line 2311')) // read, and in place of all
   s.writes() // 2512: the newest is right again, so no check would find anything missing
   await waitFor(() => expect(s.shown()).toEqual(lines(2311, 2512)))
+})
+
+it.each([
+  ['higher', 1000, 0],
+  ['lower', 0, 1000],
+])('shows the conversation as it is at once, when a line comes numbered %s than what is shown', async (_, from, to) => {
+  const s = open({ from, lines: 2500 })
+  s.read.numbering = 'before'
+  await waitFor(() => expect(s.shown()).toEqual(lines(2301, 2500)))
+  s.restarts({ from: to, numbering: 'after' })
+  s.writes()
+  await waitFor(() => expect(s.shown()).toEqual(lines(2302, 2501)))
+  s.writes()
+  await waitFor(() => expect(s.shown()).toEqual(lines(2302, 2502)))
+  expect(s.read.times).toBe(2) // on opening, and once for the new numbers
+})
+
+it('ends its read though lines keep coming, numbered anew: they do not start it over', async () => {
+  const s = open({ from: 1000, lines: 2500 })
+  s.read.numbering = 'before'
+  await waitFor(() => expect(s.shown()).toEqual(lines(2301, 2500)))
+  let answer = () => {}
+  s.restarts({ from: 0, numbering: 'after', answers: new Promise((done) => (answer = done)) })
+  for (let n = 0; n < 5; n++) s.writes()
+  await waitFor(() => expect(s.read.times).toBe(2))
+  answer()
+  await waitFor(() => expect(s.shown().at(-1)).toBe('line 2505'))
+  expect(s.read.times).toBe(2)
 })
 
 it('reads the conversation once on opening, once more when the session is back, and not on other changes', async () => {

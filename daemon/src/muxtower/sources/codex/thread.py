@@ -82,6 +82,7 @@ class Applied:
     gone: bool = False
     attention: bool = False
     conversation: list[ConversationItem] = field(default_factory=list)
+    numbering: str | None = None  # the run of numbers those items' seqs are of (`Conversation.numbering`)
 
     def add(self, item: ConversationItem | None) -> None:
         if item is not None:

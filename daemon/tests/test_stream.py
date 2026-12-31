@@ -96,7 +96,7 @@ class _NotYet:
         if not self.known:
             raise NotFound("no such session")
         items = [ConversationItem(seq=16, kind="prompt", text="hi")]
-        return Conversation(session_id=session_id, items=items, latest_seq=16)
+        return Conversation(session_id=session_id, items=items, latest_seq=16, numbering="n1")
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.real, name)
@@ -122,15 +122,17 @@ def test_a_conversation_not_known_yet_is_sent_once_it_is(
         directory.known = True
         ws.portal.call(lambda: app.state.bus.publish("sessions", None))
         frame = ws.receive_json()
-        assert frame == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": None}
+        told = {"type": "conversation", "session_id": "later", "items": [ANY]}
+        assert frame == {**told, "thread": None, "numbering": "n1"}
         assert frame["items"][0]["text"] == "hi"
-        news = ConversationNews([ConversationItem(seq=32, kind="reply", text="hello")])
+        news = ConversationNews([ConversationItem(seq=32, kind="reply", text="hello")], numbering="n2")
         ws.portal.call(lambda: app.state.bus.publish("conversation:later", news))
-        assert [i["seq"] for i in ws.receive_json()["items"]] == [32]
+        said = ws.receive_json()  # numbered anew: the app reads it again rather than merge these
+        assert ([i["seq"] for i in said["items"]], said["numbering"]) == ([32], "n2")
         # A transcript's news say which conversation they are of: the app reads another one again, in place of all.
         clear = ConversationNews([ConversationItem(seq=32, kind="prompt", text="/clear")], thread="t2")
         ws.portal.call(lambda: app.state.bus.publish("conversation:later", clear))
-        assert ws.receive_json() == {"type": "conversation", "session_id": "later", "items": [ANY], "thread": "t2"}
+        assert ws.receive_json() == {**told, "thread": "t2", "numbering": None}
 
 
 def test_a_pending_conversation_is_tried_again_at_bounded_waits_and_forgotten_on_close(

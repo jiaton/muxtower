@@ -1429,6 +1429,18 @@
             "title": "Items",
             "type": "array"
           },
+          "numbering": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the run of numbers the items' seqs are of (`Conversation.numbering`): under another one than shown the conversation is read again, nothing merged; null: not said (an older node), or not known to change",
+            "title": "Numbering"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"

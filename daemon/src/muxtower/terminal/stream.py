@@ -126,6 +126,11 @@ class ConversationFrame(BaseModel):
         description="the conversation the items are of (`Conversation.thread`): another one than shown is read again, "
         "in place of all shown",
     )
+    numbering: str | None = Field(
+        default=None,
+        description="the run of numbers the items' seqs are of (`Conversation.numbering`): under another one than "
+        "shown the conversation is read again, nothing merged; null: not said (an older node), or not known to change",
+    )
 
 
 class ErrorFrame(BaseModel):
@@ -362,7 +367,10 @@ class _Connection:
         latest = await asyncio.to_thread(self.app.state.directory.conversation, session_id, 0, LATEST)
         if session_id in self.thinking:
             latest = latest.with_thoughts()
-        await self.send(ConversationFrame(session_id=session_id, items=latest.items, thread=latest.thread))
+        frame = ConversationFrame(
+            session_id=session_id, items=latest.items, thread=latest.thread, numbering=latest.numbering
+        )
+        await self.send(frame)
 
     async def retry(self, session_id: str, changed: asyncio.Queue[tuple[str, Any]]) -> None:
         """A conversation subscribed to that could not be read: read again when the session list changes
@@ -437,7 +445,10 @@ class _Connection:
                         items = sorted([*items, *news.thoughts], key=lambda i: i.seq)
                     elif not items:
                         continue  # only thoughts, which this client did not ask for
-                await self.send(ConversationFrame(session_id=session_id, items=items, thread=news.thread))
+                frame = ConversationFrame(
+                    session_id=session_id, items=items, thread=news.thread, numbering=news.numbering
+                )
+                await self.send(frame)
             elif topic.startswith("spoken:"):
                 await self.send(payload)
 

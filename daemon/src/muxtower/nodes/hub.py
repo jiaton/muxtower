@@ -479,5 +479,5 @@ class Nodes:
             items = [ConversationItem.model_validate(i) for i in told]
         except ValidationError:
             return
-        thread = data.get("thread")  # an older node tells none
-        self.bus.publish(topic, ConversationNews(items, thread if isinstance(thread, str) else None))
+        thread, numbering = (v if isinstance(v := data.get(k), str) else None for k in ("thread", "numbering"))
+        self.bus.publish(topic, ConversationNews(items, thread, numbering))  # an older node tells neither

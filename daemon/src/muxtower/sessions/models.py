@@ -925,12 +925,14 @@ class Conversation(BaseModel):
 
 @dataclass(frozen=True)
 class ConversationNews:
-    """What the bus carries on `conversation:<session id>`, from every source: new or changed items, and the thread
-    they are of (`Conversation.thread`; None where the source names none). Thoughts among them are set apart
-    (`thoughts`), whoever publishes them: only who looks for them there sees any."""
+    """What the bus carries on `conversation:<session id>`, from every source: new or changed items, the thread they
+    are of (`Conversation.thread`; None where the source names none) and the run of numbers their seqs are of
+    (`Conversation.numbering`; None where it is not known to change, or nobody said). Thoughts among them are set
+    apart (`thoughts`), whoever publishes them: only who looks for them there sees any."""
 
     items: list[ConversationItem]
     thread: str | None = None
+    numbering: str | None = None
     thoughts: list[ConversationItem] = field(init=False)
 
     def __post_init__(self) -> None:

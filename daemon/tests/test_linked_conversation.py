@@ -172,6 +172,7 @@ def test_the_conversation_its_remote_id_and_its_news(
     assert (conversation.thread, [i.text for i in conversation.items]) == ("ses_a", ["Hi"])
     assert published[-1][0] == f"conversation:{session_id}"
     assert [i.text for i in published[-1][1].items] == ["Hi"]
+    assert conversation.numbering and published[-1][1].numbering == conversation.numbering
     now = [10.0]
     linker.clock = lambda: now[0]
     linker._streamed[session_id] = (now[0], None)
@@ -187,6 +188,29 @@ def test_the_conversation_its_remote_id_and_its_news(
                                                                url=f"data:image/png;base64,{PNG}")}))  # fmt: skip
     seq = directory.conversation(session_id, 0, 50).items[-1].seq
     assert directory._inline_data(session_id, seq, 0) == PNG
+
+
+def test_news_of_a_session_shown_again_say_that_it_is_numbered_anew(
+    linked_app: FastAPI, tmux: FakeTmux, tmp_path: Path, server: Server
+) -> None:
+    session_id, link = _up(linked_app, tmux, tmp_path, created("ses_a"))
+    published: list[Any] = []
+    linked_app.state.sessions.linker.news = lambda _, news: published.append(news)
+
+    def says(message: str, session: str) -> Any:
+        link.on_event(Event("message.updated", {"info": assistant(message, session)}))
+        reply = part(f"p-{message}", message, "text", sid=session, text="Hi")
+        link.on_event(Event("message.part.updated", {"part": reply}))
+        return published[-1]
+
+    first = says("m1", "ses_a")
+    link.on_event(created("ses_b"))  # its TUI goes to another session, and back
+    other = says("m2", "ses_b")
+    link.on_event(status("ses_a", "busy"))
+    again = says("m3", "ses_a")
+    assert (first.thread, other.thread, again.thread) == ("ses_a", "ses_b", "ses_a")
+    assert len({first.numbering, other.numbering, again.numbering}) == 3
+    assert again.numbering == linked_app.state.directory.conversation(session_id, 0, 50).numbering
 
 
 def test_approve_and_deny_answer_only_the_request_the_owner_saw(

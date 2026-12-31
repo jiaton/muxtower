@@ -292,7 +292,7 @@ def test_a_node_tells_thoughts_apart_from_its_items(tmp_path: Path) -> None:
     async def pump() -> None:
         session = LinkSession.__new__(LinkSession)
         session.queue, session.ws = asyncio.Queue(), Socket()  # type: ignore[assignment]
-        session.queue.put_nowait(("conversation:a1", ConversationNews([ASIDE, ITEM])))
+        session.queue.put_nowait(("conversation:a1", ConversationNews([ASIDE, ITEM], "t1", "n1")))
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(session.pump(), 0.05)
 
@@ -310,6 +310,7 @@ def test_a_node_tells_thoughts_apart_from_its_items(tmp_path: Path) -> None:
     hub.on_event(name, "conversation", data)
     _, news = heard.get_nowait()
     assert (news.items, news.thoughts) == ([ITEM], [ASIDE])
+    assert (news.thread, news.numbering) == ("t1", "n1")  # over the whole link, node to hub
 
 
 def test_a_node_answers_a_hub_that_asks_and_one_that_does_not() -> None:

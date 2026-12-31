@@ -351,7 +351,7 @@ def test_protocol_two_node_gets_teammate_tasks_when_idle(make_app: Callable[...,
     asyncio.run(run())
 
 
-def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Path) -> None:
+def test_a_nodes_conversation_news_reach_the_hub_with_their_thread_and_numbering(tmp_path: Path) -> None:
     hub, source, bus = nodes(tmp_path)
     name, _ = hub.claim("build-box")
     hub.on_event(name, "sessions", [report(id="a1")])
@@ -359,11 +359,17 @@ def test_a_nodes_conversation_news_reach_the_hub_with_their_thread(tmp_path: Pat
     heard: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
     bus.subscribe("conversation:*", heard)
     item = {"seq": 32, "kind": "prompt", "text": "/clear"}
-    hub.on_event(name, "conversation", {"session_id": "a1", "items": [item], "thread": "t2"})
+    hub.on_event(name, "conversation", {"session_id": "a1", "items": [item], "thread": "t2", "numbering": "n2"})
     hub.on_event(name, "conversation", {"session_id": "a1", "items": [item]})  # an older node tells none
+    hub.on_event(
+        name, "conversation", {"session_id": "a1", "items": [item], "numbering": 7}
+    )  # nor one that says nonsense
     topic, news = heard.get_nowait()
-    assert topic == f"conversation:{view.id}" and news.thread == "t2" and news.items[0].text == "/clear"
-    assert heard.get_nowait()[1].thread is None
+    assert topic == f"conversation:{view.id}" and news.items[0].text == "/clear"
+    assert (news.thread, news.numbering) == ("t2", "n2")
+    for _ in range(2):
+        news = heard.get_nowait()[1]
+        assert news.thread is None and news.numbering is None
 
 
 def test_a_session_resumed_on_its_node_is_listed_live_before_the_node_reports(
