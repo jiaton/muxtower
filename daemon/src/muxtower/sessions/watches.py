@@ -79,6 +79,8 @@ class SessionWatches:
         self.releases: Releases | None = None  # when one whose last turn failed is told (set by the app)
         self.unseen = Unseen()  # watchers whose events wait for an input box that is not seen
         self.box_unseen: Callable[[str], None] = lambda _: None  # the owner told of one: set by the app (a push)
+        # Whether a watcher is reminded that it started this session (to archive it once done with): set by the app.
+        self.reminds: Callable[[str, Session], bool] = lambda _watcher, _session: False
         self._lock = threading.Lock()
         self._watchers: dict[str, Watcher] = {}
         self._number = 0
@@ -124,7 +126,7 @@ class SessionWatches:
         ended."""
         with self._lock:
             watchers = {k: v for k, v in self._watchers.items() if v.watched}
-        for w in watchers.values():
+        for watcher_id, w in watchers.items():
             for session_id, watched in list(w.watched.items()):
                 session = self.directory.find(session_id)
                 if session is None or session.archived_at:
@@ -134,7 +136,9 @@ class SessionWatches:
                 news = self.turns.news(session, watched.mark)
                 if news is None:
                     continue
-                self._tell(w, tell(self._event(session_id, watched, news.kind, session), session, news))
+                event = tell(self._event(session_id, watched, news.kind, session), session, news)
+                event.archive_hint = news.kind == "finished" and self.reminds(watcher_id, session)
+                self._tell(w, event)
 
     @property
     def _holding(self) -> bool:

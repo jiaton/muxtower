@@ -114,6 +114,7 @@ from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download
+from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
@@ -442,6 +443,9 @@ def create_app(
     sessions.names = directory.name_store = names
     teams.taken_over = names.inherit
     watches = SessionWatches(directory)  # sessions watching sessions (MCP watch_session)
+    watches.reminds = lambda watcher, s: (
+        marks.get(s.id).started_by == watcher and s.archived_at is None and s.state is AgentState.IDLE
+    )
 
     def gone(session_id: str) -> None:
         directory.input_ended(session_id)  # interrupted: its held messages stay for the owner

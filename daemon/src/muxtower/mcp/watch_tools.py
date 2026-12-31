@@ -2,6 +2,7 @@
 (`sessions/watches.py`), the concierge as it always has (`concierge/`). A caller that is no session (a
 device token) watches for the concierge when there is one; without it there is no one to tell."""
 
+from muxtower.concierge.events import ARCHIVE_WHEN
 from muxtower.concierge.service import ConciergeService
 from muxtower.errors import Invalid, NotFound
 from muxtower.mcp.caller import CALLER
@@ -41,10 +42,14 @@ class WatchTools:
         if watcher is None:
             assert self.concierge is not None
             self.concierge.unwatch(session_id)
-        else:
-            assert self.watches is not None
-            if not self.watches.unwatch(watcher, session_id) and self.watches.directory.find(session_id) is None:
-                raise NotFound(f"unknown session {session_id}")  # watched through the hub, if anywhere
+            return "Stopped watching."
+        assert self.watches is not None
+        watched = self.watches.unwatch(watcher, session_id)
+        session = self.watches.directory.find(session_id)
+        if session is None and not watched:
+            raise NotFound(f"unknown session {session_id}")  # watched through the hub, if anywhere
+        if session is not None and self.watches.reminds(watcher, session):
+            return f"Stopped watching. You started this session: {ARCHIVE_WHEN}."
         return "Stopped watching."
 
     def list_events(self, after: int) -> str:
