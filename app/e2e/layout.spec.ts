@@ -320,14 +320,14 @@ test('phone 390: every settings row keeps its control whole, inside the row', as
 
 // Plan usage at a glance at every width: exactly one chip shows, never two and never none where there is room
 // (`usePanes().readingIn`): the docked sidebar's block, else the chip beside the list's search, else, with the
-// session alone on screen, the chip in the session's header; a phone with a session open shows the session alone,
-// no chip. On the list alone and with a session (each layout), with a mouse and a finger; the chip beside the search
+// session alone on screen, the chip in the session's header; a phone with a session open shows none until the list's
+// drawer is open, then the one beside its search. On the list alone and with a session (each layout), with a mouse and a finger; the chip beside the search
 // never cuts its placeholder.
 const usageChips = (page: Page) => page.getByRole('button', { name: 'Plan usage' })
 const visibleChips = (page: Page) =>
   usageChips(page).evaluateAll((all) =>
     all
-      .filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 0)
+      .filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0)
       .map((e) =>
         e.closest('aside[aria-label="Navigation"]')
           ? 'sidebar'
@@ -338,6 +338,15 @@ const visibleChips = (page: Page) =>
               : 'elsewhere',
       ),
   )
+/** Beside the chip, the search keeps its placeholder whole. */
+const searchFits = (page: Page) =>
+  page.getByRole('searchbox', { name: 'Search sessions' }).evaluate((e: HTMLInputElement) => {
+    const style = getComputedStyle(e)
+    const context = document.createElement('canvas').getContext('2d')!
+    context.font = style.font
+    const room = e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    return context.measureText(e.placeholder).width <= room
+  })
 const WIDTHS = [320, 360, 390, 412, 600, 767, 768, 800, 900, 1023, 1024, 1100, 1279, 1280, 1440, 1920]
 /** Where the one chip is at a width: `layout` the saved one (on a phone, none applies). */
 function expectedChips(width: number, session: boolean, layout: 'Sidebar, list and session' | 'Session only'): string[] {
@@ -361,21 +370,22 @@ for (const [where, hash, layout] of [
         await page.setViewportSize({ width, height: 800 })
         const expected = expectedChips(width, hash !== '#/', layout)
         await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual(expected)
-        if (expected[0] !== 'list') continue
-        // Beside the search, the search keeps its placeholder whole.
-        const search = page.getByRole('searchbox', { name: 'Search sessions' })
-        const fits = await search.evaluate((e: HTMLInputElement) => {
-          const style = getComputedStyle(e)
-          const context = document.createElement('canvas').getContext('2d')!
-          context.font = style.font
-          const room = e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-          return context.measureText(e.placeholder).width <= room
-        })
-        expect(fits, `${width} px: the search's placeholder whole`).toBe(true)
+        if (expected[0] === 'list') expect(await searchFits(page), `${width} px: the search's placeholder whole`).toBe(true)
       }
     })
   }
 }
+
+test('plan usage, a phone with a session open: the one chip is in the list’s drawer, beside the search', async ({ browser }) => {
+  const page = await start(browser, 412, 900, true)
+  await expect.poll(() => visibleChips(page)).toEqual([])
+  await openList(page)
+  for (const width of [412, 360, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual(['list'])
+    expect(await searchFits(page), `${width} px: the search's placeholder whole`).toBe(true)
+  }
+})
 
 test('plan usage, 900: a resting mouse opens every account with the way to its settings; leaving closes it', async ({ browser }) => {
   const page = await openDemo(browser, '#/', { viewport: { width: 900, height: 800 } })

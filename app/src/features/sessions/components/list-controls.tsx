@@ -44,7 +44,7 @@ export function SearchField({ search }: { search: ListSearch }) {
       onChange={(e) => setTyped(e.target.value)}
       placeholder="Search sessions"
       aria-label="Search sessions"
-      className="h-9"
+      className="h-9 max-[339px]:pr-1" // its words whole beside the plan-usage chip in the narrowest phone's drawer
     />
   )
 }

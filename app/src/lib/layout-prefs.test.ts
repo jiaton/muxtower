@@ -149,7 +149,8 @@ describe('the panes when the screen changes (a phone rotated, a Fold opened)', (
       removeEventListener: (_: string, l: () => void) => listeners.delete(l),
     }))
     const { result } = render(() => usePanes(true))
-    expect(result.current).toMatchObject({ shown: null, sidebarDocked: false, listInDrawer: true, readingIn: null })
+    // A phone with a session open: the plan-usage chip is the list's, in its drawer.
+    expect(result.current).toMatchObject({ shown: null, sidebarDocked: false, listInDrawer: true, readingIn: 'list' })
     const at = (w: number) =>
       actNow(() => {
         width = w

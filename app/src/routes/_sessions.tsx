@@ -237,7 +237,7 @@ function SessionsLayout() {
                 }
               >
                 {/* Where the page's one plan-usage chip is the list's (`panes.readingIn`: the sidebar not docked, the list
-                  shown), beside the search: the title row has no room to spare for it at every width. */}
+                  shown, or in a phone's drawer), beside the search: the title row has no room to spare for it at every width. */}
                 {panes.readingIn !== 'list' ? (
                   <SearchField search={at.search} />
                 ) : (

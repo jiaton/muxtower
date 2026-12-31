@@ -134,16 +134,15 @@ export interface Panes {
   /** The drawer holds the sidebar alone (the list, if any, stays where it is). */
   sidebarAlone: boolean
   /** Where the page's one live reading (the plan-usage chip) is, so exactly one shows: the docked sidebar's head,
-   *  else the list's header while the list shows, else the session's header where the layout shows the session
-   *  alone; none on a phone with a session open (one pane, no room). */
-  readingIn: 'sidebar' | 'list' | 'session' | null
+   *  else the session's header where the layout shows the session alone, else the list's header; on a phone with a
+   *  session open that is in the list's drawer (one pane, no room in the session's own header). */
+  readingIn: 'sidebar' | 'list' | 'session'
 }
 
 /** `Panes.readingIn`, from what the screen shows. */
 export function readingIn(p: Pick<Panes, 'sidebarDocked' | 'listInDrawer' | 'shown'>): Panes['readingIn'] {
   if (p.sidebarDocked) return 'sidebar'
-  if (!p.listInDrawer) return 'list'
-  return p.shown === 'session' ? 'session' : null
+  return p.listInDrawer && p.shown === 'session' ? 'session' : 'list'
 }
 
 /** Where each pane is on this screen, with a session open or not. Both media queries on every render:
