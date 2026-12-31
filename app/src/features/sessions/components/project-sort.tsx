@@ -33,7 +33,8 @@ import { HandoffRoleDialog } from './handoff-role-dialog'
 /** The owner's order of projects (kept on the hub) and how a new one is kept. */
 export interface ProjectOrdering {
   stored: readonly string[]
-  save: (projects: string[]) => void
+  /** `failed`: called when the hub did not take it (it is put back then). */
+  save: (projects: string[], failed?: () => void) => void
   /** Whether `stored` is the hub's answer. Until then no project can be moved: the order is saved whole. */
   ready: boolean
 }
@@ -78,6 +79,7 @@ export function ProjectSort({
   const still = useReducedMotion()
   const [lifted, setLifted] = useState<string | null>(null)
   const wandered = useRef(false)
+  const [failed, setFailed] = useState('') // said once it is known, after the drop was
   const at = (id: UniqueIdentifier) => ids.indexOf(String(id)) + 1
   const name = (id: UniqueIdentifier) => labelOf(String(id))
   const announcements: Announcements = {
@@ -87,8 +89,10 @@ export function ProjectSort({
       if (over && over.id !== active.id) wandered.current = true
       return over && wandered.current ? `${name(active.id)} moved to place ${at(over.id)} of ${ids.length}.` : undefined
     },
-    onDragEnd: ({ active, over }) =>
-      over ? `${name(active.id)} put at place ${at(over.id)} of ${ids.length}.` : `${name(active.id)} put back.`,
+    onDragEnd: ({ active, over }) => {
+      if (over && over.id !== active.id && !ordering.ready) return `${name(active.id)} could not be moved: the hub is away. Put back.`
+      return over ? `${name(active.id)} put at place ${at(over.id)} of ${ids.length}.` : `${name(active.id)} put back.`
+    },
     onDragCancel: ({ active }) => `${name(active.id)} put back where it was.`,
   }
   return (
@@ -105,6 +109,7 @@ export function ProjectSort({
       onDragStart={(e: DragStartEvent) => {
         setLifted(String(e.active.id))
         wandered.current = false
+        setFailed('')
         if (typeof window.TouchEvent !== 'undefined' && e.activatorEvent instanceof window.TouchEvent) navigator.vibrate?.(10)
       }}
       onDragCancel={() => setLifted(null)}
@@ -112,12 +117,18 @@ export function ProjectSort({
         setLifted(null)
         if (!e.over || e.active.id === e.over.id) return
         if (!ordering.ready) return // the hub went away with the project in hand: what is stored now is not its order
-        ordering.save(movedTo(ordering.stored, ids.map(labelOf), labelOf(String(e.active.id)), ids.indexOf(String(e.over.id))))
+        const project = labelOf(String(e.active.id))
+        ordering.save(movedTo(ordering.stored, ids.map(labelOf), project, ids.indexOf(String(e.over.id))), () =>
+          setFailed(`${project} could not be moved: the hub did not take it. Put back.`),
+        )
       }}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         {children}
       </SortableContext>
+      <span role="status" className="sr-only">
+        {failed}
+      </span>
       <DragOverlay dropAnimation={still ? null : defaultDropAnimation}>
         {lifted ? <div className={sortLook.lifted}>{overlay(lifted)}</div> : null}
       </DragOverlay>

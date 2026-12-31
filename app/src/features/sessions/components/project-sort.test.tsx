@@ -41,7 +41,7 @@ function Harness({ entries }: { entries: SessionEntry[] }) {
     <SessionList
       groups={groupEntries(entries, 'project', order)}
       foldScope="project"
-      ordering={{ stored: order, save: (projects) => save.mutate(projects), ready: answered }}
+      ordering={{ stored: order, save: (projects, failed) => save.mutate(projects, { onError: failed }), ready: answered }}
     />
   )
 }
@@ -369,4 +369,52 @@ it('a project in hand as the hub goes away is put back: nothing is saved', async
   rerender(list(true))
   await drag(() => {})
   expect(save).toHaveBeenCalledOnce() // the same drag, with the hub there
+})
+
+// Said by keyboard, step by step: what a screen reader hears of a drop that comes to nothing.
+const step = async (code: string) => {
+  fireEvent.keyDown(document.activeElement!, { code })
+  await act(() => new Promise((r) => setTimeout(r, 20)))
+}
+const said = () => document.body.textContent
+
+it('says that a project could not be moved when the hub went away with it in hand', async () => {
+  stack()
+  const save = vi.fn()
+  const list = (ready: boolean) => (
+    <SessionList groups={groupEntries(sessions, 'project', [])} foldScope="project" ordering={{ stored: [], save, ready }} />
+  )
+  const { rerender } = render(list(true), { wrapper: wrapper() })
+  screen.getByRole('button', { name: 'Move acme/api' }).focus()
+  await step('Space')
+  await step('ArrowDown')
+  rerender(list(false))
+  await step('Space')
+  expect(said()).toMatch(/acme\/api could not be moved: the hub is away\. Put back\./)
+  expect(said()).not.toMatch(/put at place/)
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('says so too when the hub does not take the new order, and nothing of it once another is moved', async () => {
+  stack()
+  let away = true
+  server.use(
+    http.put(`${DAEMON_URL}/v1/project-order`, async ({ request }) => {
+      if (away) return new HttpResponse(null, { status: 502 })
+      return HttpResponse.json(await request.json())
+    }),
+  )
+  await show(<Harness entries={sessions} />)
+  const before = headers()
+  screen.getByRole('button', { name: 'Move acme/api' }).focus()
+  for (const code of ['Space', 'ArrowDown', 'Space']) await step(code)
+  await waitFor(() => expect(said()).toMatch(/acme\/api could not be moved: the hub did not take it\. Put back\./))
+  expect(headers()).toEqual(before)
+
+  away = false
+  screen.getByRole('button', { name: 'Move acme/api' }).focus()
+  for (const code of ['Space', 'ArrowDown', 'Space']) await step(code)
+  await waitFor(() => expect(headers()[0]).toBe('acme/shop'))
+  expect(said()).not.toMatch(/could not be moved/)
+  expect(said()).toMatch(/acme\/api put at place 2 of 3/)
 })

@@ -277,7 +277,11 @@ function SessionsLayout() {
                     settling={settling}
                     ordering={
                       query.group === 'project'
-                        ? { stored: hubsOrder, save: (projects) => saveOrder.mutate(projects), ready: orderAnswered }
+                        ? {
+                            stored: hubsOrder,
+                            save: (projects, failed) => saveOrder.mutate(projects, { onError: failed }),
+                            ready: orderAnswered,
+                          }
                         : undefined
                     }
                     selectedKey={markedKey}
