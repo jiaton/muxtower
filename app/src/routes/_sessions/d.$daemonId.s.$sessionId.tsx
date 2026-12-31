@@ -180,20 +180,23 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const keptGone = Boolean(session.interrupted_at) && conversation.error instanceof ApiError && conversation.error.status === 503
   const hidden = Boolean(session.offline || (session.interrupted_at && (!hasConversation || keptGone)))
   // A search led here: its item, from the latest items if they reach it, else read where it is.
-  // Numbered anew meanwhile, its seq is another item's: the jump ends, in the render that shows the new numbers.
+  // Under a numbering its seq says which item only once the conversation was read since the page opened: what was kept
+  // from before may be numbered otherwise (a live one that ended since). Numbered anew after that, the seq is another
+  // item's: the jump ends, in the render that shows the new numbers.
   const ledTo = useJump((s) => (s.to?.key === key ? s.to : null))
   const clearJump = useJump((s) => s.clear)
-  const { numbering } = conversation
-  const [numberedAs, setNumberedAs] = useState(numbering)
+  const { numbering, read } = conversation
+  const [numberedAs, setNumberedAs] = useState({ numbering, read })
   const [endedJump, setEndedJump] = useState<typeof ledTo>(null)
-  if (numbering !== numberedAs) {
-    setNumberedAs(numbering)
-    if (numberedAs !== undefined && numbering !== undefined) setEndedJump(ledTo)
+  if (numbering !== numberedAs.numbering || read !== numberedAs.read) {
+    setNumberedAs({ numbering, read })
+    if (numberedAs.read && numbering !== numberedAs.numbering && numberedAs.numbering !== undefined && numbering !== undefined)
+      setEndedJump(ledTo)
   }
   useEffect(() => {
     if (endedJump && useJump.getState().to === endedJump) clearJump()
   }, [endedJump, clearJump])
-  const jump = ledTo && ledTo !== endedJump ? ledTo.seq : null
+  const jump = ledTo && ledTo !== endedJump && (read || !numbering) ? ledTo.seq : null
   const inLatest = jump !== null && (conversation.data ?? []).some((i) => i.seq === jump)
   const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null, numbering)
   useEffect(() => {

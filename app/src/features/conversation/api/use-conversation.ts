@@ -142,6 +142,10 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
     get numbering() {
       return query.data?.numbering
     },
+    /** Read since the page opened (or tried to be): until then it is as it was kept from before. */
+    get read() {
+      return query.isFetchedAfterMount
+    },
     get error() {
       return query.error
     },

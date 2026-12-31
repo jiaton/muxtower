@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
@@ -21,8 +21,8 @@ afterEach(() => {
 })
 
 /** The session's page, with a message that failed, once its route is loaded and all it asks is answered; `read`:
- *  whether its conversation can be (or what is read). */
-async function open(read: boolean | object = true) {
+ *  whether its conversation can be (or what is read); `before`: done just before it opens. */
+async function open(read: boolean | object = true, before?: (client: QueryClient, key: string) => void) {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
   const session = wholeSession({ id: 's1', name: 'Tidy the tests', cwd: '/work', state: 'idle' })
   const typed = vi.fn()
@@ -57,6 +57,7 @@ async function open(read: boolean | object = true) {
     history: createMemoryHistory({ initialEntries: [`/d/${daemon.id}/s/s1`] }),
   })
   const client = testClient()
+  before?.(client, key)
   render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router as never} />
@@ -207,6 +208,9 @@ it('sends a message with the numbering of the conversation shown, and takes no p
   expect(useOutbox.getState().sent[key]!.find((m) => m.text === 'continue')!.seq).toBeUndefined()
 })
 
+/** The item a search led to, as it is outlined. */
+const outlined = () => document.querySelector('[data-seq] [class*="ring-accent"]')?.closest('[data-seq]')?.textContent
+
 it('ends a jump to an item once the conversation is numbered anew: its number is another item then', async () => {
   const said = (from: number, numbering: string) => ({
     numbering,
@@ -214,7 +218,6 @@ it('ends a jump to an item once the conversation is numbered anew: its number is
   })
   const { key, client } = await open(said(16, 'first'))
   act(() => useJump.getState().go(key, 17))
-  const outlined = () => document.querySelector('[data-seq] [class*="ring-accent"]')?.closest('[data-seq]')?.textContent
   expect(outlined()).toContain('and deploy')
   server.use(
     http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () =>
@@ -226,4 +229,29 @@ it('ends a jump to an item once the conversation is numbered anew: its number is
   expect(outlined()).toBeUndefined()
   expect(useJump.getState().to).toBeNull()
   expect(screen.queryByText(/An earlier part of the conversation/)).toBeNull()
+})
+
+it.each([
+  ['numbered', 'first'],
+  ['never numbered otherwise', null],
+])('leads to the item a search found, in a conversation kept here from before (%s) and numbered anew since', async (_, was) => {
+  const items = (texts: string[]) => texts.map((text, n) => ({ seq: 16 + n, kind: 'prompt' as const, text }))
+  let shown: string[] = []
+  let meanwhile: string | undefined
+  await open(true, (client, key) => {
+    client.setQueryData(['daemon', key.split('/')[0], 'conversation', 's1'], { items: items(['Hello', 'Plan the launch']), numbering: was })
+    useJump.getState().go(key, 17)
+    server.use(
+      http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, async () => {
+        await new Promise((done) => setTimeout(done, 100)) // what is kept is drawn meanwhile
+        shown = [...document.querySelectorAll('[data-seq]')].map((e) => e.textContent ?? '')
+        meanwhile = outlined()
+        return HttpResponse.json({ session_id: 's1', latest_seq: 18, numbering: 'stored', items: items(['Hello again', 'and deploy']) })
+      }),
+    )
+  })
+  expect(shown.join()).toContain('Plan the launch')
+  if (was) expect(meanwhile).toBeUndefined() // the number is of what is not read yet
+  expect(outlined()).toContain('and deploy')
+  expect(useJump.getState().to?.seq).toBe(17)
 })
