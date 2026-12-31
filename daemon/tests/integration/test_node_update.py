@@ -151,7 +151,8 @@ def test_a_refused_node_reconnects_while_it_updates_and_starts_nothing_twice(
         _join(hub_app, hub_url, node.app)
         assert _until(lambda: len(refusals) >= 3)  # refused again and again meanwhile
         assert refusals[1:] == [None] * (len(refusals) - 1)
-        assert "updating to it now" in str(node.app.state.hub.status().error)
+        # Cleared as it links again, said again a moment after each refusal.
+        assert _until(lambda: "updating to it now" in str(node.app.state.hub.status().error))
         go_on.set()
         assert node.restarted.wait(10) and node.machine.ran.count("fetch") == 1
     finally:
