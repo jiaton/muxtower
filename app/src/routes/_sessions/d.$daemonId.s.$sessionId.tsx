@@ -203,6 +203,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
     atPrompt,
     session.capabilities.shell_prefixes,
     !!session.capabilities.submit_checked, // older daemons: absent, so waited for as any message
+    conversation.numbering,
   )
   // What waits in the agent's queue can be sent in now: under its message in the conversation, else (the
   // terminal, or a message not sent from this page) as a chip in the composer's toolbar.

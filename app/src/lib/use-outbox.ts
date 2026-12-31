@@ -45,11 +45,13 @@ export function useOutgoing(
   atPrompt = false,
   shellPrefixes: readonly string[] = NO_PREFIXES,
   submitChecked = false,
+  /** The numbering of `items`, as they are drawn (`ShownConversation`). */
+  numbering?: string | null,
 ) {
   const key = `${daemonId}/${sessionId}`
   const sent = useOutbox((s) => s.sent[key]) ?? NONE
   const { add, settle, fail, confirm, remove, release } = useOutbox.getState()
-  const done = useMemo(() => confirmed(sent, items ?? []), [sent, items])
+  const done = useMemo(() => confirmed(sent, items ?? [], numbering), [sent, items, numbering])
   const ran = useMemo(() => sent.filter((m) => m.seq === undefined && !done.has(m.id) && delivered(m, working)), [sent, done, working])
   const open = sent.filter((m) => m.seq === undefined && !done.has(m.id) && !ran.includes(m))
   const [now, setNow] = useState(() => Date.now())
@@ -103,13 +105,13 @@ export function useOutgoing(
     (text, attached) => {
       // With a picture or a file ahead of it, a command is words to the agent: a prompt, in its conversation.
       const unechoed = submitChecked && !(attached && hasAttachments(attached)) && isUnechoed(text, shellPrefixes)
-      const id = add(key, text, newestSeq(items), busy.current, unechoed, attached)
+      const id = add(key, text, newestSeq(items), busy.current, unechoed, attached, numbering)
       return {
         sent: (result) => (result?.held ? remove(key, [id]) : settle(key, id)),
         failed: (error) => fail(key, id, whyNotSent(error), isBoxUnseen(error)),
       }
     },
-    [add, key, items, fail, remove, settle, shellPrefixes, submitChecked],
+    [add, key, items, numbering, fail, remove, settle, shellPrefixes, submitChecked],
   )
   const dismiss = useCallback((id: string) => remove(key, [id]), [key, remove])
   return { pending, track: items ? track : undefined, dismiss }

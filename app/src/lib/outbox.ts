@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ShownConversation } from './api/conversation'
 import type { ConversationItem } from './api/types'
 import type { Picture } from './attachment-drafts'
 import { randomId } from './id'
@@ -31,6 +32,8 @@ export interface Outgoing extends OutgoingAttachments {
   text: string
   sentAt: number
   afterSeq: number
+  /** The numbering `afterSeq` is of (`ShownConversation`): items of another one do not confirm it. */
+  numbering?: string | null
   /** Let go here: how many pictures, and the ids of its uploads. Only to know its prompt by, never to send. */
   gone?: { pictures: number; uploads: string[] }
   /** Its request is still on its way (after that, it waits for the conversation). */
@@ -64,12 +67,23 @@ interface Outbox {
   /** Per session (`daemonId/sessionId`, as drafts are keyed), in the order sent. Not persisted: a
    *  reload shows the conversation as the daemon has it. */
   sent: Record<string, Outgoing[]>
-  add: (key: string, text: string, afterSeq: number, queued?: boolean, unechoed?: boolean, attached?: OutgoingAttachments) => string
+  add: (
+    key: string,
+    text: string,
+    afterSeq: number,
+    queued?: boolean,
+    unechoed?: boolean,
+    attached?: OutgoingAttachments,
+    numbering?: string | null,
+  ) => string
   settle: (key: string, id: string, held?: boolean) => void
   /** Its request failed: it stays, said so, until sent again or put away. */
   fail: (key: string, id: string, reason: string, boxUnseen?: boolean) => void
   /** Marks messages confirmed (by the prompt that did); once every one is, the session's are dropped. */
   confirm: (key: string, seqs: Map<string, number>) => void
+  /** Its conversation was numbered anew: what waits is moved to the new numbers (`moved`), before they are shown.
+   *  `old` undefined: another conversation, of which the old place says nothing; `afterSeq` is judged there as ever. */
+  renumber: (key: string, old: ShownConversation | undefined, now: ShownConversation) => void
   remove: (key: string, ids: string[]) => void
   /** The sessions' pictures and uploads go, as their drafts do (`forgetAttachments`): the session ended, or the pairing
    *  the uploads belong to did. The messages stay, each in its state (`letGo`): one that went out is still waited for. */
@@ -134,7 +148,7 @@ function bounded(sent: Outbox['sent']): Outbox['sent'] {
 
 export const useOutbox = create<Outbox>()((set) => ({
   sent: {},
-  add: (key, text, afterSeq, queued, unechoed, attached) => {
+  add: (key, text, afterSeq, queued, unechoed, attached, numbering) => {
     const id = randomId()
     const entry: Outgoing = {
       id,
@@ -144,6 +158,7 @@ export const useOutbox = create<Outbox>()((set) => ({
       ...(attached?.attachments?.length ? { attachments: attached.attachments } : {}),
       sentAt: Date.now(),
       afterSeq,
+      ...(numbering !== undefined ? { numbering } : {}),
       sending: true,
       ...(queued ? { queued } : {}),
       ...(unechoed ? { unechoed } : {}),
@@ -175,6 +190,14 @@ export const useOutbox = create<Outbox>()((set) => ({
       const list = (s.sent[key] ?? []).map((m) => (seqs.has(m.id) ? { ...m, seq: seqs.get(m.id), images: undefined } : m))
       const sent = { ...s.sent, [key]: list }
       // Nothing left waiting: a message sent from now on waits for a prompt after all of these anyway.
+      if (list.every((m) => m.seq !== undefined)) delete sent[key]
+      return { sent }
+    }),
+  renumber: (key, old, now) =>
+    set((s) => {
+      if (!s.sent[key]) return s
+      const list = old ? moved(s.sent[key], old, now) : s.sent[key].map((m) => ({ ...m, numbering: now.numbering }))
+      const sent = { ...s.sent, [key]: list }
       if (list.every((m) => m.seq !== undefined)) delete sent[key]
       return { sent }
     }),
@@ -251,12 +274,43 @@ function candidate(message: Outgoing) {
 
 export const newestSeq = (items: ConversationItem[] | undefined) => (items ?? []).reduce((max, i) => Math.max(max, i.seq), -1)
 
+/** A prompt as messages are compared with it. */
+function promptOf({ seq, text, media, images }: ConversationItem) {
+  const paths = [...(media ?? []).flatMap((m) => m.path ?? []), ...(images ?? [])]
+  const raw = text ?? ''
+  const key = keyOf(raw)
+  const bare = keyOf(raw.replace(PASTED, '').replace(PLACEHOLDER, ''))
+  const shows = !!media?.length || !!images?.length || raw.search(PICTURE) >= 0 // a picture, or its placeholder
+  return { seq, raw, key, bare, paths, shows, words: wordsOf(raw, paths) }
+}
+
+type Match = (m: ReturnType<typeof candidate>, p: ReturnType<typeof promptOf>) => boolean
+const sameWords: Match = (m, p) => [m.message.text, m.clean].some((text) => wordsOf(text, p.paths) === p.words)
+/** How a prompt may be a message's, the surest first. */
+const MATCHES: Match[] = [
+  // Files go in as their paths, each holding its upload's id: whatever became of the words, that is the message.
+  (m, p) => m.files.length > 0 && m.files.every((id) => p.raw.includes(id)),
+  (m, p) => m.plain && m.message.text === p.raw,
+  (m, p) => m.plain && p.key.length > 0 && m.key === p.key,
+  (m, p) => m.plain && m.stripped === p.key && /[^>]/.test(p.key),
+  // With pictures: before the placeholders below, or a picture sent alone would confirm any words waiting.
+  (m, p) => m.pictures && p.shows && sameWords(m, p),
+  (m, p) => m.pictures && m.key.length > 0 && sameWords(m, p), // recorded without a sign of its pictures
+  (m, p) =>
+    !m.files.length &&
+    p.bare.length < p.key.length &&
+    m.key.includes(p.bare) &&
+    (m.plain || (m.key.length > 0 && p.raw.includes('[Pasted text #'))),
+]
+
 /** Reserve exact echoes across the whole batch before trying spacing, quote struts, attachments and finally
  *  paste placeholders. Equal sends wait in order. A relaxed match between distinct candidates
- *  cannot tell us which one went in. Each prompt stays claimed across conversation updates. */
-export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<string, number> {
+ *  cannot tell us which one went in. Each prompt stays claimed across conversation updates. A message whose
+ *  `afterSeq` is of another numbering than these items (`numbering`) is not looked for in them. */
+export function confirmed(sent: Outgoing[], items: ConversationItem[], numbering?: string | null): Map<string, number> {
   const done = new Map<string, number>()
-  const open = sent.filter((m) => m.seq === undefined && m.failed === undefined).map(candidate)
+  const comparable = (m: Outgoing) => m.numbering === undefined || numbering === undefined || m.numbering === numbering
+  const open = sent.filter((m) => m.seq === undefined && m.failed === undefined && comparable(m)).map(candidate)
   if (!open.length) return done
   const used = new Set(sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])))
   // A conversation started again (/clear) has all its seqs below the old watermark.
@@ -265,16 +319,9 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
   const prompts = items
     .filter((i) => i.kind === 'prompt' && open.some(({ message }) => i.seq > after(message)))
     .sort((a, b) => a.seq - b.seq)
-    .map(({ seq, text, media, images }) => {
-      const paths = [...(media ?? []).flatMap((m) => m.path ?? []), ...(images ?? [])]
-      const raw = text ?? ''
-      const key = keyOf(raw)
-      const bare = keyOf(raw.replace(PASTED, '').replace(PLACEHOLDER, ''))
-      const shows = !!media?.length || !!images?.length || raw.search(PICTURE) >= 0 // a picture, or its placeholder
-      return { seq, raw, key, bare, paths, shows, words: wordsOf(raw, paths) }
-    })
+    .map(promptOf)
 
-  function claim(matches: (m: ReturnType<typeof candidate>, prompt: (typeof prompts)[number]) => boolean) {
+  for (const matches of MATCHES) {
     for (const prompt of prompts) {
       if (used.has(prompt.seq)) continue
       const eligible = open.filter((m) => !done.has(m.message.id) && prompt.seq > after(m.message) && matches(m, prompt))
@@ -284,24 +331,48 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[]): Map<stri
       done.set(first.id, prompt.seq)
     }
   }
-  type Match = Parameters<typeof claim>[0]
-  const sameWords: Match = (m, p) => [m.message.text, m.clean].some((text) => wordsOf(text, p.paths) === p.words)
-  // Files go in as their paths, each holding its upload's id: whatever became of the words, that is the message.
-  claim((m, p) => m.files.length > 0 && m.files.every((id) => p.raw.includes(id)))
-  claim((m, p) => m.plain && m.message.text === p.raw)
-  claim((m, p) => m.plain && p.key.length > 0 && m.key === p.key)
-  claim((m, p) => m.plain && m.stripped === p.key && /[^>]/.test(p.key))
-  // With pictures: before the placeholders below, or a picture sent alone would confirm any words waiting.
-  claim((m, p) => m.pictures && p.shows && sameWords(m, p))
-  claim((m, p) => m.pictures && m.key.length > 0 && sameWords(m, p)) // recorded without a sign of its pictures
-  claim(
-    (m, p) =>
-      !m.files.length &&
-      p.bare.length < p.key.length &&
-      m.key.includes(p.bare) &&
-      (m.plain || (m.key.length > 0 && p.raw.includes('[Pasted text #'))),
-  )
   return done
+}
+
+const alike = (a: ConversationItem | undefined, b: ConversationItem) =>
+  a?.kind === b.kind && a.text === b.text && a.tool_name === b.tool_name
+
+/** Where in `items` the `others` begin (-1: nowhere), told by three of them in a row: one may be said twice. */
+const beginsIn = (items: ConversationItem[], others: ConversationItem[]) => {
+  const first = others.slice(0, 3)
+  return items.findIndex((_, n) => first.length > 0 && first.every((item, i) => alike(items[n + i], item)))
+}
+
+/** What was sent to a conversation since numbered anew: each message waits after the same place in the new items (`now`)
+ *  as it did in those shown before (`old`). That place is found by counting the prompts with its words, as only they
+ *  could be taken for it: as many as there were before it are not it. Fewer there than that: which is which cannot be
+ *  told, so only a prompt after all of these confirms it (said "Not delivered" wrongly rather than delivered wrongly).
+ *  What confirmed a message already is counted, and let go: its prompt's seq is of the old numbers. */
+export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConversation): Outgoing[] {
+  const done = confirmed(sent, old.items, old.numbering)
+  const taken = new Set([...sent.flatMap((m) => (m.seq === undefined ? [] : [m.seq])), ...done.values()])
+  const prompts = ({ items }: ShownConversation, from = 0) =>
+    items
+      .slice(from)
+      .filter((i) => i.kind === 'prompt')
+      .map(promptOf)
+  const newestOld = newestSeq(old.items)
+  const before = prompts(old)
+  // The new items may reach further back than those shown did: what lies before these was never counted.
+  const start = beginsIn(old.items, now.items) >= 0 ? 0 : Math.max(0, beginsIn(now.items, old.items))
+  const after = prompts(now, start)
+  return sent.flatMap((m) => {
+    if (m.numbering !== undefined && m.numbering === now.numbering) return [m] // moved already
+    if (m.seq !== undefined || done.has(m.id)) return []
+    const to = (afterSeq: number) => [{ ...m, afterSeq, numbering: now.numbering }]
+    if (m.numbering !== undefined && m.numbering !== old.numbering) return to(newestSeq(now.items))
+    const its = candidate(m)
+    const mine = (p: ReturnType<typeof promptOf>) => MATCHES.some((matches) => matches(its, p))
+    const upTo = m.afterSeq > newestOld ? -1 : m.afterSeq
+    const count = before.filter((p) => (p.seq <= upTo || taken.has(p.seq)) && mine(p)).length
+    if (!count) return to(now.items[start - 1]?.seq ?? -1)
+    return to(after.filter(mine)[count - 1]?.seq ?? newestSeq(now.items))
+  })
 }
 
 /** `idleSince`: since when the session has not been working (null while it works); `atPrompt`: it shows a

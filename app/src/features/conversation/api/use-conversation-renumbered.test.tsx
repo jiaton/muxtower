@@ -50,7 +50,7 @@ function open(id: string) {
   const view = renderHook(
     ({ idle }) => {
       const conversation = useConversation(id, 's1', true, idle)
-      return { conversation, outgoing: useOutgoing(id, 's1', conversation.data, !idle) }
+      return { conversation, outgoing: useOutgoing(id, 's1', conversation.data, !idle, false, [], false, conversation.numbering) }
     },
     { wrapper: wrapper(), initialProps: { idle: false } },
   )
@@ -84,6 +84,28 @@ it.each([
   await waitFor(() => expect(shown().at(-1)).toBe('deployed'))
   await waitFor(() => expect(result.current.outgoing.pending).toEqual([]))
   expect(shown()).toEqual([...lines(2303, 2500), 'and deploy', 'deployed']) // nothing twice, nothing left of before
+})
+
+it.each([
+  ['higher', 1000, 0],
+  ['lower', 0, 1000],
+])('does not say a message went in for an older one with its words, the conversation numbered %s', async (_, before, after) => {
+  const d = daemon(2500, before)
+  d.log.push({ kind: 'prompt', text: 'continue' }, { kind: 'reply', text: 'went on' })
+  const { result, turn, shown } = open(d.id)
+  await waitFor(() => expect(shown().at(-1)).toBe('went on'))
+  act(() => result.current.outgoing.track!('continue').sent())
+  const waiting = () => result.current.outgoing.pending.map((m) => m.text)
+
+  d.restart(after)
+  d.log.push({ kind: 'reply', text: 'back again' })
+  turn()
+  await waitFor(() => expect(shown().at(-1)).toBe('back again'))
+  expect(waiting()).toEqual(['continue']) // the only one there is the older one
+  d.log.push({ kind: 'prompt', text: 'continue' })
+  turn()
+  await waitFor(() => expect(waiting()).toEqual([]))
+  expect(shown().filter((text) => text === 'continue')).toHaveLength(2)
 })
 
 it('puts items numbered anew in place of all shown, also with nothing newer among them', async () => {
