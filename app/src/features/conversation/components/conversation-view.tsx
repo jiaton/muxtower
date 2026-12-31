@@ -9,6 +9,7 @@ import { conversationEntries, entryKey, estimateEntry, rowKey, type Entry } from
 import { conversationRows, lastRun, type Row } from '../model/rows'
 import { ConversationGallery } from './conversation-images'
 import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, ToolRun, WaitingPrompt } from './conversation-items'
+import { LinkedFiles } from './linked-file'
 import { NextStepCard } from './next-step-card'
 import { TeamCardPart, TeamGroupRow, TeamPrompt } from './team-group'
 import { groupHas, senderOf, teamKey } from '../model/team'
@@ -373,7 +374,9 @@ export function ConversationView({
       media={allMedia}
       latest={earlier ? undefined : items} // an older part (a search's) says nothing of what is new
     >
-      {view}
+      <LinkedFiles daemonId={source.daemonId} sessionId={source.sessionId}>
+        {view}
+      </LinkedFiles>
     </ConversationGallery>
   ) : (
     view

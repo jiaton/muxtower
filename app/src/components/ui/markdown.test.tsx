@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { Markdown } from './markdown'
+import { Markdown, MarkdownFile } from './markdown'
+import { PlacedPictures } from './markdown-image'
+import { FileLinks } from './markdown-link'
 
 const parses = vi.hoisted(() => ({ count: 0 }))
 vi.mock('react-markdown', async (actual) => {
@@ -62,7 +64,50 @@ it.each([
   expect(container.querySelector('img')).toBeNull()
 })
 
-it('keeps a file address for a picture only, never for a link', () => {
-  render(<Markdown>{'[notes](file:///srv/notes.md)'}</Markdown>)
-  expect(screen.getByText('notes')).toHaveAttribute('href', '')
+const FILES = ['notes.md', 'out/a%20b.md', '/srv/notes.md#L3', 'file:///srv/notes.md', 'notes.md:12', '~/notes.md']
+
+it.each(FILES)('a link to a file (%s) is plain text where nothing opens it, never an address of the app', (link) => {
+  const { container } = render(<Markdown>{`see [notes](${link})`}</Markdown>)
+  expect(screen.getByText('see notes')).toBeInTheDocument()
+  expect(container.querySelector('a, button')).toBeNull()
+})
+
+it.each(FILES)('a link to a file (%s) is a button that opens it as the text has it', (link) => {
+  const open = vi.fn()
+  render(
+    <FileLinks value={open}>
+      <Markdown>{`see [notes](${link})`}</Markdown>
+    </FileLinks>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'notes' }))
+  expect(open.mock.calls).toEqual([[link]])
+})
+
+it('leaves links to the web, a quote’s links and other schemes as they were', () => {
+  render(
+    <FileLinks value={vi.fn()}>
+      <Markdown>{'[web](https://example.com/a.md) [bad](javascript:alert(1))\n\n> [quoted](notes.md)'}</Markdown>
+    </FileLinks>,
+  )
+  expect(screen.getByRole('link', { name: 'web' })).toHaveAttribute('href', 'https://example.com/a.md')
+  expect(screen.getByText('bad')).toHaveAttribute('href', '')
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('a Markdown file loads nothing from the web and opens no other file; its links to the web stay', () => {
+  const place = vi.fn()
+  const { container } = render(
+    <PlacedPictures value={place}>
+      <FileLinks value={vi.fn()}>
+        <MarkdownFile>
+          {'![Chart](https://example.com/c.png) ![Map](//example.com/m.png) ![](/srv/d.png) [other](b.md) [web](https://example.com)'}
+        </MarkdownFile>
+      </FileLinks>
+    </PlacedPictures>,
+  )
+  expect(container.querySelector('img, button')).toBeNull()
+  expect(screen.getByText('Chart')).toBeInTheDocument()
+  expect(screen.getByText('Map')).toBeInTheDocument()
+  expect(place).not.toHaveBeenCalled()
+  expect(screen.getByRole('link', { name: 'web' })).toHaveAttribute('target', '_blank')
 })

@@ -10,6 +10,9 @@ import { box, focusRing, text } from './styles'
 const SNIPPET = cn(box({ radius: 'sm', ground: 'muted' }), text({ mono: true, size: 'xs' }), 'p-2 pb-10 break-all whitespace-pre-wrap')
 const SNIPPET_BUTTON = `inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-muted ${focusRing} [&_svg]:size-3.5`
 
+/** A whole file's text: as a snippet, wrapped so that a phone shows all of a line, clear of the corner's buttons. */
+const FILE = cn(box({ radius: 'sm', ground: 'muted' }), text({ mono: true, size: 'xs' }), 'p-2 pr-10 wrap-anywhere whitespace-pre-wrap')
+
 const COPIED_MS = 1500
 
 /** One more thing a code block offers beside Copy, given by whoever shows the Markdown (e.g. to put the
@@ -32,11 +35,14 @@ export function CodeBlock({
   node: _node,
   className,
   snippet,
+  file,
   copyLabel = 'Copy code',
   ...props
 }: ComponentProps<'pre'> & {
   node?: unknown
   snippet?: boolean
+  /** a whole file, opened to be read */
+  file?: boolean
   /** what Copy is called to a screen reader, where several blocks are shown ("Copy the secret") */
   copyLabel?: string
 }) {
@@ -74,7 +80,7 @@ export function CodeBlock({
 
   return (
     <div className="group relative min-w-0">
-      <pre ref={pre} className={className} {...props} />
+      <pre ref={pre} className={cn(file && FILE, className)} {...props} />
       <div
         className={cn(
           'absolute top-1 right-1 flex gap-1 transition-opacity',

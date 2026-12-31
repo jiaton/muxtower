@@ -7,6 +7,8 @@ import { ink, look } from './intents'
  *  its name, when it cannot. A conversation knows its session's files; elsewhere there is none. */
 export type PlacePicture = (src: string, otherwise: ReactNode) => ReactNode
 export const PlacedPictures = createContext<PlacePicture | null>(null)
+/** Whether a picture on the web is only named, never loaded: in a file, which may be anyone's. */
+export const NoWebPictures = createContext(false)
 
 const ON_THE_WEB = /^(?:https?:)?\/\//i
 
@@ -40,8 +42,9 @@ function WebPicture({ src, alt, title }: { src: string; alt?: string; title?: st
  *  the app's own address does not have: never loaded by its path, but drawn by `PlacedPictures`, or named. */
 export function MarkdownImage({ src, alt, title }: ComponentProps<'img'>) {
   const place = useContext(PlacedPictures)
+  const noWeb = useContext(NoWebPictures)
   const at = typeof src === 'string' ? src : ''
-  if (ON_THE_WEB.test(at)) return <WebPicture key={at} src={at} alt={alt} title={title} />
+  if (ON_THE_WEB.test(at) && !noWeb) return <WebPicture key={at} src={at} alt={alt} title={title} />
   const name = <PictureName src={at} alt={alt} />
   return place && at ? place(at, name) : name
 }

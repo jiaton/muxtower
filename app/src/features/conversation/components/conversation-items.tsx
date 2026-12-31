@@ -2,9 +2,10 @@
 // calls, and the messages on their way (waiting to be taken in, or sent and not in it yet).
 import { Clamp } from '@/components/ui/clamp'
 import { CircleX, RotateCw, X } from 'lucide-react'
-import { memo, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown, picturesIn } from '@/components/ui/markdown'
+import { FileLinks, type OpenFile } from '@/components/ui/markdown-link'
 import { PlacedPictures, type PlacePicture } from '@/components/ui/markdown-image'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
@@ -13,6 +14,7 @@ import { useObjectUrl } from '@/lib/use-object-url'
 import { itemMedia, mediaAt, rowMedia } from '../model/gallery'
 import { plural, toolName, toolRunSummary, type ToolsRow } from '../model/rows'
 import { ConversationImages, MediaThumb } from './conversation-images'
+import { OpenLinked } from './linked-file'
 import { SharedFileItem } from './shared-file'
 import { Thought } from './thought'
 import { Chevron, Spinner } from '@/components/ui/indicators'
@@ -25,12 +27,14 @@ export const SEND_AGAIN_MS = 10 * 60_000
 export interface ConversationSource {
   daemonId: string
   sessionId: string
+  /** Whether a file its agent links in a reply can be opened (`capabilities.linked_files`). */
+  linkedFiles?: boolean
 }
 
 // A row is drawn again only when what it shows changed (items that did not keep their objects, `mergeItems`):
 // a new item at the end of a long conversation does not parse every reply's Markdown again.
 const sameSource = (a?: ConversationSource, b?: ConversationSource) =>
-  a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId)
+  a === b || (!!a && !!b && a.daemonId === b.daemonId && a.sessionId === b.sessionId && a.linkedFiles === b.linkedFiles)
 const sameItem = (a: { item: ConversationItem; source?: ConversationSource; focused?: boolean }, b: typeof a) =>
   a.item === b.item && a.focused === b.focused && sameSource(a.source, b.source)
 const sameRun = (a: RunProps, b: RunProps) =>
@@ -147,7 +151,8 @@ function visiblePrompt(text?: string | null) {
 }
 
 /** A reply's Markdown, with the files its item lists where the text puts them (`![…](path)`), and the rest of
- *  them below. Only those: a path the daemon does not list for the item is named, never asked for. */
+ *  them below. Only those: a path the daemon does not list for the item is named, never asked for. A file it links
+ *  opens by a tap (`LinkedFiles`), but not one a helper of the agent links: anyone's words may be in those. */
 function Reply({ item, source, focused }: { item: ConversationItem; source?: ConversationSource; focused: boolean }) {
   const text = item.text ?? ''
   const media = useMemo(() => rowMedia([item]), [item])
@@ -173,10 +178,18 @@ function Reply({ item, source, focused }: { item: ConversationItem; source?: Con
       )
     }
   }, [daemonId, sessionId, media])
+  const openLinked = useContext(OpenLinked)
+  const opens = !!source?.linkedFiles && !item.helper
+  const open = useMemo<OpenFile | null>(
+    () => (opens && openLinked ? (link) => openLinked(item.seq, link) : null),
+    [opens, openLinked, item.seq],
+  )
   return (
     <div className={cn('flex flex-col gap-2', found(focused))}>
       <PlacedPictures.Provider value={place}>
-        <Markdown>{text}</Markdown>
+        <FileLinks.Provider value={open}>
+          <Markdown>{text}</Markdown>
+        </FileLinks.Provider>
       </PlacedPictures.Provider>
       {source ? <ConversationImages daemonId={source.daemonId} sessionId={source.sessionId} media={below} /> : null}
     </div>

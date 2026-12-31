@@ -54,8 +54,8 @@ export function DialogContent({
    *  Back leaves as it leaves any page (the phone's Todo sheet). */
   back?: boolean
   /** A list that runs edge to edge under the title (rows ruled across): no side padding around it, the list
-   *  scrolling on its own, the sheet tall on a phone. */
-  fill?: boolean
+   *  scrolling on its own, the sheet tall on a phone. `padded`: a text to read instead, in line with the title. */
+  fill?: boolean | 'padded'
   title: string
   description?: ReactNode
   /** Stands before the title (a project's colour dot). */
@@ -106,7 +106,18 @@ export function DialogContent({
           </DialogPrimitive.Close>
         </div>
         {back ? <BackLayer close={() => closer.current?.click()} /> : null}
-        {fill ? <div className="min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">{children}</div> : children}
+        {fill ? (
+          <div
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]',
+              fill === 'padded' && 'px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]',
+            )}
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

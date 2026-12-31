@@ -511,7 +511,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                     waiting={waitingNote(session)}
                     onSendAgain={writable ? reply : undefined}
                     queued={{ note: now.note, action: nowAction, detail: nowLine }}
-                    source={{ daemonId, sessionId: session.id }}
+                    source={{ daemonId, sessionId: session.id, linkedFiles: session.capabilities.linked_files }}
                     working={session.state === 'busy'}
                     loaded={conversation.data !== undefined && conversation.error === null} // an error: its banner alone
                     onShowTerminal={screen ? () => setView('terminal') : undefined} // remembered, as the switch's

@@ -34,6 +34,8 @@ export type ConversationItem = Schemas['ConversationItem']
 export type TeamSender = Schemas['TeamSender']
 export type TeamSenderKind = Schemas['TeamSenderKind']
 export type SharedFile = Schemas['SharedFile']
+/** A file an agent linked in its reply, as the machine it is on tells of it. */
+export type LinkedFile = Schemas['LinkedFile']
 export type Conversation = Schemas['Conversation']
 export type TurnSummary = Schemas['TurnSummary']
 export type ServerFrame = Schemas['StreamSchema']['server']

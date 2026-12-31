@@ -17,6 +17,7 @@ import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
+import { linkedRoute } from './linked-knob'
 import { keepPin } from './pins-knob'
 import { wholeThought } from './scenes/thinking'
 import { keptSpoken, speakLatest, voiceStatus } from './spoken'
@@ -540,6 +541,8 @@ export async function respond(world: World, request: Request): Promise<Response>
   const method = request.method.toUpperCase()
   const media = method === 'GET' ? mediaRoute(world, pathname, url) : null
   if (media) return media
+  const linked = await linkedRoute(world, pathname, request)
+  if (linked) return linked
   if (method === 'GET' && /^\/v1\/sessions\/[^/]+\/items\/\d+\/thinking$/.test(pathname)) {
     const text = wholeThought(url.searchParams.get('thought') ?? '')
     return text ? json({ text, cut: false }) : refuse(404, 'the conversation has no such thought, or no longer keeps it')
