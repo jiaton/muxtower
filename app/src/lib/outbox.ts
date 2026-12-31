@@ -354,7 +354,7 @@ function beginsIn(items: ConversationItem[], others: ConversationItem[]) {
  *  as it did in those shown before (`old`). That place is found by counting the prompts with its words, as only they
  *  could be taken for it: as many as there were before it are not it. Fewer there than that, or nothing in common with
  *  what was shown: which is which cannot be told, so only a prompt after all of these confirms it (said "Not delivered"
- *  wrongly rather than delivered wrongly).
+ *  wrongly rather than delivered wrongly). Nothing shown before (its first message): nothing was there to be taken for it.
  *  What confirmed a message already is counted, and let go: its prompt's seq is of the old numbers. */
 export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConversation): Outgoing[] {
   const done = confirmed(sent, old.items, old.numbering)
@@ -375,7 +375,9 @@ export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConver
     if (m.numbering !== undefined && m.numbering === now.numbering) return [m] // moved already
     if (m.seq !== undefined || done.has(m.id)) return []
     const to = (afterSeq: number) => [{ ...m, afterSeq, numbering: now.numbering }]
-    if (start < 0 || (m.numbering !== undefined && m.numbering !== old.numbering)) return to(newestSeq(now.items))
+    if (m.numbering !== undefined && m.numbering !== old.numbering) return to(newestSeq(now.items))
+    if (!old.items.length) return to(-1)
+    if (start < 0) return to(newestSeq(now.items))
     const its = candidate(m)
     const mine = (p: ReturnType<typeof promptOf>) => MATCHES.some((matches) => matches(its, p))
     const upTo = m.afterSeq > newestOld ? -1 : m.afterSeq
@@ -383,6 +385,13 @@ export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConver
     if (!count) return to(now.items[start - 1]?.seq ?? -1)
     return to(after.filter(mine)[count - 1]?.seq ?? newestSeq(now.items))
   })
+}
+
+/** The conversation comes to show `now`: where that is numbered otherwise than what it showed, what waits is moved there.
+ *  Also from none shown to none: a message sent to a conversation with no items yet has the numbering said then. */
+export function renumberTo(key: string, shown: ShownConversation | undefined, now: ShownConversation) {
+  if (shown?.numbering === undefined || now.numbering === undefined || shown.numbering === now.numbering) return
+  if (now.items.length || !shown.items.length) useOutbox.getState().renumber(key, shown, now)
 }
 
 /** `idleSince`: since when the session has not been working (null while it works); `atPrompt`: it shows a

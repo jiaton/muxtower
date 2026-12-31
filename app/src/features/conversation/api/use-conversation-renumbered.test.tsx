@@ -165,3 +165,25 @@ it('takes a numbering first said after an update for no change: the items stay a
   await waitFor(() => expect(shown()).toEqual(lines(1, 21)))
   expect(result.current.conversation.numbering).toBe('first')
 })
+
+// Its agent has not begun yet, or its daemon restarted before it did: the first message is what brings the items.
+it.each([
+  ['had none yet', null],
+  ['had another', 'before'],
+])('has the first message of a conversation confirmed, whose numbering %s when it was sent', async (_, before) => {
+  const d = daemon(0, 0, { thread: null })
+  d.restart(0, before)
+  const { result, turn, shown } = open(d.id)
+  await waitFor(() => expect(result.current.conversation.data).toEqual([]))
+  act(() => result.current.outgoing.track!('and deploy').sent())
+  expect(result.current.outgoing.pending).toHaveLength(1)
+
+  d.restart(0, 'after')
+  await act(() => result.current.conversation.refetch()) // numbered, and still empty
+  expect(result.current.outgoing.pending).toHaveLength(1)
+  d.log.push({ kind: 'prompt', text: 'and deploy' }, { kind: 'reply', text: 'deployed' })
+  await act(() => result.current.conversation.refetch())
+  turn()
+  await waitFor(() => expect(shown()).toEqual(['and deploy', 'deployed']))
+  await waitFor(() => expect(result.current.outgoing.pending).toEqual([]))
+})

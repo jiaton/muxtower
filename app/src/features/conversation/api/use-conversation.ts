@@ -5,7 +5,7 @@ import { otherThread, readAgain, renumbered, threads, type ShownConversation } f
 import { conversationTopic, resubscribe, useStreamStatus, useStreamSubscription } from '@/lib/api/streams'
 import type { ConversationItem } from '@/lib/api/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
-import { ranCommands, useOutbox } from '@/lib/outbox'
+import { ranCommands, renumberTo, useOutbox } from '@/lib/outbox'
 import { daemonKey } from '@/lib/query'
 
 /** How many of the latest items are read over HTTP. */
@@ -50,15 +50,14 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       )
       const before = threads.get(`${daemonId}/${sessionId}`)
       threads.set(`${daemonId}/${sessionId}`, thread ?? null)
-      const { renumber } = useOutbox.getState()
       const read = { items, numbering }
       if (!otherThread(before, thread)) {
         const shown = queryClient.getQueryData<ShownConversation>(key)
-        if (items.length && renumbered(shown, numbering)) renumber(`${daemonId}/${sessionId}`, shown, read)
+        renumberTo(`${daemonId}/${sessionId}`, shown, read)
         return readAgain(shown, read)
       }
       ranCommands(`${daemonId}/${sessionId}`, thread!, asked)
-      renumber(`${daemonId}/${sessionId}`, undefined, read)
+      useOutbox.getState().renumber(`${daemonId}/${sessionId}`, undefined, read)
       return read
     },
   })
