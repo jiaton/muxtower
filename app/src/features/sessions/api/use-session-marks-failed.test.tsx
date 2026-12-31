@@ -99,6 +99,14 @@ it('leaves what the open session sends by itself every half minute as it is: nei
   expect(useMarkFailed.getState().said).toBeNull()
 })
 
+it('says a long name short: the message takes a few lines of a phone, not a quarter of it', async () => {
+  const m = marks()
+  m.change({ name: 'Move the checkout of the web shop to the new payment service' })
+  m.press((all) => all.hide.mutate({ ...m.ids, hidden: true }))
+  await m.answer(0, false)
+  expect(useMarkFailed.getState().said).toBe('Could not hide Move the checkout of the web…: busy')
+})
+
 it('shows what could not be saved until it is dismissed, or another mark is set', async () => {
   render(<MarkFailedBanner />)
   expect(screen.queryByRole('alert')).toBeNull()

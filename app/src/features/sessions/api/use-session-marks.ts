@@ -24,6 +24,17 @@ interface Marked {
   sessionId: string
 }
 
+/** A session's name in a message: a long one cut after a word. */
+const named = (name: string) => {
+  const chars = [...name]
+  return chars.length <= 32
+    ? name
+    : `${chars
+        .slice(0, 32)
+        .join('')
+        .replace(/\s+\S*$/, '')}…`
+}
+
 const fieldsOf = (patch: Partial<Session>) => Object.keys(patch) as (keyof Session)[]
 
 /** A mark, shown at once. One that could not be saved, or not even sent, is put back as it was, and said
@@ -75,7 +86,8 @@ function useMark<V extends Marked>({
         const { before, now } = context
         patch(mark, (s) => Object.fromEntries(fieldsOf(now).map((field) => [field, s[field] === now[field] ? before[field] : s[field]])))
       }
-      if (said) useMarkFailed.getState().say(`Could not ${what(mark, context?.before.name ?? 'the session')}: ${whyNotSent(error)}`)
+      if (said)
+        useMarkFailed.getState().say(`Could not ${what(mark, context ? named(context.before.name) : 'the session')}: ${whyNotSent(error)}`)
       void queryClient.invalidateQueries({ queryKey: daemonKey(mark.daemonId, 'sessions') }) // an earlier one may have failed too
     },
   })
