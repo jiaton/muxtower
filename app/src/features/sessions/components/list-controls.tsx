@@ -44,7 +44,9 @@ export function SearchField({ search }: { search: ListSearch }) {
       onChange={(e) => setTyped(e.target.value)}
       placeholder="Search sessions"
       aria-label="Search sessions"
-      className="h-9 max-[339px]:pr-1" // its words whole beside the plan-usage chip in the narrowest phone's drawer
+      // Its words whole beside the plan-usage chip in a narrow phone's drawer: empty, no room is kept for the browser's
+      // clear button, which has nothing to clear.
+      className="h-9 max-[339px]:pr-1 placeholder-shown:[&::-webkit-search-cancel-button]:hidden"
     />
   )
 }

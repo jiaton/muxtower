@@ -338,15 +338,24 @@ const visibleChips = (page: Page) =>
               : 'elsewhere',
       ),
   )
-/** Beside the chip, the search keeps its placeholder whole. */
-const searchFits = (page: Page) =>
-  page.getByRole('searchbox', { name: 'Search sessions' }).evaluate((e: HTMLInputElement) => {
+/** Beside the chip, the search paints its placeholder whole: as in the same field made wide. Compared as painted: its
+ *  width less its padding is not all the words' (the browser keeps room in it for its clear button). */
+async function searchFits(page: Page) {
+  const search = page.getByRole('searchbox', { name: 'Search sessions' })
+  const clip = await search.evaluate((e: HTMLInputElement) => {
     const style = getComputedStyle(e)
     const context = document.createElement('canvas').getContext('2d')!
     context.font = style.font
-    const room = e.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-    return context.measureText(e.placeholder).width <= room
+    const box = e.getBoundingClientRect()
+    const words = Math.ceil(context.measureText(e.placeholder).width)
+    return { x: box.x + parseFloat(style.paddingLeft), y: box.y + 8, width: words, height: box.height - 16 }
   })
+  const now = await page.screenshot({ clip })
+  await search.evaluate((e) => (e.style.width = '400px'))
+  const wide = await page.screenshot({ clip })
+  await search.evaluate((e) => (e.style.width = ''))
+  return now.equals(wide)
+}
 const WIDTHS = [320, 360, 390, 412, 600, 767, 768, 800, 900, 1023, 1024, 1100, 1279, 1280, 1440, 1920]
 /** Where the one chip is at a width: `layout` the saved one (on a phone, none applies). */
 function expectedChips(width: number, session: boolean, layout: 'Sidebar, list and session' | 'Session only'): string[] {
@@ -380,7 +389,7 @@ test('plan usage, a phone with a session open: the one chip is in the list’s d
   const page = await start(browser, 412, 900, true)
   await expect.poll(() => visibleChips(page)).toEqual([])
   await openList(page)
-  for (const width of [412, 360, 320]) {
+  for (const width of [412, 360, 340, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual(['list'])
     expect(await searchFits(page), `${width} px: the search's placeholder whole`).toBe(true)
