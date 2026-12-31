@@ -191,27 +191,29 @@ async def node_link(ws: WebSocket) -> None:
         mark(ws.scope, FailureKind.NODE_TOKEN if token.strip() else NotAGuess.NO_CREDENTIAL)
         await ws.close(code=protocol.CLOSE_REVOKED, reason="unknown node")
         return
-    # First, so a node this hub refuses below knows which version to install (`nodes/update.py`).
-    await ws.send_text(
-        protocol.event(
-            "hub",
-            {
-                "version": __version__,
-                "protocol": protocol.PROTOCOL,
-                "oldest": protocol.OLDEST,
-                "accounts": True,
-                "launch_prefs": True,
-            },
-        )
-    )
-    # Whether its machine reads its plans (`subscriptions/`): a node reads none until its hub says so.
-    await ws.send_text(protocol.event("plan_usage", {"enabled": ws.app.state.settings.plan_usage.enabled}))
-    # Which choice of a plan Approve picks there (`approval/plans.py`); an older node ignores it.
-    await ws.send_text(protocol.event("plan_approval", {"pick": ws.app.state.settings.approval.plan}))
     try:
+        # First, so a node this hub refuses below knows which version to install (`nodes/update.py`).
+        await ws.send_text(
+            protocol.event(
+                "hub",
+                {
+                    "version": __version__,
+                    "protocol": protocol.PROTOCOL,
+                    "oldest": protocol.OLDEST,
+                    "accounts": True,
+                    "launch_prefs": True,
+                },
+            )
+        )
+        # Whether its machine reads its plans (`subscriptions/`): a node reads none until its hub says so.
+        await ws.send_text(protocol.event("plan_usage", {"enabled": ws.app.state.settings.plan_usage.enabled}))
+        # Which choice of a plan Approve picks there (`approval/plans.py`); an older node ignores it.
+        await ws.send_text(protocol.event("plan_approval", {"pick": ws.app.state.settings.approval.plan}))
         first = parse(await asyncio.wait_for(ws.receive_text(), HELLO_SECONDS)) or {}
         hello = protocol.Hello.model_validate(first.get("data") if first.get("event") == "hello" else {})
-    except (TimeoutError, ValidationError, WebSocketDisconnect):
+    except WebSocketDisconnect:  # gone already: there is no one to close it to
+        return
+    except (TimeoutError, ValidationError):
         await ws.close(code=protocol.CLOSE_INCOMPATIBLE, reason="expected hello")
         return
     if protocol.agree(hello.protocol, hello.oldest) is None:
