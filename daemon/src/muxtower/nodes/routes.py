@@ -127,7 +127,9 @@ async def join_hub(body: JoinHub, request: Request, device: CurrentDevice, hub: 
         audit.record(device.name, "hub-joined", detail=body.url)
         return status
 
-    if (asked := waits(request, device, CliAction.JOIN_HUB, f"join the hub at {body.url}", join)) is not None:
+    # In a thread: it tells the owner, and a push service may take its time.
+    what = f"join the hub at {body.url}"
+    if (asked := await asyncio.to_thread(waits, request, device, CliAction.JOIN_HUB, what, join)) is not None:
         return asked
     if is_cli(device) and hub.store.now() is not None:  # the hub before is told, once the new one took the code
         return await asyncio.to_thread(join, partial(request.app.state.command_notices.at_once, CliAction.JOIN_HUB))
