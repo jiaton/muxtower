@@ -114,7 +114,6 @@ from muxtower.recovery.resumable import archived_accounts
 from muxtower.recovery.service import RecoveryService
 from muxtower.runtimes.icons import RuntimeIcons
 from muxtower.runtimes.marks_client import download
-from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime, load_runtimes
 from muxtower.runtimes.vendor_marks import Marks
 from muxtower.search.index import SearchIndex
@@ -124,6 +123,7 @@ from muxtower.security.retention import AuditRetention
 from muxtower.security.wiring import wire_incidents
 from muxtower.serving import serve
 from muxtower.sessions.archive import SessionArchive
+from muxtower.sessions.archive_reminder import ArchiveReminder
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.ended_bridges import EndedBridges
@@ -443,9 +443,6 @@ def create_app(
     sessions.names = directory.name_store = names
     teams.taken_over = names.inherit
     watches = SessionWatches(directory)  # sessions watching sessions (MCP watch_session)
-    watches.reminds = lambda watcher, s: (
-        marks.get(s.id).started_by == watcher and s.archived_at is None and s.state is AgentState.IDLE
-    )
 
     def gone(session_id: str) -> None:
         directory.input_ended(session_id)  # interrupted: its held messages stay for the owner
@@ -465,6 +462,7 @@ def create_app(
     directory.writing = Writing(writes, lambda sid: r.name if (r := sessions.repo.get(sid)) else None).of
     team_tasks = TaskService(teams, directory, SqliteTaskRepository(db))
     watches.releases = concierge.releases = team_tasks.releases  # one message a release, whoever sends it
+    watches.reminder = ArchiveReminder(marks, audit, directory.conversation, team_tasks.waits_for)
     team_tasks.others = [watches.waits_for, concierge.waits_for]
     titles = directory.titles = Titles(directory)
     token_usage = LocalTokens(db, sessions, archive, lambda: settings.inbox.zone())  # each session's tokens

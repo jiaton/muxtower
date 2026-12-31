@@ -7,6 +7,7 @@ from muxtower.concierge.service import ConciergeService
 from muxtower.errors import Invalid, NotFound
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.tool import Tool
+from muxtower.sessions.archive_reminder import Reminder
 from muxtower.sessions.watches import SessionWatches
 
 NO_ONE = "watching needs a session to tell: call it from an agent session muxtower started (or the concierge)"
@@ -48,7 +49,7 @@ class WatchTools:
         session = self.watches.directory.find(session_id)
         if session is None and not watched:
             raise NotFound(f"unknown session {session_id}")  # watched through the hub, if anywhere
-        if session is not None and self.watches.reminds(watcher, session):
+        if session is not None and self.watches.reminder(watcher, session) is Reminder.SAY:
             return f"Stopped watching. You started this session: {ARCHIVE_WHEN}."
         return "Stopped watching."
 

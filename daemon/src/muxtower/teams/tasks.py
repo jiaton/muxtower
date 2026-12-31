@@ -523,6 +523,10 @@ class TaskService:
         if answer is not None and not answer.done():
             answer.set_result(outcome)
 
+    def waits_for(self, session_id: str) -> bool:
+        """Whether a task waits to be told to it."""
+        return any(t.to_id == session_id for t in self.repo.held())
+
     def recent(self, session_ids: list[str], each: int = 3) -> dict[str, list[Task]]:
         return self.repo.latest_to(session_ids, each)
 

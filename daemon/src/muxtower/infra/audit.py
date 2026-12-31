@@ -49,3 +49,31 @@ class AuditLog:
                 (since.isoformat(),),
             ).fetchall()
         return {r["session_id"]: r["n"] for r in rows}
+
+    def reaches_start(self, session_id: str) -> bool:
+        """Whether what is kept goes back to the session's start by an agent: that row, and so every later one, is
+        still here."""
+        with self.db.connect() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM audit_log WHERE session_id = ? AND action = 'mcp:start_session' LIMIT 1",
+                    (session_id,),
+                ).fetchone()
+                is not None
+            )
+
+    def owner_used(self, session_id: str) -> bool:
+        """Whether the owner worked with it from a device: typed into it, started it afresh, brought it back, had its
+        failed turn retried or handed it a Todo item. Answering what it asks (approve, deny) is not that. An actor not
+        known counts as the owner."""
+        with self.db.connect() as conn:
+            return (
+                conn.execute(
+                    "SELECT 1 FROM audit_log WHERE session_id = ? AND action IN ('input', 'typed held input',"
+                    " 'sent held input', 'mcp:send_message', 'fresh_start', 'resume', 'retry', 'inbox-hand')"
+                    " AND actor NOT LIKE 'session %' AND actor NOT LIKE 'node %'"
+                    " AND actor NOT IN ('hub', 'auto-approve') LIMIT 1",
+                    (session_id,),
+                ).fetchone()
+                is not None
+            )
