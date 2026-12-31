@@ -53,9 +53,18 @@ it('finds the message among many prompts with its words, written out in turn', (
 it('confirms words never said before wherever they are', () => {
   const before = old(['>Plan the launch', 'ok'])
   send('and deploy', before)
-  const after = anew(['something', 'else', '>and deploy'])
+  const after = anew(['>Plan the launch', 'ok', '>and deploy'])
   useOutbox.getState().renumber(KEY, before, after)
   expect(found(after)).toEqual([3])
+})
+
+it('says nothing was delivered where the new items have none of those shown before: only a later prompt confirms it', () => {
+  const before = old(['>Plan the launch', 'ok'])
+  send('and deploy', before)
+  const after = anew(['>and deploy', 'deployed', 'something else']) // said long before what was shown, for all that is known
+  useOutbox.getState().renumber(KEY, before, after)
+  expect(found(after)).toEqual([null])
+  expect(found(anew(['>and deploy', 'deployed', 'something else', '>and deploy']))).toEqual([4])
 })
 
 it('says nothing was delivered where the new items lack older prompts with its words: only a later one confirms it', () => {
@@ -74,6 +83,28 @@ it('does not count prompts from before what was shown, when the new items reach 
   useOutbox.getState().renumber(KEY, before, after)
   expect(found(after)).toEqual([null])
   expect(found(anew([...after.items.map((i) => (i.kind === 'prompt' ? '>' : '') + i.text), '>continue']))).toEqual([7])
+})
+
+// Three items in a row are found at an earlier place too, whose prompts would count for those shown.
+it('takes the last place where what was shown is found whole, when the same few prompts were said over and over', () => {
+  const said = ['>continue', '>done', '>continue', '>done']
+  const before = old(said)
+  send('continue', before)
+  const after = anew([...said, ...said])
+  useOutbox.getState().renumber(KEY, before, after)
+  expect(found(after)).toEqual([null])
+  expect(found(anew([...said, ...said, '>continue']))).toEqual([9])
+})
+
+it('goes by the longer agreement: what was shown in the new items, or the new ones in what was shown', () => {
+  const shown = ['>Plan the launch', '>continue', '>done', '>continue', '>done', 'ok', 'all done']
+  const before = old(shown)
+  send('continue', before)
+  const said = ['>continue', '>done', '>continue', 'long ago', ...shown] // its first three are in what was shown, too
+  const after = anew(said)
+  useOutbox.getState().renumber(KEY, before, after)
+  expect(found(after)).toEqual([null])
+  expect(found(anew([...said, '>continue']))).toEqual([12])
 })
 
 it('sent twice, the first confirmed: the second waits for the prompt after that one', () => {

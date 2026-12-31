@@ -337,16 +337,24 @@ export function confirmed(sent: Outgoing[], items: ConversationItem[], numbering
 const alike = (a: ConversationItem | undefined, b: ConversationItem) =>
   a?.kind === b.kind && a.text === b.text && a.tool_name === b.tool_name
 
-/** Where in `items` the `others` begin (-1: nowhere), told by three of them in a row: one may be said twice. */
-const beginsIn = (items: ConversationItem[], others: ConversationItem[]) => {
-  const first = others.slice(0, 3)
-  return items.findIndex((_, n) => first.length > 0 && first.every((item, i) => alike(items[n + i], item)))
+/** Where in `items` the `others` begin, and how many agree from there: at least three, or all up to the end of either.
+ *  Where the most do; of equal places the last, as what is taken for too late is only said not to be delivered. */
+function beginsIn(items: ConversationItem[], others: ConversationItem[]) {
+  let best = { at: -1, agree: 0 }
+  for (let at = 0; at < items.length; at++) {
+    const most = Math.min(items.length - at, others.length)
+    let agree = 0
+    while (agree < most && alike(items[at + agree], others[agree]!)) agree++
+    if (agree >= Math.max(1, best.agree) && (agree >= 3 || agree === most)) best = { at, agree }
+  }
+  return best
 }
 
 /** What was sent to a conversation since numbered anew: each message waits after the same place in the new items (`now`)
  *  as it did in those shown before (`old`). That place is found by counting the prompts with its words, as only they
- *  could be taken for it: as many as there were before it are not it. Fewer there than that: which is which cannot be
- *  told, so only a prompt after all of these confirms it (said "Not delivered" wrongly rather than delivered wrongly).
+ *  could be taken for it: as many as there were before it are not it. Fewer there than that, or nothing in common with
+ *  what was shown: which is which cannot be told, so only a prompt after all of these confirms it (said "Not delivered"
+ *  wrongly rather than delivered wrongly).
  *  What confirmed a message already is counted, and let go: its prompt's seq is of the old numbers. */
 export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConversation): Outgoing[] {
   const done = confirmed(sent, old.items, old.numbering)
@@ -358,14 +366,16 @@ export function moved(sent: Outgoing[], old: ShownConversation, now: ShownConver
       .map(promptOf)
   const newestOld = newestSeq(old.items)
   const before = prompts(old)
-  // The new items may reach further back than those shown did: what lies before these was never counted.
-  const start = beginsIn(old.items, now.items) >= 0 ? 0 : Math.max(0, beginsIn(now.items, old.items))
-  const after = prompts(now, start)
+  // The new items may reach further back than those shown did (what lies before these was never counted), or less far.
+  const within = beginsIn(now.items, old.items)
+  const beyond = beginsIn(old.items, now.items)
+  const start = within.agree >= beyond.agree ? within.at : 0 // -1: nothing in common
+  const after = prompts(now, Math.max(0, start))
   return sent.flatMap((m) => {
     if (m.numbering !== undefined && m.numbering === now.numbering) return [m] // moved already
     if (m.seq !== undefined || done.has(m.id)) return []
     const to = (afterSeq: number) => [{ ...m, afterSeq, numbering: now.numbering }]
-    if (m.numbering !== undefined && m.numbering !== old.numbering) return to(newestSeq(now.items))
+    if (start < 0 || (m.numbering !== undefined && m.numbering !== old.numbering)) return to(newestSeq(now.items))
     const its = candidate(m)
     const mine = (p: ReturnType<typeof promptOf>) => MATCHES.some((matches) => matches(its, p))
     const upTo = m.afterSeq > newestOld ? -1 : m.afterSeq

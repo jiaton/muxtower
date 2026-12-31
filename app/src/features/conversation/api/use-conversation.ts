@@ -75,6 +75,18 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
       void queryClient.refetchQueries({ queryKey: daemonKey(daemonId, 'conversation', sessionId), exact: true }, { cancelRefetch: false })
   }, [active, daemonId, sessionId, queryClient])
 
+  // Numbered anew, and shown so by a read, whatever asked for it: what the stream brought during that read went with the
+  // old numbers, and once a later item comes the check below finds nothing newer. So it subscribes again, which sends
+  // the latest: only now, for them to fall on their own numbers.
+  const topicKey = `${daemonId}/${sessionId}`
+  const drawn = useRef({ topicKey, shown: query.data })
+  useEffect(() => {
+    const before = drawn.current
+    drawn.current = { topicKey, shown: query.data }
+    if (active && before.topicKey === topicKey && renumbered(before.shown, query.data?.numbering))
+      resubscribe(daemonId, conversationTopic(sessionId))
+  }, [active, topicKey, query.data, daemonId, sessionId])
+
   // Also after a read that failed (the hub just restarted): what is shown is still checked.
   const ready = enabled && client !== null && status === 'open' && query.data !== undefined
   const check = useRef<() => void>(() => {})
@@ -96,11 +108,10 @@ export function useConversation(daemonId: string, sessionId: string, enabled: bo
         )
         const another = otherThread(threads.get(`${daemonId}/${sessionId}`), thread)
         if (stopped) return
-        // Numbered anew: told before anything is made of the seqs. Read first, so that what subscribing sends falls
-        // on its own numbers; still without items, nothing is shown of it yet, and the next check asks again.
+        // Numbered anew: told before anything is made of the seqs. It subscribes again once that is shown (above);
+        // still without items, nothing is shown of it yet, and the next check asks again.
         if (!another && renumbered(shown(), numbering)) {
-          await queryClient.refetchQueries({ queryKey, exact: true })
-          if (!stopped && !renumbered(shown(), numbering)) resubscribe(daemonId, conversationTopic(sessionId))
+          void queryClient.refetchQueries({ queryKey, exact: true })
           return
         }
         if (!another && !items.some((item) => item.seq > last)) return

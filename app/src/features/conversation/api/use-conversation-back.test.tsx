@@ -13,6 +13,7 @@ import { useConversation } from './use-conversation'
 
 type Handlers = { onStatus: (status: StreamStatus) => void; onFrame: (frame: ServerFrame) => void }
 const made = vi.hoisted(() => [] as unknown[]) as Handlers[]
+const asked = vi.hoisted(() => ({ again: () => {} }))
 vi.mock('@/lib/api/stream', () => ({
   DaemonStream: class {
     constructor(_: unknown, handlers: Handlers) {
@@ -21,7 +22,9 @@ vi.mock('@/lib/api/stream', () => ({
     subscribe() {
       return () => {}
     }
-    resubscribe() {}
+    resubscribe() {
+      asked.again()
+    }
     insteadForNow() {}
     start() {}
     stop() {}
@@ -33,7 +36,7 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
   queryClient.clear()
   useDaemonsStore.setState({ daemons: [] })
   const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
-  const read = { from, lines, times: 0 }
+  const read = { from, lines, times: 0, numbering: undefined as string | undefined, answers: Promise.resolve() }
   const items = () =>
     Array.from({ length: read.lines - read.from }, (_, n) => ({
       seq: (n + 1) * 16,
@@ -41,16 +44,19 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
       text: `line ${read.from + n + 1}`,
     }))
   server.use(
-    http.get('http://a.test/v1/sessions/s1/conversation', ({ request }) => {
+    http.get('http://a.test/v1/sessions/s1/conversation', async ({ request }) => {
       const query = new URL(request.url).searchParams
       const after = Number(query.get('after') ?? 0)
       const limit = Number(query.get('limit') ?? 100)
       if (!after) read.times++
       const newer = items().filter((i) => i.seq > after)
+      const { numbering } = read
+      await read.answers // as it was when asked
       return HttpResponse.json({
         session_id: 's1',
         latest_seq: 1,
         thread: 'one',
+        ...(numbering ? { numbering } : {}),
         items: after ? newer.slice(0, limit) : newer.slice(-limit),
       })
     }),
@@ -66,18 +72,24 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
     },
   )
   const stream = made.at(-1)!
+  const says = (last: number) =>
+    stream.onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: items().slice(-last) } as unknown as ServerFrame)
+  asked.again = () => says(100)
   act(() => stream.onStatus('open'))
   return {
     read,
+    /** One more line is written, and comes by the stream. */
+    writes: () => {
+      read.lines++
+      act(() => says(1))
+    },
     /** The node goes away (its sessions have no conversation meanwhile) and comes back: subscribed again, which sends
      *  the latest 100. */
-    away: (change: { from?: number; lines?: number }) => {
+    away: (change: Partial<typeof read>) => {
       view.rerender({ on: false })
       Object.assign(read, change)
       view.rerender({ on: true })
-      act(() =>
-        stream.onFrame({ type: 'conversation', session_id: 's1', thread: 'one', items: items().slice(-100) } as unknown as ServerFrame),
-      )
+      act(() => says(100))
     },
     rerender: view.rerender,
     shown: () => view.result.current.data?.map((i) => i.text) ?? [],
@@ -101,6 +113,20 @@ it('has no hole once its node is back, however much was written meanwhile', asyn
   await waitFor(() => expect(s.shown()).toEqual(lines(2301, 2500)))
   s.away({ lines: 2650 })
   await waitFor(() => expect(s.shown()).toEqual(lines(2451, 2650)))
+})
+
+it('has no hole where a line came while the conversation, numbered anew, was read again', async () => {
+  const s = open({ from: 1000, lines: 2500 })
+  s.read.numbering = 'before'
+  await waitFor(() => expect(s.shown()).toEqual(lines(2301, 2500)))
+  let answer = () => {}
+  s.away({ from: 0, lines: 2510, numbering: 'after', answers: new Promise((done) => (answer = done)) })
+  await waitFor(() => expect(s.read.times).toBe(2))
+  s.writes() // 2511, which that answer has not
+  answer()
+  await waitFor(() => expect(s.shown()[0]).toBe('line 2311')) // read, and in place of all
+  s.writes() // 2512: the newest is right again, so no check would find anything missing
+  await waitFor(() => expect(s.shown()).toEqual(lines(2311, 2512)))
 })
 
 it('reads the conversation once on opening, once more when the session is back, and not on other changes', async () => {

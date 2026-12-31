@@ -20,8 +20,8 @@ afterEach(() => {
 })
 
 /** The session's page, with a message that failed, once its route is loaded and all it asks is answered; `read`:
- *  whether its conversation can be. */
-async function open(read = true) {
+ *  whether its conversation can be (or what is read). */
+async function open(read: boolean | object = true) {
   vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined }))
   const session = wholeSession({ id: 's1', name: 'Tidy the tests', cwd: '/work', state: 'idle' })
   const typed = vi.fn()
@@ -32,7 +32,9 @@ async function open(read = true) {
     http.post(`${DAEMON_URL}/v1/sessions/s1/read`, () => new HttpResponse(null, { status: 204 })),
     http.get(`${DAEMON_URL}/v1/me`, () => HttpResponse.json({ features: {} })),
     http.get(`${DAEMON_URL}/v1/sessions/s1/conversation`, () =>
-      read ? HttpResponse.json({ session_id: 's1', latest_seq: 0, items: [] }) : HttpResponse.json({ detail: 'gone' }, { status: 500 }),
+      read
+        ? HttpResponse.json({ session_id: 's1', latest_seq: 0, items: [], ...(read === true ? {} : read) })
+        : HttpResponse.json({ detail: 'gone' }, { status: 500 }),
     ),
     http.post(
       `${DAEMON_URL}/v1/sessions/s1/input`,
@@ -189,4 +191,17 @@ it('one not delivered whose pictures and files are gone says so by Resend, which
   expect(screen.getAllByRole('button', { name: 'Resend' })).toHaveLength(1) // nothing is left of the other to send
   await send('Resend')
   expect(typed).toHaveBeenCalledWith({ text: 'look', key: null, enter: true, images: [] })
+})
+
+it('sends a message with the numbering of the conversation shown, and takes no prompt of another numbering for one', async () => {
+  const { key, send } = await open({ numbering: 'first', items: [{ seq: 16, kind: 'prompt', text: 'continue' }] })
+  await send('Retry')
+  expect(useOutbox.getState().sent[key]).toMatchObject([{ text: 'look', afterSeq: 16, numbering: 'first' }])
+  // Moved to the new numbers a moment before the items that have them are drawn.
+  await act(async () => {
+    const { add, settle } = useOutbox.getState()
+    settle(key, add(key, 'continue', -1, false, false, undefined, 'second'))
+  })
+  expect(useOutbox.getState().sent[key]!.find((m) => m.text === 'continue')).toMatchObject({ numbering: 'second' })
+  expect(useOutbox.getState().sent[key]!.find((m) => m.text === 'continue')!.seq).toBeUndefined()
 })
