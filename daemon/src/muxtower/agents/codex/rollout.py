@@ -31,7 +31,9 @@ from muxtower.shared.items import as_shared
 MAX_ITEMS = 2000
 TOOL_CALLS = {"function_call", "custom_tool_call", "local_shell_call", "web_search_call"}
 TOOL_OUTPUTS = {"function_call_output", "custom_tool_call_output", "local_shell_call_output"}
-SCRIPT_CALL = BoundedPattern(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', DOTALL)
+# Shorter than LIMIT_S on purpose: tried on every script of a transcript, and given up it only costs the tool's
+# exact label.
+SCRIPT_CALL = BoundedPattern(r'tools\.(\w+)\(\s*(\{.*?\}|"(?:[^"\\]|\\.)*")\s*\)', DOTALL, limit=0.25)
 PATCHED_FILE = re.compile(r"\*\*\* (?:Add|Update|Delete) File: (\S+)")
 FAILED = re.compile(r'^(Script failed|Process exited with code [1-9])|Exit code: [1-9]|"exit_code":\s*[1-9]', re.M)
 BARE_KEY = re.compile(r"[A-Za-z_$][\w$]*")

@@ -9,7 +9,8 @@ from typing import Any, Literal, cast
 
 import regex
 
-LIMIT_S = 0.25  # one match; a sound pattern takes a few ms (the engine counts the process's CPU time)
+LIMIT_S = 1.0  # one match; a sound pattern takes a few ms. The engine counts CPU time or wall time, depending on its
+# version: this is meant to be enough under both, on a busy machine too.
 DOTALL = regex.DOTALL
 MULTILINE = regex.MULTILINE
 
@@ -29,22 +30,23 @@ Found = re.Match[str] | None | Unfinished  # the engine's match has the methods 
 
 
 class BoundedPattern:
-    def __init__(self, pattern: str, flags: int = 0) -> None:
-        """ValueError when it does not compile (`regex.error` is none of its own)."""
+    def __init__(self, pattern: str, flags: int = 0, limit: float | None = None) -> None:
+        """ValueError when it does not compile (`regex.error` is none of its own). `limit`: seconds, None: LIMIT_S."""
+        self.limit = limit
         try:
             self.compiled = regex.compile(pattern, flags | regex.VERSION0)
         except regex.error as exc:
             raise ValueError(str(exc)) from exc
 
     def search(self, text: str) -> Found:
-        return _bounded(self.compiled.search, text)
+        return _bounded(self.compiled.search, text, self.limit)
 
     def match(self, text: str) -> Found:
-        return _bounded(self.compiled.match, text)
+        return _bounded(self.compiled.match, text, self.limit)
 
 
-def _bounded(how: Callable[..., Any], text: str) -> Found:
+def _bounded(how: Callable[..., Any], text: str, limit: float | None) -> Found:
     try:
-        return cast(Found, how(text, timeout=LIMIT_S, concurrent=True))
+        return cast(Found, how(text, timeout=LIMIT_S if limit is None else limit, concurrent=True))
     except TimeoutError:
         return TIMED_OUT

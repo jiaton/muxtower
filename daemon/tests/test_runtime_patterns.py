@@ -118,7 +118,7 @@ def test_an_owners_runaway_pattern_is_no_match_and_the_daemon_goes_on(
     done.set()
     other.join()
     assert first.rule == "asks"  # the other rules still count
-    assert took < 5  # bounded (0.25 s on a quiet machine); without the limit it never ends
+    assert took < 5  # bounded (1 s on a quiet machine); without the limit it never ends
     assert len(gaps) > 5  # the interpreter was free meanwhile
 
     started = time.perf_counter()
