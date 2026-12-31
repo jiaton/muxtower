@@ -3,14 +3,17 @@ the file by itself; one whose link is older is never asked. The hub's own disk i
 
 import asyncio
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import METHOD_SINCE, METHODS, OLDEST, PROTOCOL, Hello, answer, failure, supports
+from muxtower.sessions import linked_files
 from tests.media_fakes import said, session_app, text
 
 
@@ -78,6 +81,19 @@ async def test_the_node_finds_and_opens_it_and_sends_it_in_pieces(tmp_path: Path
         # What the node's session does not link, its hub cannot name.
         refused = await client.post(f"{url}/{items[-1]['seq']}/file", json={"link": str(tmp_path / "node.jsonl")})
         assert (refused.status_code, refused.json()["detail"]) == (404, "Not a link in this reply")
+
+
+async def test_a_node_that_reads_too_many_files_is_not_called_out_of_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pair = Pair(tmp_path)
+    async with pair.client() as client:
+        session = await pair.listed(client)
+        items = (await client.get(f"/v1/sessions/{session['id']}/conversation")).json()["items"]
+        monkeypatch.setattr(linked_files, "_places", threading.Semaphore(0))
+        monkeypatch.setattr(linked_files, "WAIT_SECONDS", 0.05)
+        busy = await client.post(f"/v1/sessions/{session['id']}/items/{items[-1]['seq']}/file", json={"link": "a.txt"})
+        assert (busy.status_code, busy.json()["detail"]) == (503, linked_files.BUSY)
 
 
 async def test_a_node_whose_link_is_older_is_never_asked(tmp_path: Path) -> None:

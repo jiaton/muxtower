@@ -5,7 +5,7 @@ name: release-candidate
 # (scripts/ci/rc-green.sh). Nothing heavy runs on the machine that lands.
 # Jobs: the private-term check first (the branch is public: it fails fast, though land checks it before pushing);
 # then, side by side, the full `make check`, the daemon's own checks on the floor and the newest Python (`daemon`),
-# the muxtower command's socket on macOS (`daemon-macos`),
+# the muxtower command's socket and the opening of linked files on macOS (`daemon-macos`),
 # and the e2e suite: the app run sharded over E2E_SHARDS jobs, the speed run on a job of its own (its timing guards
 # want a quiet runner), and a report job that merges the shards' reports for scripts/e2e-flaky.mjs. Where
 # DEPLOY_HOMEBREW is "true", the Homebrew formula too: its resources resolved once (homebrew-resolve), then built and
@@ -80,8 +80,9 @@ jobs:
   daemon-macos:
     # The muxtower command's socket on macOS, whose rules for sockets and for /tmp are its own: a real `muxtower serve`
     # answers a command, is killed (-9) and started again, has a state folder with a long path, and opens a socket
-    # again that was deleted. The rest of the daemon's tests run on Linux only.
-    name: daemon (macOS, the command's socket)
+    # again that was deleted. And opening a file an agent links: macOS tells an open file's real path in a way of its
+    # own (F_GETPATH), which every check on that file rests on. The rest of the daemon's tests run on Linux only.
+    name: daemon (macOS, the command's socket, linked files)
     needs: private
     runs-on: macos-latest
     timeout-minutes: 20
@@ -90,7 +91,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           daemon: "true"
-      - run: cd daemon && poetry run pytest -q tests/test_command_socket.py tests/test_command_channel.py
+      - run: cd daemon && poetry run pytest -q tests/test_command_socket.py tests/test_command_channel.py tests/test_linked_files.py
         env:
           MUXTOWER_TEST_OTHER_USER: nobody # a second user for the socket's test, through the runner's sudo
 

@@ -4,6 +4,7 @@ to one file while its pieces are read; and the steps a hub asks of a node (`node
 import base64
 import os
 import socket
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -94,10 +95,11 @@ def test_a_link_on_the_way_or_at_the_end_is_followed_and_the_real_path_told(tmp_
         assert (found.path, found.name) == (str(real), "b.txt")
 
 
-def test_only_regular_files(tmp_path: Path) -> None:
+def test_only_regular_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     os.mkfifo(tmp_path / "pipe")
+    monkeypatch.chdir(tmp_path)
     with socket.socket(socket.AF_UNIX) as at:
-        at.bind(str(tmp_path / "sock"))
+        at.bind("sock")  # by its short name: macOS takes no socket path over 103 bytes
     for name in ("pipe", "sock"):
         with pytest.raises(NotMedia, match="Not a regular file"):
             info(name, tmp_path)
@@ -121,7 +123,7 @@ def test_a_pipe_put_in_a_file_s_place_does_not_hang(tmp_path: Path, monkeypatch:
         info(str(path))
 
 
-@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="Linux")
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS has no /proc")
 def test_the_system_s_own_files_are_refused(tmp_path: Path) -> None:
     (tmp_path / "s").symlink_to("/proc/self/status")
     for link in ("/proc/self/status", f"{tmp_path}/s"):
@@ -129,16 +131,21 @@ def test_the_system_s_own_files_are_refused(tmp_path: Path) -> None:
             info(link)
 
 
-def test_a_real_name_that_could_deceive_or_is_no_text_is_refused(tmp_path: Path) -> None:
+def test_a_real_name_that_could_deceive_is_refused(tmp_path: Path) -> None:
     turned = put(tmp_path / "a\u202etxt.exe")
     (tmp_path / "plain.txt").symlink_to(turned)
+    with pytest.raises(Invalid, match="cannot be shown safely"):
+        info("plain.txt", tmp_path)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS's file system makes no file whose name is no text (UTF-8)")
+def test_a_real_name_that_is_no_text_is_refused(tmp_path: Path) -> None:
     raw = os.fsencode(tmp_path) + b"/\xff.txt"
     with open(raw, "wb"):
         pass
     os.symlink(raw, tmp_path / "raw.txt")
-    for name in ("plain.txt", "raw.txt"):
-        with pytest.raises(Invalid, match="cannot be shown safely"):
-            info(name, tmp_path)
+    with pytest.raises(Invalid, match="cannot be shown safely"):
+        info("raw.txt", tmp_path)
 
 
 def test_what_is_told_is_what_was_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

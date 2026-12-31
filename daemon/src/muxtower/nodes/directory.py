@@ -22,7 +22,7 @@ from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt
 from muxtower.sessions.images import ImageFile
-from muxtower.sessions.linked_files import LinkAsk, LinkedFile
+from muxtower.sessions.linked_files import BUSY, LinkAsk, LinkedFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
@@ -239,6 +239,8 @@ class HubDirectory(SessionDirectory):
         try:
             return ask()
         except Unavailable as exc:
+            if str(exc) == BUSY:  # it was reached, and says to try again
+                raise
             raise Conflict(f"{session.node} cannot be reached now: {exc}") from exc
 
     def resize(self, session_id: str, body: Resize) -> None:
