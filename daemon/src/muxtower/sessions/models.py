@@ -272,6 +272,11 @@ class Capabilities(BaseModel):
         description="a Remote Control session only (the Claude app's, claude.ai's) that can be continued in a "
         "muxtower terminal on its machine (POST /continue); when not now, `Session.continue_blocked` says why",
     )
+    linked_files: bool = Field(
+        default=False,
+        description="a file its agent links in a reply can be opened (POST /items/{seq}/file): its folder is on the "
+        "machine that runs it; false from a daemon before this field: such links are plain text",
+    )
     side_chat: str | None = Field(
         default=None,
         description="Opaque current thread key for /side-chat, absent if unavailable",
@@ -853,6 +858,11 @@ class ConversationItem(BaseModel):
         default_factory=list,
         description="the images and videos it shows: files it names (never a tool's input) and images inside a "
         "tool's result",
+    )
+    helper: bool | None = Field(
+        default=None,
+        description="reply: a helper's (subagent's) words, not the session's own agent's: its links to files are "
+        "not opened",
     )
     shared: SharedFile | None = Field(
         default=None, description="shared: the file, for GET /v1/sessions/{id}/shared/{file_id}"

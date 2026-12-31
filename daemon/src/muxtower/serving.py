@@ -35,6 +35,7 @@ from muxtower.search.routes import router as search_router
 from muxtower.security.address import UntrustedProxies, client_locator
 from muxtower.security.middleware import FailureCounter, mark
 from muxtower.security.routes import router as security_router
+from muxtower.sessions.linked_routes import router as linked_files_router
 from muxtower.sessions.media_routes import router as media_router
 from muxtower.sessions.routes import router as sessions_router
 from muxtower.settings.routes import router as settings_router
@@ -99,7 +100,8 @@ def serve(app: FastAPI, settings: Settings, allowed_origins: list[str], daemon_n
                settings_router, chips_router, diagnostics_router, playbook_router, team_trust_router, search_router,
                folders_router,
                listen_router, tts_router, triggers_router, attachments_router, continue_router,
-               inbox_router, shared_router, side_chat_router, plan_usage_router, media_router, update_router,
+               inbox_router, shared_router, side_chat_router, plan_usage_router, media_router, linked_files_router,
+               update_router,
                account_login_router, slash_router, tokens_router, runtimes_router, security_router,
                connection_router)  # fmt: skip
     for router in routers:

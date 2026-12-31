@@ -54,6 +54,7 @@ class Asked:
 @dataclass
 class OpenCodeTracker:
     parents: dict[str, str | None] = field(default_factory=dict)  # session → its parent
+    unsaid: set[str] = field(default_factory=set)  # taken for roots, though OpenCode did not know them when asked
     busy: set[str] = field(default_factory=set)
     pending: dict[str, Asked] = field(default_factory=dict)  # request id → what it asks, in asked order
     replies: dict[str, str] = field(default_factory=dict)  # root session → the latest text it wrote
@@ -76,6 +77,21 @@ class OpenCodeTracker:
             seen.add(parent)
             session_id = parent
         return session_id
+
+    def _told(self, info: dict[str, Any]) -> str | None:
+        """A session OpenCode spoke of, with its parent or none: its id."""
+        if not isinstance(sid := info.get("id"), str):
+            return None
+        self.parents[sid] = _str(info.get("parentID"))
+        self.unsaid.discard(sid)
+        return sid
+
+    def top_level(self) -> str | None:
+        """The current session, once OpenCode has said that it has no parent. A subagent's session this link never
+        heard of is taken for a root until then."""
+        sid = self.current
+        said = sid is not None and sid in self.parents and sid not in self.unsaid
+        return sid if said and self.parents[sid or ""] is None else None
 
     def _shown(self, session_id: str | None) -> bool:
         return session_id is not None and self.current is not None and self.root_of(session_id) == self.current
@@ -188,12 +204,9 @@ class OpenCodeTracker:
         if kind in RESYNC_EVENTS:
             raise Resync
         if kind in ("session.created", "session.updated"):
-            info = _obj(p.get("info"))
-            if isinstance(sid := info.get("id"), str):
-                parent = info.get("parentID")
-                self.parents[sid] = parent if isinstance(parent, str) else None
-                if kind == "session.created" and self.parents[sid] is None:
-                    return self._activity(sid)
+            told = self._told(_obj(p.get("info")))
+            if told is not None and kind == "session.created" and self.parents[told] is None:
+                return self._activity(told)
             return []
         sid = _str(p.get("sessionID"))
         if kind == "session.status" and sid:
@@ -316,9 +329,7 @@ class OpenCodeTracker:
         questions = client.request("GET", "/question") or []
         self.reset()
         for info in _dicts(listed):  # every pane's and past run's (one database): their parents only, never current
-            if isinstance(sid := info.get("id"), str):
-                parent = info.get("parentID")
-                self.parents[sid] = parent if isinstance(parent, str) else None
+            self._told(info)
         if isinstance(status, dict):
             self.busy = {s for s, v in status.items() if isinstance(v, dict) and v.get("type") in ("busy", "retry")}
         for asked in [*map(_permission, _dicts(permissions)), *map(_question, _dicts(questions))]:
@@ -364,9 +375,11 @@ class OpenCodeTracker:
                 info = client.request("GET", f"/session/{sid}")
             except NotFound:
                 info = None
-            parent = info.get("parentID") if isinstance(info, dict) else None
-            self.parents[sid] = parent if isinstance(parent, str) else None
-            if isinstance(parent, str) and parent not in self.parents:
+            if self._told({**info, "id": sid} if isinstance(info, dict) else {}) is None:
+                self.parents[sid] = None
+                self.unsaid.add(sid)
+            parent = self.parents[sid]
+            if parent is not None and parent not in self.parents:
                 todo.append(parent)
 
 

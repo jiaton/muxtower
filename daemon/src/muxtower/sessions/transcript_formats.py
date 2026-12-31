@@ -77,6 +77,9 @@ class TranscriptKind:
     turn_mark: Callable[[Any], TurnMark | None] | None = None  # a line that starts or ends a turn (`failures.py`)
     index_by_builder: bool = False
     located_images: bool = False
+    # Blocking. For an agent whose store keeps its helpers' conversations as sessions like any other: whether its
+    # store says a locator's has no parent. None: this format's conversations are read without a helper's words.
+    top_level: Callable[[str], bool] | None = None
     identify: Callable[[str, str], tuple[str, bool, bool] | None] | None = None
     indexed: Callable[[str, str], str | None] | None = None
 
@@ -136,6 +139,12 @@ def _opencode_kept(locator: str) -> bool:
     return kept(locator)
 
 
+def _opencode_top_level(locator: str) -> bool:
+    from muxtower.sources.opencode.archive import top_level
+
+    return top_level(locator)
+
+
 def _opencode_stamp(locator: str) -> object | None:
     from muxtower.sources.opencode.archive import stamp
 
@@ -189,6 +198,7 @@ TRANSCRIPT_FORMATS: dict[str, TranscriptKind] = {
         exists=_opencode_kept,
         stamp=_opencode_stamp,
         find=_opencode_find,
+        top_level=_opencode_top_level,
     ),
 }
 SNIFFED_KEPT = 1000  # files told by name, remembered so each is logged once (a bound: then logged again)

@@ -140,6 +140,11 @@ class NodeSource(PaneInputSource):
             # A node below protocol 8 cannot be asked to start one fresh, whatever its list says.
             update["capabilities"] = session.capabilities.model_copy(update={"fresh_start": False})
         view = session.model_copy(update=update)
+        if view.capabilities.linked_files and (
+            node.link is None or not supports(node.link.protocol_version, "linked_file")
+        ):
+            caps = view.capabilities.model_copy(update={"linked_files": False})
+            view = view.model_copy(update={"capabilities": caps})
         if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
             return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=NO_SIDE_CHAT)})
         return view
@@ -406,6 +411,10 @@ class NodeSource(PaneInputSource):
     def media_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """An image or a video its session's conversation shows there (`sessions/media_reading.py`)."""
         return self._call(session_id, "media", params)
+
+    def linked_file_step(self, session_id: str, params: dict[str, Any]) -> Any:
+        """A file its session's agent linked in a reply (`sessions/linked_reading.py`)."""
+        return self._call(session_id, "linked_file", params)
 
     def shared_step(self, session_id: str, params: dict[str, Any]) -> Any:
         """A file its session shared there (`shared/`): `stat`, or `read` one piece."""

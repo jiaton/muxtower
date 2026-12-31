@@ -9,7 +9,7 @@ from pathlib import Path
 
 from muxtower.errors import Unavailable
 from muxtower.sources.opencode.items import OpenCodeItems
-from muxtower.sources.opencode.store_db import has_session, read_session, sessions_in
+from muxtower.sources.opencode.store_db import has_session, is_top_level, read_session, sessions_in
 
 SEPARATOR = "#"
 SETTLE_NS = 2_000_000_000
@@ -70,6 +70,16 @@ def kept(locator: str) -> bool:
         return False
     try:
         return has_session(Path(db), session)
+    except Unavailable:
+        return False
+
+
+def top_level(locator: str) -> bool:
+    """Blocking. Whether OpenCode's store says the session a locator names has no parent (a subagent's has one).
+    False when it does not say: deleted there, an older store without the word, or one that cannot be read."""
+    db, _, session = locator.rpartition(SEPARATOR)
+    try:
+        return bool(session and db) and is_top_level(Path(db), session)
     except Unavailable:
         return False
 

@@ -16,6 +16,7 @@ from muxtower.folders.lister import FolderLister
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
 from muxtower.nodes.direct import TOKEN_PREFIX
+from muxtower.nodes.linked_file import linked_file_step
 from muxtower.nodes.media import media_step
 from muxtower.nodes.processes import report
 from muxtower.nodes.protocol import CreateRequest
@@ -184,6 +185,8 @@ class NodeApi:
                 return shared_step(d, sid, params)
             case "media":
                 return media_step(d, sid, params)
+            case "linked_file":  # protocol 14
+                return linked_file_step(d, sid, params)
             case "accept_suggestion":
                 d.accept_suggestion(sid, str(params.get("text", "")))
             case "send_now":

@@ -94,6 +94,10 @@ class Tracker(Protocol):
         """(its thread, items new or changed since last taken, whether only streamed text changed)."""
         ...
 
+    def top_level(self) -> str | None:
+        """The agent's current session, once its server has said that it is no helper's."""
+        ...
+
     def conversation(self, after: int, limit: int) -> "tuple[str | None, list[ConversationItem], int]":
         """(its thread, the items after `after`, the latest seq)."""
         ...

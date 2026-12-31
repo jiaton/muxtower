@@ -1646,6 +1646,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/items/{seq}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Linked File
+         * @description What a file is that the session's agent links in its reply `seq`, on the machine the session runs on: its real
+         *     path, size and kind; nothing of its content. Relative links are looked for in the session's folder.
+         */
+        post: operations["get_linked_file_v1_sessions__session_id__items__seq__file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{session_id}/items/{seq}/file/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get Linked Content
+         * @description The content of the file `POST …/file` told of, whatever it is as `application/octet-stream`, an attachment.
+         */
+        post: operations["get_linked_content_v1_sessions__session_id__items__seq__file_content_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/items/{seq}/media/{index}": {
         parameters: {
             query?: never;
@@ -3075,6 +3116,12 @@ export interface components {
              */
             left_backgrounds: boolean;
             /**
+             * Linked Files
+             * @description a file its agent links in a reply can be opened (POST /items/{seq}/file): its folder is on the machine that runs it; false from a daemon before this field: such links are plain text
+             * @default false
+             */
+            linked_files: boolean;
+            /**
              * Linked Thread
              * @description with `remote_id`: the link is a thread of the agent's own shared server (messages go there, archiving closes only the pane), not Remote Control
              * @default false
@@ -3437,6 +3484,11 @@ export interface components {
              */
             description?: string | null;
             /**
+             * Helper
+             * @description reply: a helper's (subagent's) words, not the session's own agent's: its links to files are not opened
+             */
+            helper?: boolean | null;
+            /**
              * Images
              * @description absolute paths of the images it shows, for GET /v1/sessions/{id}/image (older apps; `media` has them all)
              */
@@ -3750,6 +3802,27 @@ export interface components {
              * @description POST /v1/sessions/{id}/summary can make reply summaries
              */
             summaries: boolean;
+        };
+        /** FileContent */
+        FileContent: {
+            /**
+             * Link
+             * @description its address, as the reply's Markdown has it
+             */
+            link: string;
+            /**
+             * Tag
+             * @description `LinkedFile.tag`
+             */
+            tag: string;
+        };
+        /** FileLink */
+        FileLink: {
+            /**
+             * Link
+             * @description its address, as the reply's Markdown has it
+             */
+            link: string;
         };
         /**
          * FireByName
@@ -4411,6 +4484,43 @@ export interface components {
              */
             steps: components["schemas"]["Step"][];
         };
+        /** LinkedFile */
+        LinkedFile: {
+            /** @description told by its content; `other`: only to download */
+            kind: components["schemas"]["LinkedFileKind"];
+            /**
+             * Max Size
+             * @description the largest that machine sends (`[attachments] max_mb` there)
+             */
+            max_size: number;
+            /**
+             * Media Type
+             * @description an image's or a video's, told by its content; else null
+             */
+            media_type?: string | null;
+            /**
+             * Name
+             * @description its real name: the last part of `path`
+             */
+            name: string;
+            /**
+             * Path
+             * @description where it really is on the session's machine, every link followed
+             */
+            path: string;
+            /** Size */
+            size: number;
+            /**
+             * Tag
+             * @description which file it is, to send back with /content: another one put in its place is refused
+             */
+            tag: string;
+        };
+        /**
+         * LinkedFileKind
+         * @enum {string}
+         */
+        LinkedFileKind: "text" | "markdown" | "image" | "video" | "other";
         /**
          * Listener
          * @enum {string}
@@ -10974,6 +11084,136 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InterruptResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_linked_file_v1_sessions__session_id__items__seq__file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                /** @description the reply the link is in (`ConversationItem.seq`) */
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedFile"];
+                };
+            };
+            /** @description it may not be read, or not be shown safely: `detail` says why, for the owner */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such link in that reply, or no such reply of the session's own agent */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description its machine cannot be reached, or not yet: `detail` says why, for the owner */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such file (any more) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a folder, or not a regular file */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description too many files are being read just now: try again */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_linked_content_v1_sessions__session_id__items__seq__file_content_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                /** @description the reply the link is in (`ConversationItem.seq`) */
+                seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description the file: all `Content-Length` bytes, or it breaks off (it got shorter, or was replaced) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description another file is there now (`tag`), or its machine cannot be reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description larger than attachments.max_mb there */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

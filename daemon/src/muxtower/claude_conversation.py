@@ -289,7 +289,11 @@ class ConversationBuilder(Finding):
             prose_text = "\n".join(p for p in prose if p.strip()).strip()
             index = 0
             if prose_text:
-                out.append(ConversationItem(seq=base, at=at, kind=ConversationItemKind.REPLY, text=prose_text))
+                helper = bool(payload.get("parent_tool_use_id"))
+                reply = ConversationItem(
+                    seq=base, at=at, kind=ConversationItemKind.REPLY, text=prose_text, helper=helper
+                )
+                out.append(reply)
                 index = 1
             for block in _blocks(payload):
                 name = str(block.get("name") or "")

@@ -59,6 +59,6 @@ def session_app(root: Path, transcript: str, folder: Path, name: str = "box", po
     return app
 
 
-def phone(app: FastAPI) -> TestClient:
-    _, token = app.state.tokens.create("phone")
+def phone(app: FastAPI, name: str = "phone") -> TestClient:
+    _, token = app.state.tokens.create(name)
     return TestClient(app, headers={"Authorization": f"Bearer {token}"})

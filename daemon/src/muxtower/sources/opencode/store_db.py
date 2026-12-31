@@ -39,6 +39,7 @@ SESSION = "SELECT title, directory, time_updated FROM session WHERE id = ?"
 MESSAGES = "SELECT id, data, time_created FROM message WHERE session_id = ? ORDER BY time_created, id"
 PARTS = "SELECT id, message_id, data FROM part WHERE session_id = ? ORDER BY message_id, id"
 KEPT = "SELECT id FROM session WHERE id = ?"
+TOP_LEVEL = "SELECT id FROM session WHERE id = ? AND parent_id IS NULL"
 # The top-level sessions (no parent: a subagent's has one) started in one of two folders within a time range (ms).
 # Only those last written to by a time: one still going on after a session ended is another's.
 FOUND = (
@@ -95,9 +96,18 @@ def _open(db: Path) -> sqlite3.Connection:
 def has_session(db: Path, session_id: str) -> bool:
     """Blocking. Whether OpenCode still keeps the session (not deleted there). Unavailable when the file cannot be
     opened or read, logged once per file."""
+    return _has(db, KEPT, session_id)
+
+
+def is_top_level(db: Path, session_id: str) -> bool:
+    """Blocking. Whether the session is there and has no parent. Unavailable as in `has_session`."""
+    return _has(db, TOP_LEVEL, session_id)
+
+
+def _has(db: Path, query: str, session_id: str) -> bool:
     connection = _open(db)
     try:
-        return connection.execute(KEPT, (session_id,)).fetchone() is not None
+        return connection.execute(query, (session_id,)).fetchone() is not None
     except sqlite3.Error as exc:
         raise _unreadable(db, exc) from None
     finally:

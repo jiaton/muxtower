@@ -341,6 +341,7 @@ def create_app(
     directory.held_pictures = HeldPictures(settings.state_dir / "held")
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
+    directory.linked_max_bytes = lambda: settings.attachments.max_mb * 1024 * 1024  # files linked in replies
     directory.shared = shared  # files agents share (`share_file`), kept here for this daemon's sessions
     launcher = Launcher(directory, [s for s in looped if isinstance(s, HeadlessStarter) and s.headless], node_sessions)
     if run_loops:

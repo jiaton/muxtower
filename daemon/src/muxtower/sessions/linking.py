@@ -382,6 +382,15 @@ class Linker:
         return Conversation(session_id=session_id, items=items, latest_seq=latest, thread=thread, numbering=numbering,
                             thoughts=thoughts)  # fmt: skip
 
+    def top_level(self, session_id: str) -> str | None:
+        """The agent's session its pane shows, once its server has said that it is no helper's (it has no parent)."""
+        with self._lock:
+            linked = self._links.get(session_id)
+        if linked is None:
+            return None
+        with linked.lock:
+            return linked.tracker.top_level()
+
     def thinking(self, session_id: str, seq: int, thought: str) -> Thinking | None:
         with self._lock:
             linked = self._links.get(session_id)

@@ -28,6 +28,8 @@ src/muxtower/
               queued.py: what waits in an agent's queue, sent in at once by the agent's own keys
               images.py / inline.py / media.py / media_reading.py / media_routes.py: the images and videos a
               conversation shows (paths it writes, images inside tool results), served by content, only those;
+              file_links.py / linked_files.py / linked_reading.py / linked_routes.py: a file the agent links in its
+              reply, opened for the owner: which links count, opening it safely, whose reply, the two routes;
               marks.py: the owner's marks (unread, hidden, notify level); decorate.py: what the directory fills in; archive.py / archiving.py: archived sessions (ended, kept
               to read); archive_reminder.py: whether a session is reminded to archive one it started; finding.py: the conversation of a pane that never linked, found in its agent's store by its folder and time; placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry;
               archived_bridges.py: an archived pane's Remote Control sessions end with it (never listed on their own); turns.py: finished turns;

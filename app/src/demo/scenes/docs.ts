@@ -64,6 +64,7 @@ export function docs(): Scene {
         digits_pick: false,
         submit_checked: false,
         linked_thread: false,
+        linked_files: false,
         interrupt: true,
         fresh_start: false,
       },

@@ -133,6 +133,7 @@ export function releaseNotes(): Scene {
         digits_pick: false,
         submit_checked: false,
         linked_thread: false,
+        linked_files: false,
         interrupt: false,
         fresh_start: false,
       },

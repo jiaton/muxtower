@@ -10,6 +10,8 @@ from muxtower.attachments.ports import Upload
 from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.attachments import NodeUpload
 from muxtower.nodes.labels import MachineLabels
+from muxtower.nodes.linked_file import node_read as linked_read
+from muxtower.nodes.linked_file import node_stat as linked_stat
 from muxtower.nodes.media import ArchivedFiles, NodeFiles
 from muxtower.nodes.media import node_read as media_read
 from muxtower.nodes.media import node_stat as media_stat
@@ -20,6 +22,7 @@ from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt
 from muxtower.sessions.images import ImageFile
+from muxtower.sessions.linked_files import LinkAsk, LinkedFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
@@ -214,6 +217,19 @@ class HubDirectory(SessionDirectory):
             return session_id, self.nodes if self._on_node(session_id) else None
         session, files = self._files_of(session_id)
         return session.id, files
+
+    def linked_file(self, session_id: str, ask: LinkAsk) -> LinkedFile:
+        sid = self.get(session_id).id  # first: a Remote Control id can stand for a node's session, or for one here
+        if not self._on_node(sid):
+            return super().linked_file(sid, ask)
+        return self._reach_node(sid, lambda: linked_stat(lambda p: self.nodes.linked_file_step(sid, p), ask))
+
+    def read_linked(self, session_id: str, ask: LinkAsk, tag: str, offset: int, length: int) -> bytes:
+        sid = self.get(session_id).id
+        if not self._on_node(sid):
+            return super().read_linked(sid, ask, tag, offset, length)
+        step = lambda p: self.nodes.linked_file_step(sid, p)  # noqa: E731
+        return self._reach_node(sid, lambda: linked_read(step, ask, tag, offset, length))
 
     def _reach_node(self, session_id: str, ask: Callable[[], T]) -> T:
         """Asked of its node; Conflict when the node cannot be reached now (offline, or its link fails)."""

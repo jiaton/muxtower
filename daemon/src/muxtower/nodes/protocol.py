@@ -66,8 +66,9 @@ METHOD_SINCE = {
     "list_folders": 12,
     "thinking": 12,
     "restricted_approve": 13, "restricted_input": 13,
+    "linked_file": 14,
 }  # fmt: skip
-PROTOCOL = 13
+PROTOCOL = 14
 assert PROTOCOL == max(METHOD_SINCE.values())
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -84,6 +85,7 @@ METHODS = frozenset({
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
     "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat", "send_held_input",
     "box_state", "list_folders", "thinking", "restricted_approve", "restricted_input",
+    "linked_file",
 })  # fmt: skip
 
 
@@ -100,6 +102,8 @@ def supports(version: int, method: str) -> bool:
 # have none (and no `Session.context`).
 # list_folders: the folders there matching a path being typed (`folders/`); read only. An older node lists none.
 # thinking: a thought of one of its sessions' conversations, whole (`sessions/thoughts.py`); read only.
+# linked_file: a file one of its sessions' agents linked in a reply (`nodes/linked_file.py`): `stat`, or `read` a piece
+# of at most 700 KB; read only. An older node's sessions have no `Capabilities.linked_files`.
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 

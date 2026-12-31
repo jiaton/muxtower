@@ -668,6 +668,12 @@
             "title": "Left Backgrounds",
             "type": "boolean"
           },
+          "linked_files": {
+            "default": false,
+            "description": "a file its agent links in a reply can be opened (POST /items/{seq}/file): its folder is on the machine that runs it; false from a daemon before this field: such links are plain text",
+            "title": "Linked Files",
+            "type": "boolean"
+          },
           "linked_thread": {
             "default": false,
             "description": "with `remote_id`: the link is a thread of the agent's own shared server (messages go there, archiving closes only the pane), not Remote Control",
@@ -1500,6 +1506,18 @@
             "description": "a tool call's own one-line account of itself, when the agent gave one",
             "title": "Description"
           },
+          "helper": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "reply: a helper's (subagent's) words, not the session's own agent's: its links to files are not opened",
+            "title": "Helper"
+          },
           "images": {
             "description": "absolute paths of the images it shows, for GET /v1/sessions/{id}/image (older apps; `media` has them all)",
             "items": {
@@ -2187,6 +2205,45 @@
           "asr"
         ],
         "title": "Features",
+        "type": "object"
+      },
+      "FileContent": {
+        "properties": {
+          "link": {
+            "description": "its address, as the reply's Markdown has it",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Link",
+            "type": "string"
+          },
+          "tag": {
+            "description": "`LinkedFile.tag`",
+            "pattern": "^[0-9a-f]{32}$",
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "tag"
+        ],
+        "title": "FileContent",
+        "type": "object"
+      },
+      "FileLink": {
+        "properties": {
+          "link": {
+            "description": "its address, as the reply's Markdown has it",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Link",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "title": "FileLink",
         "type": "object"
       },
       "FireByName": {
@@ -3583,6 +3640,73 @@
         ],
         "title": "LanShown",
         "type": "object"
+      },
+      "LinkedFile": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LinkedFileKind",
+            "description": "told by its content; `other`: only to download"
+          },
+          "max_size": {
+            "description": "the largest that machine sends (`[attachments] max_mb` there)",
+            "minimum": 0.0,
+            "title": "Max Size",
+            "type": "integer"
+          },
+          "media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an image's or a video's, told by its content; else null",
+            "title": "Media Type"
+          },
+          "name": {
+            "description": "its real name: the last part of `path`",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "where it really is on the session's machine, every link followed",
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "tag": {
+            "description": "which file it is, to send back with /content: another one put in its place is refused",
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size",
+          "max_size",
+          "kind",
+          "tag"
+        ],
+        "title": "LinkedFile",
+        "type": "object"
+      },
+      "LinkedFileKind": {
+        "enum": [
+          "text",
+          "markdown",
+          "image",
+          "video",
+          "other"
+        ],
+        "title": "LinkedFileKind",
+        "type": "string"
       },
       "Listener": {
         "enum": [
@@ -15370,6 +15494,161 @@
           }
         },
         "summary": "Interrupt",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/items/{seq}/file": {
+      "post": {
+        "description": "What a file is that the session's agent links in its reply `seq`, on the machine the session runs on: its real\npath, size and kind; nothing of its content. Relative links are looked for in the session's folder.",
+        "operationId": "get_linked_file_v1_sessions__session_id__items__seq__file_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the reply the link is in (`ConversationItem.seq`)",
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "description": "the reply the link is in (`ConversationItem.seq`)",
+              "minimum": 0,
+              "title": "Seq",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "it may not be read, or not be shown safely: `detail` says why, for the owner"
+          },
+          "404": {
+            "description": "no such link in that reply, or no such reply of the session's own agent"
+          },
+          "409": {
+            "description": "its machine cannot be reached, or not yet: `detail` says why, for the owner"
+          },
+          "410": {
+            "description": "no such file (any more)"
+          },
+          "415": {
+            "description": "a folder, or not a regular file"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "too many files are being read just now: try again"
+          }
+        },
+        "summary": "Get Linked File",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/items/{seq}/file/content": {
+      "post": {
+        "description": "The content of the file `POST \u2026/file` told of, whatever it is as `application/octet-stream`, an attachment.",
+        "operationId": "get_linked_content_v1_sessions__session_id__items__seq__file_content_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "the reply the link is in (`ConversationItem.seq`)",
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "description": "the reply the link is in (`ConversationItem.seq`)",
+              "minimum": 0,
+              "title": "Seq",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "the file: all `Content-Length` bytes, or it breaks off (it got shorter, or was replaced)"
+          },
+          "409": {
+            "description": "another file is there now (`tag`), or its machine cannot be reached"
+          },
+          "413": {
+            "description": "larger than attachments.max_mb there"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Linked Content",
         "tags": [
           "sessions"
         ]
