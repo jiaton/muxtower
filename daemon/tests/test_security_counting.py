@@ -2,6 +2,7 @@
 themselves (status, X-Muxtower-Auth) are what they were, so fail2ban sees no change. Made-up addresses only."""
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from muxtower.errors import Forbidden, Unauthorized
-from muxtower.nodes.protocol import error_of
+from muxtower.nodes.protocol import PROTOCOL, error_of
 from muxtower.security.models import FailureKind, Mark, NotAGuess
 from tests.command_client import command_client
 from tests.fakes import FakeTmux
@@ -169,6 +170,31 @@ def test_a_wrong_node_token_counts(client: TestClient, kinds: list[FailureKind])
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_text()
     assert closed.value.code == 4401 and kinds == [FailureKind.NODE_TOKEN]
+
+
+def test_a_link_the_hub_ends_is_no_failed_credential(
+    app: FastAPI, client: TestClient, kinds: list[FailureKind], caplog: pytest.LogCaptureFixture
+) -> None:
+    """The hub ends a link it had accepted; a token refused at connect counts as before."""
+    nodes = app.state.nodes
+    name, token = nodes.claim("build-box")
+    offered = ["muxtower", f"bearer.{token}"]
+    with client.websocket_connect("/v1/nodes/link", subprotocols=offered) as ws:
+        hello = {"protocol": PROTOCOL, "name": "build-box", "version": "0.1.0"}
+        ws.send_json({"event": "hello", "data": hello})
+        until = time.monotonic() + 10
+        while not nodes.node(name).online and time.monotonic() < until:
+            time.sleep(0.01)
+        nodes.revoke(name)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while True:
+                ws.receive_text()
+    assert closed.value.code == 4401 and kinds == []
+    assert "failed credential" not in caplog.text
+    with client.websocket_connect("/v1/nodes/link", subprotocols=offered) as ws:
+        with pytest.raises(WebSocketDisconnect) as refused:
+            ws.receive_text()
+    assert refused.value.code == 4401 and kinds == [FailureKind.NODE_TOKEN]
 
 
 def _raising(app: FastAPI, error: Exception) -> None:

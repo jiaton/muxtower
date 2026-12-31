@@ -36,6 +36,7 @@ class NotAGuess(StrEnum):
     STALE_OURS = "stale_ours"  # a credential this daemon made, for something that has ended
     ORIGIN = "origin"  # a WebSocket from an origin not allowed: configuration, not a credential
     RELAYED = "relayed"  # a node's refusal, passed on: says nothing about this caller's credential
+    REMOVED = "removed"  # a node's link, its token accepted, that this hub ends as the node is removed
 
 
 Mark = FailureKind | NotAGuess

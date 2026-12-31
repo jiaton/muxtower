@@ -220,7 +220,13 @@ async def node_link(ws: WebSocket) -> None:
         spoken = f"{protocol.OLDEST}..{protocol.PROTOCOL}"
         await ws.close(code=protocol.CLOSE_INCOMPATIBLE, reason=f"protocol {spoken} only")
         return
-    link = NodeLink(name, ws.send_text, lambda code: ws.close(code=code))
+
+    async def hang_up(code: int) -> None:
+        if code == protocol.CLOSE_REVOKED:  # removed here (`Nodes.revoke`): this link's token was right
+            mark(ws.scope, NotAGuess.REMOVED)
+        await ws.close(code=code)
+
+    link = NodeLink(name, ws.send_text, hang_up)
     watched = nodes.take(name, link, hello)
     # Beside the reading, not before it: uvicorn stops reading a socket while a frame waits unread, so a
     # welcome waiting on the database (or on the node's answers, which only this loop reads) would leave the
