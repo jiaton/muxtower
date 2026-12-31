@@ -103,12 +103,14 @@ export function useDaemonStreams() {
             const key = daemonKey(daemon.id, 'conversation', frame.session_id)
             const shown = queryClient.getQueryData<ShownConversation>(key)
             const shownThread = threads.get(`${daemon.id}/${frame.session_id}`)
-            if (startedOver(shown?.items, frame.items, frame.thread, shownThread)) {
-              if (otherThread(shownThread, frame.thread)) ranCommands(`${daemon.id}/${frame.session_id}`, frame.thread!, Date.now())
+            if (otherThread(shownThread, frame.thread)) {
+              ranCommands(`${daemon.id}/${frame.session_id}`, frame.thread!, Date.now())
               void queryClient.refetchQueries({ queryKey: key, exact: true })
             } else if (renumbered(shown, frame.numbering ?? undefined)) {
               // A read already on its way goes on: a reply being written sends several of these a second.
               void queryClient.refetchQueries({ queryKey: key, exact: true }, { cancelRefetch: false })
+            } else if (startedOver(shown?.items, frame.items, frame.thread, shownThread)) {
+              void queryClient.refetchQueries({ queryKey: key, exact: true }) // told by its seqs alone
             } else {
               const now = joined(shown, frame)
               renumberTo(`${daemon.id}/${frame.session_id}`, shown, now)

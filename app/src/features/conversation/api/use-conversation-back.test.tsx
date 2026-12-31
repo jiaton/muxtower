@@ -36,7 +36,14 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
   queryClient.clear()
   useDaemonsStore.setState({ daemons: [] })
   const id = useDaemonsStore.getState().add({ name: 'a', url: 'http://a.test', token: 't' }).id
-  const read = { from, lines, times: 0, numbering: undefined as string | undefined, answers: Promise.resolve() }
+  const read = {
+    from,
+    lines,
+    times: 0,
+    thread: 'one' as string | null,
+    numbering: undefined as string | undefined,
+    answers: Promise.resolve(),
+  }
   const items = () =>
     Array.from({ length: read.lines - read.from }, (_, n) => ({
       seq: (n + 1) * 16,
@@ -55,7 +62,7 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
       return HttpResponse.json({
         session_id: 's1',
         latest_seq: 1,
-        thread: 'one',
+        thread: read.thread,
         ...(numbering ? { numbering } : {}),
         items: after ? newer.slice(0, limit) : newer.slice(-limit),
       })
@@ -73,7 +80,7 @@ function open({ from, lines, on = true, idle = false }: { from: number; lines: n
   )
   const stream = made.at(-1)!
   const says = (last: number) =>
-    stream.onFrame({ type: 'conversation', session_id: 's1', thread: 'one', numbering: read.numbering, items: items().slice(-last) })
+    stream.onFrame({ type: 'conversation', session_id: 's1', thread: read.thread, numbering: read.numbering, items: items().slice(-last) })
   asked.again = () => says(100)
   act(() => stream.onStatus('open'))
   return {
@@ -146,12 +153,15 @@ it.each([
   expect(s.read.times).toBe(2) // on opening, and once for the new numbers
 })
 
-it('ends its read though lines keep coming, numbered anew: they do not start it over', async () => {
-  const s = open({ from: 1000, lines: 2500 })
-  s.read.numbering = 'before'
+it.each([
+  ['higher', 1000, 0, 'one'],
+  ['lower, by a source that names no thread', 0, 1000, null],
+])('ends its read though lines keep coming, numbered anew %s: they do not start it over', async (_, from, to, thread) => {
+  const s = open({ from, lines: 2500 })
+  Object.assign(s.read, { numbering: 'before', thread })
   await waitFor(() => expect(s.shown()).toEqual(lines(2301, 2500)))
   let answer = () => {}
-  s.restarts({ from: 0, numbering: 'after', answers: new Promise((done) => (answer = done)) })
+  s.restarts({ from: to, numbering: 'after', answers: new Promise((done) => (answer = done)) })
   for (let n = 0; n < 5; n++) s.writes()
   await waitFor(() => expect(s.read.times).toBe(2))
   answer()
