@@ -14,6 +14,7 @@ from typing import Any
 
 from muxtower.auth.service import TokenService
 from muxtower.concierge.events import Event, render, tell
+from muxtower.concierge.launch import NoHost
 from muxtower.concierge.lifecycle import RELAUNCH_KEYS, ConciergeStarts
 from muxtower.concierge.ports import ConciergeEvents, ConciergeStore, RecordedEvent
 from muxtower.config import ConciergeSettings
@@ -80,6 +81,7 @@ class ConciergeService:
         # is. Latched so: what changes by itself (a login lapsing) never ends it (`app.py` concierge_wanted).
         self.wanted = wanted
         self._unwanted: str | None = None  # why it was not started, logged once a cause
+        self._no_host: str | None = None  # why no agent here can host it, logged once a reason
         self._held_since: float | None = None  # since when updates wait for a busy concierge
         # The owner told that events were dropped untold (`events_repository.KEEP_UNTOLD`): once until it is told
         # again. Set by the app (a push); unset: logged only.
@@ -278,6 +280,11 @@ class ConciergeService:
             try:
                 if await asyncio.to_thread(self.ensure):
                     bus.publish("sessions", None)
+                self._no_host = None
+            except NoHost as exc:
+                if self._no_host != str(exc):
+                    self._no_host = str(exc)
+                    logger.warning("could not start the concierge: %s", exc)
             except Exception:
                 logger.exception("could not start the concierge")
             try:

@@ -20,6 +20,10 @@ logger = logging.getLogger("muxtower.concierge")
 AUTOMATIC = ""  # `concierge.runtime`: the first shipped runtime here that can host it
 
 
+class NoHost(Conflict):
+    """No agent here can host the concierge: nothing failed, and trying again changes nothing until one can."""
+
+
 def automatic(runtime: Runtime) -> bool:
     """A runtime automatic may pick: a shipped one that hosts the concierge. One of the owner's own hosts it only
     when `concierge.runtime` names it."""
@@ -40,15 +44,15 @@ def host_of(runtimes: dict[str, Runtime], wanted: str) -> ConciergeConfig | None
 
 def choose(runtimes: dict[str, Runtime], wanted: str, available: Callable[[Runtime], bool]) -> Runtime:
     """The runtime to start it on: the one `wanted` names, else the first shipped one that can host it and is
-    installed. Conflict: none."""
+    installed. NoHost: none."""
     if wanted:
         runtime = runtimes.get(wanted)
         if runtime is None or runtime.config.concierge is None:
-            raise Conflict(f"{wanted} cannot host the concierge here")
+            raise NoHost(f"{wanted} cannot host the concierge here")
         return runtime
     found = next((rt for rt in runtimes.values() if automatic(rt) and available(rt)), None)
     if found is None:
-        raise Conflict("no runtime that can host the concierge is installed here")
+        raise NoHost("no runtime that can host the concierge is installed here")
     return found
 
 
