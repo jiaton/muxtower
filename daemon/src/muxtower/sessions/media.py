@@ -15,7 +15,13 @@ from muxtower.sessions.etag import file_tag
 
 MAX_BYTES = 25 * 1024 * 1024
 HEAD_BYTES = 64
+IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"})  # what `sniff` tells
+VIDEO_TYPES = frozenset({"video/mp4", "video/webm"})
 _MP4_BRANDS = {b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash", b"mmp4"}
+SAFE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+}
 
 
 def sniff(head: bytes) -> str | None:

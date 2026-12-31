@@ -3267,7 +3267,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "files_elsewhere";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;

@@ -656,8 +656,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading):
         return found
 
     def image(self, session_id: str, path: str) -> ImageFile:
-        """An image its conversation shows, read here if the session runs here (`sessions/images.py`)."""
-        return read_shown(path, self.conversation(session_id, 0, IMAGE_ITEMS).items, self.get(session_id).on_host)
+        """An image its conversation shows, read here if its files are here (`sessions/images.py`)."""
+        here = self.owns_folder(self.get(session_id))
+        return read_shown(path, self.conversation(session_id, 0, IMAGE_ITEMS).items, here)
 
     def _transcript_of(self, session: Session) -> str | None:
         """The transcript its conversation is read from (a pane's, or an archived session's), if any."""

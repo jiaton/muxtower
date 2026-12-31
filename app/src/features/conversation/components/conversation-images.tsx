@@ -29,7 +29,7 @@ const shownOnce = new Set<string>()
  * One picture's or video's file, as a URL for <img> or <video> (cached: a thumbnail and its large view load it
  * once): a file an item names or an image in a tool's result (`useSessionMedia`), an old daemon's image by
  * path, or a file an agent shared. `gone`: a shared file the daemon no longer keeps (expired, or a 404);
- * `problem`: why a file or inline image cannot show; `retry` asks again (its machine was away). Without
+ * `problem`: why any other cannot show; `retry` asks again (its machine was away). Without
  * `fetch` (a video's tile) nothing is asked for: only what an earlier open found is read.
  */
 function useMediaUrl(daemonId: string, sessionId: string, media: GalleryMedia, fetch = true) {
@@ -43,18 +43,20 @@ function useMediaUrl(daemonId: string, sessionId: string, media: GalleryMedia, f
   // Asked again and its machine is away: what was shown stays.
   const failed = query.isError && !(query.data && isPassing(query.error))
   if (query.data) shownOnce.add(media.key)
-  const problem: MediaProblem | null = targetOf(media) && failed ? mediaProblem(ref.error, shownOnce.has(media.key)) : null
+  const why: MediaProblem | null = media.from !== 'shared' && failed ? mediaProblem(query.error, shownOnce.has(media.key)) : null
+  // An old daemon answers 404 by path for a file that is gone, too: named as not available, never left out.
+  const problem = media.from === 'path' && why === 'hidden' ? 'failed' : why
   return {
     url,
     failed,
     gone: expired || (media.from === 'shared' && isGone(shared.error)),
     problem,
-    retry: () => void ref.refetch(),
+    retry: () => void query.refetch(),
   }
 }
 
-/** A quiet word in place of a picture or video that cannot show (gone, too large), or that its machine is
- *  away, with Retry. */
+/** A quiet word in place of a picture or video that cannot show (gone, too large, not one, on another machine),
+ *  or that its machine is away, with Retry. */
 function Problem({
   problem,
   onRetry,
@@ -142,7 +144,7 @@ function Large({ daemonId, sessionId, media }: { daemonId: string; sessionId: st
 /** A picture or video small, opening large in its conversation's gallery when tapped. A picture loads with
  *  it (loading or failed, a placeholder that says so); a video is a tile (`VideoTile`) that loads nothing
  *  until opened, as it may be large. A shared file that is gone, `gone` instead (its item says "Expired"); one
- *  the daemon does not show, or that is no picture, `hidden` instead: nothing, unless its place says its name. */
+ *  the daemon does not show, `hidden` instead: nothing, unless its place says its name. */
 export function MediaThumb({
   daemonId,
   sessionId,

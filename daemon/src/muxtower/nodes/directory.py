@@ -10,6 +10,7 @@ from muxtower.attachments.ports import Upload
 from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.attachments import NodeUpload
 from muxtower.nodes.labels import MachineLabels
+from muxtower.nodes.media import ArchivedFiles, NodeFiles
 from muxtower.nodes.media import node_read as media_read
 from muxtower.nodes.media import node_stat as media_stat
 from muxtower.nodes.processes import NodeProcesses
@@ -79,10 +80,11 @@ class HubDirectory(SessionDirectory):
         return super().thinking(session_id, seq, thought)
 
     def image(self, session_id: str, path: str) -> ImageFile:
-        if self._on_node(session_id):  # read where it runs
-            self.require(session_id, "conversation")
-            return self.nodes.image(session_id, path)
-        return super().image(session_id, path)
+        session, files = self._files_of(session_id)
+        if files is None:
+            return super().image(session_id, path)
+        self.require(session.id, "conversation")
+        return self._reach_node(session.id, lambda: files.image(session.id, path))
 
     def screen(self, session_id: str, history: int) -> Screen:
         if self._on_node(session_id):
@@ -188,14 +190,30 @@ class HubDirectory(SessionDirectory):
         return self._reach_node(session_id, lambda: node_read(self.nodes, session_id, file_id, offset, length))
 
     def media_info(self, session_id: str, ask: MediaAsk) -> MediaInfo:
-        if not self._on_node(session_id):
+        session_id, files = self._media_from(session_id, ask)
+        if files is None:
             return super().media_info(session_id, ask)
-        return self._reach_node(session_id, lambda: media_stat(self.nodes, session_id, ask))
+        return self._reach_node(session_id, lambda: media_stat(files, session_id, ask))
 
     def read_media(self, session_id: str, ask: MediaAsk, offset: int, length: int) -> bytes:
-        if not self._on_node(session_id):
+        session_id, files = self._media_from(session_id, ask)
+        if files is None:
             return super().read_media(session_id, ask, offset, length)
-        return self._reach_node(session_id, lambda: media_read(self.nodes, session_id, ask, offset, length))
+        return self._reach_node(session_id, lambda: media_read(files, session_id, ask, offset, length))
+
+    def _files_of(self, session_id: str) -> tuple[Session, NodeFiles | None]:
+        """The session, and the node its files are read from: its own, archived here or not. None: not a node's."""
+        session = self.get(session_id)
+        if session.node is None:
+            return session, None
+        return session, ArchivedFiles(self.nodes, session.node) if session.archived_at else self.nodes
+
+    def _media_from(self, session_id: str, ask: MediaAsk) -> tuple[str, NodeFiles | None]:
+        """Whom to ask, and by which id. An image inside a tool's result comes from where its conversation is read."""
+        if ask.path is None:
+            return session_id, self.nodes if self._on_node(session_id) else None
+        session, files = self._files_of(session_id)
+        return session.id, files
 
     def _reach_node(self, session_id: str, ask: Callable[[], T]) -> T:
         """Asked of its node; Conflict when the node cannot be reached now (offline, or its link fails)."""

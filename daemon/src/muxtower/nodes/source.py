@@ -26,7 +26,7 @@ from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import MAX_FRAME_BYTES, supports
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState, Queue, RuntimeInfo
-from muxtower.sessions.images import ImageFile
+from muxtower.sessions.images import ImageFile, typed
 from muxtower.sessions.launch_prefs import remember_pick
 from muxtower.sessions.models import (
     Capabilities,
@@ -255,8 +255,7 @@ class NodeSource(PaneInputSource):
         return Thinking.model_validate(self._call(session_id, "thinking", {"seq": seq, "thought": thought}))
 
     def image(self, session_id: str, path: str) -> ImageFile:
-        result = self._call(session_id, "image", {"path": path})
-        return ImageFile(str(result["media_type"]), base64.b64decode(result["data"]))
+        return typed(base64.b64decode(self._call(session_id, "image", {"path": path})["data"]))
 
     def screen(self, session_id: str, history: int) -> Screen:
         result = self._call(session_id, "screen", {"history": history})

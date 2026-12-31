@@ -16,17 +16,20 @@ const inline = (index: number): MediaRef => ({ source: 'inline', kind: 'image', 
 
 /** The status each path answers (200 when not named), and every request, as "path" or "seq/index". */
 let status: Record<string, number> = {}
+/** The `code` a path's 409 carries. */
+let code: Record<string, string> = {}
 const asked: string[] = []
 const answer = (key: string) => {
   asked.push(key)
-  const code = status[key] ?? 200
-  return code === 200
+  const said = status[key] ?? 200
+  return said === 200
     ? new HttpResponse(new Uint8Array([1, 2, 3]), { headers: { 'content-type': key.endsWith('.webm') ? 'video/webm' : 'image/png' } })
-    : HttpResponse.json({ detail: 'no' }, { status: code })
+    : HttpResponse.json({ detail: 'no', code: code[key] }, { status: said })
 }
 
 beforeEach(() => {
   status = {}
+  code = {}
   asked.length = 0
   let n = 0
   URL.createObjectURL = vi.fn(() => `blob:u${++n}`)
@@ -58,13 +61,12 @@ it('shows a file by its path as written, an inline image and a video under their
   expect(asked).toContain('demo/flow.webm')
 })
 
-it('says a file deleted since or too large quietly, leaves out what is not media, and counts only what shows', async () => {
+it('says a file deleted since, too large or not media quietly, and counts only what shows', async () => {
   status = { 'gone.png': 410, 'huge.png': 413, 'notes.png': 415 }
   show([reply(1, [file('ok.png'), file('gone.png'), file('huge.png'), file('notes.png'), file('also-ok.png')])])
   expect(await screen.findByText('File no longer there')).toBeInTheDocument()
   expect(await screen.findByText('Too large to show')).toBeInTheDocument()
-  await waitFor(() => expect(asked).toContain('notes.png'))
-  expect(screen.queryByText(/notes\.png/)).toBeNull() // not an image by its content: nothing at all
+  expect(await screen.findByText('Not a picture or video')).toBeInTheDocument()
   await screen.findByRole('img', { name: 'also-ok.png' })
   fireEvent.click(await screen.findByRole('img', { name: 'ok.png' }))
   expect(screen.getByText('1 / 2')).toBeInTheDocument() // of five: the other three cannot show
@@ -89,6 +91,14 @@ it('offers to try again when the machine cannot be reached, and shows it once it
   expect(await screen.findByRole('img', { name: 'away.png' })).toBeInTheDocument()
 })
 
+it('says that the files are on another machine, with nothing to try again', async () => {
+  status = { 'there.png': 409 }
+  code = { 'there.png': 'files_elsewhere' }
+  show([reply(1, [file('there.png')])])
+  expect(await screen.findByText('Its files are on another machine')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+})
+
 it('shows nothing for a file the daemon does not show (404)', async () => {
   status = { 'elsewhere.png': 404 }
   show([reply(1, [file('elsewhere.png')])])
@@ -100,6 +110,17 @@ it("shows an older daemon's images by path when an item has no media", async () 
   show([reply(1, [], ['/tmp/old.png'])])
   expect(await screen.findByRole('img', { name: 'old.png' })).toBeInTheDocument()
   expect(asked).toEqual(['old:/tmp/old.png'])
+})
+
+it("says why an older daemon's image cannot show, and asks for it again", async () => {
+  status = { 'old:/tmp/a.png': 415, 'old:/tmp/b.png': 404, 'old:/tmp/c.png': 409 }
+  show([reply(1, [], ['/tmp/a.png', '/tmp/b.png', '/tmp/c.png'])])
+  expect(await screen.findByText('Not a picture or video')).toBeInTheDocument()
+  expect(await screen.findByText('b.png not available')).toBeInTheDocument()
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  status = {}
+  fireEvent.click(retry)
+  expect(await screen.findByRole('img', { name: 'c.png' })).toBeInTheDocument()
 })
 
 it('keeps image-only prompts and gives blank prompts a short fallback without filtering ordinary JSON', async () => {
@@ -226,7 +247,7 @@ it('says quietly what cannot show in place, and never loads the path itself', as
     says(3, 'Gone: ![b](out/gone.png)', [file('out/gone.png')]),
     says(4, 'Unlisted: ![](/etc/logo.svg)', []),
   ])
-  expect(await beside(/Not one:/).findByText('a drawing')).toBeInTheDocument()
+  expect(await beside(/Not one:/).findByText('Not a picture or video')).toBeInTheDocument()
   expect(await beside(/Away:/).findByRole('button', { name: 'Retry' })).toBeInTheDocument()
   expect(await beside(/Gone:/).findByText('File no longer there')).toBeInTheDocument()
   expect(beside(/Unlisted:/).getByText('logo.svg')).toBeInTheDocument()

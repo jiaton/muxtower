@@ -15,6 +15,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.etag import FRESH, data_tag, names
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.login import LoginStart, start_claude_login
+from muxtower.sessions.media import SAFE_HEADERS
 from muxtower.sessions.models import (
     AutoRead,
     Conversation,
@@ -273,7 +274,7 @@ def get_image(session_id: str, path: str, _: CurrentDevice, directory: Directory
     No other file: 404 for a path the conversation does not show, 409 when the session runs elsewhere."""
     image = directory.image(session_id, path)
     tag = data_tag(image.data)
-    headers = {"Cache-Control": FRESH, "ETag": f'"{tag}"', "X-Content-Type-Options": "nosniff"}
+    headers = {**SAFE_HEADERS, "Cache-Control": FRESH, "ETag": f'"{tag}"'}
     if names(request.headers.get("if-none-match"), tag):
         return Response(status_code=304, headers=headers)
     return Response(image.data, media_type=image.media_type, headers=headers)

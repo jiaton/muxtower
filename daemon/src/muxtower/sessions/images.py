@@ -12,13 +12,15 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import unquote
 
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, NotMedia, TooLarge
+from muxtower.sessions.media import HEAD_BYTES, sniff
 
 MEDIA_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
 }  # fmt: skip
 VIDEO_SUFFIXES = (".mp4", ".webm")
 MAX_BYTES = 10 * 1024 * 1024  # a screenshot is far less; a node sends it base64 in one frame (16 MB)
+FILES_ELSEWHERE = "its files are on the machine the session runs on, which is not this one"
 IMAGE_TOOLS = frozenset({"Read", "SendUserFile", "view_image"})
 _EXT = r"(?:png|jpe?g|gif|webp|avif|mp4|webm)"
 # A path ending in an image or video extension: absolute, from the home folder (~/), or relative with a folder in
@@ -94,19 +96,28 @@ class ImageFile:
     data: bytes
 
 
+def typed(data: bytes) -> ImageFile:
+    """An image file's bytes with their type, which the content says (`media.sniff`), read here or sent by a node."""
+    if len(data) > MAX_BYTES:
+        raise TooLarge(f"larger than {MAX_BYTES // (1024 * 1024)} MB")
+    media_type = sniff(data[:HEAD_BYTES])
+    if media_type is None or media_type not in MEDIA_TYPES.values():
+        raise NotMedia("not an image")
+    return ImageFile(media_type, data)
+
+
 def read_image(path: str) -> ImageFile:
     file = Path(path)
-    media_type = MEDIA_TYPES.get(file.suffix.lower())
-    if media_type is None or not file.is_absolute():
+    if file.suffix.lower() not in MEDIA_TYPES or not file.is_absolute():
         raise Invalid("not an image file's path")
     try:
         if not file.is_file():
             raise NotFound("no such image")
-        if file.stat().st_size > MAX_BYTES:
-            raise Conflict(f"the image is larger than {MAX_BYTES // (1024 * 1024)} MB")
-        return ImageFile(media_type, file.read_bytes())
+        with file.open("rb") as opened:
+            data = opened.read(MAX_BYTES + 1)  # one more than is taken: a file still growing is told too
     except OSError as exc:
         raise NotFound("the image cannot be read") from exc
+    return typed(data)
 
 
 class Shows(Protocol):
@@ -114,9 +125,9 @@ class Shows(Protocol):
 
 
 def read_shown(path: str, items: Iterable[Shows], here: bool) -> ImageFile:
-    """`path`, if one of the conversation's items shows it and its agent runs on this machine (`here`)."""
+    """`path`, if one of the conversation's items shows it and its session's files are on this machine (`here`)."""
     if not any(path in item.images for item in items):
         raise NotFound("the conversation shows no such image")
     if not here:
-        raise Conflict("the image is on the machine the session runs on, which is not this one")
+        raise Conflict(FILES_ELSEWHERE, code=ConflictCode.FILES_ELSEWHERE)
     return read_image(path)

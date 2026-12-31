@@ -1062,7 +1062,8 @@
           "input_box_not_known",
           "input_box_shell",
           "directory_missing",
-          "terminal_server_missing"
+          "terminal_server_missing",
+          "files_elsewhere"
         ],
         "title": "ConflictCode",
         "type": "string"

@@ -12,19 +12,14 @@ from fastapi.responses import StreamingResponse
 from muxtower.auth.deps import CurrentDevice
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.etag import FRESH, names
+from muxtower.sessions.media import IMAGE_TYPES, SAFE_HEADERS, VIDEO_TYPES
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.routes import Directory
 from muxtower.shared.routes import PIECE_BYTES, wanted_range
 
 router = APIRouter(prefix="/v1", tags=["sessions"])
 
-MEDIA_TYPES: dict[str, dict[str, Any]] = {
-    t: {} for t in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm")
-}
-SAFE_HEADERS = {
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "sandbox; default-src 'none'",
-}
+_CONTENT: dict[str, dict[str, Any]] = {t: {} for t in sorted(IMAGE_TYPES | VIDEO_TYPES)}
 INLINE_CACHE_CONTROL = "private, max-age=86400"  # transcript inline snapshots are immutable
 _SHOWN = "the conversation shows no such image or video"
 _ANSWERS: dict[int | str, dict[str, Any]] = {
@@ -40,7 +35,7 @@ _ANSWERS: dict[int | str, dict[str, Any]] = {
     "/sessions/{session_id}/media",
     response_class=Response,
     responses={
-        200: {"content": MEDIA_TYPES, "description": "the file, typed by its content"},
+        200: {"content": _CONTENT, "description": "the file, typed by its content"},
         206: {"description": "the part a single `Range: bytes=…` asked for (video seeking)"},
         304: {"description": "unchanged since the `ETag` that `If-None-Match` names: no body"},
         416: {"description": "a range outside the file"},
@@ -60,7 +55,7 @@ async def get_media(session_id: str, path: str, _: CurrentDevice, directory: Dir
     "/sessions/{session_id}/items/{seq}/media/{index}",
     response_class=Response,
     responses={
-        200: {"content": MEDIA_TYPES, "description": "the image, typed by its content"},
+        200: {"content": _CONTENT, "description": "the image, typed by its content"},
         206: {"description": "the part a single `Range: bytes=…` asked for"},
         416: {"description": "a range outside the image"},
         **_ANSWERS,
@@ -78,7 +73,7 @@ async def get_inline_media(
     "/sessions/{session_id}/items/{seq}/media/{index}/identified/{inline_id}",
     response_class=Response,
     responses={
-        200: {"content": MEDIA_TYPES, "description": "the image, typed by its content"},
+        200: {"content": _CONTENT, "description": "the image, typed by its content"},
         206: {"description": "the part a single `Range: bytes=…` asked for"},
         416: {"description": "a range outside the image"},
         **_ANSWERS,

@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from muxtower.errors import Conflict, NotFound
+from muxtower.errors import Conflict, ConflictCode, NotFound
+from muxtower.sessions.images import FILES_ELSEWHERE
 from muxtower.sessions.inline_identity import compatible
 from muxtower.sessions.media import MediaInfo, decoded, file_info, read_file, where
 from muxtower.sessions.models import Conversation, MediaSource, Session
@@ -72,6 +73,10 @@ class MediaReading:
     def get(self, session_id: str) -> Session:
         raise NotImplementedError
 
+    def owns_folder(self, s: Session) -> bool:
+        """Whether its files are on this machine's disk."""
+        raise NotImplementedError
+
     def conversation(self, session_id: str, after: int, limit: int, around: int | None = None) -> Conversation:
         raise NotImplementedError
 
@@ -95,8 +100,8 @@ class MediaReading:
         session = self.get(session_id)
         if not self._is_shown(session.id, written):
             raise NotFound("the conversation shows no such image or video")
-        if not session.on_host:
-            raise Conflict("the file is on the machine the session runs on, which is not this one")
+        if not self.owns_folder(session):
+            raise Conflict(FILES_ELSEWHERE, code=ConflictCode.FILES_ELSEWHERE)
         return where(written, self.home, session.working_dir or session.cwd)
 
     def _is_shown(self, session_id: str, written: str) -> bool:
