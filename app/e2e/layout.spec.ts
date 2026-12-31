@@ -389,6 +389,8 @@ test('plan usage, a phone with a session open: the one chip is in the list’s d
   const page = await start(browser, 412, 900, true)
   await expect.poll(() => visibleChips(page)).toEqual([])
   await openList(page)
+  // Still: while the drawer slides in, two pictures of the same place are not of the same words.
+  await expect.poll(() => drawer(page).evaluate((e) => e.getAnimations().length + Math.abs(e.getBoundingClientRect().x))).toBe(0)
   for (const width of [412, 360, 340, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => visibleChips(page), { message: `${width} px` }).toEqual(['list'])
