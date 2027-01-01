@@ -195,7 +195,15 @@ function SessionsLayout() {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {canSplit ? null : tabBar}
       <div ref={splitContainer} className="flex min-h-0 min-w-0 flex-1">
-        <Drawer drawer={asDrawer} open={drawerOpen} onOpenChange={setDrawer} onPull={setPull} wide={withSidebar} label="Sessions">
+        <Drawer
+          drawer={asDrawer}
+          open={drawerOpen}
+          onOpenChange={setDrawer}
+          onPull={setPull}
+          beside={dockedList && Boolean(open)}
+          wide={withSidebar}
+          label="Sessions"
+        >
           {withSidebar ? (
             <div ref={setSidebarSlot} className={`${look.bar.side} flex w-56 shrink-0 flex-col pt-[env(safe-area-inset-top)]`} />
           ) : null}

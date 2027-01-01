@@ -110,7 +110,12 @@ export const ProjectChips = memo(function ProjectChips({
   const order = useProjectOrder()
   const chips = useMemo(() => projectChips(groups, entries, order), [groups, entries, order])
 
+  /** What the current chip was last brought into view for: not once more when a list put away is shown again. */
+  const brought = useRef<string>(undefined)
   useLayoutEffect(() => {
+    const now = `${shownSearch.chip ?? ''}\u0000${chips?.length}`
+    if (brought.current === now) return
+    brought.current = now
     const el = row.current
     const chip = el?.querySelector<HTMLElement>('[aria-current="true"], [aria-current="page"]')
     if (!el || !chip) return

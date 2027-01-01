@@ -38,7 +38,11 @@ export function ListChips({
   const devices = facets.devices.length > 1 ? facets.devices : []
   const current = `${query.view}\u0000${query.device ?? ''}\u0000${query.folder ?? ''}\u0000${query.agent ?? ''}`
 
+  /** What the current chip was last brought into view for: not once more when a list put away is shown again. */
+  const brought = useRef<string>(undefined)
   useLayoutEffect(() => {
+    if (brought.current === current) return
+    brought.current = current
     const el = row.current
     const chip = el?.querySelector<HTMLElement>('[aria-current="true"], [aria-current="page"]')
     if (!el || !chip) return

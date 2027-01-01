@@ -27,7 +27,12 @@ const SEARCH_DEBOUNCE_MS = 200
 export function SearchField({ search }: { search: ListSearch }) {
   const navigate = useNavigate()
   const [typed, setTyped] = useState(search.q ?? '')
-  useEffect(() => setTyped(search.q ?? ''), [search.q])
+  // By the change, not in an effect: those run again when a list put away is shown, and what was just typed would be gone.
+  const [said, setSaid] = useState(search.q)
+  if (said !== search.q) {
+    setSaid(search.q)
+    setTyped(search.q ?? '')
+  }
   useEffect(() => {
     if ((search.q ?? '') === typed) return
     const timer = setTimeout(

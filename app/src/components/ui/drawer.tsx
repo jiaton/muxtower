@@ -1,5 +1,6 @@
 import { Activity, createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
+import { overlayOpen } from '@/lib/shortcuts'
 import { escapeForPopup } from './dialog'
 import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways, Speed, type Pull } from './gesture'
 
@@ -12,7 +13,8 @@ import { afterFrame, axisOf, holdScroll, LAND_EASE, landCurve, landing, sideways
  * so what they hold (a scroll position, folded groups) is there when the drawer opens. What they hold in a
  * `DrawerContent` is shown only once the drawer first opens or is pulled: until then it is drawn hidden, at
  * React's lowest priority, after everything shown (`Activity`), so a page opened with its drawer shut (a
- * phone, a session open) draws what shows first, and never waits on it. Its contract: what a `DrawerContent`
+ * phone, a session open) draws what shows first, and never waits on it. So too once `children` stood `beside` the page and
+ * the window became too narrow for both (a foldable folded): all they hold would be laid out anew for nobody to see. Its contract: what a `DrawerContent`
  * holds only shows things. Hidden, its effects do not run (they start when it is first shown), so nothing that
  * must happen while the drawer is shut lives there: closing notifications, marks, timers, a fetch something
  * else waits for. Such work belongs outside it (the shell, the layout around the drawer).
@@ -23,6 +25,7 @@ export function Drawer({
   onOpenChange,
   label,
   onPull,
+  beside,
   wide,
   push,
   children,
@@ -32,6 +35,9 @@ export function Drawer({
   onOpenChange: (open: boolean) => void
   label: string
   onPull?: (pull: Pull | null) => void
+  /** No drawer, and `children` stand beside an open page: shut into a drawer from there, a `DrawerContent` starts hidden.
+   *  Not where they were the page itself (a phone's list, a session opened from it): Back is to have them at once. */
+  beside?: boolean
   /** Holds two panes side by side (the sidebar and the list), each as wide as it docks. */
   wide?: boolean
   /** A push drawer (Slack's, Discord's): this, the page beside it, slides right as the drawer opens, by
@@ -43,9 +49,16 @@ export function Drawer({
   const shown = drawer && open
   const panel = useRef<HTMLDivElement>(null)
   const scrim = useRef<HTMLDivElement>(null)
-  // Once wanted (outside a drawer at once), what a `DrawerContent` holds is shown for good.
+  // Once wanted (outside a drawer at once), what a `DrawerContent` holds stays shown while this is a drawer.
   const [revealed, setRevealed] = useState(!drawer || open)
   if (!revealed && (!drawer || open)) setRevealed(true)
+  const [stood, setStood] = useState(beside)
+  if (stood !== beside) {
+    setStood(beside)
+    // `wide`: there is room for both, and the layout picked leaves them out. It is picked back as easily. And a dialog or a
+    // menu opened from what they hold would go with it, and what is typed in it.
+    if (drawer && !open && !wide && !overlayOpen({ drawers: false })) setRevealed(false)
+  }
   useSwipeClose(panel, scrim, shown, () => onOpenChange(false), push)
   usePullOpen(panel, scrim, drawer && !open, () => onOpenChange(true), onPull, push, revealed ? undefined : () => setRevealed(true))
 
