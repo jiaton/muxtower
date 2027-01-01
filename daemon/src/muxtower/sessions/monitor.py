@@ -351,6 +351,7 @@ class Monitor(Reconciler):
                     live.heard(event)
                     written = datetime.fromtimestamp(event.written, UTC) if event.written else None
                     svc.owner_words.heard(record.id, event, written)
+                    svc.limits.heard(record.id, record.runtime, event)
                     live.failure = after_event(live.failure, event, runtime.errors if runtime else None, now)
                     if event.hook_event_name != "SessionStart" and event.written:
                         activity = max(activity, event.written)
@@ -397,6 +398,8 @@ class Monitor(Reconciler):
                 live.screen.dialog = None if live.shared else fullest
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)
                 entered = svc.refresh(record, live, before.state)
+                if not live.shared:
+                    svc.limits.looked(record.id, classification.rule, text)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.
                 # A real screen transition can be the only signal for a pane without hooks.

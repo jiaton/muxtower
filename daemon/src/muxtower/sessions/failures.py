@@ -72,6 +72,7 @@ class FailedTurn:
 
     signed_in_at: datetime | None = None  # its sign-in changed since
     prompt: str | None = None  # the prompt whose turn it was (`prompt_digest`); None: not known
+    rule: str | None = field(default=None, compare=False)  # the `errors.text` entry that read it, for `limit_log.py`
 
     def pending(self) -> PendingAction:
         return PendingAction(
@@ -106,7 +107,8 @@ class FailedTurn:
             since = datetime.fromtimestamp(float(data["at"]), UTC)
             kind, text, code = ErrorKind(data["kind"]), data.get("text"), data.get("code")
             signed_in = datetime.fromisoformat(data["signed_in_at"]) if data.get("signed_in_at") else None
-            return cls(kind, at, text, code, resets, str(data["source"]), since, signed_in, data.get("prompt"))
+            return cls(kind, at, text, code, resets, str(data["source"]), since, signed_in, data.get("prompt"),
+                       "not-kept")  # fmt: skip
         except (ValueError, KeyError, TypeError, OverflowError):
             return None
 
@@ -130,7 +132,8 @@ def failed(
     said = errors.read(code, text) if errors else None
     text = truncate(text) if text else None
     kind, resets = (said.kind, said.resets_at) if said else (ErrorKind.UNKNOWN, None)
-    return FailedTurn(kind, at, text, code, resets, source, since or on_clock(at))
+    rule = said.rule if said else None
+    return FailedTurn(kind, at, text, code, resets, source, since or on_clock(at), rule=rule)
 
 
 def after_event(failure: FailedTurn | None, event: "HookEvent", errors: Errors | None, now: float) -> FailedTurn | None:

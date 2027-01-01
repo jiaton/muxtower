@@ -56,6 +56,7 @@ from muxtower.sessions.left_running import (
     LeftRunning,
     dump_all,
 )
+from muxtower.sessions.limit_log import LimitLog
 from muxtower.sessions.link_files import LinkFiles
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.live import Effective, HookState, LiveSession, ScreenState, merge, news
@@ -156,6 +157,7 @@ class SessionService:
         # Its record went (closed, lost, or not recovered): what else is kept of it goes unless archived (`tokens/`).
         self.forgotten: Callable[[str], None] = lambda _: None
         self.owner_words = OwnerWords(repo)
+        self.limits = LimitLog()
         self.fresh_starts: FreshStarts | None = None  # set by the app (`sessions/fresh_start.py`)
         # Its pane gone: whether it was started again moments ago and is put back instead (`recovery/`).
         self.ended_early: Callable[[SessionRecord], bool] = lambda _: False
@@ -989,6 +991,7 @@ class SessionService:
             errors = runtime.errors if runtime else None
             live.heard(event)
             self.owner_words.heard(session_id, event)
+            self.limits.heard(session_id, record.runtime, event)
             live.mode_word = event.mode_word or live.mode_word
             live.failure = after_event(live.failure, event, errors, time.monotonic())
             if live.hook is not None and live.hook.last_message:
@@ -1136,5 +1139,7 @@ class SessionService:
         if live.failure != live.kept_failure:
             self.repo.save_failed_turn(record.id, live.failure.dump() if live.failure else None)
             live.kept_failure = live.failure
+        runtime = self.runtime_of(record)
+        self.limits.failure(record.id, record.runtime, live.failure, runtime.errors if runtime else None)
         after = effective.state
         return news(live, effective, after != before and after in ATTENTION_STATES)

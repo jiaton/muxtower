@@ -438,6 +438,7 @@ def create_app(
     monitor.after_tick = [
         directory.deliver_held,  # the owner's messages held for a dialog go in after it
         terminal.submits.check,  # a message typed and not sent gets its Enter again, else says so
+        lambda: sessions.limits.tick(lambda session_id: session_id in sessions.live),
     ]
     terminal.submits.input_lock = directory.input_lock
     sessions.prompt_submitted = terminal.submits.submitted

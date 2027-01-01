@@ -93,6 +93,7 @@ class ErrorsConfig(BaseModel):
 class ErrorSaid:
     kind: ErrorKind
     resets_at: datetime | None = None
+    rule: str | None = None  # the name of the `errors.text` entry that read it
 
 
 class Errors:
@@ -114,7 +115,7 @@ class Errors:
                 continue
             if (found := self.patterns[entry.name].search(text or "")) is None or found is TIMED_OUT:
                 continue
-            return ErrorSaid(entry.kind, self._resets_at(entry, text or "", now))
+            return ErrorSaid(entry.kind, self._resets_at(entry, text or "", now), entry.name)
         return ErrorSaid(known or ErrorKind.UNKNOWN)
 
     def _resets_at(self, entry: ErrorText, text: str, now: datetime | None) -> datetime | None:
