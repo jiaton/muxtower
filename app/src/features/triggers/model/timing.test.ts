@@ -146,6 +146,7 @@ describe('the next time', () => {
     ['waits', timer('a', { run: run(7, at(14, 20), { state: 'waiting', result: null, number: null, handed_at: null }) }), 'waiting', false],
     ['a reminder no device took', reminder(at(14)), 'no device yet', false],
     ['that one, paused', { ...reminder(at(14)), enabled: false }, 'paused', false],
+    ['waits with a number, but for a session', timer('a', { run: run(7, at(14), { state: 'waiting', result: null }) }), 'waiting', false],
     ['handed over', timer('a', { run: run(7, at(14, 20), { state: 'queued', result: null }) }), 'waiting', false],
     ['goes', timer('a', { run: run(7, at(14, 20), { state: 'going', result: null }) }), 'running', false],
     ['ended: runs', timer('a', { plan: plan({ runs: 50, ended: { at: at(9).toISOString(), why: 'runs' } }) }), 'ended, 50 runs', false],

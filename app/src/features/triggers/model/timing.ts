@@ -204,7 +204,8 @@ export const waitsForQuiet = ({ run }: Pick<Trigger, 'run'>) => run?.state === '
 
 /** A reminder (a single time, only a push) that no device took yet: the one kind of run that waits with a number. The hub
  *  tries it again for an hour from its first try, and Run now makes the next try at once. */
-export const waitsForDevice = (run: TriggerRun | null | undefined) => run?.state === 'waiting' && run.number != null && !!run.handed_at
+export const waitsForDevice = (run: TriggerRun | null | undefined) =>
+  run?.state === 'waiting' && run.number != null && !!run.handed_at && run.session_id == null // a single time, only a push: one changed to go into a session meanwhile is none
 const TRIES_MS = 3_600_000
 
 /** What stands at a trigger's name: its next time, or why there is none. `asks`: it waits for the owner. `session`: the one
