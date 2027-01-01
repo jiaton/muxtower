@@ -682,6 +682,12 @@ class SessionService:
         pane = self.tmux.pane_info(record.pane)
         return pane is not None and not pane.dead and record.server_id in (None, pane.server_id)
 
+    def runs_in_pane(self, record: SessionRecord) -> bool:
+        """Blocking. Its pane is there with its agent in it, looked at now: the very process noted there, on that tmux
+        server. Never by the pane's number alone, which another session may have by now; not known: no."""
+        same = record.server_id is not None and self.left is not None and self.left.runs(record) is not None
+        return same and self.has_pane(record)
+
     def require_pane(self, record: SessionRecord) -> None:
         """Blocking. AgentEnded unless `has_pane`: asked before anything is typed or pressed there, or read there to
         decide it. A pane lost between this and the keys is not noticed: tmux has no way to do both at once."""

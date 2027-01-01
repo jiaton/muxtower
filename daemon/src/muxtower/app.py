@@ -514,6 +514,10 @@ def create_app(
             await asyncio.to_thread(sessions.finish_endings)
         except Exception:  # kept: tried again at the next start; the daemon still starts
             logger.exception("agents still being stopped")
+        try:
+            await asyncio.to_thread(archiver.undo_cut_off, continuer.continuing)
+        except Exception:
+            logger.exception("archives that stopped halfway")
         if run_loops:
             try:  # live panes linked before a restart link again (`sessions/linking.py`)
                 await asyncio.to_thread(linker.relink)

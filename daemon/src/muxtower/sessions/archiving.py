@@ -159,6 +159,25 @@ class Archiver:
                     logger.exception("session %s: its pane did not close, and its archived entry stays", session.id)
                 raise
 
+    def undo_cut_off(self, continued: Callable[[str], bool]) -> None:
+        """Blocking. As the daemon starts: a session here kept as archived whose agent still runs in its pane, for the
+        last run stopped between the two (`_keep_and_close`). It is listed again as it runs; nothing is ended by itself.
+        One a timer archived goes after the timer's next run; one the owner archived is theirs to archive once more.
+        Not one without its pane (its agent is still ending, `left_running.py`), nor one `continued` in a terminal,
+        whose archived entry is there until that is done."""
+        local = self.directory.local
+        for record in local.repo.list():
+            if record.interrupted_at or self.archive_store.record(record.id) is None or continued(record.id):
+                continue
+            try:
+                if not local.runs_in_pane(record):
+                    continue
+                self.archive_store.delete(record.id)
+            except Exception as exc:  # noqa: BLE001 - tmux does not answer, say: looked at again at the next start
+                logger.warning("session %s: whether its archive stopped halfway is not known: %s", record.id, exc)
+            else:
+                logger.warning("session %s: its archive stopped halfway, and it still runs: listed again", record.id)
+
     def _bridge(self, bridge_id: str) -> bool:
         """A Remote Control session of a muxtower session archived already (`archived_bridges.py`): ended with
         it, its history kept there, so nothing more is kept. Archived on Remote Control while it is listed there
