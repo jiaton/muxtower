@@ -591,15 +591,21 @@ for (const [name, from, to] of [
       await finger.by(-40)
       await expect(over(page)).toHaveCount(1)
       await page.setViewportSize(to.viewport)
-      const now = async () => (await title(page).boundingBox())!
-      await expect.poll(async () => (await now()).width > box.width).toBe(wide)
+      // The title is made anew for the new width, with no frame without one: asked in between, the one found is gone (null).
+      const now = () => title(page).boundingBox()
       await expect
         .poll(async () => {
-          const [names, block] = [(await over(page).boundingBox())!, await now()]
-          return [names.x - block.x, names.y - block.y, names.width - block.width].map(Math.round)
+          const block = await now()
+          return block && block.width > box.width
+        })
+        .toBe(wide)
+      await expect
+        .poll(async () => {
+          const [names, block] = [await over(page).boundingBox(), await now()]
+          return names && block && [names.x - block.x, names.y - block.y, names.width - block.width].map(Math.round)
         }, end)
         .toEqual([0, 0, 0])
-      const third = (await now()).width / 3
+      const third = (await now())!.width / 3
       await finger.by(-(third * (end === 'far enough' ? 1.15 : 0.85) - 40))
       if (end === 'cancel') await finger.cancel()
       else await finger.up(true)
