@@ -1,0 +1,133 @@
+"""When the owner last wrote to a session's agent (`sessions/owner_words.py`): every prompt that no head of muxtower's
+opens, but for what this daemon typed by itself. Made-up data only."""
+
+import json
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from muxtower.sessions.models import Session
+from muxtower.terminal.models import Sender, SendInput
+from tests.fakes import FakeTmux
+from tests.test_fresh_start import Clock, _auth, _hook, _launch
+
+START = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
+
+
+class Desk:
+    def __init__(self, app: FastAPI, tmux: FakeTmux, folder: Path) -> None:
+        self.app = app
+        self.sid, self.pane, self.headers = _launch(app, tmux, folder, Clock())
+        self.words = app.state.sessions.owner_words
+        self.now = datetime.now(UTC) + timedelta(hours=1)
+        self.words.clock = lambda: self.now
+
+    def prompt(self, text: str | None) -> None:
+        said = {"prompt": text} if text is not None else {}
+        _hook(self.app, self.headers, hook_event_name="UserPromptSubmit", **said)
+
+    @property
+    def at(self) -> datetime | None:
+        found: Session = self.app.state.directory.get(self.sid)
+        return found.owner_wrote_at
+
+    def moves(self, text: str | None) -> bool:
+        """Whether this prompt is taken for the owner's."""
+        before, self.now = self.at, self.now + timedelta(minutes=5)
+        self.prompt(text)
+        assert self.at in (before, self.now)
+        return self.at == self.now
+
+
+@pytest.fixture
+def desk(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> Desk:
+    return Desk(app, tmux, tmp_path)
+
+
+def test_a_new_session_counts_from_its_start(desk: Desk) -> None:
+    assert desk.at == desk.app.state.sessions.repo.get(desk.sid).created_at
+
+
+@pytest.mark.parametrize(
+    ("text", "owners"),
+    [
+        ("Look at the build", True), (None, True), ("", True), ("[WIP] look at it", True),
+        ("[trigger] is a word", True),
+        ("[trigger check-ci] Run 1, planned 13:10. The owner's trigger, every 10 min.\nLook", False),
+        ("[muxtower task from Builder (dev) · ab12] Look", False),
+        ("[muxtower message from Builder (dev) · ab12]\nLook", False),
+        ("[muxtower event #3 · 2027-01-04 12:00 UTC] It is done", False), ("[muxtower events] Two", False),
+    ],
+)  # fmt: skip
+def test_a_prompt_that_no_head_of_muxtowers_opens_is_the_owners(desk: Desk, text: str | None, owners: bool) -> None:
+    assert desk.moves(text) is owners
+
+
+def test_what_this_daemon_just_typed_by_itself_is_not_the_owners(desk: Desk) -> None:
+    handover = "You start fresh. Your role is builder. Ask my_team who else is here."
+    before = desk.at
+    desk.app.state.directory.send_input(desk.sid, SendInput(text=handover, enter=True), sender=Sender.MUXTOWER)
+    assert desk.at == before
+    assert not desk.moves(handover.replace(". ", ".\n"))  # as the agent tells it, however it wraps
+    assert desk.moves(handover)  # the same words once more: nobody else typed them
+
+
+def test_a_fresh_starts_handover_is_not_the_owners(desk: Desk) -> None:
+    app, before = desk.app, desk.at
+    starts = app.state.sessions.fresh_starts
+    said = starts.start(desk.sid, "You start fresh.")
+    starts.clock.advance(1)
+    desk.prompt("/clear")
+    _hook(app, desk.headers, hook_event_name="SessionStart", source="clear", session_id="conv-b")
+    app.state.monitor.tick()
+    starts.tick()
+    assert ("text", said) in desk.pane.sent
+    desk.prompt(said)
+    assert desk.at == before
+
+
+def test_what_the_owner_sends_in_muxtower_counts_where_the_agent_says_nothing_of_it(desk: Desk) -> None:
+    client, auth = TestClient(desk.app), _auth(desk.app)
+    answer = client.post(f"/v1/sessions/{desk.sid}/input", headers=auth, json={"text": "Look", "enter": True})
+    assert answer.status_code < 300, answer.text
+    assert desk.at == desk.now
+
+
+def test_it_never_goes_back_and_outlives_a_restart(desk: Desk) -> None:
+    desk.prompt("Look")
+    repo, late = desk.app.state.sessions.repo, desk.now
+    repo.owner_wrote(desk.sid, late - timedelta(hours=1))
+    record = repo.get(desk.sid)
+    assert record.owner_wrote_at == late
+    record.name, record.owner_wrote_at = "renamed", None  # a stale copy saved again
+    repo.upsert(record)
+    assert repo.get(desk.sid).owner_wrote_at == late
+
+
+def test_none_where_its_agent_does_not_say_what_is_typed(desk: Desk) -> None:
+    record = desk.app.state.sessions.repo.get(desk.sid)
+    record.hook_token_hash = None
+    desk.app.state.sessions.repo.upsert(record)
+    assert desk.at is None
+
+
+def test_sessions_from_before_start_with_their_last_activity() -> None:
+    sql = (Path(__file__).parents[1] / "src/muxtower/infra/migrations/078_fresh_runs.sql").read_text()
+    old = sqlite3.connect(":memory:")
+    old.execute("CREATE TABLE sessions (id TEXT, created_at TEXT, activity_at TEXT)")
+    old.execute("CREATE TABLE trigger_runs (id INTEGER)")
+    old.execute("INSERT INTO sessions VALUES ('a', '2027-01-01', '2027-01-03'), ('b', '2027-01-02', NULL)")
+    old.executescript(sql)
+    assert dict(old.execute("SELECT id, owner_wrote_at FROM sessions")) == {"a": "2027-01-03", "b": "2027-01-02"}
+
+
+def test_a_hub_reads_it_of_its_nodes_sessions_and_none_of_an_older_one(desk: Desk) -> None:
+    told: dict[str, Any] = json.loads(desk.app.state.directory.get(desk.sid).model_dump_json())
+    assert Session.model_validate(told).owner_wrote_at == desk.at
+    del told["owner_wrote_at"]
+    assert Session.model_validate(told).owner_wrote_at is None

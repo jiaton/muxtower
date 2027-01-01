@@ -349,6 +349,8 @@ class Monitor(Reconciler):
                         live.hook_transcript = event.transcript_path
                     live.hook = apply_event(live.hook, event)
                     live.heard(event)
+                    written = datetime.fromtimestamp(event.written, UTC) if event.written else None
+                    svc.owner_words.heard(record.id, event, written)
                     live.failure = after_event(live.failure, event, runtime.errors if runtime else None, now)
                     if event.hook_event_name != "SessionStart" and event.written:
                         activity = max(activity, event.written)

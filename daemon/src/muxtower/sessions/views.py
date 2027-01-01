@@ -110,6 +110,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
         created_at=record.created_at,
         updated_at=max(activity, live.updated_at or activity),
         conversed_at=record.conversed_at,
+        owner_wrote_at=record.owner_wrote_at if _tells_prompts(record, runtime) else None,
     )
     return _without_terminal(shown, record) if live.terminal_closed else shown
 
@@ -124,6 +125,12 @@ def _without_terminal(shown: Session, record: SessionRecord) -> Session:
     )  # fmt: skip
     gone = {"tmux_pane": None, "pending": None, "suggestion": None, "can_auto_approve": False}
     return shown.model_copy(update={"terminal_closed": True, "capabilities": left, **gone})
+
+
+def _tells_prompts(record: SessionRecord, runtime: "Runtime | None") -> bool:
+    """Whether its agent says each prompt that goes in, also one typed in its terminal."""
+    submit = runtime.config.submit if runtime else None
+    return record.hook_token_hash is not None and submit is not None and "UserPromptSubmit" in submit.hook_events
 
 
 def _offered(svc: "SessionService", record: SessionRecord, runtime: "Runtime | None") -> bool:

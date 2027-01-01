@@ -858,6 +858,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
+        if source is None and body.text is not None and body.enter and sender in (Sender.OWNER, Sender.HELD):
+            self.local.owner_words.wrote(session_id, body.text)  # not every agent says what was typed into it
 
     def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start

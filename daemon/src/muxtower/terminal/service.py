@@ -99,6 +99,8 @@ class TerminalService:
                 self._check_box(record, body, sender, into_dialog)
             if restricted:  # after any waits or retries, even without a box reader or with a dialog rule
                 check_pane(self.sessions, record, self.sessions.runtime_of(record))
+            if sender is Sender.MUXTOWER:
+                self.sessions.owner_words.itself(session_id, text)
             if body.enter and body.dialog_rule is None:
                 # Known as muxtower's own before a key of it goes in, whatever fails on the way.
                 checked = self.submits.expect(

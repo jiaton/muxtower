@@ -49,6 +49,7 @@ def _record(row: sqlite3.Row) -> SessionRecord:
         conversed_at=datetime.fromisoformat(row["conversed_at"]) if row["conversed_at"] else None,
         agent_process=row["agent_process"],
         login_terminal=bool(row["login_terminal"]),
+        owner_wrote_at=datetime.fromisoformat(row["owner_wrote_at"]) if row["owner_wrote_at"] else None,
     )
 
 
@@ -76,8 +77,8 @@ class SqliteSessionRepository:
                 """INSERT INTO sessions (id, name, runtime, cwd, source, socket, tmux_session, pane_id,
                                          hook_token_hash, auto_approve, created_at, named, launch_args, agent_id,
                                          server_id, interrupted_at, named_at, agent_name, agent_name_at,
-                                         account_binding, launch_home, activity_at, login_terminal)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                         account_binding, launch_home, activity_at, login_terminal, owner_wrote_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name = excluded.name, runtime = excluded.runtime,
                        cwd = excluded.cwd, source = excluded.source, socket = excluded.socket,
                        tmux_session = excluded.tmux_session, pane_id = excluded.pane_id,
@@ -96,6 +97,7 @@ class SqliteSessionRepository:
                     r.agent_name_at.isoformat() if r.agent_name_at else None,
                     r.account.model_dump_json() if r.account else None, r.launch_home,
                     _stamp(r.activity_at) if r.activity_at else None, int(r.login_terminal),
+                    _stamp(r.owner_wrote_at or r.created_at),
                 ),
             )  # fmt: skip
 
@@ -121,6 +123,14 @@ class SqliteSessionRepository:
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE sessions SET activity_at = :at WHERE id = :id AND :at > coalesce(activity_at, created_at)",
+                {"at": _stamp(at), "id": session_id},
+            )
+
+    def owner_wrote(self, session_id: str, at: datetime) -> None:
+        """The latest of them stays."""
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET owner_wrote_at = :at WHERE id = :id AND :at > coalesce(owner_wrote_at, '')",
                 {"at": _stamp(at), "id": session_id},
             )
 
