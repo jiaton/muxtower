@@ -2,6 +2,9 @@
 // on a phone, held either way, and on a foldable unfolded, where the tabs show.
 import { expect, type CDPSession, type Page } from '@playwright/test'
 import { openDemo, routeDrawn, test } from './demo'
+import { keepFingerTimes, tellFingerTimes } from './finger-times'
+
+test.afterEach(({ browser }, info) => tellFingerTimes(browser, info))
 
 const at = (width: number, height: number, screen = { width, height }) => ({
   viewport: { width, height },
@@ -87,6 +90,13 @@ class Finger {
     }
     ;[this.x, this.y] = [this.x + dx, this.y + dy]
   }
+  /** Let go while it moves: its last move and the lift are sent together, as more than 100 ms between them, which a busy
+   *  machine can take, is a finger that stopped (`Speed`). Half the way in that move, so that it is quick however late it is. */
+  async flick(dx: number) {
+    await this.by(dx / 2)
+    this.x += dx / 2
+    await Promise.all([this.send('touchMove', [{ x: this.x, y: this.y }]), this.send('touchEnd', [])])
+  }
   /** The system takes the finger away: a call, a gesture of its own. */
   cancel = () => this.cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
   /** Another finger beside it, for a moment. */
@@ -100,14 +110,20 @@ class Finger {
   }
 }
 async function open(page: Page, id: string, query = '?pins') {
+  await keepFingerTimes(page)
   await openDemo(page, `${query}#/d/demo/s/${id}`)
   await routeDrawn(heading(page))
   return new Finger(await page.context().newCDPSession(page))
 }
-/** From the middle of the title, `share` of its width to the right (or, below 0, to the left), and let go. */
-async function swipe(page: Page, finger: Finger, share: number, held = false) {
+/** The finger on the middle of the title; how wide that is. */
+async function press(page: Page, finger: Finger) {
   const box = (await title(page).boundingBox())!
   await finger.down(box.x + box.width / 2, box.y + box.height / 2)
+  return box
+}
+/** From the middle of the title, `share` of its width to the right (or, below 0, to the left), and let go. */
+async function swipe(page: Page, finger: Finger, share: number, held = false) {
+  const box = await press(page, finger)
   await finger.by(box.width * share)
   await finger.up(held)
 }
@@ -123,7 +139,9 @@ for (const [name, size] of SIZES)
     await arrived(page, order[here + 1]!)
     await swipe(page, finger, 0.45, true)
     await arrived(page, 'web-app')
-    await swipe(page, finger, 0.3) // a flick: shorter
+    await swipe(page, finger, 0.3, true) // short of a third, and stopped for longer than 100 ms: no flick, it goes back
+    await atRest(page, 'web-app', 'stopped')
+    await finger.flick((await press(page, finger)).width * 0.3) // as short, but let go as it moves
     await arrived(page, order[here - 1]!)
     expect(await page.evaluate(() => history.length)).toBe(steps)
     if (size === UNFOLDED) await expect(page.locator(`[data-tab-id="demo/${order[here - 1]}"] a[aria-current="page"]`)).toBeInViewport()

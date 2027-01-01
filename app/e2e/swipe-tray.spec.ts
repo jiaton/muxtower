@@ -2,6 +2,9 @@
 // what is a tap, what a scroll, and what a click is on; jsdom knows nothing of these.
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
 import { openDemo, routeDrawn } from './demo'
+import { keepFingerTimes, tellFingerTimes } from './finger-times'
+
+test.afterEach(({ browser }, info) => tellFingerTimes(browser, info))
 
 test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })
 
@@ -32,6 +35,7 @@ const asked = (page: Page) => page.getByRole('dialog', { name: /^Archive/ }).or(
 
 /** The list, on its page or in its drawer over an open session, with the row's actions shown. */
 async function shown(page: Page, where: 'page' | 'drawer') {
+  await keepFingerTimes(page)
   await openDemo(page, where === 'page' ? '#/' : '#/d/demo/s/web-app')
   if (where === 'drawer') {
     const show = page.getByRole('button', { name: /^Show sessions/ }).first()
