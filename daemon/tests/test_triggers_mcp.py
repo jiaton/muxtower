@@ -83,6 +83,22 @@ def test_create_makes_a_pending_trigger_for_the_caller_and_tells_no_secret(team:
     assert fired.json()["outcome"] == "not_approved"
 
 
+def test_an_agent_is_led_to_a_timer_before_a_script_of_its_own(team: Team) -> None:
+    """ "Check CI every 10 minutes until it is green" is a timer; only what happens outside needs its own script."""
+    client, token = team.client, team.watcher[1]
+    tools = {t["name"]: t for t in _rpc(client, token, "tools/list").json()["result"]["tools"]}
+    said = tools["create_trigger"]["description"]
+    assert (
+        said.index("`every`") < said.index("not your own cron, loop, sleep or script") < said.index("something outside")
+    )
+    assert said.index("something outside") < said.index("`muxtower trigger NAME --data -`")
+    assert {"at", "every", "daily", "until"} <= tools["create_trigger"]["inputSchema"]["properties"].keys()
+    change = tools["change_trigger"]["description"]
+    assert "nothing_new (nothing for the owner" in change and "done (goal reached" in change
+    told = _rpc(client, token, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]["instructions"]
+    assert told.index("create_trigger with a time, not your own cron") < told.index("something outside happens")
+
+
 def test_it_reaches_only_its_maker_and_the_owner_may_aim_it_elsewhere(team: Team) -> None:
     """An agent's trigger is for events from outside, never to hand work to a teammate (send_task does that): it
     names no target. The owner may aim it at another before approving it, and it goes there."""
@@ -90,7 +106,7 @@ def test_it_reaches_only_its_maker_and_the_owner_may_aim_it_elsewhere(team: Team
     tools = {t["name"]: t for t in listed}
     created = tools["create_trigger"]
     assert "to" not in created["inputSchema"]["properties"]
-    assert "For outside events only; to hand work to a teammate, use send_task." in created["description"]
+    assert "Both reach only you; to hand work to a teammate, use send_task." in created["description"]
     for to in ("planner", team.planner[0].id, team.watcher[0].id):  # as a node from before may still send it
         args = {"name": "for-planner", "instruction": "x", "to": to}
         refused = _rpc(team.client, team.watcher[1], "tools/call", {"name": "create_trigger", "arguments": args})

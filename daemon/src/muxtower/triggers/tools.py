@@ -127,7 +127,9 @@ class DailyArg(BaseModel):
 class CreateArgs(BaseModel):
     name: str = Field(pattern=NAME)
     instruction: str = Field(
-        min_length=1, max_length=MAX_INSTRUCTION, description="what to do when it fires: the owner's words"
+        min_length=1,
+        max_length=MAX_INSTRUCTION,
+        description="what to do when it fires, and its goal: the owner's words",
     )
     at: datetime | None = None
     every: float | None = Field(default=None, gt=0, le=366 * 1440)
@@ -208,15 +210,19 @@ class TriggerTools:
 
     def tools(self) -> list[Tool]:
         found = [
-            Tool("create_trigger", "A trigger your own watcher (cron, systemd) fires with `muxtower trigger NAME "
-                 "--data -` (JSON or text, at most 64 KB, with an id); each event comes to you as a task: the "
-                 "instruction, then its data. It fires only once the owner approves it. For outside events only; "
-                 f"{TEAMMATES}. With `at`, `every` or `daily`: a timer that sends you the instruction then, without "
-                 "approval; the same name replaces it.", CreateArgs, self.create),
+            Tool("create_trigger", "At a time or again and again (\"tomorrow at 9\", \"check CI every 10 minutes "
+                 "until it is green\"): give `at`, `every` or `daily`. This timer sends you the instruction then, in "
+                 "this session, without approval. Use it, not your own cron, loop, sleep or script: the owner sees it "
+                 "and can stop it. It ends at `until`, or once you say done (change_trigger). The same name replaces "
+                 "it. When something outside happens (\"a mail comes\"): give no time. Your own script runs `muxtower "
+                 "trigger NAME --data -` (JSON or text, at most 64 KB, with an id); it comes to you as a task, the "
+                 "instruction, then its data, once the owner has approved the trigger. Both reach only you; "
+                 f"{TEAMMATES}.", CreateArgs, self.create),
             Tool("list_triggers", "Your triggers: approval, paused or on, next time, last outcome.", NoArgs,
                  self.listed),
-            Tool("change_trigger", "Pause, resume or delete one of your triggers. For a timer's run you got, before "
-                 "your turn ends: nothing_new (not told to the owner) or done.", ChangeArgs, self.change),
+            Tool("change_trigger", "Pause, resume or delete one of your triggers. In a timer's run, before your turn "
+                 "ends: nothing_new (nothing for the owner: it stays quiet) or done (goal reached: your timer ends).",
+                 ChangeArgs, self.change),
         ]  # fmt: skip
         return [Tool(t.name, t.description, t.args, self._via_hub(t.name, t.run)) for t in found]
 
