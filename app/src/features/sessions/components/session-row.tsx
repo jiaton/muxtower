@@ -218,7 +218,7 @@ export function SessionRow({
                   ]),
             ]}
           />
-          <div data-row-line="said" className="@container flex h-5 items-baseline gap-2">
+          <div data-row-line="said" className={cn('flex h-5 items-baseline gap-2', waits && '@container')}>
             {waits ? (
               <Waits continues={waits} />
             ) : (

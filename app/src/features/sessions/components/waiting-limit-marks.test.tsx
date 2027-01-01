@@ -63,6 +63,19 @@ it.each([
   expect(square.querySelector('rect')).toBeNull()
 })
 
+// In fewer words where its line is narrow. Each such container is laid out by itself, and a long list with one in every row
+// takes that much longer to fold and unfold.
+it.each([
+  ['waits', limited, true],
+  ['over', over, false],
+  ['a failed turn', failed, false],
+])('only the line of a row that waits is a container of its own: %s', async (_, session, contains) => {
+  const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' }
+  show(<SessionRow entry={{ key: `d1/${session.id}`, daemon, session }} />)
+  await screen.findByText(session.name)
+  expect(document.querySelector('[data-row-line="said"]')!.classList.contains('@container')).toBe(contains)
+})
+
 it.each([
   ['over', over, 'Needs you', stateInk.needs_permission],
   ['a failed turn', failed, 'Error', stateInk.error],
