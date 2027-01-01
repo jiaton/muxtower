@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
@@ -34,10 +34,33 @@ class _Track:
     idle_since: float | None = None
 
 
+class Runs(Protocol):
+    """Timers' runs (`triggers/results.py`): a turn that is one is told there, by how the run ended."""
+
+    def observe(self, sessions: list[Session], now: float) -> None: ...
+    def takes(self, session_id: str) -> bool: ...
+
+
 class TurnWatcher:
-    def __init__(self, on_finished: Callable[[str], None] | None = None) -> None:
+    def __init__(self, on_finished: Callable[[str], None] | None = None, runs: Runs | None = None) -> None:
         self._tracks: dict[str, _Track] = {}
         self.on_finished = on_finished  # e.g. remember it as unread
+        self.runs = runs
+
+    def look(self, sessions: list[Session], now: float) -> list[str]:
+        """Blocking. `observe`, without the turns that are a timer's run."""
+        if self.runs is None:
+            return self.observe(sessions, now)
+        try:
+            self.runs.observe(sessions, now)
+        except Exception:
+            logger.exception("could not look at the timers' runs")
+        return [sid for sid in self.observe(sessions, now) if not self.runs.takes(sid)]
+
+    def settling(self, session_id: str) -> bool:
+        """Idle, and its turn not announced yet: what goes in now would become part of it."""
+        track = self._tracks.get(session_id)
+        return track is not None and track.busy_since is not None
 
     def observe(self, sessions: list[Session], now: float) -> list[str]:
         """The ids of sessions that finished a turn since the last call."""
@@ -69,7 +92,7 @@ class TurnWatcher:
         bus.subscribe("sessions", queue)
         while True:
             try:
-                for session_id in self.observe(await asyncio.to_thread(sessions), time.monotonic()):
+                for session_id in await asyncio.to_thread(lambda: self.look(sessions(), time.monotonic())):
                     logger.info("session %s finished a turn", session_id)
                     if self.on_finished:
                         await asyncio.to_thread(self.on_finished, session_id)

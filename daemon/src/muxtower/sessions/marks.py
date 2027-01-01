@@ -20,6 +20,8 @@ read state. Marking it unread by hand still holds.
 
 Placed: where the owner says it runs (a machine, a folder), for sessions whose source does not say.
 
+Quiet: a timer's run that had nothing new. Its turn is not unread, and not seen either.
+
 Started by: the session that started it through MCP `start_session` (None: the owner did, or it was not
 started here). Kept with the pushes and auto-read that start gave it (`notify.agent_started`).
 
@@ -49,6 +51,7 @@ class Marks:
     pinned: bool = False
     auto_read: bool = False
     started_by: str | None = None
+    quiet_at: datetime | None = None
 
 
 class MarksRepository(Protocol):
@@ -78,7 +81,7 @@ def _upsert(column: str) -> str:
 _UPSERT = {
     name: _upsert(name)
     for name in ("finished_at", "seen_at", "marked_unread", "hidden", "machine", "folder", "notify", "pinned",
-                 "auto_read", "started_by")
+                 "auto_read", "started_by", "quiet_at")
 }  # fmt: skip
 
 
@@ -99,7 +102,7 @@ class SqliteMarksRepository:
             return Marks(
                 _time(r["finished_at"]), _time(r["seen_at"]), bool(r["marked_unread"]), bool(r["hidden"]),
                 r["machine"], r["folder"], r["notify"], bool(r["pinned"]), bool(r["auto_read"]),
-                r["started_by"],
+                r["started_by"], _time(r["quiet_at"]),
             )  # fmt: skip
 
         with self.db.connect() as conn:
@@ -134,6 +137,10 @@ class SessionMarks:
 
     def seen(self, session_id: str, at: datetime | None = None) -> None:
         self._change(session_id, seen_at=at or datetime.now(UTC), marked_unread=False)
+
+    def quiet(self, session_id: str, at: datetime) -> None:
+        """A turn up to `at` had nothing new (a timer's run): its source's flag for it counts for nothing."""
+        self._change(session_id, quiet_at=at)
 
     def mark_unread(self, session_id: str) -> None:
         self._change(session_id, marked_unread=True)
@@ -204,7 +211,8 @@ class SessionMarks:
             return False
         if record.finished_at and (seen is None or record.finished_at > seen):
             return True
-        return source_unread and (seen is None or active_at > seen)
+        read = max((at for at in (seen, record.quiet_at) if at is not None), default=None)
+        return source_unread and (read is None or active_at > read)
 
     def seen_within(self, session_id: str, seconds: float) -> bool:
         """Someone is looking at it (clients say so every few seconds while it is open)."""

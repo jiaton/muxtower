@@ -220,7 +220,7 @@ class RunStore:
         texts = {k: stamp(v) if isinstance(v, datetime) else v for k, v in values.items()}
         columns = ", ".join(f"{name} = ?" for name in texts)  # names from this code alone, checked below
         assert texts.keys() <= {"number", "name", "session_id", "state", "result", "handed_at", "ended_at", "late",
-                                "reason", "detail"}  # fmt: skip
+                                "reason", "detail", "said", "unread", "held_push"}  # fmt: skip
         with self.db.connect() as conn:
             cur = conn.execute(
                 f"UPDATE trigger_runs SET {columns} WHERE id = ? AND state IN ({','.join('?' * len(states))})",  # noqa: S608
@@ -290,6 +290,57 @@ class RunStore:
             ).fetchone()
         return self._first(row)
 
+    def ended(self, trigger_id: str, limit: int) -> list[TriggerRun]:
+        """Its last runs that went in and ended, newest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM trigger_runs WHERE trigger_id = ? AND state = 'ended' AND result != 'skipped'"
+                " ORDER BY id DESC LIMIT ?",
+                (trigger_id, limit),
+            ).fetchall()
+        return self._read(rows)
+
+    # --- how it ends, and is told (`results.py`): never shown -----------------------------------------
+
+    def _kept(self, run_id: int, column: str) -> Any:
+        with self.db.connect() as conn:
+            row = conn.execute(f"SELECT {column} FROM trigger_runs WHERE id = ?", (run_id,)).fetchone()  # noqa: S608
+        return row[column] if row else None
+
+    def said(self, run_id: int) -> str | None:
+        """Its agent's own word of it: nothing_new or done."""
+        said: str | None = self._kept(run_id, "said")
+        return said
+
+    def was_unread(self, run_id: int) -> bool:
+        return bool(self._kept(run_id, "unread"))
+
+    def delivered(self, run_id: int) -> tuple[bool, str | None, datetime | None]:
+        """Whether its task was delivered, its message as typed (`prompt_digest`), and the failure it was sent after."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT status, prompt, failed_before FROM team_tasks WHERE run_id = ? ORDER BY id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        if row is None or row["status"] != "delivered":
+            return False, None, None
+        return True, row["prompt"], moment(row["failed_before"])
+
+    def held_pushes(self) -> dict[str, list[TriggerRun]]:
+        """Finishes still to be pushed, by trigger, oldest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM trigger_runs WHERE held_push = 1 AND state = 'ended' ORDER BY id"
+            ).fetchall()
+        held: dict[str, list[TriggerRun]] = {}
+        for run in self._read(rows):
+            held.setdefault(run.trigger_id, []).append(run)
+        return held
+
+    def pushed(self, run_ids: list[int]) -> None:
+        with self.db.connect() as conn:
+            conn.executemany("UPDATE trigger_runs SET held_push = 0 WHERE id = ?", [(i,) for i in run_ids])
+
     def forget(self, trigger_id: str) -> None:
         """Its trigger is deleted: its history goes, but for what keeps its names' numbers from being given again."""
         with self.db.transaction() as conn:
@@ -298,6 +349,7 @@ class RunStore:
                 (trigger_id,),
             )
             conn.execute(
-                "UPDATE trigger_runs SET state = 'ended', detail = NULL, session_id = NULL WHERE trigger_id = ?",
+                "UPDATE trigger_runs SET state = 'ended', detail = NULL, session_id = NULL, held_push = 0"
+                " WHERE trigger_id = ?",
                 (trigger_id,),
             )

@@ -3,6 +3,7 @@ whether its turns are read as they end, read or unread (read is passed on to the
 effort). Part of `SessionDirectory`."""
 
 import logging
+from datetime import datetime
 
 from muxtower.errors import NotFound, Unavailable
 from muxtower.sessions.marks import SessionMarks
@@ -56,6 +57,17 @@ class OwnerMarks:
         except NotFound:
             return
         self._pass_on_read(session)
+
+    def turn_quiet(self, session_id: str, at: datetime) -> None:
+        """A turn ended with nothing new (a timer's run), in a session that was read: it stays so."""
+        session = self.get(session_id)
+        if self.marks is not None:
+            self.marks.quiet(session.id, max(at, session.output_at or at))  # its machine's clock may be ahead
+            self._pass_on_read(session)
+
+    def pass_on_read(self, session_id: str) -> None:
+        """To its sources alone, which may find its turn finished a moment after this muxtower did."""
+        self._pass_on_read(self.get(session_id))
 
     def mark_read(self, session_id: str, read: bool) -> None:
         """Read: the owner looked at it, here and (best effort) in the Claude apps. Unread: to come back to."""

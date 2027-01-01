@@ -34,10 +34,10 @@ def first_line(name: str, number: int) -> str:
 
 def run_message(
     name: str, instruction: str, plan: PlanRow, number: int, by: RunBy, planned: datetime, now: datetime, *,
-    last: bool, tools: bool,
+    last: bool, tools: bool, never_says: bool = False,
 ) -> str:  # fmt: skip
     """`plan` as it stands once this run is counted. `last`: none comes after it. `tools`: its agent can call
-    muxtower's."""
+    muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour."""
     assert plan.when is not None
     own = plan.whose == "agent"
     what = "asked for now" if by is RunBy.NOW else f"planned {clock_time(planned, plan.zone, now)}"
@@ -57,4 +57,8 @@ def run_message(
     if tools:
         hint = f"Nothing new? Call change_trigger {name} nothing_new and end without a report."
         end.append(hint if last else f"{hint} All done? Call it with done.")
+        if never_says:
+            end.append(
+                "None of your last three runs said so: the owner now hears of this trigger once an hour at most."
+            )
     return "\n".join([*lines, "", *end]) if end else "\n".join(lines)

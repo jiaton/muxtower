@@ -167,15 +167,24 @@ class PushService:
         if view is None or view.state != AgentState.ERROR:
             with self._lock:
                 self._failed.pop(session_id, None)
-        if view is None or view.needs_attention or view.state == AgentState.BUSY or view.role == SessionRole.CONCIERGE:
-            return 0
-        if view.notify != NotifyLevel.ALL or view.auto_read:
-            return 0
-        marks = self.sessions.marks
-        if view.hidden or (marks and marks.seen_within(session_id, WATCHING_SECONDS)):
+        if view is None or view.needs_attention or view.state == AgentState.BUSY or not self._tells_done(view):
             return 0
         title, body = done_text(view)
         return self._send(view, "done", title, body, lambda sub: sub.done)
+
+    def _tells_done(self, view: Session) -> bool:
+        if view.role == SessionRole.CONCIERGE or view.notify != NotifyLevel.ALL or view.auto_read or view.hidden:
+            return False
+        marks = self.sessions.marks
+        return not (marks and marks.seen_within(view.id, WATCHING_SECONDS))
+
+    def notify_runs(self, session_id: str, body: str) -> int:
+        """A timer's runs that finished in this session and were held back (`triggers/results.py`): as its finished
+        turns, whatever it does now."""
+        view = self.sessions.find(session_id)
+        if view is None or not self._tells_done(view):
+            return 0
+        return self._send(view, "done", view.name, body, lambda sub: sub.done)
 
     def notify_interrupted(self, count: int) -> int:
         """A restart interrupted sessions here (`recovery/`): to every device, once per restart."""

@@ -27,12 +27,15 @@ from muxtower.triggers.messages import run_message
 from muxtower.triggers.models import DeliverAction, Trigger, TriggerPatch
 from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.planning import following
-from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, TriggerRun
+from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, Tell, TriggerRun
+from muxtower.triggers.results import ITEMS as RESULT_ITEMS
+from muxtower.triggers.results import Results
 from muxtower.triggers.run_store import Taken
 from muxtower.triggers.service import TriggerService
 
 logger = logging.getLogger("muxtower.triggers")
 
+FAILURES = 3  # in a row, and it pauses itself
 LATE = timedelta(minutes=1)  # handed over this long after its time, a run is late
 APPROVED = ("approved", "not_needed")
 OPEN = (RunState.WAITING, RunState.QUEUED, RunState.TYPING, RunState.GOING)
@@ -65,6 +68,14 @@ class TimerEngine:
             self.end, self._may_go_on, lambda: self.clock(),
         )  # fmt: skip
         self.metre.changed = self.store.touched
+        self.results = Results(
+            service,
+            lambda sid: directory.find(sid),
+            lambda sid: directory.conversation(sid, 0, RESULT_ITEMS).items,
+            self.end,
+        )
+        self.results.continuing = lambda sid: self.continuing(sid)
+        self.settling: Callable[[str], bool] = lambda _sid: False  # idle, its last turn not told yet (`turns.py`)
 
     # --- a round -------------------------------------------------------------------------------------
 
@@ -87,6 +98,7 @@ class TimerEngine:
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
         if any(r.state is RunState.TYPING for r in self.runs.open()):
             times.append(now + timedelta(seconds=LOOK_AGAIN))
+        self._alone("(pushes)", lambda: times.append(at) if (at := self.results.push_due(now)) else None)
         return min(times, default=None)
 
     @staticmethod
@@ -239,11 +251,13 @@ class TimerEngine:
                 self.store.touched()
             return
         label, tools = trigger_label(trigger.name), self.has_tools(session)
+        says = tools and trigger.plan is not None and trigger.plan.tell is Tell.ALWAYS
+        never_says = says and self.results.never_says(trigger)
         try:  # before the transaction: it looks at the session. The number changes nothing of it
             plan = self.plans.get(trigger.id)
             if plan is None or plan.when is None:
                 return
-            self.tasks.check_run(session, self._text(trigger, plan, run, 1, now, False, tools), label)
+            self.tasks.check_run(session, self._text(trigger, plan, run, 1, now, False, tools, never_says), label)
         except Conflict as exc:
             self.end(run, RunResult.FAILED, detail=str(exc))
             return
@@ -266,8 +280,11 @@ class TimerEngine:
             self.runs.set(
                 run.id, [RunState.WAITING], state=RunState.QUEUED, number=number, name=trigger.name,
                 session_id=session.id, handed_at=now, late=int(late), reason=waiting.reason if late else None,
+                unread=int(session.unread),
             )  # fmt: skip
-            self.tasks.add_run(session.id, self._text(trigger, plan, run, number, now, last, tools), label, run.id)
+            self.tasks.add_run(
+                session.id, self._text(trigger, plan, run, number, now, last, tools, never_says), label, run.id
+            )
         self._missing.pop(run.id, None)
         self.tasks.wake()
         self.tasks.changed()
@@ -275,11 +292,13 @@ class TimerEngine:
 
     @staticmethod
     def _text(
-        trigger: Trigger, plan: PlanRow, run: TriggerRun, number: int, now: datetime, last: bool, tools: bool
-    ) -> str:
+        trigger: Trigger, plan: PlanRow, run: TriggerRun, number: int, now: datetime, last: bool, tools: bool,
+        never_says: bool,
+    ) -> str:  # fmt: skip
         return run_message(
-            trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools
-        )
+            trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools,
+            never_says=never_says,
+        )  # fmt: skip
 
     def _session(self, to: str, run: TriggerRun) -> tuple[Session | None, str | None]:
         """Whom it goes to now, by the rule of a delivery; or why it cannot be told. Neither: it may come back (its
@@ -314,6 +333,8 @@ class TimerEngine:
             return True, RunReason.PROMPT
         if session.unsent is not None:
             return True, RunReason.DRAFT
+        if self.settling(session.id):  # else the turn before would end as this run's, and nobody hear of it
+            return True, RunReason.BUSY
         # Another timer's run is in there: two at once would share one turn, and one result.
         if any(r.session_id == session.id and r.state in (RunState.TYPING, RunState.GOING) for r in self.runs.open()):
             return True, RunReason.BUSY
@@ -340,22 +361,42 @@ class TimerEngine:
 
     def end(
         self, run: TriggerRun, result: RunResult, reason: RunReason | None = None, detail: str | None = None,
-        was: Iterable[RunState] = OPEN,
+        was: Iterable[RunState] = OPEN, held_push: int = 0,
     ) -> bool:  # fmt: skip
         """A run is over, and its timer goes on, or ends with it. False: it had ended already, or is none of `was`."""
-        now = self.service.now()
+        now, say = self.service.now(), None
         with self.db.transaction():
             if result is RunResult.SKIPPED and reason is not None:
                 done = self.runs.drop(run.id, now, reason)
             else:
                 values = {"reason": reason} if reason is not None else {}
                 done = self.runs.set(run.id, was, state=RunState.ENDED, result=result, ended_at=now, detail=detail,
-                                     **values)  # fmt: skip
+                                     held_push=held_push, **values)  # fmt: skip
             plan = self.plans.get(run.trigger_id)
-            if done and plan is not None and plan.when is not None and plan.ended is None and plan.next_at is None:
-                if _may_run(self.store.get(run.trigger_id)):
-                    self._go_on(run.trigger_id, plan, now)
+            if done and plan is not None and plan.when is not None and plan.ended is None:
+                trigger = self.store.get(run.trigger_id)
+                plan = self._counted(trigger.id, plan, result, reason)
+                if plan.next_at is None and _may_run(trigger):
+                    self._go_on(trigger.id, plan, now)
+                    plan = self.plans.get(trigger.id) or plan
+                if plan.failures >= FAILURES and plan.ended is None and _may_run(trigger):
+                    self._pause(trigger, replace(plan, failures=0), PausedBy.FAILURES, now)
+                    say = f"{trigger.name} paused: its last {FAILURES} runs failed" + (f" ({detail})" if detail else "")
+        if say is not None:
+            self.service.push_once(trigger, "failures", say)
         if done:
             self._missing.pop(run.id, None)
             self.store.touched()
         return done
+
+    def _counted(self, trigger_id: str, plan: PlanRow, result: RunResult, reason: RunReason | None) -> PlanRow:
+        """Its failures in a row. A usage limit is none, and one that is not known says nothing."""
+        failures = plan.failures
+        if result is RunResult.FAILED and reason is not RunReason.LIMIT:
+            failures += 1
+        elif result in (RunResult.FINISHED, RunResult.NOTHING_NEW):
+            failures = 0
+        if failures != plan.failures:
+            plan = replace(plan, failures=failures)
+            self.plans.save(trigger_id, plan)
+        return plan

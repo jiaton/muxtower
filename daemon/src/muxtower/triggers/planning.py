@@ -64,7 +64,8 @@ class Planner:
         """`row` with the plan `new` from now on."""
         _in_range(new.when, new.ends)
         when = clock.settled(new.when, ZoneInfo(zone))
-        made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None)
+        made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None,
+                       failures=0)  # fmt: skip
         first = following(made, self.now())
         if first is None:
             raise Invalid("that time has passed" if isinstance(when, Once) else "its last day is over before it starts")
@@ -167,7 +168,7 @@ class Planner:
             )
         if was.enabled and plan.paused_by is None:
             return plan
-        again = replace(plan, paused_by=None)
+        again = replace(plan, paused_by=None, failures=0)
         if plan.next_at is None:
             again = replace(again, next_at=following(again, now))
             if again.next_at is None:

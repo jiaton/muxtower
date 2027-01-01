@@ -46,6 +46,7 @@ class PlanRow:
     runs: int = 0
     paused_by: PausedBy | None = None
     ended: Ended | None = None
+    failures: int = 0  # failed runs in a row
 
     def shown(self) -> Plan:
         return Plan(
@@ -76,6 +77,7 @@ def _row(r: sqlite3.Row) -> PlanRow:
         start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
         paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
+        failures=r["failures"],
     )  # fmt: skip
 
 
@@ -112,14 +114,16 @@ class PlanStore:
             conn.execute(
                 # never REPLACE: it would empty a column a later version adds
                 "INSERT INTO trigger_plans (trigger_id, spec, zone, whose, start, next_at, runs, paused_by,"
-                " ended_at, ended_why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (trigger_id) DO UPDATE SET"
+                " ended_at, ended_why, failures) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (trigger_id)"
+                " DO UPDATE SET"
                 " spec = excluded.spec, zone = excluded.zone, whose = excluded.whose, start = excluded.start,"
                 " next_at = excluded.next_at, runs = excluded.runs, paused_by = excluded.paused_by,"
-                " ended_at = excluded.ended_at, ended_why = excluded.ended_why",
+                " ended_at = excluded.ended_at, ended_why = excluded.ended_why, failures = excluded.failures",
                 (
                     trigger_id, spec, plan.zone, plan.whose, stamp(plan.start),
                     stamp(plan.next_at) if plan.next_at else None, plan.runs, plan.paused_by,
                     stamp(plan.ended.at) if plan.ended else None, plan.ended.why if plan.ended else None,
+                    plan.failures,
                 ),
             )  # fmt: skip
 
@@ -128,6 +132,15 @@ class PlanStore:
             plan = self.get(trigger_id)
             if plan is not None and plan.when is not None and plan.ended is None:
                 self.save(trigger_id, replace(plan, next_at=None, paused_by=None, ended=Ended(at=at, why=why)))
+
+    def pushed(self, trigger_id: str, at: datetime) -> None:
+        with self.db.connect() as conn:
+            conn.execute("UPDATE trigger_plans SET pushed_at = ? WHERE trigger_id = ?", (stamp(at), trigger_id))
+
+    def pushed_at(self, trigger_id: str) -> datetime | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT pushed_at FROM trigger_plans WHERE trigger_id = ?", (trigger_id,)).fetchone()
+        return moment(row["pushed_at"]) if row else None
 
     def delete(self, trigger_id: str) -> None:
         with self.db.connect() as conn:

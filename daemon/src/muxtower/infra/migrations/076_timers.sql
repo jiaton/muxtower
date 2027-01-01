@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS trigger_plans (
     runs INTEGER NOT NULL DEFAULT 0,  -- handed over by this plan, toward its end
     paused_by TEXT,
     ended_at TEXT,
-    ended_why TEXT
+    ended_why TEXT,
+    failures INTEGER NOT NULL DEFAULT 0,  -- failed runs in a row
+    pushed_at TEXT                 -- its last push of a plain finish
 );
 CREATE INDEX IF NOT EXISTS trigger_plans_by_next ON trigger_plans (next_at);
 -- Each time a timer went off. The row is the claim of its planned time: there is no second one for it.
@@ -32,6 +34,9 @@ CREATE TABLE IF NOT EXISTS trigger_runs (
     times INTEGER NOT NULL DEFAULT 1,
     detail TEXT,
     chain TEXT NOT NULL,           -- JSON: the triggers that led to it, itself last
+    said TEXT,                     -- its agent's own word: nothing_new | done
+    unread INTEGER NOT NULL DEFAULT 0,     -- its session was unread before it
+    held_push INTEGER NOT NULL DEFAULT 0,  -- its finish is still to be pushed
     UNIQUE (trigger_id, planned_at)
 );
 -- One run at a time waits or goes.
@@ -41,4 +46,6 @@ CREATE INDEX IF NOT EXISTS trigger_runs_by_session ON trigger_runs (session_id, 
 CREATE INDEX IF NOT EXISTS trigger_runs_by_name ON trigger_runs (name, number);
 CREATE INDEX IF NOT EXISTS trigger_runs_by_state ON trigger_runs (state);
 -- The run a task carries into its session. NULL: any other task.
-ALTER TABLE team_tasks ADD COLUMN run_id INTEGER
+ALTER TABLE team_tasks ADD COLUMN run_id INTEGER;
+-- Its last turn that had nothing new: read up to here for its source's own unread flag, though nobody looked.
+ALTER TABLE session_marks ADD COLUMN quiet_at TEXT

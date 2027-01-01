@@ -84,6 +84,11 @@ def _task(r: sqlite3.Row) -> Task:
     )
 
 
+# A timer's run that did not go in by this task (changed, paused, its session gone): its own history says what became
+# of it, and "not delivered" would be said of a timer the owner merely changed. Not one that stands typed in the box.
+_TOLD = "NOT (run_id IS NOT NULL AND status = 'undeliverable' AND typed_id IS NULL)"
+
+
 class SqliteTaskRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -191,7 +196,7 @@ class SqliteTaskRepository:
     def involving(self, session_id: str, limit: int) -> list[Task]:
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM team_tasks WHERE to_id = ? OR from_id = ? ORDER BY id DESC LIMIT ?",
+                f"SELECT * FROM team_tasks WHERE (to_id = ? OR from_id = ?) AND {_TOLD} ORDER BY id DESC LIMIT ?",  # noqa: S608
                 (session_id, session_id, limit),
             ).fetchall()
         return [_task(r) for r in rows]
@@ -200,7 +205,8 @@ class SqliteTaskRepository:
         """Every task sent since `at`, oldest first, at most the `limit` newest."""
         with self.db.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM team_tasks WHERE at >= ? ORDER BY id DESC LIMIT ?", (at.isoformat(), limit)
+                f"SELECT * FROM team_tasks WHERE at >= ? AND {_TOLD} ORDER BY id DESC LIMIT ?",  # noqa: S608
+                (at.isoformat(), limit),
             ).fetchall()
         return [_task(r) for r in reversed(rows)]
 
@@ -209,7 +215,8 @@ class SqliteTaskRepository:
         with self.db.connect() as conn:
             for session_id in session_ids:
                 rows = conn.execute(
-                    "SELECT * FROM team_tasks WHERE to_id = ? ORDER BY id DESC LIMIT ?", (session_id, each)
+                    f"SELECT * FROM team_tasks WHERE to_id = ? AND {_TOLD} ORDER BY id DESC LIMIT ?",  # noqa: S608
+                    (session_id, each),
                 ).fetchall()
                 if rows:
                     found[session_id] = [_task(r) for r in rows]

@@ -521,7 +521,7 @@ def create_app(
             loops = {
                 "monitor": monitor.run_loop(bus, settings.tick_seconds),
                 "push": push.run_loop(bus),
-                "turns": TurnWatcher(directory.turn_finished).run_loop(bus, directory.list),
+                "turns": turn_watcher.run_loop(bus, directory.list),
                 "transcripts": transcripts.run_loop(bus, directory.transcript_paths),
                 "auto-approve": AutoApprover(approvals, audit).run_loop(bus),
                 "team-trust": team_trust.run_loop(bus),
@@ -850,6 +850,13 @@ def create_app(
 
     timer_engine.has_tools = has_tools
     team_tasks.runs = timer_engine.metre
+    results = timer_engine.results  # how a run ends, and what is told of it
+    results.finished, results.quiet = directory.turn_finished, directory.turn_quiet
+    results.pass_on_read, results.push_held = directory.pass_on_read, push.notify_runs
+    results.announce = lambda sid: bus.publish(f"done:{sid}", None)
+    results.seen_at = lambda sid: directory.marks.get(sid).seen_at if directory.marks else None
+    turn_watcher = TurnWatcher(directory.turn_finished, results)
+    timer_engine.settling = turn_watcher.settling
     timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
@@ -920,7 +927,7 @@ def create_app(
             SlashCommandStore(db), InstallKey(settings.state_dir / "slash_command_key", "the slash commands' key")
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
-        triggers=triggers, trigger_service=trigger_service, timer_engine=timer_engine,
+        triggers=triggers, trigger_service=trigger_service, timer_engine=timer_engine, turn_watcher=turn_watcher,
         fresh_failures=fresh_failures,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),

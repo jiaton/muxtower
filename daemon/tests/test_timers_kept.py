@@ -134,6 +134,7 @@ def test_triggers_from_before_stay_as_they_were(db: Database, store: TriggerStor
         conn.execute("DROP TABLE trigger_plans")
         conn.execute("DROP TABLE trigger_runs")
         conn.execute("ALTER TABLE team_tasks DROP COLUMN run_id")
+        conn.execute("ALTER TABLE session_marks DROP COLUMN quiet_at")
         conn.execute("DELETE FROM schema_migrations WHERE version = '076_timers'")
     db.migrate()
     kept = TriggerStore(db).get(tid)
