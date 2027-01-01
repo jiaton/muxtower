@@ -102,7 +102,7 @@ test('the longest form on a phone: Create and what is said above it stay in reac
   await form.getByLabel('Watched session', { exact: true }).selectOption('laptop~shop-api-ui')
   for (const [n, id] of [[2, 'web-app'], [3, 'laptop~infra']] as const) {
     await form.getByRole('button', { name: 'Another session' }).click()
-    await form.getByLabel(`Watched session ${n}`).selectOption(id)
+    await form.getByLabel(`Watched session ${n}`, { exact: true }).selectOption(id)
   } // prettier-ignore
   await form.getByLabel('Session', { exact: true }).selectOption('docs-site')
   const [circle, create, more] = [
