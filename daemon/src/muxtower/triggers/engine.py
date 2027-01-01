@@ -262,6 +262,9 @@ class TimerEngine:
 
     def _hand_over(self, run: TriggerRun, now: datetime) -> None:
         trigger = self.store.get(run.trigger_id)
+        if waits_again(run) and not self._is_reminder(run, trigger):  # changed since its last try
+            self.runs.no_reminder(run.id)
+            run = self.runs.get(run.id) or run
         if isinstance(trigger.action, StartAction):
             self._start_new(run, trigger, trigger.action)
             return
@@ -356,9 +359,15 @@ class TimerEngine:
             text = f"{trigger.name}: its run failed before it was sent ({why.rstrip('.')})"
             self.service.push_once(trigger, "failed", text)
 
+    @staticmethod
+    def _is_reminder(run: TriggerRun, trigger: Trigger) -> bool:
+        """A single time that is only a push, run by its plan: tried again where no device took it."""
+        once = trigger.plan is not None and isinstance(trigger.plan.when, Once)
+        return isinstance(trigger.action, NotifyAction) and once and run.by is RunBy.PLAN
+
     def _only_push(self, run: TriggerRun, trigger: Trigger, now: datetime) -> None:
         """Its text to the owner's devices. Marked before it goes out: a stop in between never sends it twice."""
-        if run.by is RunBy.PLAN and trigger.plan is not None and isinstance(trigger.plan.when, Once):
+        if self._is_reminder(run, trigger):
             self.reminders.go(run, trigger, now)
             return
         with self.db.transaction():

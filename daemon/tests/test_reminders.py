@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.notify.ports import Reached, SendResult, StoredSubscription
+from muxtower.runtimes.models import AgentState
 from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.plans import RunState
 from tests.fakes import FakeTmux
@@ -218,6 +219,37 @@ def test_changed_while_a_try_is_out(hub: Reminder, tries: int, change: dict[str,
     for minute in (2, 5, 10, 20, 29, 30, 31, 60, 70):
         hub.late(minute)
     assert hub.tries == before + goes_on and hub.pushes == []
+
+
+@pytest.mark.parametrize("while_out", [False, True])
+def test_made_one_for_a_session_it_waits_for_that_as_any_run(hub: Reminder, while_out: bool) -> None:
+    agent = hub.agent()
+    hub.says(agent, state=AgentState.BUSY)
+
+    def change() -> None:
+        hub.patch(hub.tid, action={"kind": "deliver", "to": agent})
+
+    def remind(name: str, body: str, due: str | None) -> Reached:
+        said = hub._remind(name, body, due)
+        change()
+        return said
+
+    if while_out:
+        hub.service.remind = remind
+    hub.late(0)
+    if not while_out:
+        change()
+    hub.late(0.5)
+    plan = hub.get(hub.tid).plan
+    assert hub.runs(hub.tid) == [(None, "waiting", None, "busy", 1)] and hub.run(hub.tid).handed_at is None
+    assert hub.engine.waits() and plan is not None and plan.runs == 0
+    hub.says(agent)
+    hub.late(3)
+    hub.late(5)
+    plan = hub.get(hub.tid).plan
+    assert hub.tries == [0] and len(hub.held()) == 1 and plan is not None and plan.runs == 1
+    hub.over(hub.tid)
+    assert [r[:3] for r in hub.runs(hub.tid)] == [(1, "ended", "finished")]
 
 
 def test_the_next_try_has_the_text_as_it_is_then(hub: Reminder) -> None:

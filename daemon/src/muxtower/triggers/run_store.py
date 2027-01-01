@@ -184,6 +184,17 @@ class RunStore:
             return self.set(run_id, [RunState.QUEUED], state=RunState.WAITING, number=None, handed_at=None, late=0,
                             reason=None)  # fmt: skip
 
+    def no_reminder(self, run_id: int) -> bool:
+        """One that waits to be tried again (`waits_again`) is a reminder no more: an ordinary run that waits, its
+        number and its count given back, for no device took it."""
+        with self.db.transaction() as conn:
+            run = self.get(run_id)
+            if run is None or not waits_again(run):
+                return False
+            if run.by is RunBy.PLAN:
+                conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
+            return self.set(run_id, [RunState.WAITING], number=None, handed_at=None, late=0, reason=None)
+
     def not_started(self, run_id: int, reason: RunReason | None = None) -> bool:
         """Its new session was not started, for certain: it waits again, as if it had never been given a number."""
         with self.db.transaction() as conn:
