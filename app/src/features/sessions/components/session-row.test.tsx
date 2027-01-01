@@ -78,14 +78,23 @@ describe('SessionRow', () => {
   })
 
   it.each([
-    ['offered', 'now', true, 'Usage limit. It is over'],
-    ['blocked', 'cancel', true, 'Limit over, its input box is not showing'],
-    ['not_known', null, true, 'Usage limit. It may have continued: look'],
+    ['offered', 'now', true, 'Limit over, not continued'],
+    ['blocked', 'cancel', true, /^Limit over, its input box is not showingLimit over, no input box/],
+    ['not_known', null, true, /^Limit over, may have continuedIt may have continued/],
     ['waits', 'now', false, /^Continues .*Limit · /],
     ['typing', null, false, 'Continuing…'],
   ])('resumed by muxtower, %s: what it says, loud only where the owner is needed', async (state, tap, needs_you, says) => {
     const at = new Date(Date.now() + 60_000).toISOString()
-    const continues = { state, by: 'muxtower', at, unseen: false, holds: false, why: null, taps: tap ? [tap] : [], failed_since: at }
+    const continues = {
+      state,
+      by: 'muxtower',
+      at,
+      unseen: false,
+      holds: false,
+      why: state === 'blocked' ? 'unseen' : null,
+      taps: tap ? [tap] : [],
+      failed_since: at,
+    }
     await renderRow({
       ...base,
       state: 'error',

@@ -13,6 +13,9 @@ const KNOWN: Record<Continues['by'], readonly Continues['state'][]> = {
 }
 const continuesOf = ({ continues: c }: Session) => (c && KNOWN[c.by]?.includes(c.state) ? c : null)
 
+/** Its limit has not reset yet, as the hub offers it. */
+const isAhead = (c: Continues) => !!c.taps?.includes('at')
+
 /** Marked "!" and first in its group: by the hub's `needs_you` for such a session, which is right for one that only waits
  *  and for one whose computer is offline; else while its agent is stopped on something. */
 export const isMarked = (session: Session): boolean => (continuesOf(session) ? session.needs_you : session.needs_attention)
@@ -28,11 +31,14 @@ function timeOf(iso: string, now: number): string {
   return `${days <= 0 ? '' : days === 1 ? 'tomorrow ' : `${WEEKDAY.format(at)} `}${TIME.format(at)}`
 }
 
+/** In a sentence: "at 15:45", "tomorrow 09:00". */
+const atTime = (iso: string, now: number) => timeOf(iso, now).replace(/^(?=\d)/, 'at ')
+
 /** Its state in a word or two, in at most `px`: a time that does not fit is left out. */
 export function stateWord(session: Session, now: number, px: number): string {
   const c = continuesOf(session)
   if (!c) return stateLabel(session.state)
-  if (c.state === 'typing' || c.state === 'offered') return 'limit'
+  if (c.state === 'typing' || (c.state === 'offered' && isAhead(c))) return 'limit'
   if (c.state !== 'waits') return 'needs you'
   const whole = `limit ${timeOf(c.at, now)}`
   return width(whole) <= px ? whole : 'limit'
@@ -52,15 +58,15 @@ export function limitLine(session: Session, now: number): string | null {
     case undefined:
       return null
     case 'waits':
-      return `Usage limit. Continues ${c!.by === 'agent' ? 'by itself ' : ''}at ${timeOf(c!.at, now)}.`
+      return `Usage limit. Continues ${c!.by === 'agent' ? 'by itself ' : ''}${atTime(c!.at, now)}.`
     case 'typing':
       return 'Continuing…'
     case 'offered':
-      return c!.taps?.includes('at') ? `Usage limit. Resets at ${timeOf(c!.at, now)}.` : 'Usage limit. It is over.'
+      return isAhead(c!) ? `Usage limit. Resets ${atTime(c!.at, now)}.` : 'The limit is over. It has not continued.'
     case 'blocked':
-      return `The limit is over. ${BLOCKED[c!.why as keyof typeof BLOCKED] ?? BLOCKED.unseen}`
+      return `The limit is over. ${BLOCKED[c!.why as keyof typeof BLOCKED] ?? 'It has not continued yet. Open the terminal to see why.'}`
     case 'not_known':
-      return 'Usage limit. It may have continued: look.'
+      return 'The limit is over. It may have continued. Open the terminal to see.'
     case 'over':
       if (c!.why === 'late') return 'The limit was over long ago, so it did not continue by itself.'
       return `The limit is over. ${c!.unseen ? 'Its computer is offline, so it may have continued or not.' : 'It has not continued. Send a message to go on.'}`

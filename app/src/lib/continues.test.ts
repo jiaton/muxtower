@@ -14,7 +14,7 @@ const session = (more: object) => ({ ...failed, ...more }) as unknown as Session
 
 it.each([
   ['today', lifts(6, 15, 45), 'at 15:45', 'Usage limit. Continues 15:45', 'Limit · 15:45'],
-  ['tomorrow', lifts(7, 9, 0), 'at tomorrow 09:00', 'Usage limit. Continues tomorrow 09:00', 'Limit · tomorrow 09:00'],
+  ['tomorrow', lifts(7, 9, 0), 'tomorrow 09:00', 'Usage limit. Continues tomorrow 09:00', 'Limit · tomorrow 09:00'],
 ])('waits for the limit to lift: %s', (_, at, when, whole, short) => {
   expect(quietLine({ ...waits, at }, now)).toBe(`Usage limit. Continues by itself ${when}.`)
   expect(rowLine({ ...waits, at }, now)).toEqual({ whole, short })

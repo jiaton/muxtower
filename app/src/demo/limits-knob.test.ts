@@ -28,23 +28,26 @@ it('each row as the hub lists it: whom it needs, and a failure to send back only
     expect(needs(row)).toEqual([true, true])
   for (const row of ['set', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
   for (const row of ['away', 'late_away'] as const) expect(needs(row)).toEqual([false, true])
-  expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['now', 'cancel'])
+  expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['cancel']) // not before its reset
   expect(at('typing').now().continues?.failed_since).toBeNull()
   expect([...limitsKnob(new URLSearchParams('limits=a:set,b:nothing'))]).toEqual([['a', 'set']])
 })
 
 it('a tap as the hub takes it: set, taken back, gone on; not for another failure, nor one not offered', async () => {
-  const { call, now, run } = at('offered')
+  const { call, now } = at('offered')
   const failed_since = now().continues!.failed_since!
   const changed = await call('POST', '', { when: 'reset', failed_since: '2020-01-01T00:00:00Z' })
   expect([changed.status, ((await changed.json()) as { code: string }).code]).toEqual([409, 'limit_changed'])
   expect((await call('POST', '', { when: 'now', failed_since })).status).toBe(409)
   expect((await call('POST', '', { when: 'reset', failed_since })).status).toBe(200)
-  expect(now()).toMatchObject({ needs_you: false, continues: { state: 'waits', taps: ['now', 'cancel'] } })
+  expect(now()).toMatchObject({ needs_you: false, continues: { state: 'waits', taps: ['cancel'] } })
   expect((await call('DELETE', `?failed_since=${encodeURIComponent(failed_since)}`)).status).toBe(200)
   expect(now()).toMatchObject({ needs_you: true, continues: { state: 'offered', taps: ['at'] } })
-  await call('POST', '', { when: 'reset', failed_since })
-  await call('POST', '', { when: 'now', failed_since })
+})
+
+it('resumed now, its line goes in and the agent works on', async () => {
+  const { call, now, run } = at('reset')
+  await call('POST', '', { when: 'now', failed_since: now().continues!.failed_since })
   expect(now()).toMatchObject({ needs_you: false, continues: { state: 'typing', taps: [] } })
   run()
   expect(now()).toMatchObject({ state: 'idle', continues: null, pending: null })

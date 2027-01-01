@@ -707,14 +707,30 @@ describe('a usage limit muxtower resumes', () => {
     const { ask } = open('limit blocked', { terminal: true })
     await screen.findByRole('heading', { name: 'Tidy the tests' })
     fireEvent.click(screen.getByRole('radio', { name: /Conversation/ }))
-    await ask(failed, null, { continues: { ...ours, taps: [...ours.taps] } })
+    await ask(failed, null, { continues: { ...ours, why: 'unseen', taps: [...ours.taps] } })
     expect(card()).toHaveTextContent('The limit is over')
     fireEvent.click(within(card()).getByRole('button', { name: 'Open terminal' }))
     expect(screen.getByRole('radio', { name: /Terminal/ })).toBeChecked()
-    expect(card()).toHaveTextContent('There is unsent text in the terminal')
+    expect(card()).toHaveTextContent('input box is not showing')
     expect(within(card()).queryByRole('button', { name: 'Open terminal' })).toBeNull() // it is in front
-    expect(within(card()).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    expect(within(card()).getByRole('button', { name: 'Don’t continue' })).toBeEnabled()
   })
+
+  it.each(['draft', 'menu'] as const)(
+    'held up by what keys alone can end (%s): in its terminal the key pad, and no card over it',
+    async (why) => {
+      const { ask } = open(`limit keys ${why}`, { terminal: true })
+      await screen.findByRole('heading', { name: 'Tidy the tests' })
+      fireEvent.click(screen.getByRole('radio', { name: /Conversation/ }))
+      await ask(failed, null, { continues: { ...ours, why, taps: [...ours.taps] } })
+      expect(within(card()).getByRole('button', { name: 'Don’t continue' })).toBeEnabled()
+      fireEvent.click(within(card()).getByRole('button', { name: 'Open terminal' }))
+      expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull()
+      expect(screen.getByRole('button', { name: /^Hide keys/ })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Needs you: The limit is over/ })) // back to what can be tapped
+      expect(within(card()).getByRole('button', { name: 'Don’t continue' })).toBeEnabled()
+    },
+  )
 
   it('with a terminal alone, the offer can be tapped there', async () => {
     const { ask } = open('limit bare', { bare: true })
@@ -739,19 +755,20 @@ describe('a usage limit muxtower resumes', () => {
         within(card())
           .getAllByRole('button')
           .map((b) => b.textContent),
-      ).toEqual(['Cancel']) // of the resume
+      ).toEqual(['Don’t continue'])
       expect(screen.getByText('Use the refund date')).toBeVisible()
       expect(screen.getByRole('button', { name: 'Send now' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Drop the message: Use the refund date' })).toHaveTextContent(/^Drop$/)
       await ask(failed, null, { held_inputs: [held, { ...held, id: 'h2', text: null }], continues: { ...ours, why, taps: [] } })
       expect(screen.getByRole('button', { name: 'Drop the message' })).toBeEnabled() // pictures alone: no words to say
+      expect(screen.getAllByText('Drop')).toHaveLength(2) // each its own
       await ask(failed, null, { held_inputs: [held], continues: null })
       expect(screen.queryByText('Drop')).toBeNull()
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
     },
   )
 
-  it('a session without a terminal is not told to open one', async () => {
+  it('a session without a terminal has no button for one', async () => {
     const { ask } = open('limit no terminal')
     await screen.findByRole('heading', { name: 'Tidy the tests' })
     const { capabilities } = wholeSession({ id: 'x', name: 'x', cwd: '/' })
@@ -760,7 +777,7 @@ describe('a usage limit muxtower resumes', () => {
       continues: { ...ours, state: 'not_known' as const, why: null, taps: [] },
     }
     await ask(failed, null, more)
-    expect(card()).toHaveTextContent('It may have continued: look.')
+    expect(card()).toHaveTextContent('It may have continued. Open the terminal to see.')
     expect(within(card()).queryByRole('button')).toBeNull()
   })
 })

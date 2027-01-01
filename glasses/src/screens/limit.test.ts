@@ -43,9 +43,11 @@ it('while it waits: no mark, by its last activity in its group, when it goes on,
 
 it('on another day: the day too in the session, and only "limit" where that does not fit', () => {
   const tomorrow = limited('api', 'waits', { continues: { state: 'waits', by: 'agent', at: iso(19, 9, 0), unseen: false, holds: false } })
-  expect(said(tomorrow)).toContain('Continues by itself at tomorrow 09:00.')
+  expect(said(tomorrow)).toContain('Continues by itself tomorrow 09:00.')
   expect(inGroup(tomorrow)).toEqual(['api limit 5m'])
-  expect(said(limited('api', 'waits', { continues: { ...tomorrow.continues!, at: iso(22, 9, 0) } }))).toContain('at Thu 09:00.')
+  expect(said(limited('api', 'waits', { continues: { ...tomorrow.continues!, at: iso(22, 9, 0) } }))).toContain(
+    'Continues by itself Thu 09:00.',
+  )
 })
 
 it('over: needs you, marked and first, also where its computer is offline', () => {
@@ -97,7 +99,7 @@ const ours = (state: string, more: object = {}) =>
 const blocked = 'The limit is over.'
 it.each([
   ['offered', { taps: ['at'] }, '! api limit 5m', 'Usage limit. Resets at 15:45.'],
-  ['offered', { taps: ['now'] }, '! api limit 5m', 'Usage limit. It is over.'],
+  ['offered', { taps: ['now'] }, '! api needs you 5m', 'The limit is over. It has not continued.'],
   ['waits', {}, 'api limit 15:45 5m', 'Usage limit. Continues at 15:45.'],
   ['typing', {}, 'api limit 5m', 'Continuing…'],
   [
@@ -118,8 +120,9 @@ it.each([
     '! api needs you 5m',
     `${blocked} A message of yours waits to be sent. Send it, or drop it and the session continues by itself.`,
   ],
-  ['blocked', { why: 'moon' }, '! api needs you 5m', `${blocked} The terminal's input box is not showing.`],
-  ['not_known', {}, '! api needs you 5m', 'Usage limit. It may have continued: look.'],
+  ['blocked', { why: 'moon' }, '! api needs you 5m', `${blocked} It has not continued yet. Open the terminal to see why.`],
+  ['blocked', { why: 'unseen' }, '! api needs you 5m', `${blocked} The terminal's input box is not showing.`],
+  ['not_known', {}, '! api needs you 5m', 'The limit is over. It may have continued. Open the terminal to see.'],
   ['over', {}, '! api needs you 5m', `${blocked} It has not continued. Send a message to go on.`],
   ['over', { unseen: true }, '! api needs you 5m', `${blocked} Its computer is offline, so it may have continued or not.`],
   ['over', { why: 'late', unseen: true }, '! api needs you 5m', 'The limit was over long ago, so it did not continue by itself.'],

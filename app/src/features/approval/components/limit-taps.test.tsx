@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { HttpResponse, http } from 'msw'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { wholeSession } from '@/fixtures/session'
@@ -76,8 +76,8 @@ const buttons = () => screen.queryAllByRole('button').map((b) => b.textContent?.
 it.each([
   ['offered, before the reset', { taps: ['at'] }, ['Resume at 15:45']],
   ['offered, after it', { taps: ['now'] }, ['Resume now']],
-  ['blocked', { state: 'blocked', why: 'draft', taps: ['cancel'] }, ['Open terminal', 'Cancel']],
-  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, ['Cancel']],
+  ['blocked', { state: 'blocked', why: 'draft', taps: ['cancel'] }, ['Open terminal', 'Don’t continue']],
+  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, ['Don’t continue']],
   ['not known', { state: 'not_known', taps: [] }, ['Open terminal']],
   ['over', { state: 'over', taps: ['now'] }, ['Resume now']],
   ['over, and something waits to go in', { state: 'over', holds: true, taps: ['now'] }, ['Resume now', 'Try again']],
@@ -92,7 +92,13 @@ it.each([
 })
 
 it.each([
-  ['set', { state: 'waits', taps: ['now', 'cancel'] }, 'Usage limit. Continues at 15:45.', ['Resume now', 'Cancel']],
+  ['set', { state: 'waits', taps: ['cancel'] }, 'Usage limit. Continues at 15:45.', ['Cancel']],
+  [
+    'set, and its time has passed',
+    { state: 'waits', taps: ['now', 'cancel'] },
+    'Usage limit. Continues at 15:45.',
+    ['Resume now', 'Cancel'],
+  ],
   ['its line on the way', { state: 'typing', taps: [] }, 'Continuing…', []],
   ['by its agent', { state: 'waits', by: 'agent', taps: [] }, 'Usage limit. Continues by itself at 15:45.', []],
 ] as [string, Partial<Continues>, string, string[]][])('the quiet line: %s', async (_, of, says, names) => {
@@ -111,7 +117,7 @@ it.each([
 it.each([
   ['Resume at 15:45', { taps: ['at'] }, `POST {"when":"reset","failed_since":"${since}"}`],
   ['Resume now', { taps: ['now'] }, `POST {"when":"now","failed_since":"${since}"}`],
-  ['Cancel', { state: 'blocked', taps: ['cancel'] }, `DELETE ${since}`],
+  ['Don’t continue', { state: 'blocked', taps: ['cancel'] }, `DELETE ${since}`],
 ] as [string, Partial<Continues>, string][])('%s: one call, off until the answer and the list read again', async (name, of, call) => {
   let let_: () => void = () => {}
   answer = () => new Promise((r) => (let_ = () => r(HttpResponse.json(null))))
@@ -128,6 +134,15 @@ it.each([
   read()
   await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled())
   expect(asked).toEqual([call])
+})
+
+it('what takes it back has a border where it stands alone, and none beside another button', async () => {
+  const border = (name: string) => screen.getByRole('button', { name }).classList.contains('border')
+  await show({ state: 'blocked', why: 'held', taps: ['cancel'] })
+  expect(border('Don’t continue')).toBe(true)
+  cleanup()
+  await show({ state: 'blocked', why: 'draft', taps: ['cancel'] })
+  expect([border('Open terminal'), border('Don’t continue')]).toEqual([true, false])
 })
 
 it('a card that is no longer true: the list is read again, and no error is shown', async () => {

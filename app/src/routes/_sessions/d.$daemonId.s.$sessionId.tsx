@@ -31,7 +31,7 @@ import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { LimitStrip } from '@/features/approval/components/limit-strip'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
-import { continuesOf, markState, promptOf, tapsOf } from '@/lib/continues'
+import { asksForKeys, continuesOf, markState, promptOf, tapsOf } from '@/lib/continues'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { runOf } from '@/features/conversation/model/team'
@@ -331,7 +331,10 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
   const limit = prompt?.state === 'error' ? continuesOf(session) : null
-  const barred = inTerminal && (barAnswers(prompt) || (!!limit && tapsOf(limit).length > 0))
+  // Held up by what only keys there can end, the pad and not the card: both leave no room for what the keys are for. With no
+  // conversation to hold the card, it stays.
+  const limitBar = !!limit && tapsOf(limit).length > 0 && !(hasConversation && asksForKeys(limit))
+  const barred = inTerminal && (barAnswers(prompt) || limitBar)
   const bar = useRef<HTMLElement>(null)
   // Options often come a moment after their prompt: the line and the pad, which the bar would take the place of, wait
   // that long for them, once for each prompt.

@@ -72,7 +72,7 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
   const held = session.held_inputs ?? []
   const dialog = dialogUp(session)
   const limit = continuesOf(session)
-  const holdsUp = !!limit && waitsForHeld(limit) // the resume after a usage limit, whose own card has a Cancel
+  const holdsUp = !!limit && waitsForHeld(limit) // the resume after a usage limit, whose card says Drop
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
   const showNotice = session.login_input_notice_id && !dismissed

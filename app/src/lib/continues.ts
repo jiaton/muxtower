@@ -46,68 +46,79 @@ export function promptOf(session: Limited & Pick<Session, 'needs_attention' | 'p
 
 /** When it goes on, or its limit resets: "15:45", "tomorrow 09:00". */
 const timeOf = ({ at }: Continues, now: number) => clockAt(Date.parse(at), now)
+/** In a sentence: "at 15:45", "tomorrow 09:00". */
+const atTime = (c: Continues, now: number) => timeOf(c, now).replace(/^(?=\d)/, 'at ')
 
 /** Over the message box, while nobody is needed; null: the owner is (`cardOf`). */
 export function quietLine(c: Continues, now: number): string | null {
   if (c.state === 'typing') return 'Continuing…'
   if (c.state !== 'waits') return null
-  return `Usage limit. Continues ${c.by === 'agent' ? 'by itself ' : ''}at ${timeOf(c, now)}.`
+  return `Usage limit. Continues ${c.by === 'agent' ? 'by itself ' : ''}${atTime(c, now)}.`
 }
 
-/** What stands in the way, on its card and in a list's row. */
+/** What stands in the way: on its card, in a list's row, and in a narrow one. */
 const BLOCKED = {
-  draft: ['There is unsent text in the terminal: send or clear it, then it continues.', 'unsent text in the terminal'],
-  menu: ['A menu is open in the terminal. Answer what it asks there, then it continues.', 'a menu is open in the terminal'],
+  draft: ['There is unsent text in the terminal: send or clear it, then it continues.', 'unsent text in the terminal', 'unsent text'],
+  menu: [
+    'A menu is open in the terminal. Answer what it asks there, then it continues.',
+    'a menu is open in the terminal',
+    'a menu is open',
+  ],
   unseen: [
     'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.',
     'its input box is not showing',
+    'no input box',
   ],
   held: [
     'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.',
     'a message of yours waits to be sent',
+    'your message waits',
   ],
 } as const
-/** A reason not known here: as one whose box is not seen, which holds of any. */
-const blockedBy = ({ why }: Continues) => BLOCKED[why as keyof typeof BLOCKED] ?? BLOCKED.unseen
+const NO_REASON = ['It has not continued yet. Open the terminal to see why.', 'not continued', 'not continued'] as const
+/** A reason not known here is none. */
+const blockedBy = ({ why }: Continues) => BLOCKED[why as keyof typeof BLOCKED] ?? NO_REASON
 
 /** The limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => tapsOf(c).includes('at')
 
 /** Where the owner is needed: the card's title and what it says; null: nobody is (`quietLine`). */
 export function cardOf(c: Continues, now: number): { title: string; then: string } | null {
-  const [limit, over] = ['Usage limit', 'The limit is over']
+  const over = (then: string) => ({ title: 'The limit is over', then })
   switch (c.state) {
     case 'offered':
-      return { title: limit, then: isAhead(c) ? `Resets at ${timeOf(c, now)}.` : 'It is over.' }
+      return isAhead(c) ? { title: 'Usage limit', then: `Resets ${atTime(c, now)}.` } : over('It has not continued.')
     case 'blocked':
-      return { title: over, then: blockedBy(c)[0] }
+      return over(blockedBy(c)[0])
     case 'not_known':
-      return { title: limit, then: 'It may have continued: look.' }
+      return over('It may have continued. Open the terminal to see.')
     case 'over':
-      if (c.why === 'late') return { title: limit, then: 'The limit was over long ago, so it did not continue by itself.' }
-      if (c.unseen) return { title: over, then: 'Its computer is offline, so it may have continued or not.' }
-      return { title: over, then: 'It has not continued. Send a message to go on.' }
+      if (c.why === 'late') return over('The limit was over long ago, so it did not continue by itself.')
+      if (c.unseen) return over('Its computer is offline, so it may have continued or not.')
+      return over('It has not continued. Send a message to go on.')
     default:
       return null
   }
 }
 
-/** The same in a list's row, and shorter for a narrow one where there is a time. */
+/** The same in a list's row, and shorter for a narrow one. */
 export function rowLine(c: Continues, now: number): { whole: string; short: string } {
   const one = (whole: string) => ({ whole, short: whole })
+  const stopped = one('Limit over, not continued')
   switch (c.state) {
     case 'waits':
       return { whole: `${c.by === 'agent' ? 'Usage limit. ' : ''}Continues ${timeOf(c, now)}`, short: `Limit · ${timeOf(c, now)}` }
     case 'typing':
       return one('Continuing…')
     case 'offered':
-      return one(isAhead(c) ? `Usage limit. Resets ${timeOf(c, now)}` : 'Usage limit. It is over')
+      return isAhead(c) ? one(`Usage limit. Resets ${timeOf(c, now)}`) : stopped
     case 'blocked':
-      return one(`Limit over, ${blockedBy(c)[1]}`)
+      return { whole: `Limit over, ${blockedBy(c)[1]}`, short: `Limit over, ${blockedBy(c)[2]}` }
     case 'not_known':
-      return one('Usage limit. It may have continued: look')
+      return { whole: 'Limit over, may have continued', short: 'It may have continued' }
     case 'over':
-      return one(c.unseen && c.why !== 'late' ? 'Limit over, its computer is offline' : 'Limit over, not continued')
+      if (!c.unseen || c.why === 'late') return stopped
+      return { whole: 'Limit over, its computer is offline', short: 'Limit over, computer offline' }
   }
 }
 
@@ -116,11 +127,17 @@ const TAPS: readonly Tap[] = ['at', 'now', 'cancel']
 export const tapsOf = ({ taps, failed_since }: Continues): Tap[] => (failed_since ? TAPS.filter((tap) => taps?.includes(tap)) : [])
 
 /** What a tap is called. */
-export const tapLabel = (tap: Tap, c: Continues, now: number) =>
-  tap === 'at' ? `Resume at ${timeOf(c, now)}` : tap === 'now' ? 'Resume now' : 'Cancel'
+export function tapLabel(tap: Tap, c: Continues, now: number): string {
+  if (tap === 'at') return `Resume ${atTime(c, now)}`
+  if (tap === 'now') return 'Resume now'
+  return c.state === 'blocked' ? 'Don’t continue' : 'Cancel'
+}
 
 /** A message of the owner's, held for it, keeps it from going on. */
 export const waitsForHeld = (c: Continues) => c.state === 'blocked' && blockedBy(c) === BLOCKED.held
+
+/** What keeps it from going on is ended by keys in its terminal. */
+export const asksForKeys = ({ state, why }: Continues) => state === 'blocked' && (why === 'draft' || why === 'menu')
 
 /** Something in its terminal keeps it from going on, or only that shows whether it did. Not a message of the owner's held for
  *  it: that stands on its page, with what sends or drops it. */
@@ -130,7 +147,7 @@ export const asksForTerminal = (c: Continues) => c.state === 'not_known' || (c.s
 export const canTryAgain = ({ holds, unseen }: Continues) => !!holds && !unseen
 
 /** A session's state as its header says it: its name, and the state whose colour it has. At a usage limit it goes on from
- *  the words are by how far that is, the colour by whether it needs the owner. */
+ *  the words are by whether the limit still stands, the colour by whether it needs the owner. */
 export function shownState(session: Pick<Session, 'state' | 'needs_attention' | 'needs_you' | 'pending' | 'continues'>): {
   label: string
   tone: AgentState
@@ -138,7 +155,7 @@ export function shownState(session: Pick<Session, 'state' | 'needs_attention' | 
   const c = continuesOf(session)
   if (c) {
     const tone = needsYou(session) ? 'needs_permission' : 'idle'
-    return { label: isQuiet(c) || c.state === 'offered' ? 'Usage limit' : 'Needs you', tone }
+    return { label: isQuiet(c) || (c.state === 'offered' && isAhead(c)) ? 'Usage limit' : 'Needs you', tone }
   }
   return { label: stateLabel(session.state, session.needs_attention ? session.pending?.kind : null), tone: session.state }
 }

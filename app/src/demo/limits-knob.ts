@@ -8,7 +8,7 @@ type Row = Pick<Continues, 'state'> & Partial<Continues> & { /** minutes from no
 const ROWS = {
   offered: { state: 'offered', in: 85, taps: ['at'] },
   reset: { state: 'offered', in: -4, taps: ['now'] },
-  set: { state: 'waits', in: 85, taps: ['now', 'cancel'] },
+  set: { state: 'waits', in: 85, taps: ['cancel'] },
   typing: { state: 'typing', in: -3 },
   draft: { state: 'blocked', in: -4, why: 'draft', taps: ['cancel'] },
   menu: { state: 'blocked', in: -4, why: 'menu', taps: ['cancel'] },
@@ -80,7 +80,7 @@ export function tapLimit(
   const due = Date.parse(was.at) <= Date.now()
   const to = (said: Partial<Continues>): Continues => ({ ...was, by: 'muxtower', unseen: false, why: null, ...said })
   if (tap !== 'now') {
-    const continues = tap === 'at' ? to({ state: 'waits', taps: ['now', 'cancel'] }) : to({ state: 'offered', taps: [due ? 'now' : 'at'] })
+    const continues = tap === 'at' ? to({ state: 'waits', taps: ['cancel'] }) : to({ state: 'offered', taps: [due ? 'now' : 'at'] })
     world.mark(id, { continues: world.session(id)?.offline ? null : continues })
   } else {
     world.mark(id, { continues: to({ state: 'typing', taps: [], failed_since: null }) })

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Continues, Session } from '@/lib/api/types'
-import { cardOf, continuesOf, markState, promptOf, quietLine, rowLine, shownState, tapsOf } from './continues'
+import { asksForTerminal, cardOf, continuesOf, markState, promptOf, quietLine, rowLine, shownState, tapLabel, tapsOf } from './continues'
 
 // Each row of what the hub says of a resume after a usage limit, and what the app makes of it.
 const now = new Date(2027, 0, 6, 14, 20).getTime()
@@ -13,26 +13,26 @@ const failed = { state: 'error', error: { kind: 'usage_limit', since } }
 const session = (continues: object | null, more: object = {}) =>
   ({ state: 'error', needs_attention: true, needs_you: true, pending: failed, continues, ...more }) as unknown as Session
 
-type Row = [name: string, of: Partial<Continues>, title: string, then: string, line: string, header: string]
+type Row = [name: string, of: Partial<Continues>, title: string, then: string, line: string, short: string, header: string]
 const LOUD: Row[] = [
-  ['offered, before the reset', { state: 'offered', taps: ['at'] }, 'Usage limit', 'Resets at 15:45.', 'Usage limit. Resets 15:45', 'Usage limit'],
-  ['offered, after it', { state: 'offered', taps: ['now'] }, 'Usage limit', 'It is over.', 'Usage limit. It is over', 'Usage limit'],
-  ['blocked by a draft', { state: 'blocked', why: 'draft', taps: ['cancel'] }, 'The limit is over', 'There is unsent text in the terminal: send or clear it, then it continues.', 'Limit over, unsent text in the terminal', 'Needs you'],
-  ['blocked by a menu', { state: 'blocked', why: 'menu', taps: ['cancel'] }, 'The limit is over', 'A menu is open in the terminal. Answer what it asks there, then it continues.', 'Limit over, a menu is open in the terminal', 'Needs you'],
-  ['blocked, the box not seen', { state: 'blocked', why: 'unseen', taps: ['cancel'] }, 'The limit is over', 'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.', 'Limit over, its input box is not showing', 'Needs you'],
-  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, 'The limit is over', 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.', 'Limit over, a message of yours waits to be sent', 'Needs you'],
-  ['not known', { state: 'not_known' }, 'Usage limit', 'It may have continued: look.', 'Usage limit. It may have continued: look', 'Needs you'],
-  ['over', { state: 'over', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Needs you'],
-  ['over, its computer offline, still set', { state: 'over', unseen: true, taps: ['cancel'] }, 'The limit is over', 'Its computer is offline, so it may have continued or not.', 'Limit over, its computer is offline', 'Needs you'],
-  ['late', { state: 'over', why: 'late', taps: ['now'] }, 'Usage limit', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Needs you'],
-  ['late, its computer offline', { state: 'over', why: 'late', unseen: true }, 'Usage limit', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Needs you'],
-  ['over, by its agent', { state: 'over', by: 'agent', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Needs you'],
+  ['offered, before the reset', { state: 'offered', taps: ['at'] }, 'Usage limit', 'Resets at 15:45.', 'Usage limit. Resets 15:45', 'Usage limit. Resets 15:45', 'Usage limit'],
+  ['offered, after it', { state: 'offered', taps: ['now'] }, 'The limit is over', 'It has not continued.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
+  ['blocked by a draft', { state: 'blocked', why: 'draft', taps: ['cancel'] }, 'The limit is over', 'There is unsent text in the terminal: send or clear it, then it continues.', 'Limit over, unsent text in the terminal', 'Limit over, unsent text', 'Needs you'],
+  ['blocked by a menu', { state: 'blocked', why: 'menu', taps: ['cancel'] }, 'The limit is over', 'A menu is open in the terminal. Answer what it asks there, then it continues.', 'Limit over, a menu is open in the terminal', 'Limit over, a menu is open', 'Needs you'],
+  ['blocked, the box not seen', { state: 'blocked', why: 'unseen', taps: ['cancel'] }, 'The limit is over', 'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.', 'Limit over, its input box is not showing', 'Limit over, no input box', 'Needs you'],
+  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, 'The limit is over', 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.', 'Limit over, a message of yours waits to be sent', 'Limit over, your message waits', 'Needs you'],
+  ['not known', { state: 'not_known' }, 'The limit is over', 'It may have continued. Open the terminal to see.', 'Limit over, may have continued', 'It may have continued', 'Needs you'],
+  ['over', { state: 'over', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
+  ['over, its computer offline, still set', { state: 'over', unseen: true, taps: ['cancel'] }, 'The limit is over', 'Its computer is offline, so it may have continued or not.', 'Limit over, its computer is offline', 'Limit over, computer offline', 'Needs you'],
+  ['late', { state: 'over', why: 'late', taps: ['now'] }, 'The limit is over', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
+  ['late, its computer offline', { state: 'over', why: 'late', unseen: true }, 'The limit is over', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
+  ['over, by its agent', { state: 'over', by: 'agent', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
 ] // prettier-ignore
 
-it.each(LOUD)('needs the owner: %s', (_, of, title, then, line, header) => {
+it.each(LOUD)('needs the owner: %s', (_, of, title, then, line, short, header) => {
   const c = { ...ours, ...of }
   expect(cardOf(c, now)).toEqual({ title, then })
-  expect(rowLine(c, now)).toEqual({ whole: line, short: line })
+  expect(rowLine(c, now)).toEqual({ whole: line, short })
   expect(quietLine(c, now)).toBeNull()
   expect(shownState(session(c))).toEqual({ label: header, tone: 'needs_permission' })
   expect(markState(session(c))).toBe('attention')
@@ -41,7 +41,7 @@ it.each(LOUD)('needs the owner: %s', (_, of, title, then, line, header) => {
 })
 
 it.each([
-  ['set', { state: 'waits', taps: ['now', 'cancel'] }, 'Usage limit. Continues at 15:45.', 'Continues 15:45', 'Limit · 15:45'],
+  ['set', { state: 'waits', taps: ['cancel'] }, 'Usage limit. Continues at 15:45.', 'Continues 15:45', 'Limit · 15:45'],
   ['its line on the way', { state: 'typing' }, 'Continuing…', 'Continuing…', 'Continuing…'],
   [
     'by its agent',
@@ -82,8 +82,13 @@ it('a state, or who makes it go on, that is not known here, or not of the two to
 it('a reason not known here: its state’s card without it', () => {
   const newer = { ...ours, why: 'moon' } as unknown as Continues
   expect(cardOf({ ...newer, state: 'over' }, now)).toEqual(cardOf({ ...ours, state: 'over' }, now))
-  expect(cardOf({ ...newer, state: 'blocked' }, now)).toEqual(cardOf({ ...ours, state: 'blocked', why: 'unseen' }, now))
-  expect(cardOf({ ...ours, state: 'blocked', why: null }, now)).toEqual(cardOf({ ...ours, state: 'blocked', why: 'unseen' }, now))
+  for (const c of [newer, ours]) {
+    const blocked = { ...c, state: 'blocked' } as const
+    const then = 'It has not continued yet. Open the terminal to see why.'
+    expect(cardOf(blocked, now)).toEqual({ title: 'The limit is over', then })
+    expect(rowLine(blocked, now)).toEqual({ whole: 'Limit over, not continued', short: 'Limit over, not continued' })
+    expect(asksForTerminal(blocked)).toBe(true)
+  }
 })
 
 it('offers what the hub names and nothing else: no word not known here, and nothing without the failure it is for', () => {
@@ -93,9 +98,14 @@ it('offers what the hub names and nothing else: no word not known here, and noth
   expect(tapsOf({ ...ours, taps: undefined })).toEqual([])
 })
 
-it('a day that is not today is said', () => {
+it('a day that is not today is said, without "at"', () => {
   const at = lifts(7, 9, 0)
-  expect(cardOf({ ...ours, at, state: 'offered', taps: ['at'] }, now)?.then).toBe('Resets at tomorrow 09:00.')
+  expect(cardOf({ ...ours, at, state: 'offered', taps: ['at'] }, now)?.then).toBe('Resets tomorrow 09:00.')
+  expect(tapLabel('at', { ...ours, at }, now)).toBe('Resume tomorrow 09:00')
+  expect(tapLabel('at', { ...ours, at: lifts(8, 9, 0) }, now)).toBe('Resume Fri 09:00')
+  expect(tapLabel('at', ours, now)).toBe('Resume at 15:45')
+  expect(quietLine({ ...ours, at }, now)).toBe('Usage limit. Continues tomorrow 09:00.')
+  expect(quietLine({ ...ours, at, by: 'agent' }, now)).toBe('Usage limit. Continues by itself tomorrow 09:00.')
   expect(rowLine({ ...ours, at }, now)).toEqual({ whole: 'Continues tomorrow 09:00', short: 'Limit · tomorrow 09:00' })
 })
 
