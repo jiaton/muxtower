@@ -12,7 +12,8 @@ sessions have their Claude Code process there: `processes.py`), `usage` (what it
 `plan_usage` (the plans its CLIs are signed into, `subscriptions/`: `PlanReports`, whole each time; its
 per-account fields and `logins` came later, as additions an older hub ignores) and `security` (its security
 incidents, `security/`: a list of `IncidentSummary`, whole each time; the hub tells the owner) and `offers`
-(every way it answers, `offers/`: `Offers`, whole, on every link and when they change); a peer ignores
+(every way it answers, `offers/`: `Offers`, whole, on every link and when they change) and `wrote_to` (one of
+its sessions typed at once into another of its own: {"from", "to"}, nothing of the text); a peer ignores
 events it does not know. The hub tells it `plan_usage` too (`PlanUsageSetting`: whether to read them
 at all; a node whose hub never said reads none, so an older hub is never sent what it cannot keep), and
 `plan_approval` (which choice of a plan Approve picks, `approval/plans.py`).
@@ -80,8 +81,10 @@ TIMER_ACTIONS = frozenset({"nothing_new", "done"})
 # (`triggers/routes.py` leaves them out for an older node).
 PLACES_SINCE = 16
 PLACE_ARGS = frozenset({"new_session", "only_push"})  # `fresh` and `to` it refuses itself
-PROTOCOL = 17
-assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE)
+# Triggers set off by what sessions do: an older node cannot read how they stand, and tells of no `wrote_to`.
+EVENTS_SINCE = 18
+PROTOCOL = 18
+assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE)
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying

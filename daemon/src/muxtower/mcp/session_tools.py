@@ -132,6 +132,8 @@ class SessionTools:
         # starting`); set by the app.
         self.starting: Callable[[], AbstractContextManager[None]] = nullcontext
         self.clock: Callable[[], float] = time.monotonic
+        # A session was started with its first words: who by (None: no session), and the session (`triggers/causes.py`).
+        self.wrote: Callable[[str | None, str], object] = lambda _starter, _sid: None
         # Pushes of a session another session starts (`notify.agent_started`), set by the app; unset: as any.
         self.agent_started: Callable[[], str] = lambda: "all"
         # A node's runtimes as it told them (`RuntimeInfo`), set by the app; empty: it told none.
@@ -342,6 +344,8 @@ class SessionTools:
         # Its pushes are set once it runs, and it may show a prompt before that: its alert waits for them.
         with self.starting():
             created = self._create(request, args.permission_mode, taken, notes)
+            if args.prompt:
+                self.wrote(starter, created.id)
             # It runs: from here nothing fails the call (a caller told it failed starts it again: a duplicate).
             if taken.auto_approve and starter is not None and created.can_auto_approve:
                 created = self._auto_approve(created, starter, notes)

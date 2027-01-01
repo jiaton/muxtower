@@ -119,6 +119,7 @@ class Nodes:
         self.linked: list[Callable[[str], None]] = []  # told a node's name each time it connects (event loop)
         self.plans: Callable[[str, Any], None] | None = None  # a node's `plan_usage` event (event loop)
         self.security: Callable[[str, Any], None] | None = None  # a node's `security` event (event loop)
+        self.wrote_to: Callable[[str, Any], None] | None = None  # a node's `wrote_to` event (event loop)
         self.removed: list[Callable[[str], None]] = []  # told a node's name when it is removed
         # Names a new node may not take besides the nodes' own (lowercased): the hub's name and every machine's label
         # (`nodes/labels.py`), so a name or a label always means one machine.
@@ -380,6 +381,8 @@ class Nodes:
             self.plans(name, data)
         elif kind == "security" and self.security is not None:
             self.security(name, data)
+        elif kind == "wrote_to" and self.wrote_to is not None:
+            self.wrote_to(name, data)
         elif kind == "offers":
             self._offers(name, data)
 

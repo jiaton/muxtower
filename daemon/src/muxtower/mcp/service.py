@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from muxtower import __version__
 from muxtower.concierge.service import ConciergeService
-from muxtower.errors import BoxNotKnown, Conflict, Invalid, NotFound, box_not_known
+from muxtower.errors import BoxNotKnown, Conflict, Invalid, NotFound, box_not_known, nothing_typed
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, line
 from muxtower.mcp.local import eligible, guarded
@@ -144,6 +144,8 @@ class McpTools:
         self.concierge_sees: dict[str, Tool] = {}  # everyone's tools as it has them: its own words, its own fields
         self.standalone: Callable[[], bool] = lambda: False  # local tools need a confirmed absence of membership
         self.is_node: Callable[[], bool] = lambda: False
+        # A message typed at once went in, or may have: who from, and its receiver as it was before. Never raises.
+        self.wrote: Callable[[Caller, Session], object] = lambda _caller, _session: None
         # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
         self.versions_here: Callable[[], str] = lambda: f"{hub} (this machine) {__version__}"
 
@@ -290,12 +292,17 @@ class McpTools:
             if not text.startswith(HEAD):  # a task's text is headed: as one it would be no command
                 raise BoxNotKnown("nothing was typed. Try again once the box shows, empty") from None
             raise BoxNotKnown("nothing was typed. Use send_task: it waits until the box shows, empty") from None
+        except Exception as exc:
+            if not nothing_typed(exc):
+                self.wrote(caller, s)
+            raise
         if self.directory.sent_after(s.id, mark) is False:
             raise Conflict(
                 f"Typed into {s.name}'s input box, but its Enter was not taken: the message waits there unsent "
                 "(the owner can send it, and muxtower presses Enter on it again before the next message an agent sends "
                 "it). Not delivered yet: do not send it again."
             )
+        self.wrote(caller, s)
         said = f"Typed into {s.name} directly" + (
             "." if text.startswith(HEAD) else ", as it is (it answers what it asks, or is a command)."
         )

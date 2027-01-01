@@ -13,7 +13,16 @@ from fastapi.testclient import TestClient
 
 from muxtower.errors import Unavailable
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import METHOD_SINCE, METHODS, OLDEST, PLACES_SINCE, PROTOCOL, TIMERS_SINCE, supports
+from muxtower.nodes.protocol import (
+    EVENTS_SINCE,
+    METHOD_SINCE,
+    METHODS,
+    OLDEST,
+    PLACES_SINCE,
+    PROTOCOL,
+    TIMERS_SINCE,
+    supports,
+)
 from muxtower.nodes.source import NodeOutdated
 from muxtower.terminal.ports import PaneRef
 from tests.test_mcp import _rpc
@@ -254,7 +263,7 @@ def test_an_older_link_is_told_to_update_for_any_newer_method(make_app: Callable
         pytest.fail("an older node is never asked")
 
     link = NodeLink("build-box", unused, unused)
-    assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE)
+    assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE)
     for method, since in METHOD_SINCE.items():
         assert method in METHODS
         link.protocol_version = since - 1

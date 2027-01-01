@@ -29,6 +29,8 @@ class LastMetre:
         self.runs, self.find, self.items, self.end, self.clock = runs, find, items, end, clock
         self.may_run = may_run  # whether a trigger is there, switched on and approved
         self.changed: Callable[[], object] = lambda: None
+        # Found in its session, by no delivery of this process (`causes.py`): set by the app.
+        self.found: Callable[[int, str], object] = lambda _run, _sid: None
         self._by_us: set[int] = set()  # being typed now, by this process
         self._since: dict[int, float] = {}  # first looked for
 
@@ -94,19 +96,24 @@ class LastMetre:
             # Queued without a task that waits: an older daemon, which knows no marks, took it.
             self.runs.set(run_id, [RunState.QUEUED], state=RunState.TYPING)
         if task == "delivered":
-            self.going(run_id)
+            self._found(run)
             return True
         session = self.find(run.session_id) if run.session_id else None
         if session is not None and session.offline:
             return None  # its conversation cannot be read, yet
         since = self._since.setdefault(run.id, self.clock())
         if session is not None and self._said(session, run):
-            self.going(run.id)
+            self._found(run)
             return True
         if self.clock() - since < LOOKED_FOR:
             return None
         del self._since[run.id]
         return False
+
+    def _found(self, run: TriggerRun) -> None:
+        self.going(run.id)
+        if run.session_id is not None:
+            self.found(run.id, run.session_id)
 
     def _said(self, session: Session, run: TriggerRun) -> bool:
         if run.number is None:

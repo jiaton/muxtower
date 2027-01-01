@@ -17,7 +17,7 @@ from fastapi import FastAPI
 
 from muxtower.errors import Conflict, EnterWithheld, Invalid, NotSent, Unavailable, nothing_typed
 from muxtower.infra.tmux import TmuxError, TmuxTimeout
-from muxtower.nodes.protocol import HUB_METHODS, METHOD_SINCE, METHODS, OLDEST, PROTOCOL, REACH_TOOLS, TEAM_TOOLS
+from muxtower.nodes.protocol import HUB_METHODS, METHOD_SINCE, METHODS, OLDEST, REACH_TOOLS, TEAM_TOOLS
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions import limit_resume
@@ -1090,7 +1090,7 @@ def linked(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux) -> 
 
 
 def test_the_call_is_new_and_no_computer_has_to_update() -> None:
-    assert "resume_after_limit" in METHODS and METHOD_SINCE["resume_after_limit"] == PROTOCOL == 17 and OLDEST == 1
+    assert "resume_after_limit" in METHODS and METHOD_SINCE["resume_after_limit"] == 17 and OLDEST == 1
 
 
 def test_no_agent_has_a_way_to_ask_for_it() -> None:

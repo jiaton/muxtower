@@ -69,6 +69,8 @@ class NewRuns:
         self.archive: Callable[[str, Callable[[], bool], str], object] = lambda _sid, _may, _actor: None
         self.box: Callable[[str], BoxState] = lambda _sid: BoxState.EMPTY
         self.aside: Callable[[Callable[[], None]], None] = _aside
+        # A run's own session was started (`causes.py`): set by the app.
+        self.began: Callable[[int, str], object] = lambda _run, _sid: None
         self._starting: set[int] = set()  # being started by this very process
         self._tidying = threading.Lock()
 
@@ -132,6 +134,7 @@ class NewRuns:
             else:
                 self.failed(run, str(exc))
         else:
+            self.began(run.id, session_id)
             if not self.runs.set(run.id, [RunState.TYPING], state=RunState.GOING, session_id=session_id, made=1):
                 logger.warning("%s was deleted as its run started session %s: it stays", trigger.name, session_id)
 

@@ -196,7 +196,7 @@ from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.timer_loop import TimerLoop
 from muxtower.triggers.tools import TriggerTools
-from muxtower.triggers.wiring import event_loop
+from muxtower.triggers.wiring import causes, event_loop
 from muxtower.tts.service import TtsService
 from muxtower.updates.versions import newer
 from muxtower.updates.wiring import wire_hub_installer, wire_update_check
@@ -982,6 +982,7 @@ def create_app(
     timer_engine.settling = turn_watcher.settling
     timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
     trigger_events = event_loop(timer_engine, nodes.reporting, goes_on, lambda: hub_store.load() is None)
+    session_causes = causes(timer_engine, trigger_events, mcp, nodes, bus.publish)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
     def ask_owner(trigger: Trigger, who: str) -> None:
@@ -1062,7 +1063,7 @@ def create_app(
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service, timer_engine=timer_engine, turn_watcher=turn_watcher,
-        fresh_failures=fresh_failures, trigger_events=trigger_events,
+        fresh_failures=fresh_failures, trigger_events=trigger_events, session_causes=session_causes,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push, limits=limits,

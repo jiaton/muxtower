@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from datetime import UTC, datetime
 
@@ -63,6 +64,15 @@ KEEP_TASKS = 500
 TEXT_KEPT = 200  # of a delivered task's text; a held one is kept whole until it is delivered
 
 
+def _chain(text: str | None) -> list[str] | None:
+    """What cannot be read is none: it never holds up a task."""
+    try:
+        found = json.loads(text) if text else None
+    except ValueError:
+        return None
+    return [str(t) for t in found] if isinstance(found, list) else None
+
+
 def _task(r: sqlite3.Row) -> Task:
     delivered = datetime.fromisoformat(r["delivered_at"]) if r["delivered_at"] else None
     at = datetime.fromisoformat(r["at"])
@@ -81,6 +91,7 @@ def _task(r: sqlite3.Row) -> Task:
         r["typed_id"],
         datetime.fromisoformat(r["failed_before"]) if r["failed_before"] else None,
         r["run_id"],
+        _chain(r["chain"]),
     )
 
 
@@ -97,11 +108,12 @@ class SqliteTaskRepository:
         text = task.text if task.status == "held" else task.text[:TEXT_KEPT]
         with self.db.connect() as conn:
             cur = conn.execute(
-                """INSERT INTO team_tasks (at, from_id, from_label, to_id, text, status, delivered_at, run_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO team_tasks (at, from_id, from_label, to_id, text, status, delivered_at, run_id,
+                   chain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task.at.isoformat(), task.from_id, task.from_label, task.to_id, text, task.status,
                     task.delivered_at.isoformat() if task.delivered_at else None, task.run_id,
+                    json.dumps(task.chain) if task.chain else None,
                 ),
             )  # fmt: skip
             task_id = int(cur.lastrowid or 0)

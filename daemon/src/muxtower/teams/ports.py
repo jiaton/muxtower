@@ -3,6 +3,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
 
+from muxtower.sessions.models import Session
+
 
 @dataclass
 class TeamRecord:
@@ -67,6 +69,7 @@ class Task:
     typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
     failed_before: datetime | None = None  # delivered after a failed turn: that failure (`TurnError.since`)
     run_id: int | None = None  # the timer's run it carries (`triggers/run_store.py`)
+    chain: list[str] | None = None  # the triggers that led to it, as it was sent (`triggers/causes.py`)
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,18 @@ class Release:
     asked: bool = False  # the owner pressed Try again
     released_at: datetime | None = None  # the last task let through
     signed_in_at: datetime | None = None  # the change of its sign-in that was for (`TurnError.signed_in_at`)
+
+
+class CauseMarks(Protocol):
+    """Which triggers led to what a session does (`triggers/causes.py`). Neither ever raises."""
+
+    def of(self, session_id: str | None) -> list[str]:
+        """Those a message from this session brings along."""
+        ...
+
+    def came(self, task: "Task", session: Session | None) -> None:
+        """It went in, or may have. `session`: its receiver as it was before; None: not known."""
+        ...
 
 
 class RunMarks(Protocol):

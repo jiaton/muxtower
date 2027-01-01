@@ -62,6 +62,7 @@ class LinkSession:
         bus.subscribe("sessions", self.queue)
         bus.subscribe("conversation:*", self.queue)
         bus.subscribe("box_unseen:*", self.queue)
+        bus.subscribe("wrote_to", self.queue)
         self.dirty.set()
         loops = (
             self.read(), self.pump(), self.report(), self.processes(), self.usage(), self.plans(), self.security(),
@@ -213,6 +214,8 @@ class LinkSession:
                 await self.ws.send(protocol.event("conversation", told))  # an older hub reads neither of the two
             elif topic.startswith("box_unseen:"):  # the hub tells the owner (an older hub: nobody)
                 await self.ws.send(protocol.event("box_unseen", {"session_id": topic.split(":", 1)[1]}))
+            elif topic == "wrote_to":  # an agent here typed into a session here (an older hub leaves it alone)
+                await self.ws.send(protocol.event("wrote_to", payload))
             elif topic.startswith("screen:"):
                 ansi = payload.ansi  # a ScreenUpdate: the hub works out its own patches (`terminal/patches.py`)
                 await self.ws.send(protocol.event("screen", {"session_id": topic.split(":", 1)[1], "ansi": ansi}))
