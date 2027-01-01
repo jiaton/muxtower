@@ -423,7 +423,7 @@ def create_app(
     push = PushService(
         SqliteSubscriptionRepository(db), sender, directory, daemon_name, tokens.exists, SqliteShownStore(db)
     )
-    # They end with their device (`SqliteTokenRepository.remove`); a version before left them until the next push.
+    # They end with their device (`SqliteTokenRepository.remove`); those of no device go at a start.
     push.repo.keep_only(lambda name: tokens.exists(name) or tokens.known(name))
     plan_reader, plan_book = wire_plan_usage(
         settings, daemon_name, hub, nodes, node_api, feature_settings, push, remote_control, accounts, specs

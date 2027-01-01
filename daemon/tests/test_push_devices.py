@@ -141,7 +141,7 @@ def test_a_start_drops_those_of_nobody_once_and_keeps_every_paired_ones(make_app
     app = make_app(pairing={"shared_token": SHARED})
     for token, at in ((pair(app, "phone"), "phone"), (SHARED, "shared"), (pair(app, "tablet"), "tablet")):
         assert save(app, token, at) == 200
-    with app.state.push.repo.db.connect() as conn:  # as a version before left them
+    with app.state.push.repo.db.connect() as conn:  # one of a device that is not there, one of none
         conn.execute("DELETE FROM device_tokens WHERE name = 'tablet'")
         conn.execute("CREATE TEMP TABLE one AS SELECT * FROM push_subscriptions WHERE device = 'phone'")
         conn.execute("UPDATE one SET id = 'nobody', endpoint = 'https://push.example/nobody', device = NULL")
