@@ -9,18 +9,21 @@ test.afterEach(({ browser }, info) => tellFingerTimes(browser, info))
 test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true })
 
 type At = { x: number; y: number }
-const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: At[]) =>
-  cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+/** `at`: when the finger did it (ms, as `Date.now()`); without it, when the browser comes to it. */
+const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: At[], at?: number) =>
+  cdp.send('Input.dispatchTouchEvent', { type, touchPoints, ...(at === undefined ? {} : { timestamp: at / 1000 }) })
 const wait = (ms: number) => new Promise((next) => setTimeout(next, ms))
 
-/** A finger pressed at `from`, moved by `dx`, `dy` in `steps` moves `ms` apart, and lifted there. */
+/** A finger pressed at `from`, moved by `dx`, `dy` in `steps` moves `ms` apart, and lifted there. Each touch has the time it
+ *  is meant at: each waits for the page's answer to the one before, and a busy page would make a quick tap a long press. */
 async function drag(cdp: CDPSession, from: At, dx: number, dy: number, { steps = 5, ms = 8 } = {}) {
-  await touch(cdp, 'touchStart', [from])
+  const start = Date.now()
+  await touch(cdp, 'touchStart', [from], start)
   for (let i = 1; i <= steps; i++) {
-    await touch(cdp, 'touchMove', [{ x: from.x + (dx * i) / steps, y: from.y + (dy * i) / steps }])
+    await touch(cdp, 'touchMove', [{ x: from.x + (dx * i) / steps, y: from.y + (dy * i) / steps }], start + (i - 1) * ms)
     await wait(ms)
   }
-  await touch(cdp, 'touchEnd', [])
+  await touch(cdp, 'touchEnd', [], start + steps * ms)
 }
 
 const list = (page: Page) => page.locator('[data-component="session list"]')
@@ -89,13 +92,14 @@ test('the row stays where it is under a finger that only drifts on its actions',
   const cdp = await shown(page, 'page')
   const at = await middle(page, 'Archive')
   const before = await slid(page)
-  await touch(cdp, 'touchStart', [at])
-  for (const dx of [6, 12, 18]) {
-    await touch(cdp, 'touchMove', [{ x: at.x + dx, y: at.y + 1 }])
+  const start = Date.now()
+  await touch(cdp, 'touchStart', [at], start)
+  for (const [i, dx] of [6, 12, 18].entries()) {
+    await touch(cdp, 'touchMove', [{ x: at.x + dx, y: at.y + 1 }], start + i * 30)
     await wait(30)
     expect(await slid(page)).toBe(before)
   }
-  await touch(cdp, 'touchEnd', [])
+  await touch(cdp, 'touchEnd', [], start + 90)
   await expect(asked(page)).toBeVisible()
 })
 
@@ -103,9 +107,10 @@ test('an action held, then let go, is not run, and the actions stay open', async
   const cdp = await shown(page, 'page')
   for (const name of ['Archive', 'Hide']) {
     const at = await middle(page, name)
-    await touch(cdp, 'touchStart', [at])
+    const start = Date.now()
+    await touch(cdp, 'touchStart', [at], start)
     await wait(700)
-    await touch(cdp, 'touchEnd', [])
+    await touch(cdp, 'touchEnd', [], start + 700)
     await wait(400)
     await expect(asked(page)).toHaveCount(0)
     await expect(row(page)).toHaveAttribute('data-swipe-open', 'true')
