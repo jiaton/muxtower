@@ -58,6 +58,7 @@ export function useSettling(): boolean {
     }
     const stop = onResume(update)
     document.addEventListener('visibilitychange', update)
+    update() // what it stands in may have been put away meanwhile (`DrawerContent`), and its timer with it
     return () => {
       stop()
       clearTimeout(timer)
