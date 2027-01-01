@@ -213,8 +213,13 @@ it('its time passed while it waited: the hub’s words on the card, which waits 
   const shown = await card()
   expect(shown).toHaveTextContent('acme-web: its time has passed. Give it a new one, then approve it')
   expect(shown).not.toHaveTextContent('changed since')
-  expect(within(shown).getByRole('button', { name: 'Edit' })).toBeEnabled()
+  expect(within(shown).getByRole('alert')).toHaveTextContent('its time has passed')
   expect(sent).toEqual([])
+  // Said until it is edited, which may mend just that.
+  fireEvent.click(within(shown).getByRole('button', { name: 'Edit' }))
+  await screen.findByRole('dialog')
+  expect(shown).not.toHaveTextContent('its time has passed')
+  expect(shown.querySelector('[role="alert"]')).toBeNull()
 })
 
 it('a mode the hub does not tell: said so, and no Approve', async () => {

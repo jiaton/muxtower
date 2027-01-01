@@ -132,8 +132,9 @@ export const look = {
   /** One that can be taller than what it scrolls in, with its `answers` at its foot. Not `alertCard`: it has a ground of its
    *  own for its text to pass under, and cuts what reaches past its outline (clip: no scrolling of its own). */
   askCard: `${box({ outline: 'warning', radius: 'md', ground: 'surface' })} ${text({ size: 'sm' })} overflow-clip`,
-  /** An `askCard`'s buttons: they stay in reach while it scrolls. Their ground goes on below them, over the room its
-   *  scroller keeps at its end, where its text would show again. Not `bar`: no rule, and it stands in the card. */
+  /** An `askCard`'s foot, its buttons and why they were refused: it stays in reach while the card scrolls. Its ground goes
+   *  on below it, over the room its scroller keeps at its end, where the card's text would show again. Not `bar`: no rule,
+   *  and it stands in the card. */
   answers: `${box({ ground: 'surface' })} sticky bottom-0 after:absolute after:inset-x-0 after:top-full after:h-10 after:bg-surface`,
   /** The terminal's ground; `viewfinder` a camera's, rounded. */
   terminal: `${box({ ground: 'terminal' })} ${text({ tone: 'terminal' })}`,

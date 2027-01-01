@@ -80,6 +80,11 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
         maker,
       )
     : 'You'
+  // What was refused before may be just what is changed now.
+  const edit = () => {
+    decide.reset()
+    setEditing(true)
+  }
   const rejecting = decide.isPending && decide.variables?.decision === 'reject'
   return (
     <li className={look.askCard} data-component="trigger-approval" aria-label={`Trigger ${trigger.name}`}>
@@ -120,20 +125,23 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
             </>
           )}
         </DetailList>
-        {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
       </div>
-      <div className={`${look.answers} flex justify-end gap-2 px-3 pt-2 pb-3`} data-component="trigger-answers">
-        <Button variant="ghost" size="sm" className="mr-auto" disabled={decide.isPending} onClick={() => setEditing(true)}>
-          <Pencil /> Edit
-        </Button>
-        <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ trigger, decision: 'reject' })}>
-          <X /> {rejecting ? 'Rejecting…' : 'Reject'}
-        </Button>
-        {starts && !started ? null : (
-          <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
-            <Check /> Approve
+      <div className={`${look.answers} flex flex-col gap-2 px-3 pt-2 pb-3`} data-component="trigger-answers">
+        {/* Beside the buttons: they can be pressed from the top of a long card, and why not is seen there. */}
+        {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" size="sm" className="mr-auto" disabled={decide.isPending} onClick={edit}>
+            <Pencil /> Edit
           </Button>
-        )}
+          <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ trigger, decision: 'reject' })}>
+            <X /> {rejecting ? 'Rejecting…' : 'Reject'}
+          </Button>
+          {starts && !started ? null : (
+            <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
+              <Check /> Approve
+            </Button>
+          )}
+        </div>
       </div>
       {confirming ? (
         <ConfirmDialog

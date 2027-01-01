@@ -84,6 +84,13 @@ test('a new one on a short phone: the line about asking an agent leaves Create o
   }
 })
 
+/** What `el` scrolls in, scrolled as far as it goes: `scrollIntoView` stops short of the room kept at its end. */
+const toEnd = (el: Element) => {
+  let at = el.parentElement!
+  while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!
+  at.scrollTop = at.scrollHeight
+}
+
 // A phone upright, one on its side, and one with its keyboard open.
 for (const [where, viewport, path] of [
   ['opened on a phone', { width: 412, height: 915 }, '#/triggers'],
@@ -113,9 +120,36 @@ for (const [where, viewport, path] of [
     })
     expect(under).toEqual([true, true])
     // Scrolled to its end, the answers stand under the last line, not over it.
-    await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await card.evaluate(toEnd)
     const [line, answer] = [(await last.boundingBox())!, (await answers[1]!.boundingBox())!]
     expect(line.y + line.height).toBeLessThanOrEqual(answer.y)
+    // Refused, pressed from the top of the card (changed on another device as the owner says yes): why, and both answers, in view.
+    const top = card.getByText('Approve trigger evening-review?')
+    await top.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await answers[1]!.click()
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Approve' })
+      .evaluate(async (yes: HTMLElement) => {
+        const headers = { Authorization: 'Bearer demo', 'Content-Type': 'application/json' }
+        const url = 'https://daemon.demo.invalid/v1/triggers'
+        const list = (await (await fetch(url, { headers })).json()) as { id: string; name: string; instruction: string }[]
+        const { id, instruction } = list.find((t) => t.name === 'evening-review')!
+        const body = JSON.stringify({ instruction: `${instruction} Say how long it took.` })
+        const changed = fetch(`${url}/${id}`, { method: 'PATCH', headers, body })
+        yes.click()
+        await changed
+      })
+    const why = card.getByRole('alert')
+    await expect(why).toHaveText(/evening-review changed since you saw it/)
+    await expect(page.getByRole('alertdialog')).toBeHidden()
+    for (const seen of [top, why, ...answers]) await expect(seen).toBeInViewport({ ratio: 1 })
+    // The card still scrolls, to its end and above its foot.
+    await card.evaluate(toEnd)
+    await expect(top).not.toBeInViewport()
+    for (const seen of [last, why, ...answers]) await expect(seen).toBeInViewport({ ratio: 1 })
+    const [end, foot] = [(await last.boundingBox())!, (await why.boundingBox())!]
+    expect(end.y + end.height).toBeLessThanOrEqual(foot.y)
     // Nothing is cut at the side: a long address breaks.
     expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     expect(await overflow(page)).toBe(0)
