@@ -63,8 +63,7 @@ def asked(rig: Rig, **more: Any) -> tuple[int, str]:
 def test_what_is_not_there_yet_is_refused_and_never_made_as_something_else(rig: Rig, tmp_path: Path) -> None:
     session = rig.session("first", tmp_path)
     deliver = {"kind": "deliver", "to": session.id}
-    start = {"kind": "start", "permission_mode": "plan"}
-    assert asked(rig, action=start, plan=EVERY)[0] == asked(rig, plan=EVERY)[0] == 409
+    assert asked(rig, plan=EVERY)[0] == 409  # only a push
     assert rig.client.get("/v1/triggers", headers=rig.auth).json() == []
 
     assert asked(rig, action=deliver, plan={**EVERY, "fresh": "off"})[0] == 201

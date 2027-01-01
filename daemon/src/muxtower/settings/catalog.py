@@ -169,7 +169,8 @@ FIELDS: tuple[Field, ...] = (
           "The hub asks PyPI once a day, sending nothing about you; a line in Daemons once yours is a week old, "
           "or at once for a security or data-loss fix; never a notification", group="notifications.updates"),
     Field("triggers.start_mode", "Triggers", "Sessions a trigger starts: permission mode", "per_runtime", "now",
-          "Per agent; never above its New sessions default unless agents may start sessions above it",
+          "Per agent: for events from outside, and the preset for new timers; never above its New sessions default "
+          "unless agents may start sessions above it",
           group="teams.triggers"),
     Field("inbox.cleanup", "Todo", "Weekly Todo review", "bool", "now",
           "The concierge reminds you to review tasks that have gone unchanged.", group="teams.inbox"),

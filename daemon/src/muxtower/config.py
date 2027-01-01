@@ -282,10 +282,10 @@ class LaunchSettings(BaseModel):
 
 
 class TriggerSettings(BaseModel):
-    """`[triggers]`: how a trigger's start action starts a session (`triggers/modes.py`). `start_mode`: per
-    runtime, one of its `permission_modes` ids (checked when changed from the app); a runtime not named
-    starts in the launch's default. Never above that default unless `launch.agents_may_escalate`. None (not
-    set): each runtime TOML's `trigger_start_mode`."""
+    """`[triggers]`: how a trigger's start action starts a session (`triggers/modes.py`); a timer only as it is made,
+    and keeps its mode. `start_mode`: per runtime, one of its `permission_modes` ids (checked when changed from the
+    app); a runtime not named starts in the launch's default. Never above that default unless
+    `launch.agents_may_escalate`. None (not set): each runtime TOML's `trigger_start_mode`."""
 
     start_mode: dict[str, str] | None = None
 
