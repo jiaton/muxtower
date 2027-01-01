@@ -1091,6 +1091,7 @@
           "directory_missing",
           "terminal_server_missing",
           "owner_wrote",
+          "limit_changed",
           "nothing_to_clear",
           "mode_gone",
           "files_elsewhere"
@@ -6839,6 +6840,31 @@
           }
         },
         "title": "Resume",
+        "type": "object"
+      },
+      "ResumeAfterLimit": {
+        "properties": {
+          "failed_since": {
+            "description": "`Continues.failed_since` of the card that was tapped: 409, code `limit_changed`, once another failure stands",
+            "format": "date-time",
+            "title": "Failed Since",
+            "type": "string"
+          },
+          "when": {
+            "description": "reset: once its usage limit is over (the tap `at`). now: at once (the tap `now`), not before that",
+            "enum": [
+              "reset",
+              "now"
+            ],
+            "title": "When",
+            "type": "string"
+          }
+        },
+        "required": [
+          "when",
+          "failed_since"
+        ],
+        "title": "ResumeAfterLimit",
         "type": "object"
       },
       "ResumeBlock": {
@@ -17493,6 +17519,148 @@
         "summary": "Resume",
         "tags": [
           "recovery"
+        ]
+      }
+    },
+    "/v1/sessions/{session_id}/resume-after-limit": {
+      "delete": {
+        "description": "Nothing is typed there then. One that is not set: as it is. 409 once its line is on its way.",
+        "operationId": "cancel_resume_after_limit_v1_sessions__session_id__resume_after_limit_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "`Continues.failed_since` of the card that was tapped: 409, code `limit_changed`, once another failure stands",
+            "in": "query",
+            "name": "failed_since",
+            "required": true,
+            "schema": {
+              "description": "`Continues.failed_since` of the card that was tapped: 409, code `limit_changed`, once another failure stands",
+              "format": "date-time",
+              "title": "Failed Since",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Continues"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Cancel Resume After Limit V1 Sessions  Session Id  Resume After Limit Delete"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "`limit_changed`: that tap is not offered any more"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Resume After Limit",
+        "tags": [
+          "sessions"
+        ]
+      },
+      "post": {
+        "description": "Have muxtower type one line there that resumes it. Asked twice: once. Answers what its card shows now.",
+        "operationId": "resume_after_limit_v1_sessions__session_id__resume_after_limit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeAfterLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Continues"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Resume After Limit V1 Sessions  Session Id  Resume After Limit Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "`limit_changed`: that tap is not offered any more"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume After Limit",
+        "tags": [
+          "sessions"
         ]
       }
     },

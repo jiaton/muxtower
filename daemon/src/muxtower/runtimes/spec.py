@@ -2170,6 +2170,11 @@ class Runtime:
         and its messages are typed there (not given to a server of its own, `[server]`)."""
         return self.layout is not None and self.layout.typed is not None and self.config.server is None
 
+    @property
+    def tells_empty(self) -> bool:
+        """Whether its input box can be told empty for certain (`composer_empty`)."""
+        return self.layout is not None and self.reads_box
+
     def composer_empty(self, ansi: str, cursor: tuple[int, int] | None = None) -> bool:
         """Its input box shows for certain and holds nothing. False where no layout tells (`[layout]`)."""
         if self.layout is None or not self.reads_box:

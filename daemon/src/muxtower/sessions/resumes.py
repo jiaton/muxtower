@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
+from muxtower.errors import Conflict, ConflictCode
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.sessions.failures import TOLD_AGAIN
@@ -40,6 +41,10 @@ class _Aside:
     row: Resume
     passing: int = 1  # messages on their way
     went: bool = False  # one of them went in, or may have
+
+
+def _changed() -> Conflict:
+    return Conflict("this usage limit is not as it was shown", code=ConflictCode.LIMIT_CHANGED)
 
 
 def _limit(session: Session) -> TurnError | None:
@@ -144,6 +149,59 @@ class Resumes:
         else:
             said, taps = Continues(state="typing", by="muxtower", at=at), []
         return said.model_copy(update={"taps": taps, "failed_since": row.failed_since if taps else None})
+
+    # --- the owner's tap (`resume_routes.py`) ----------------------------------------------------------------
+
+    def ask(self, session: Session, now: bool, failed_since: datetime) -> bool:
+        """Set by the card of that failure: at its limit's time, or `now`. Whether that is new. Conflict where that is
+        not the card any more."""
+        with self._lock:
+            said, row = self._tapped(session, failed_since)
+            if said is not None and row is not None and row.state == "set":
+                if row.at_once if now else said.state != "over":
+                    return False  # it is so
+            if said is None or ("now" if now else "at") not in said.taps or session.pending is None:
+                raise _changed()
+            at, pending = self.clock(), session.pending
+            waited = pending.error.wait_until if pending.error is not None else None
+            fresh = Resume(
+                session_id=session.id,
+                name=session.name,
+                computer=session.node,
+                failed_since=failed_since,
+                resets_at=pending.resets_at or waited or at,
+                due_at=at if now else said.at + AFTER_RESET,
+                tapped_at=at,
+                at_once=now,
+            )
+            if self._stands(session, fresh) is None:
+                raise _changed()
+            self._put(fresh)
+            return True
+
+    def cancel(self, session: Session, failed_since: datetime) -> bool:
+        """Whether something was set."""
+        with self._lock:
+            said, row = self._tapped(session, failed_since)
+            if row is None:
+                return False
+            if said is None or "cancel" not in said.taps:
+                raise _changed()
+            self.store.write([], [session.id])
+            del self._rows[session.id]
+            return True
+
+    def _tapped(self, session: Session, failed_since: datetime) -> tuple[Continues | None, Resume | None]:
+        """Under the lock: what its card shows, and its row."""
+        if self.joined():
+            raise Conflict("its hub does this")
+        row = self._rows.get(session.id)
+        row = self._stands(session, row) if row is not None else None
+        error = session.pending.error if session.pending else None
+        if failed_since != (row.failed_since if row is not None else error.since if error is not None else None):
+            raise _changed()
+        agents = session.continues if session.continues is not None and session.continues.by == "agent" else None
+        return self.continues(session, agents), row
 
     # --- when a row goes ------------------------------------------------------------------------------------
 

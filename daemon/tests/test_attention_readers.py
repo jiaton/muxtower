@@ -45,6 +45,7 @@ READERS: dict[str, int] = {
     "sessions/models.py:Session": 1,
     "sessions/models.py:Session.needs_you": 1,
     "sessions/models.py:Session.on_prompt": 2,
+    "sessions/resumes.py:Resumes.ask": 1,  # a failed turn is what it is asked for; under a dialog it has no card
     "sessions/service.py:SessionService.refresh": 1,
     "sessions/titles.py:Titles.flush": 2,
     "sessions/turns.py:TurnWatcher.observe": 1,

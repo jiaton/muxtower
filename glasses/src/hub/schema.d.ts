@@ -1973,6 +1973,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{session_id}/resume-after-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume After Limit
+         * @description Have muxtower type one line there that resumes it. Asked twice: once. Answers what its card shows now.
+         */
+        post: operations["resume_after_limit_v1_sessions__session_id__resume_after_limit_post"];
+        /**
+         * Cancel Resume After Limit
+         * @description Nothing is typed there then. One that is not set: as it is. 409 once its line is on its way.
+         */
+        delete: operations["cancel_resume_after_limit_v1_sessions__session_id__resume_after_limit_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{session_id}/retry": {
         parameters: {
             query?: never;
@@ -3439,7 +3463,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "owner_wrote" | "nothing_to_clear" | "mode_gone" | "files_elsewhere";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "owner_wrote" | "limit_changed" | "nothing_to_clear" | "mode_gone" | "files_elsewhere";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -6027,6 +6051,21 @@ export interface components {
              * @description another folder to start it in, when its own is gone (`resume_blocked.code` folder)
              */
             cwd?: string | null;
+        };
+        /** ResumeAfterLimit */
+        ResumeAfterLimit: {
+            /**
+             * Failed Since
+             * Format: date-time
+             * @description `Continues.failed_since` of the card that was tapped: 409, code `limit_changed`, once another failure stands
+             */
+            failed_since: string;
+            /**
+             * When
+             * @description reset: once its usage limit is over (the tap `at`). now: at once (the tap `now`), not before that
+             * @enum {string}
+             */
+            when: "reset" | "now";
         };
         /**
          * ResumeBlock
@@ -12450,6 +12489,93 @@ export interface operations {
                 };
             };
             /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_after_limit_v1_sessions__session_id__resume_after_limit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeAfterLimit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Continues"] | null;
+                };
+            };
+            /** @description `limit_changed`: that tap is not offered any more */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_resume_after_limit_v1_sessions__session_id__resume_after_limit_delete: {
+        parameters: {
+            query: {
+                /** @description `Continues.failed_since` of the card that was tapped: 409, code `limit_changed`, once another failure stands */
+                failed_since: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Continues"] | null;
+                };
+            };
+            /** @description `limit_changed`: that tap is not offered any more */
             409: {
                 headers: {
                     [name: string]: unknown;

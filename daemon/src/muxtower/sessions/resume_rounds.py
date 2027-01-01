@@ -12,9 +12,9 @@ import logging
 from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
-from muxtower.errors import nothing_typed
+from muxtower.errors import NotFound, nothing_typed
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
@@ -103,6 +103,27 @@ class ResumeRounds:
         self._said: dict[str, Continues] = {}  # of each session, as the apps know it
         self._next: datetime | None = None
         self._wake: Callable[[], None] = lambda: None
+
+    # --- the owner's tap -------------------------------------------------------------------------------------
+
+    def ask(self, session_id: str, when: Literal["reset", "now"], failed_since: datetime) -> None:
+        """`Resumes.ask`, by the session as it is now; and it is looked at at once."""
+        if self.resumes.ask(self._session(session_id), when == "now", failed_since):
+            self._changes()
+
+    def cancel(self, session_id: str, failed_since: datetime) -> None:
+        if self.resumes.cancel(self._session(session_id), failed_since):
+            self._changes()
+
+    def _session(self, session_id: str) -> Session:
+        session = self.find(session_id)
+        if session is None:
+            raise NotFound(f"unknown session {session_id}")
+        return session
+
+    def _changes(self) -> None:
+        self.changed()
+        self.wake()
 
     # --- a look ----------------------------------------------------------------------------------------------
 
