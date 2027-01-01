@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from fastapi import FastAPI
@@ -18,8 +19,8 @@ from muxtower.teams.ports import Task
 from muxtower.teams.repository import SqliteTaskRepository
 from muxtower.triggers import routes, run_store
 from muxtower.triggers.models import Action, DeliverAction, NotifyAction, Origin, StartAction, TriggerPatch, TriggerSpec
-from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import EndReason, Ends, Every, PausedBy, RunBy, RunReason, RunResult, RunState, Tell
+from muxtower.triggers.plan_store import PlanRow, Whose
+from muxtower.triggers.plans import EndReason, Ends, Every, Fresh, PausedBy, RunBy, RunReason, RunResult, RunState, Tell
 from muxtower.triggers.run_store import RunStore, Taken
 from muxtower.triggers.store import TriggerStore, _content_of
 from tests.fakes import FakeTmux
@@ -103,7 +104,12 @@ def test_an_agents_own_timer_is_stored_pending_and_told_as_needing_no_approval(
 def test_what_an_approval_binds_to_is_hashed_as_0_1_412_did(action: Action, kept: str) -> None:
     """Worked out by 0.1.412's own code. A field added to an action must count only once it is set: in the hash of every
     spec without it, each approved trigger would ask again."""
-    assert _content_of(TriggerSpec(name="check", instruction="Look at it", action=action)) == kept
+    spec = TriggerSpec(name="check", instruction="Look at it", action=action)
+    assert _content_of(spec) == kept
+    at = datetime(2027, 1, 4, 12, tzinfo=UTC)
+    for whose in get_args(Whose):  # of a timer too, but for one an agent proposed: that is a new thing to approve
+        row = PlanRow(Every(seconds=600), "UTC", Ends(runs=5), Tell.ALWAYS, whose, at, at, fresh=Fresh.QUIET)
+        assert (_content_of(spec, row) == kept) is (whose != "asked")
 
 
 def test_a_daemon_from_before_lists_them_and_only_an_agents_timer_asks(

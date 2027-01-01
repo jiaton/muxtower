@@ -9,8 +9,9 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from muxtower.errors import BoxTaken, Conflict, Invalid, NotSent, Unavailable
+from muxtower.errors import BoxTaken, Conflict, NotSent, Unavailable
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import Capabilities, FreshStartPhase
@@ -527,7 +528,7 @@ def test_an_agent_asks_to_start_fresh_for_its_own_timer(own: Own, monkeypatch: p
     assert own.get(tid).plan.fresh is Fresh.QUIET and "start fresh, with an empty conversation" in own.told  # type: ignore[union-attr]
     assert own.get(own.makes("nightly", every=60)).plan.fresh is Fresh.OFF  # type: ignore[union-attr]  # made anew
     assert "Each run comes to you" in own.told
-    with pytest.raises(Invalid, match="`fresh` is for a timer"):
+    with pytest.raises(ValidationError, match="`fresh` is for a timer"):
         own.asks("create_trigger", name="mail", instruction="Read it", fresh=True)
 
 

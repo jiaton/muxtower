@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.triggers.models import DeliverAction, NotifyAction, StartAction
 from muxtower.triggers.plans import EndReason, Ends, PausedBy, RunResult, RunState
+from muxtower.triggers.routes import answer
 from tests.fakes import FakeTmux
 from tests.test_timers_tools import Own
 
@@ -107,6 +108,23 @@ def test_its_new_sessions_are_as_its_own_in_the_mode_shown(hub: Proposer) -> Non
     started = shown["started"]
     assert (started["folder"], started["mode"]) == (me.folder, action.permission_mode) and started["machine"]
     assert (started["above_default"], started["mode_there"]) == (False, True)
+
+
+def test_what_it_starts_is_told_wherever_it_is_shown(hub: Proposer) -> None:
+    tid = hub.makes(every=10, new_session=True)
+    one = hub.shown(tid)["started"]
+    [listed] = [t for t in hub.client.get("/v1/triggers", headers=hub.auth).json() if t["id"] == tid]
+    state = hub.app.state
+    [nodes] = answer(
+        state.triggers, state.trigger_service, state.audit, {"op": "list"}, "build-box", None, state.team_tasks
+    )
+    assert one and one == listed["started"] == nodes["started"]
+    hub.decides(tid)
+    assert hub.shown(tid)["started"] == one and hub.patch(tid, name="renamed")["started"] == one
+    owners = {"name": "owners", "instruction": "Look", "action": {"kind": "start"}, "plan": {"when": {"kind": "every",
+              "seconds": 600}}}  # fmt: skip
+    made = hub.client.post("/v1/triggers", headers=hub.auth, json=owners).json()["trigger"]
+    assert made["started"]["folder"] and made["started"]["mode"]
 
 
 def test_the_card_says_when_the_mode_is_above_the_default_or_gone(hub: Proposer) -> None:
