@@ -21,6 +21,10 @@ const failed = { ...limited, id: 's2', name: 'Price table', needs_you: true, con
 
 const over = { ...limited, id: 's3', name: 'Mail digest', needs_you: true, continues: { ...continues, state: 'over' } } as typeof limited
 const offline = { ...over, needs_attention: false, offline: true, continues: { ...over.continues!, unseen: true } } // as the hub sends it
+const blocked = {
+  ...over, id: 's4', name: 'Map tiles', continues: { ...continues, by: 'muxtower', state: 'blocked', why: 'draft' },
+} as typeof limited // prettier-ignore
+const resting = wholeSession({ id: 's5', name: 'Release notes', project: 'acme/shop', cwd: '/work' })
 
 beforeEach(() => localStorage.clear())
 
@@ -67,9 +71,11 @@ it.each([
 // takes that much longer to fold and unfold.
 it.each([
   ['waits', limited, true],
-  ['over', over, false],
+  ['over', over, true],
+  ['something in the way of its resume', blocked, true],
   ['a failed turn', failed, false],
-])('only the line of a row that waits is a container of its own: %s', async (_, session, contains) => {
+  ['no limit and no failure', resting, false],
+])('only the line of a row at a usage limit is a container of its own: %s', async (_, session, contains) => {
   const daemon = { id: 'd1', name: 'hub', url: 'http://hub.test', token: 't' }
   show(<SessionRow entry={{ key: `d1/${session.id}`, daemon, session }} />)
   await screen.findByText(session.name)
