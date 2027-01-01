@@ -7,6 +7,7 @@ import errno
 import fcntl
 import os
 import pwd
+import shutil
 import signal
 import socket
 import stat
@@ -184,10 +185,10 @@ def test_a_uvicorn_that_is_not_as_expected_leaves_no_socket(
 SLOW = 90.0  # for a daemon to start on a busy machine: a limit, never waited out
 
 
-def until(seen: Callable[[], bool]) -> None:
+def until(seen: Callable[[], bool], else_say: Callable[[], str] = str) -> None:
     end = time.monotonic() + SLOW
     while not seen():
-        assert time.monotonic() < end
+        assert time.monotonic() < end, else_say()
         time.sleep(0.05)
 
 
@@ -240,6 +241,18 @@ class Serving:
                 )
             )
         return self.running[-1]
+
+    def seen(self) -> str:
+        """Which of its daemons run, who listens on its port, and what they wrote."""
+        ends = ", ".join(f"{d.pid}: {'runs' if d.poll() is None else d.poll()}" for d in self.running)
+        argv = ["lsof", "-nP", f"-iTCP:{self.port}", "-sTCP:LISTEN"]
+        if shutil.which("ss"):
+            argv = ["ss", "-ltnp", f"sport = :{self.port}"]
+        try:
+            listens = subprocess.run(argv, capture_output=True, text=True, timeout=10).stdout  # noqa: S603, S607
+        except (OSError, subprocess.SubprocessError):
+            listens = "not known"
+        return f"daemons {ends}\nlistening on {self.port}:\n{listens}\n{self.log.read_text()[-4000:]}"
 
     def answers(self, daemon: subprocess.Popen[bytes]) -> None:
         until = time.monotonic() + SLOW
@@ -351,7 +364,7 @@ def test_of_two_started_at_once_the_one_that_serves_gets_it(short: Path, serving
     before.wait(SLOW)
     for _ in range(2):
         one.start()
-    until(lambda: any(d.poll() is not None for d in one.running[1:]))
+    until(lambda: any(d.poll() is not None for d in one.running[1:]), one.seen)
     [serves] = [d for d in one.running if d.poll() is None]
     one.answers(serves)
     assert one.start().wait(SLOW) != 0  # nor does one that fails on the port later take it away

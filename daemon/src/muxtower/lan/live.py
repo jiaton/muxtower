@@ -12,6 +12,7 @@ list after the lifespan starts. Nothing is added before uvicorn has started or o
 import asyncio
 import logging
 import socket
+import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -21,6 +22,8 @@ from muxtower.command.listener import CommandSocket
 from muxtower.lan.plan import bindable
 
 logger = logging.getLogger("muxtower.lan")
+
+STARTUP_FAILURE = 3  # uvicorn's own code for it
 
 
 class LiveUnavailable(Exception):
@@ -40,6 +43,13 @@ class LanServer(uvicorn.Server):
         await super().startup(sockets=sockets)
         if not self.started:  # the app did not start: uvicorn stops again
             return
+        # Two started in the same moment can both bind a port, and only listening refuses the second. uvloop (0.24) says
+        # nothing of that: its server has None for a socket, and nobody would ever be answered here.
+        if any(sock is None for server in self.servers for sock in server.sockets):
+            logger.error("port %s is in use by another program", self.config.port)
+            self.started = False
+            await self.lifespan.shutdown()
+            sys.exit(STARTUP_FAILURE)  # as uvicorn for a port it cannot bind
         if self.command is not None:
             config: Any = self.config
             await self.command.accept(config, self.server_state, self.lifespan.state)

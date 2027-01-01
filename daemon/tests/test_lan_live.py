@@ -4,10 +4,11 @@ listener finishes; once shutdown starts, LAN listeners refuse at once."""
 
 import asyncio
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 import pytest
 import uvicorn
+import uvloop
 
 from muxtower.lan import live
 from muxtower.lan.live import LanServer, LiveUnavailable
@@ -111,6 +112,59 @@ async def test_never_a_wildcard_or_loopback_with_the_real_check() -> None:
     for address in ("0.0.0.0", "127.0.0.1", "100.64.1.2", "203.0.113.5"):  # noqa: S104
         with pytest.raises(LiveUnavailable):
             await server.add(address, 1)
+
+
+LOOPS = [asyncio.new_event_loop, uvloop.new_event_loop]
+
+
+class Noted(App):
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped = False
+
+    async def __call__(self, scope: dict, receive: object, send: object) -> None:  # type: ignore[type-arg]
+        await super().__call__(scope, receive, send)
+        self.stopped |= scope["type"] == "lifespan"
+
+
+def test_a_port_another_took_in_the_same_moment_ends_it(caplog: pytest.LogCaptureFixture) -> None:
+    """Both could bind it, and only listening refuses the second: uvloop says nothing of that and serves nobody."""
+    with socket.socket() as first, socket.socket() as second:
+        for sock in (first, second):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        first.bind(("127.0.0.1", 0))
+        second.bind(first.getsockname())
+        first.listen()
+        app, began = Noted(), []
+        server = LanServer(uvicorn.Config(app, port=first.getsockname()[1], log_level="warning", log_config=None))
+        server.after_start = lambda: began.append(True)
+
+        async def serve() -> None:
+            serving = asyncio.create_task(server.serve(sockets=[second]))
+            await asyncio.wait([serving], timeout=3)
+            server.should_exit = True  # one that serves all the same ends too, and is found out below
+            await serving
+
+        with asyncio.Runner(loop_factory=uvloop.new_event_loop) as runner, pytest.raises(SystemExit) as ended:
+            runner.run(serve())
+    assert ended.value.code == 3 and app.stopped and not server.started and not began
+    assert f"port {server.config.port} is in use by another program" in caplog.text
+
+
+@pytest.mark.parametrize("loop", LOOPS)
+def test_it_starts_on_a_free_port_on_either_loop(loop: Callable[[], asyncio.AbstractEventLoop]) -> None:
+    async def serve() -> bytes:
+        server = LanServer(uvicorn.Config(App(), host="127.0.0.1", port=free_port(), log_level="warning"))
+        serving = asyncio.create_task(server.serve())
+        while not server.started:
+            await asyncio.sleep(0.01)
+        answer = await get(server.config.port)
+        server.should_exit = True
+        await serving
+        return answer
+
+    with asyncio.Runner(loop_factory=loop) as runner:
+        assert runner.run(asyncio.wait_for(serve(), 10)).endswith(b"ok")
 
 
 def test_check_refuses_a_server_without_the_shutdown_override() -> None:
