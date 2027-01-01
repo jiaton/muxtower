@@ -465,7 +465,10 @@ class HubClient:
         if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
             raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
         if method == "team_tool" and _timer(params) and (session.hub_protocol or 1) < protocol.TIMERS_SINCE:
-            raise NotSent("the hub must be updated for timers: nothing was made or changed")
+            raise NotSent(
+                "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
+                "your CLI has for it"
+            )
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:
             return asked.result(timeout + 5)

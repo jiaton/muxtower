@@ -89,14 +89,16 @@ def test_an_agent_is_led_to_a_timer_before_a_script_of_its_own(team: Team) -> No
     tools = {t["name"]: t for t in _rpc(client, token, "tools/list").json()["result"]["tools"]}
     said = tools["create_trigger"]["description"]
     assert (
-        said.index("`every`") < said.index("not your own cron, loop, sleep or script") < said.index("something outside")
+        said.index("`every`")
+        < said.index("rather than your own cron, loop, sleep or script")
+        < said.index("something outside")
     )
     assert said.index("something outside") < said.index("`muxtower trigger NAME --data -`")
     assert {"at", "every", "daily", "until"} <= tools["create_trigger"]["inputSchema"]["properties"].keys()
     change = tools["change_trigger"]["description"]
     assert "nothing_new (nothing for the owner" in change and "done (goal reached" in change
     told = _rpc(client, token, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]["instructions"]
-    assert told.index("create_trigger with a time, not your own cron") < told.index("something outside happens")
+    assert told.index("create_trigger with a time rather than your own cron") < told.index("something outside happens")
 
 
 def test_it_reaches_only_its_maker_and_the_owner_may_aim_it_elsewhere(team: Team) -> None:

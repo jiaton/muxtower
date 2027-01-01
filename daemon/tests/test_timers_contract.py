@@ -202,7 +202,7 @@ def test_a_node_refuses_a_timer_its_hub_would_take_for_another_trigger(
         raise Invalid("sent")
 
     hub._session = SimpleNamespace(hub_protocol=TIMERS_SINCE - 1, asks=SimpleNamespace(call=call))
-    with pytest.raises(NotSent, match="the hub must be updated for timers"):
+    with pytest.raises(NotSent, match="must be updated for timers.*Tell the owner; until then use what your CLI"):
         hub.team_tool(tool, arguments, "worker")
     assert sent == []
     with pytest.raises(Invalid, match="sent"):  # what it knew before still goes, and a hub with timers gets them

@@ -212,11 +212,11 @@ class TriggerTools:
         found = [
             Tool("create_trigger", "At a time or again and again (\"tomorrow at 9\", \"check CI every 10 minutes "
                  "until it is green\"): give `at`, `every` or `daily`. This timer sends you the instruction then, in "
-                 "this session, without approval. Use it, not your own cron, loop, sleep or script: the owner sees it "
-                 "and can stop it. It ends at `until`, or once you say done (change_trigger). The same name replaces "
-                 "it. When something outside happens (\"a mail comes\"): give no time. Your own script runs `muxtower "
-                 "trigger NAME --data -` (JSON or text, at most 64 KB, with an id); it comes to you as a task, the "
-                 "instruction, then its data, once the owner has approved the trigger. Both reach only you; "
+                 "this session, without approval. Use it rather than your own cron, loop, sleep or script: the owner "
+                 "sees it and can stop it. It ends at `until`, or once you say done (change_trigger). The same name "
+                 "replaces it. When something outside happens (\"a mail comes\"): give no time. Your own script runs "
+                 "`muxtower trigger NAME --data -` (JSON or text, at most 64 KB, with an id); it comes to you as a "
+                 "task, the instruction, then its data, once the owner has approved the trigger. Both reach only you; "
                  f"{TEAMMATES}.", CreateArgs, self.create),
             Tool("list_triggers", "Your triggers: approval, paused or on, next time, last outcome.", NoArgs,
                  self.listed),

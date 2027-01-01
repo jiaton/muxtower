@@ -31,9 +31,9 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # (6 on everyone's and the concierge's budgets, which had 16 left).
 # An agent's own timers (create_trigger's `at`, `every`, `daily` and `until`; change_trigger's `nothing_new` and
 # `done`) raised both by 550. Its words put the timer first, and say when to take it and not a cron or a script of the
-# agent's own, and how it ends: 330 more, and 41 on the instructions' line about it.
-EVERYONES_BUDGET = 13364
-CONCIERGES_BUDGET = 18993
+# agent's own, and how it ends: 337 more, and 41 on the instructions' line about it.
+EVERYONES_BUDGET = 13371
+CONCIERGES_BUDGET = 19000
 INSTRUCTIONS_BUDGET = 2681
 START_SESSION_BUDGET = 1930
 LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub
