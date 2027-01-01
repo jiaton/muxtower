@@ -232,7 +232,7 @@ class TriggerStore:
         return self.get(trigger_id)
 
     def remake(self, trigger_id: str, spec: TriggerSpec, plan: PlanRow) -> Trigger:
-        """An agent's timer made again under its name, rejected or ended or not: the same row, so that its runs and
+        """An agent's timer made again under its name, ended or not: the same row, so that its runs and
         their numbers go on. Kept as a new one is (`create`): pending for a daemon from before."""
         with self.db.transaction() as conn:
             conn.execute(

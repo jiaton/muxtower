@@ -259,7 +259,10 @@ class TimerEngine:
                 return
             self.tasks.check_run(session, self._text(trigger, plan, run, 1, now, False, tools, never_says), label)
         except Conflict as exc:
-            self.end(run, RunResult.FAILED, detail=str(exc))
+            if self.end(run, RunResult.FAILED, detail=str(exc)) and plan and isinstance(plan.when, Once):
+                # It has no next time, and no task whose push would tell.
+                text = f"{trigger.name}: its run failed before it was sent ({str(exc).rstrip('.')})"
+                self.service.push_once(trigger, "failed", text)
             return
         with self.db.transaction():
             if not _may_run(trigger) or self.store.get(trigger.id) != trigger:

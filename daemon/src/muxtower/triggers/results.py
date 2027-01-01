@@ -17,6 +17,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from muxtower.errors import Conflict, NotFound
@@ -30,7 +31,7 @@ from muxtower.triggers.last_metre import LOOK_AGAIN, LOOKED_FOR
 from muxtower.triggers.messages import first_line
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import EndReason, Once, RunReason, RunResult, RunState, Tell, TriggerRun
+from muxtower.triggers.plans import EndReason, Once, PausedBy, RunReason, RunResult, RunState, Tell, TriggerRun
 from muxtower.triggers.service import TriggerService
 
 logger = logging.getLogger("muxtower.triggers")
@@ -143,7 +144,7 @@ class Results:
                 if turn.there or track.worked:
                     self._over(run, session, RunResult.FINISHED if turn.there else RunResult.NOT_KNOWN, tell=False)
                     return
-            track.worked, track.idle_since, track.claims = True, None, True
+            track.worked, track.idle_since, track.looked, track.claims = True, None, None, True
             return
         quiet = session.state in (AgentState.IDLE, AgentState.ERROR) and session.fresh_start is None
         if session.offline or session.archived_at is not None or not quiet:
@@ -323,19 +324,20 @@ class Results:
             self.runs.set(run.id, UNDER_WAY, said=RunResult.NOTHING_NEW)
         return run
 
-    def done(self, session_id: str, name: str) -> bool:
-        """What it was for is reached. Whether the timer ended with it: an agent's own does, the owner's only where
-        that is its end."""
+    def done(self, session_id: str, name: str) -> Literal["ended", "paused", "goes_on"]:
+        """What it was for is reached. What becomes of the timer: an agent's own ends, the owner's only where that is
+        its end. One the owner paused meanwhile stays paused: an ended one could be made anew."""
         with self.store.db.transaction():
             run = self._its_run(session_id, name)
             if self.runs.said(run.id) is None:
                 self.runs.set(run.id, UNDER_WAY, said=EndReason.DONE)
             plan = self.plans.get(run.trigger_id)
             ends = plan is not None and plan.when is not None and (plan.whose == "agent" or plan.ends.when_done)
-            if ends:
+            paused = plan is not None and plan.paused_by is PausedBy.OWNER
+            if ends and not paused:
                 self.plans.end(run.trigger_id, self.service.now(), EndReason.DONE)
         self.store.touched()
-        return ends
+        return "goes_on" if not ends else "paused" if paused else "ended"
 
     def _its_run(self, session_id: str, name: str) -> TriggerRun:
         """By the name its message says, or the one its timer has by now."""

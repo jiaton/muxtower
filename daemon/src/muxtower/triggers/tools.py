@@ -333,7 +333,10 @@ class TriggerTools:
         if args.action == "nothing_new":
             run = self.results.nothing_new(me, args.name)
             return f"Noted: nothing new in Run {run.number} of {args.name}. End your turn now, without a report."
-        if self.results.done(me, args.name):
+        became = self.results.done(me, args.name)
+        if became == "paused":
+            return f"Noted. The owner paused {args.name}: it stays paused, and only they start it again."
+        if became == "ended":
             self.audit.record(CALLER.get().actor, "trigger_update", args.name, f"{args.name} done")
             return f"{args.name} has ended: it goes off no more."
         return f"Noted. {args.name} is the owner's and goes on: it does not end when it is done."
@@ -344,7 +347,7 @@ class TriggerTools:
         trigger = self._mine(args.name)
         actor = CALLER.get().actor
         if args.action == "delete":
-            self.store.delete(trigger.id)
+            self.planner.delete_own(trigger.id)
             self.audit.record(actor, "trigger_delete", trigger.id, trigger.name)
             return f"Trigger {trigger.name} deleted."
         enabled = args.action == "resume"

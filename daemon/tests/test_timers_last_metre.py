@@ -447,6 +447,26 @@ def test_what_its_session_would_run_as_a_command_ends_it_as_failed(hub: Metre) -
     assert hub.state(tid) == ("ended", "failed") and hub.keys == []
 
 
+@pytest.mark.parametrize("once", [True, False])
+def test_a_single_time_refused_before_it_is_handed_over_is_told(hub: Metre, once: bool) -> None:
+    """Nothing else would say that the owner's reminder is lost."""
+    tid = hub.timer(hub.agent(), **({"when": ONCE} if once else {}))
+    hub.says(hub.store.get(tid).action.to, login_terminal=True)
+    hub.at(10), hub.at(11)
+    assert hub.state(tid) == ("ended", "failed") and hub.keys == [] and hub.held() == []
+    assert [name for name, _ in hub.pushes] == (["check-ci"] if once else [])
+    assert not once or "failed before it was sent (" in hub.pushes[0][1]
+
+
+def test_a_single_time_refused_among_the_tasks_is_told_once(hub: Metre) -> None:
+    """By the push any undelivered task has."""
+    tid, told = hub.due(when=ONCE), []
+    hub.tasks.undelivered = lambda task, why: told.append(task.run_id)
+    hub.says(hub.run(tid).session_id or "", login_terminal=True)
+    hub.tasks.deliver(), hub.at(11)
+    assert hub.state(tid) == ("ended", "failed") and told == [hub.run(tid).id] and hub.pushes == []
+
+
 # --- a hub started again ----------------------------------------------------------------------------------
 
 

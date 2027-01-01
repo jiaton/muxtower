@@ -23,6 +23,7 @@ from muxtower.sessions.models import (
     TurnError,
 )
 from muxtower.sessions.turns import TurnWatcher
+from muxtower.triggers import results
 from muxtower.triggers.plans import EndReason, PausedBy, RunState
 from tests.fakes import FakeTmux
 from tests.test_push import SUB, FakeSender
@@ -470,6 +471,19 @@ def test_cleared_and_written_to_again_and_again_every_turn_is_told(hub: Agent) -
         hub.shows(IDLE, 8)
         assert hub.announced == [f"turn of {hub.sid}"] * n
     assert hub.result(tid) == "not_known"
+
+
+def test_a_short_turn_right_after_a_look_is_looked_at_too(hub: Agent, monkeypatch: pytest.MonkeyPatch) -> None:
+    """However far apart the looks at one that stands idle are."""
+    monkeypatch.setattr(results, "LOOK_AGAIN", 40)
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.items = []
+    hub.shows(IDLE, 8)
+    hub.items = [(PROMPT, "Something else"), (REPLY, "Yes")]
+    hub.shows(BUSY, 6)
+    hub.shows(IDLE, 8)
+    assert hub.announced == [f"turn of {hub.sid}"] and hub.result(tid) == "not_known"
 
 
 def test_nothing_new_then_cleared_and_written_to(hub: Agent) -> None:

@@ -2,6 +2,7 @@
 paused, and not past the owner's pause; its word on a run it was given. Made-up data only."""
 
 import contextvars
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.nodes.asked import _team_tool
 from muxtower.runtimes.models import AgentState
+from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.plans import Daily, EndReason, Ends, Every, Once, PausedBy, RunState, Tell
 from muxtower.triggers.tools import CreateArgs, TriggerTools
 from tests.fakes import FakeTmux
@@ -34,6 +36,11 @@ class Own(Agent):
             return str(found.run(found.args.model_validate(arguments)))
 
         return contextvars.copy_context().run(run)
+
+    def plan(self, name: str) -> PlanRow:
+        found: PlanRow | None = self.store.plans.get(self.store.by_name(name).id)
+        assert found is not None
+        return found
 
     def makes(self, name: str = "check-ci", **plan: Any) -> str:
         """Its id."""
@@ -126,9 +133,15 @@ def test_ten_active_ones_a_session(hub: Own) -> None:
     refused(hub, "you have 10 timers already", every=10)
     hub.store.plans.end(hub.store.by_name("timer-1").id, NOON, EndReason.RUNS)
     hub.makes("eleventh", every=10)
-    with hub.store.db.connect() as conn:  # no by an older daemon's card
+    with hub.store.db.connect() as conn:  # a no by an older daemon's card
         conn.execute("UPDATE triggers SET approval = 'rejected' WHERE name = 'timer-2'")
     hub.makes("twelfth", every=10)
+    refused(hub, "you have 10 timers already", every=10)
+    hub.patch(hub.store.by_name("timer-3").id, enabled=False)  # the owner's pause, which it cannot clear away
+    hub.makes("thirteenth", every=10)
+    refused(hub, "you have 10 timers already", every=10)
+    hub.store.plans.save(hub.store.by_name("timer-4").id, replace(hub.plan("timer-4"), paused_by=PausedBy.FAILURES))
+    refused(hub, "you have 10 timers already", every=10)
 
 
 def test_an_event_trigger_still_waits_for_the_owner(hub: Own) -> None:
@@ -178,13 +191,17 @@ def test_made_again_while_a_run_of_the_old_plan_waits(hub: Own) -> None:
     assert hub.get(tid).plan.runs == 0  # type: ignore[union-attr]
 
 
-def test_a_rejected_name_may_be_used_again(hub: Own) -> None:
+def test_one_the_owner_rejected_stays_so(hub: Own) -> None:
+    """On an older daemon, which shows a card for it."""
     tid = hub.makes(every=10)
     with hub.store.db.connect() as conn:
         conn.execute("UPDATE triggers SET approval = 'rejected' WHERE id = ?", (tid,))
-    assert hub.makes(every=10) == tid and hub.get(tid).approval.state == "not_needed"
-    hub.turn(tid, 10)
-    assert hub.result(tid) == "finished"
+    with pytest.raises(Conflict, match="the owner rejected check-ci: it stays as it is"):
+        hub.makes(every=20)
+    for action in ("resume", "delete"):
+        with pytest.raises(Conflict, match="the owner rejected check-ci: only they"):
+            hub.asks("change_trigger", name="check-ci", action=action)
+    assert hub.get(tid).approval.state == "rejected"
 
 
 def test_once_the_owner_changed_it_it_is_not_replaced(hub: Own) -> None:
@@ -195,6 +212,9 @@ def test_once_the_owner_changed_it_it_is_not_replaced(hub: Own) -> None:
     made = hub.get(tid)
     assert made.instruction == "Look at the release" and made.plan.when == Every(seconds=600)  # type: ignore[union-attr]
     assert "the owner's now" in hub.asks("list_triggers")
+    with pytest.raises(Conflict, match="the owner changed check-ci: only they delete it"):
+        hub.asks("change_trigger", name="check-ci", action="delete")
+    assert hub.get(tid).enabled
 
 
 def test_anothers_name_is_taken(hub: Own) -> None:
@@ -230,6 +250,8 @@ def test_not_past_the_owners_pause(hub: Own) -> None:
         hub.asks("change_trigger", name="check-ci", action="resume")
     with pytest.raises(Conflict, match="the owner paused check-ci"):
         hub.makes(every=10)
+    with pytest.raises(Conflict, match="the owner paused check-ci: only they delete it"):
+        hub.asks("change_trigger", name="check-ci", action="delete")
     hub.asks("change_trigger", name="check-ci", action="pause")  # still the owner's
     assert hub.get(tid).paused_by is PausedBy.OWNER and "paused by the owner" in hub.asks("list_triggers")
 
@@ -272,6 +294,22 @@ def test_nothing_new_and_done_by_its_tool(hub: Own) -> None:
         hub.asks("change_trigger", _by=hub.agent("other"), name="check-ci", action="done")
     assert hub.asks("change_trigger", name="check-ci", action="done") == "check-ci has ended: it goes off no more."
     assert hub.get(tid).plan.ended.why is EndReason.DONE  # type: ignore[union-attr]
+
+
+def test_done_leaves_the_owners_pause(hub: Own) -> None:
+    """Paused while the run goes: ended, the timer could be made anew."""
+    tid = hub.makes(every=10)
+    hub.starts(tid, 10)
+    hub.patch(tid, enabled=False)
+    told = hub.asks("change_trigger", name="check-ci", action="done")
+    assert told == "Noted. The owner paused check-ci: it stays paused, and only they start it again."
+    with pytest.raises(Conflict, match="the owner paused check-ci"):
+        hub.makes(every=10)
+    hub.shows(AgentState.BUSY, 4)
+    hub.shows(AgentState.IDLE, 8)
+    made = hub.get(tid)
+    assert hub.result(tid) == "finished" and made.plan.ended is None  # type: ignore[union-attr]
+    assert not made.enabled and made.paused_by is PausedBy.OWNER
 
 
 def test_the_owners_timer_takes_its_word_too_and_goes_on(hub: Own) -> None:

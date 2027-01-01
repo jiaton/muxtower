@@ -38,6 +38,13 @@ def _same(one: When | None, other: When) -> bool:
     return one == other
 
 
+def _owners_no(timer: Trigger) -> str | None:
+    """What the owner did to stop it, which its agent does not undo. Rejected: on an older daemon, which asked."""
+    if timer.approval.state == "rejected":
+        return "rejected"
+    return "paused" if timer.paused_by is PausedBy.OWNER else None
+
+
 def _in_range(when: When, ends: Ends) -> None:
     years = [when.at.year] if isinstance(when, Once) else []
     if ends.on is not None:
@@ -124,9 +131,10 @@ class Planner:
             was = next((t for t in mine if t.name == name), None)
             if was is None:
                 self._name_is_free(name, session_id)
-            elif was.paused_by is PausedBy.OWNER:
-                raise Conflict(f"the owner paused {name}: only they start it again")
-            on = [t for t in mine if t.approval.state != "rejected" and not (t.plan and t.plan.ended)]
+            elif (no := _owners_no(was)) is not None:
+                raise Conflict(f"the owner {no} {name}: it stays as it is. Use another name")
+            # Not those the owner stopped: it cannot clear them away.
+            on = [t for t in mine if _owners_no(t) is None and not (t.plan and t.plan.ended)]
             others = [t for t in on if t is not was]
             if len(others) >= OWN_ACTIVE:
                 raise Invalid(f"you have {OWN_ACTIVE} timers already: change_trigger delete one you no longer need")
@@ -156,13 +164,23 @@ class Planner:
                 raise Conflict(f"{trigger.name} was made by a newer muxtower: it cannot be changed here")
             if row.ended is not None:
                 raise Conflict(f"{trigger.name} has ended: create_trigger with the same name starts it anew")
-            if on and not trigger.enabled and row.paused_by is PausedBy.OWNER:
-                raise Conflict(f"the owner paused {trigger.name}: only they start it again")
+            if on and (no := _owners_no(trigger)) is not None:
+                raise Conflict(f"the owner {no} {trigger.name}: only they start it again")
             plan = self._switched(trigger, row, on, PausedBy.AGENT, self.now())
             self.store.update(trigger_id, TriggerPatch(enabled=on), owner=False)
             counted = self.store.plans.get(trigger_id) or plan  # a run that was not typed is not counted
             self.store.plans.save(trigger_id, replace(plan, runs=counted.runs))
             return self.store.get(trigger_id)
+
+    def delete_own(self, trigger_id: str) -> None:
+        """The agent that made it deletes it: a timer not against the owner's word on it."""
+        with self.store.db.transaction():
+            trigger = self.store.get(trigger_id)
+            if trigger.plan is not None:
+                no = "changed" if trigger.origin.kind == "owner" else _owners_no(trigger)
+                if no is not None:
+                    raise Conflict(f"the owner {no} {trigger.name}: only they delete it")
+            self.store.delete(trigger_id)
 
     def change(self, trigger_id: str, patch: TriggerPatch, device: str) -> Trigger:
         """The owner's change, of any trigger. An agent's timer is the owner's from then on, unless only its name, its
