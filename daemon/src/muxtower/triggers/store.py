@@ -315,7 +315,8 @@ class TriggerStore:
                     (trigger_id,),
                 )
                 if row.when is not None and row.ended is None:
-                    self.plans.save(trigger_id, replace(row, next_at=None))  # worked out anew, from now
+                    start = _now() if isinstance(row.when, SessionEvents) else row.start  # a timer's grid stays
+                    self.plans.save(trigger_id, replace(row, next_at=None, start=start))  # worked out anew, from now
                 self.touched()
                 return self.get(trigger_id)
             if seen is not None and seen != current.content:

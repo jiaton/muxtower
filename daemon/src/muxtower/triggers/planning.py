@@ -38,7 +38,7 @@ from muxtower.triggers.plans import (
     TriggerRun,
     When,
 )
-from muxtower.triggers.run_store import Taken, waits_again
+from muxtower.triggers.run_store import Taken, counts, waits_again
 from muxtower.triggers.session_events import SessionEvents
 from muxtower.triggers.store import TriggerStore
 
@@ -86,6 +86,11 @@ def _from_now(plan: PlanRow, now: datetime) -> PlanRow | None:
     return None if later is None else replace(plan, next_at=later)
 
 
+def _no_more(plan: PlanRow, now: datetime) -> bool:
+    """Whether it goes off no more, whatever it goes by."""
+    return over(plan, now) is not None if isinstance(plan.when, SessionEvents) else following(plan, now) is None
+
+
 def _same(one: Cause | None, other: Cause) -> bool:
     if isinstance(one, Once) and isinstance(other, Once):
         return one.at == other.at  # the moment, however its offset is written
@@ -99,7 +104,11 @@ def _owners_no(timer: Trigger) -> str | None:
     return "paused" if timer.paused_by is PausedBy.OWNER else None
 
 
-def _not_endless(when: When, ends: Ends) -> None:
+def _not_endless(when: Cause, ends: Ends) -> None:
+    if isinstance(when, SessionEvents):  # however rarely its sessions do something, nobody can know beforehand
+        if ends == Ends():
+            raise Invalid("one that goes off by what sessions do may not go on for ever: give `until` an end")
+        return
     apart = when.seconds if isinstance(when, Every) else 86400
     if apart < OWN_ENDLESS and ends == Ends():
         raise Invalid("only one that goes off once an hour or less often may go on for ever: give `until` an end")
@@ -139,18 +148,21 @@ def _mode_kept(was: Action, new: Action) -> Action:
     return new.model_copy(update={"permission_mode": was.permission_mode}) if new.runtime == was.runtime else new
 
 
-def by_the_clock(new: NewPlan) -> When:
+def cause_of(new: NewPlan, events_too: bool) -> Cause:
     """What a plan goes by; refused where it says nothing of it, or both."""
     if (new.when is None) == (new.events is None):
         raise Invalid("a plan goes off by the clock or by what sessions do: give one of `when` and `events`")
-    if new.when is None:
-        raise Conflict(NO_EVENTS)
+    if new.events is not None:
+        if not events_too:
+            raise Conflict(NO_EVENTS)
+        return new.events
+    assert new.when is not None
     if new.hold_back is False:  # kept with a timer, a daemon from before could not read its plan
         raise Invalid("`hold_back` is for a trigger that goes off by what sessions do (`events`)")
     return new.when
 
 
-def _in_range(when: When, ends: Ends) -> None:
+def _in_range(when: Cause, ends: Ends) -> None:
     years = [when.at.year] if isinstance(when, Once) else []
     if ends.on is not None:
         years.append(ends.on.year)
@@ -164,6 +176,7 @@ class Planner:
         self.now = now
         self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
         self.system: Callable[[], str | None] = clock.system_zone
+        self.events_too = False  # whether this hub has triggers that go by what sessions do (`Timers.level` 3)
         self.modes: Callable[[], StartModes | None] = lambda: None  # what a new session's mode is, where none is named
         self.hurry: Callable[[int], None] = lambda _run_id: None  # a reminder's next try: now; set by the engine
         self.session: Callable[[str], Session | None] = lambda _to: None  # whom a delivery reaches now; set by the app
@@ -182,22 +195,22 @@ class Planner:
 
     def _planned(self, new: NewPlan, zone: str, row: PlanRow) -> PlanRow:
         """`row` with the plan `new` from now on; a `fresh` it leaves out stays as it is."""
-        when = by_the_clock(new)
+        when = cause_of(new, self.events_too)
         _in_range(when, new.ends)
-        when = clock.settled(when, ZoneInfo(zone))
+        if not isinstance(when, SessionEvents):
+            when = clock.settled(when, ZoneInfo(zone))
         made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None,
                        failures=0, fresh=new.fresh or row.fresh)  # fmt: skip
-        first = following(made, self.now())
-        if first is None:
+        if _no_more(made, self.now()):
             raise Invalid("that time has passed" if isinstance(when, Once) else "its last day is over before it starts")
-        return replace(made, next_at=first)
+        return replace(made, next_at=following(made, self.now()))
 
     def create(self, spec: NewTrigger, new: NewPlan, device: str) -> Trigger:
         """The owner's new timer."""
         _one_text(spec.action)
         spec = spec.model_copy(update={"action": self._with_mode(spec.action)})
         self._fits(spec)
-        when, place = by_the_clock(new), _placed(spec.action, new)
+        when, place = cause_of(new, self.events_too), _placed(spec.action, new)
         row = PlanRow(when, "", new.ends, new.tell, "owner", self.now(), None, place=place)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
@@ -281,7 +294,7 @@ class Planner:
                 names = ", ".join(sorted(t.name for t in found))
                 raise Invalid(f"{most} timers of yours are set {where} already: {names}. Ask the owner which one goes")
 
-    def _agents_end(self, when: When, ends: Ends | None) -> Ends:
+    def _agents_end(self, when: Cause, ends: Ends | None) -> Ends:
         """What an agent's timer ends with; None: it named none."""
         if isinstance(when, Every) and when.seconds < OWN_APART:
             raise Invalid(f"a timer of yours goes off every {OWN_APART} seconds at most")
@@ -419,7 +432,7 @@ class Planner:
             plan, owned = self._replanned(row, patch.plan, was.enabled)
             if (row.ended is not None or row.when is None) and patch.enabled is None:
                 patch = patch.model_copy(update={"enabled": True})  # it starts anew
-            if plan.start != row.start and was.run is not None and was.run.by is RunBy.PLAN:
+            if plan.start != row.start and was.run is not None and counts(was.run):
                 self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it still waits
         elif patch.enabled and row.ended is not None:
             raise Conflict(f"{was.name} has ended: give it a new time to start it again")
@@ -449,10 +462,10 @@ class Planner:
         fresh start are others than before."""
         if isinstance(row.when, SessionEvents) and "events" not in new.model_fields_set:
             raise Conflict(RELOAD_TO_CHANGE)  # the time it sends was made up by its form
-        when = by_the_clock(new)
+        when = cause_of(new, self.events_too)
         _in_range(when, new.ends)
         zone = clock.known_zone(row.zone) or self.zone_for(new.browser_zone)
-        same = _same(row.when, clock.settled(when, ZoneInfo(zone)))
+        same = _same(row.when, when if isinstance(when, SessionEvents) else clock.settled(when, ZoneInfo(zone)))
         if not same or row.ended is not None:
             plan = self._planned(new, zone, row)
             return plan, not same or (new.ends, plan.fresh) != (row.ends, row.fresh)
@@ -460,7 +473,7 @@ class Planner:
         if new.ends != row.ends and not isinstance(plan.when, Once):
             now = self.now()
             later = following(plan, now)
-            if on and later is None:
+            if on and _no_more(plan, now):
                 raise Invalid("it would end at once: that day is over, or it ran that often already")
             # A time that has come and is not acted on yet stays.
             due = row.next_at is not None and row.next_at <= now

@@ -20,6 +20,21 @@
       "by": "now",
       "line": "Run 38, asked for now. The owner's trigger, every 10 min.",
       "number": 38
+    },
+    {
+      "by": "event",
+      "line": "Run 9, set off just now. Your own, when writer finishes.",
+      "number": 9
+    },
+    {
+      "by": "event",
+      "line": "Run 39, set off just now. The owner's trigger, when writer finishes.",
+      "number": 39
+    },
+    {
+      "by": "now",
+      "line": "Run 40, asked for now. The owner's trigger, when writer finishes.",
+      "number": 40
     }
   ],
   "others": [

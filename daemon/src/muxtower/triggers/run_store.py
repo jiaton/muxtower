@@ -37,6 +37,11 @@ def waits_again(run: TriggerRun) -> bool:
     return run.state is RunState.WAITING and run.number is not None
 
 
+def counts(run: TriggerRun) -> bool:
+    """Whether it counts toward its plan's end: its time came, or an event set it off. Not the owner's Run now."""
+    return run.by is not RunBy.NOW
+
+
 def _why(reason: RunReason | str | None) -> dict[str, str | None]:
     """Its columns: a word that a daemon from before does not know stands apart, or the run would end there."""
     new = reason in NEW_REASONS
@@ -124,7 +129,7 @@ class RunStore:
 
     def skip(
         self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason, times: int = 1,
-        detail: str | None = None,
+        detail: str | None = None, by: RunBy = RunBy.PLAN,
     ) -> None:  # fmt: skip
         """Planned times that never went in, from `planned_at` on. Right after others skipped for the same reason,
         they are counted on that row."""
@@ -135,7 +140,7 @@ class RunStore:
                 (trigger_id,),
             ).fetchone()
             if last is not None and (last["by"], last["result"], last["reason"]) == (
-                RunBy.PLAN,
+                by,
                 RunResult.SKIPPED,
                 reason,
             ):
@@ -146,7 +151,7 @@ class RunStore:
             conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, result, ended_at, reason,"
                 " waits, times, chain, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (trigger_id, name, RunBy.PLAN, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at),
+                (trigger_id, name, by, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at),
                  why["reason"], why["waits"], times, json.dumps([trigger_id]), detail),
             )  # fmt: skip
             self._trim(conn, trigger_id)
@@ -163,7 +168,7 @@ class RunStore:
                 return self.set(run_id, [RunState.WAITING], state=RunState.ENDED, result=RunResult.SKIPPED,
                                 ended_at=at, reason=reason, detail=detail)  # fmt: skip
             conn.execute("DELETE FROM trigger_runs WHERE id = ?", (run_id,))
-            self.skip(run.trigger_id, run.name, run.planned_at, at, reason, detail=detail)
+            self.skip(run.trigger_id, run.name, run.planned_at, at, reason, detail=detail, by=run.by)
             return True
 
     def give_back(self, run_id: int) -> bool:
@@ -179,7 +184,7 @@ class RunStore:
                 " WHERE run_id = ? AND status = 'held'",
                 (TEXT_KEPT, run_id),
             )
-            if run.by is RunBy.PLAN:
+            if counts(run):
                 conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
             return self.set(run_id, [RunState.QUEUED], state=RunState.WAITING, number=None, handed_at=None, late=0,
                             reason=None)  # fmt: skip
@@ -191,7 +196,7 @@ class RunStore:
             run = self.get(run_id)
             if run is None or not waits_again(run):
                 return False
-            if run.by is RunBy.PLAN:
+            if counts(run):
                 conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
             return self.set(run_id, [RunState.WAITING], number=None, handed_at=None, late=0, reason=None)
 
@@ -201,7 +206,7 @@ class RunStore:
             run = self.get(run_id)
             if run is None or run.state is not RunState.TYPING or run.session_id is not None:
                 return False
-            if run.by is RunBy.PLAN:
+            if counts(run):
                 conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
             return self.set(run_id, [RunState.TYPING], state=RunState.WAITING, number=None, handed_at=None, late=0,
                             reason=reason)  # fmt: skip

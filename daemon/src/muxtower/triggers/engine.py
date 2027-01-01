@@ -33,7 +33,7 @@ from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason,
 from muxtower.triggers.reminders import Reminders
 from muxtower.triggers.results import ITEMS as RESULT_ITEMS
 from muxtower.triggers.results import Results
-from muxtower.triggers.run_store import Clear, Taken, waits_again
+from muxtower.triggers.run_store import Clear, Taken, counts, waits_again
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.session_events import SessionEvents
 
@@ -190,7 +190,8 @@ class TimerEngine:
                 say = f"{trigger.name} paused: its session was archived"
             else:
                 if plan.paused_by is not None:  # an older daemon switched it on: from now on, as a resume
-                    plan = replace(plan, paused_by=None, next_at=None)
+                    start = now if isinstance(plan.when, SessionEvents) else plan.start  # a timer's grid stays
+                    plan = replace(plan, paused_by=None, next_at=None, start=start)
                     self.plans.save(trigger_id, plan)
                 self._move(trigger, plan, now)
             after = self.plans.get(trigger_id)
@@ -353,16 +354,16 @@ class TimerEngine:
             return None
         plan, waiting = found
         number = self.runs.next_number(trigger.id, trigger.name)
-        if run.by is RunBy.PLAN:
+        if counts(run):
             plan = replace(plan, runs=plan.runs + 1)
             if plan.next_at is not None and following(plan, now) is None:
                 plan = replace(plan, next_at=None)  # its number of runs is reached
             self.plans.save(trigger.id, plan)
-        late = run.by is RunBy.PLAN and now - run.planned_at >= LATE
+        late = counts(run) and now - run.planned_at >= LATE
         self.runs.set(run.id, [RunState.WAITING], number=number, name=trigger.name, handed_at=now, late=int(late),
                       reason=waiting.reason if late else None, **values)  # fmt: skip
         none_after = over(plan, now) is not None if isinstance(plan.when, SessionEvents) else plan.next_at is None
-        return plan, number, run.by is RunBy.PLAN and none_after
+        return plan, number, counts(run) and none_after
 
     def _not_sent(self, run: TriggerRun, why: str) -> None:
         """It failed before its agent had it. A single time has no next one, nor a task whose push would tell."""
@@ -451,7 +452,9 @@ class TimerEngine:
         if plan is None:
             return trigger.enabled and trigger.approval.state == "approved"
         if isinstance(plan.when, SessionEvents):
-            return _may_run(trigger) and plan.ended is None
+            # Paused by itself for running so much without the owner, it goes on with one tap.
+            on = trigger.enabled or plan.paused_by in (PausedBy.ROUNDS, PausedBy.AWAY)
+            return on and trigger.approval.state in APPROVED and plan.ended is None
         return plan.next_at is not None
 
     def _busy(self, session_id: str) -> bool:
@@ -463,15 +466,18 @@ class TimerEngine:
             or any(t.to_id == session_id for t in self.tasks.repo.held())
         )
 
-    @staticmethod
     def _text(
-        trigger: Trigger, plan: PlanRow, run: TriggerRun, number: int, now: datetime, last: bool, tools: bool,
+        self, trigger: Trigger, plan: PlanRow, run: TriggerRun, number: int, now: datetime, last: bool, tools: bool,
         never_says: bool, not_fresh: bool = False,
     ) -> str:  # fmt: skip
         return run_message(
             trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools,
-            never_says=never_says, not_fresh=not_fresh,
+            never_says=never_says, not_fresh=not_fresh, name_of=self._name_of,
         )  # fmt: skip
+
+    def _name_of(self, session_id: str) -> str:
+        session = self.tasks.directory.find(session_id)
+        return session.name if session is not None else session_id
 
     def _session(self, to: str, run: TriggerRun) -> tuple[Session | None, str | None]:
         """Whom it goes to now, by the rule of a delivery; or why it cannot be told. Neither: it may come back (its

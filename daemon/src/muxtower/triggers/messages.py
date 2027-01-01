@@ -10,17 +10,24 @@ from muxtower.triggers.plan_store import Cause, PlanRow, Whose
 from muxtower.triggers.plans import Daily, Every, Once, Plan, RunBy
 from muxtower.triggers.session_events import SessionEvent, SessionEvents
 
+NAME_CHARS = 60
 NAMED = 3  # sessions a trigger goes by, said one by one
 _DOES = {
     SessionEvent.FINISHED: "finishes", SessionEvent.NEEDS_OWNER: "needs the owner", SessionEvent.FAILED: "fails"
 }  # fmt: skip
 
 
+def _on_one_line(name: str) -> str:
+    """A session's name, which its agent may have given it, inside a line of muxtower's own."""
+    flat = " ".join(name.split())
+    return flat if len(flat) <= NAME_CHARS else flat[: NAME_CHARS - 1] + "…"
+
+
 def _what_sessions_do(events: SessionEvents, name: Callable[[str], str]) -> str:
     named = events.sessions
-    who = f"a session of {events.project}" if events.project else f"one of {len(named)} sessions"
+    who = f"a session of {events.project}" if events.project else f"any of {len(named)} sessions"
     if 0 < len(named) <= NAMED:
-        who = " or ".join(name(s) for s in named)
+        who = " or ".join(_on_one_line(name(s)) for s in named)
     return f"when {who} {' or '.join(_DOES[e] for e in events.on)}"
 
 
@@ -93,15 +100,21 @@ def first_line(name: str, number: int) -> str:
 def run_message(
     name: str, instruction: str, plan: PlanRow, number: int, by: RunBy, planned: datetime, now: datetime, *,
     last: bool, tools: bool, never_says: bool = False, not_fresh: bool = False,
+    name_of: Callable[[str], str] = str,
 ) -> str:  # fmt: skip
     """`plan` as it stands once this run is counted. `last`: none comes after it. `tools`: its agent can call
     muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour.
-    `not_fresh`: its session was to start fresh before it, and did not, as far as can be told."""
+    `not_fresh`: its session was to start fresh before it, and did not, as far as can be told. `name_of`: what a session
+    is called, for one that goes by what sessions do."""
     assert plan.when is not None
     own = plan.whose == "agent"
-    what = "asked for now" if by is RunBy.NOW else f"planned {clock_time(planned, plan.zone, now)}"
-    whose = _WHOSE[plan.whose]
-    lines = [f"{first_line(name, number)} {what}. {whose}, {how_often(plan.when)}.", strip_brought(instruction).strip()]
+    what = {RunBy.NOW: "asked for now", RunBy.EVENT: "set off just now"}.get(by)
+    what = what or f"planned {clock_time(planned, plan.zone, now)}"
+    whose = "Your own" if own and isinstance(plan.when, SessionEvents) else _WHOSE[plan.whose]
+    lines = [
+        f"{first_line(name, number)} {what}. {whose}, {how_often(plan.when, name_of)}.",
+        strip_brought(instruction).strip(),
+    ]
     if not_fresh:
         lines += ["", NOT_FRESH]
     if isinstance(plan.when, Once):

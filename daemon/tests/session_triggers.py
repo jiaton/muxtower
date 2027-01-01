@@ -1,4 +1,4 @@
-"""Triggers that go by what sessions do, for tests: put where they are kept, as nothing makes one yet."""
+"""Triggers that go by what sessions do, for tests: put where they are kept, or made by a hub that takes them."""
 
 from datetime import date, timedelta
 
@@ -7,6 +7,12 @@ from muxtower.triggers.plan_store import PlanRow, Whose, place_of
 from muxtower.triggers.plans import Ends, RunBy, RunResult, Tell, TriggerRun
 from muxtower.triggers.session_events import SessionEvents
 from tests.timers import Hub
+
+
+def takes_events(hub: Hub) -> Hub:
+    """As it will be once `Timers.level` is 3."""
+    hub.service.planner.events_too = True
+    return hub
 
 
 def events(*sessions: str, project: str | None = None, on: tuple[str, ...] = ("finished",)) -> SessionEvents:
@@ -36,9 +42,9 @@ def row_of(hub: Hub, trigger_id: str) -> PlanRow:
 
 
 def waiting(hub: Hub, trigger_id: str) -> TriggerRun:
-    """A run of it that waits."""
+    """A run of it that an event set off, and that waits."""
     hub.clock += timedelta(seconds=1)  # one a moment, as anywhere
-    run = hub.store.runs.claim(trigger_id, hub.get(trigger_id).name, RunBy.PLAN, hub.clock)
+    run = hub.store.runs.claim(trigger_id, hub.get(trigger_id).name, RunBy.EVENT, hub.clock)
     assert isinstance(run, TriggerRun)
     return run
 

@@ -496,6 +496,10 @@ class TriggerTools:
             )
         )
 
+    def _name_of(self, session_id: str) -> str:
+        session = self.tasks.directory.find(session_id)
+        return session.name if session is not None else session_id
+
     def _timer_line(self, t: Trigger, plan: Plan, me: str) -> str:
         if plan.ended is not None:
             state = f"ended ({ENDED[plan.ended.why]})"
@@ -509,18 +513,22 @@ class TriggerTools:
             state = (
                 f"on · next {next_time(plan, self.planner.now())}" if plan.next_at else "on · its last run is under way"
             )
+            if plan.events is not None:  # it never has a next time
+                state = "on · a run is under way" if t.run else "on"
         last, run = "no run yet", t.last_run
         if run is not None:
             at = f" {clock_time(run.ended_at, plan.zone, self.planner.now())}" if run.ended_at else ""
             last = f"Run {run.number} {(run.result or '').replace('_', ' ')}{at}"
-        often = how_often(plan.when) if plan.when else "not readable here"
+        cause = plan.when or plan.events
+        often = how_often(cause, self._name_of) if cause else "not readable here"
         whose = "" if t.origin.kind == "agent" else " · the owner's now"
-        ends = "" if plan.ended or plan.when is None else f" · {its_end(plan)}"
+        ends = "" if plan.ended or cause is None else f" · {its_end(plan)}"
         where = "a new session" if isinstance(t.action, StartAction) else "only a push"
         if isinstance(t.action, DeliverAction):
             where = t.action.to
         to = "" if where == me else f" · to {where}" if isinstance(t.action, DeliverAction) else f" · {where}"
-        return f"{t.name} · timer, {often}{to}{whose} · {state}{ends} · {last} · {preview(t.instruction or '')}"
+        often = often if plan.events else f"timer, {often}"
+        return f"{t.name} · {often}{to}{whose} · {state}{ends} · {last} · {preview(t.instruction or '')}"
 
     def listed(self, _: BaseModel) -> str:
         me = self._me()

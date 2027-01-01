@@ -11,10 +11,12 @@ from fastapi import FastAPI
 
 from muxtower.errors import Conflict
 from muxtower.triggers.messages import how_often
-from muxtower.triggers.plans import EndReason, RunState
+from muxtower.triggers.models import TriggerPatch
+from muxtower.triggers.plans import EndReason, PausedBy, RunBy, RunReason, RunState
 from muxtower.triggers.session_events import SessionEvents
+from muxtower.triggers.tools import TriggerTools
 from tests.fakes import FakeTmux
-from tests.session_triggers import events, made, ran, row_of, waiting
+from tests.session_triggers import events, made, ran, row_of, takes_events, waiting
 from tests.timers import NOON, Hub
 
 
@@ -94,6 +96,9 @@ def test_a_session_it_aims_at_is_never_taken_for_unused(hub: Hub) -> None:
     assert hub.engine._has_timer(pm) and not hub.engine._has_timer(writer)
     hub.patch(tid, enabled=False)
     assert not hub.engine._has_timer(pm)  # as a timer that anyone paused
+    for by in (PausedBy.ROUNDS, PausedBy.AWAY):  # by itself: it goes on with one tap
+        hub.store.plans.save(tid, replace(row_of(hub, tid), paused_by=by))
+        assert hub.engine._has_timer(pm)
     hub.patch(tid, enabled=True)
     assert hub.engine._has_timer(pm)
     hub.store.plans.end(tid, hub.clock, EndReason.DONE)
@@ -167,10 +172,115 @@ def test_it_is_said_as_what_it_goes_by_and_never_as_daily(hub: Hub) -> None:
     both = events("a", "b", on=("finished", "needs_owner"))
     assert how_often(both, names) == "when writer or builder finishes or needs the owner"
     assert how_often(events(project="acme/shop", on=("failed",))) == "when a session of acme/shop fails"
-    assert how_often(events(*"abcd")) == "when one of 4 sessions finishes"
+    assert how_often(events(*"abcd")) == "when any of 4 sessions finishes"
     writer, pm = hub.agent("writer"), hub.agent("pm")
     first = ran(hub, made(hub, pm, events(writer))).splitlines()[0]
-    assert f"when {writer} finishes" in first and "daily" not in first
+    assert "set off just now. The owner's trigger, when writer finishes." in first
+    hub.says(writer, name="a\nname  on two lines " + "x" * 80)
+    first = ran(hub, made(hub, pm, events(writer), "other")).splitlines()[0]
+    assert "when a name on two lines xx" in first and first.endswith("x… finishes.")
+
+
+def test_its_line_in_an_agents_list(hub: Hub) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid, state = made(hub, pm, events(writer), whose="agent", by=pm), hub.app.state
+    tools = TriggerTools(
+        hub.store, state.team_tasks, state.audit, lambda *_: None, hub.service.planner, hub.engine.results
+    )
+
+    def line() -> str:
+        return str(tools._timer_line(hub.get(tid), hub.get(tid).plan, pm))  # type: ignore[arg-type]
+
+    assert line().startswith("tell-me · when writer finishes · on · no end · no run yet")
+    waiting(hub, tid)
+    assert "on · a run is under way" in line()
+
+
+# --- made, changed, counted -------------------------------------------------------------------------------
+
+
+def test_the_owner_makes_and_changes_one(hub: Hub) -> None:
+    takes_events(hub)
+    writer, other, pm = hub.agent("writer"), hub.agent("other"), hub.agent("pm")
+    plan = {"events": {"sessions": [writer], "on": ["finished"]}}
+    body = {"name": "tell-pm", "instruction": "look", "action": {"kind": "deliver", "to": pm}, "plan": plan}
+    answer = hub.client.post("/v1/triggers", headers=hub.auth, json=body)
+    assert answer.status_code == 201, answer.text
+    tid = answer.json()["trigger"]["id"]
+    assert (row_of(hub, tid).when, row_of(hub, tid).start) == (events(writer), NOON)
+    ran(hub, tid)
+    hub.clock = NOON + timedelta(minutes=3)
+    same = hub.patch(tid, plan={**plan, "ends": {"runs": 5}})["plan"]
+    assert (same["runs"], same["ends"]["runs"], row_of(hub, tid).start) == (1, 5, NOON)
+    hub.patch(tid, 400, plan={**plan, "ends": {"runs": 1}})  # it ran that often already
+    waiting(hub, tid)
+    hub.clock = NOON + timedelta(minutes=9)
+    new = hub.patch(tid, plan={"events": {"sessions": [other], "on": ["failed"]}})["plan"]
+    assert new["runs"] == 0 and row_of(hub, tid).start == hub.clock
+    assert hub.runs(tid)[-1][1:4] == ("ended", "skipped", "ended")  # what waited was the old plan's
+    over = {**plan, "ends": {"on": "2027-01-03"}}
+    hub.patch(tid, 400, plan=over)
+
+
+def test_an_events_run_counts_and_is_given_back_as_a_planned_one(hub: Hub) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    run = waiting(hub, tid)
+    hub.engine.round()
+    assert (row_of(hub, tid).runs, hub.run(tid).number) == (1, 1)
+    assert hub.store.runs.give_back(run.id)
+    assert (row_of(hub, tid).runs, hub.run(tid).state) == (0, RunState.WAITING)
+    hub.at(3)
+    assert hub.run(tid).late is True
+    hub.over(tid)
+    assert hub.press(tid)["by"] == "now"
+    hub.engine.round()
+    assert row_of(hub, tid).runs == 1
+
+
+@pytest.mark.parametrize("back", ["not_started", "no_reminder"])
+def test_one_that_did_not_go_gives_its_count_back(hub: Hub, back: str) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    run = waiting(hub, tid)
+    state = RunState.TYPING if back == "not_started" else RunState.WAITING
+    hub.store.runs.set(run.id, [RunState.WAITING], state=state, number=9, handed_at=hub.clock)
+    hub.store.plans.save(tid, replace(row_of(hub, tid), runs=4))
+    assert getattr(hub.store.runs, back)(run.id) and row_of(hub, tid).runs == 3
+
+
+def test_what_was_skipped_stays_an_events_and_joins_its_like(hub: Hub) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid, runs = made(hub, pm, events(writer)), hub.store.runs
+    for _ in range(2):
+        assert runs.drop(waiting(hub, tid).id, hub.clock, RunReason.PAUSED)
+    assert hub.runs(tid) == [(None, "ended", "skipped", "paused", 2)] and hub.run(tid).by is RunBy.EVENT
+    runs.skip(tid, "tell-me", hub.clock + timedelta(minutes=1), hub.clock, RunReason.PAUSED)
+    assert [r[4] for r in hub.runs(tid)] == [2, 1]  # a planned one never joins an event's
+
+
+# --- switched on by a daemon from before -------------------------------------------------------------------
+
+
+def test_switched_on_elsewhere_it_hears_nothing_of_the_pause(hub: Hub) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid, timer = made(hub, pm, events(writer)), hub.timer(pm)
+    for t in (tid, timer):
+        hub.patch(t, enabled=False)
+        hub.store.update(t, TriggerPatch(enabled=True), owner=False)  # which knows nothing of the plan
+    hub.at(7)
+    assert row_of(hub, tid).start == NOON + timedelta(minutes=7) and row_of(hub, tid).paused_by is None
+    assert row_of(hub, timer).start == NOON
+
+
+def test_an_agents_own_freed_again_hears_nothing_from_before(hub: Hub) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid, timer = made(hub, pm, events(writer), whose="agent", by=pm), hub.own_timer(pm)
+    with hub.store.db.connect() as conn:
+        conn.execute("UPDATE triggers SET approval = 'rejected'")
+    for t in (tid, timer):
+        hub.store.decide(t, "approved", "phone")
+    assert row_of(hub, tid).start != NOON and row_of(hub, timer).start == NOON
 
 
 # --- names that go along ----------------------------------------------------------------------------------
