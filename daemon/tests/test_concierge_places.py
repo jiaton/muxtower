@@ -2,7 +2,6 @@
 (`triggers/concierge_places.py`). Made-up data only."""
 
 import json
-import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,9 +115,9 @@ def test_a_disk_that_does_not_tell_capitals_apart(tmp_path: Path, monkeypatch: p
     own, other = tmp_path / "own", tmp_path / "OWN"
     own.mkdir()
     (other / "in").mkdir(parents=True)
-    same = os.path.samestat
-    monkeypatch.setattr(os.path, "samestat", lambda a, b: same(a, b) or {a.st_ino, b.st_ino} == {
-        own.stat().st_ino, other.stat().st_ino})  # fmt: skip
+    same = Path.samefile  # not what it asks: from Python 3.14 on that is no longer `os.path.samestat`
+    both = {own.stat().st_ino, other.stat().st_ino}
+    monkeypatch.setattr(Path, "samefile", lambda a, b: same(a, b) or {a.stat().st_ino, b.stat().st_ino} == both)
     with pytest.raises(Invalid, match="private to you"):
         checked(str(other / "in"), None, str(own))
 
