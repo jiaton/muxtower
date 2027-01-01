@@ -65,6 +65,7 @@ async function open(read: boolean | object = true, before?: (client: QueryClient
   )
   await act(() => router.load())
   await answered(client)
+  await answered(client) // what was asked and answered just as the first wait ended is drawn too
   /** Clicked, and what it sends has reached the daemon. */
   const send = async (button: string) => {
     const sent = new Promise((resolve) => typed.mockImplementationOnce(resolve))
@@ -225,6 +226,7 @@ it('ends a jump to an item once the conversation is numbered anew: its number is
     ),
   )
   await act(() => client.refetchQueries({ queryKey: ['daemon', key.split('/')[0], 'conversation'] }))
+  await answered(client) // and drawn
   expect(document.querySelector('[data-seq="17"]')!.textContent).toContain('Plan the launch') // the jump's number
   expect(outlined()).toBeUndefined()
   expect(useJump.getState().to).toBeNull()
