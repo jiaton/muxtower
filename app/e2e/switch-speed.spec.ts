@@ -16,7 +16,7 @@
 // Which components: a profiling build (React's profiling build, unminified) and a call tree from CPU samples:
 //   MUXTOWER_SWITCH_REPORT=1 MUXTOWER_SWITCH_PROFILE=1 npx playwright test switch-speed
 import { execFileSync } from 'node:child_process'
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { cpus, tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -52,9 +52,12 @@ const MEDIAN_BUDGETS = { sessionSwitch: 4, longConversation: 4.5 }
  *  - GitHub's 4-core runner: 209 / 995 ms, about 0.77 of the first, so about 545 ms for the old drawing.
  *  450 ms leaves about 2.15× the runner's longest and 1.65× the first machine's, and the old drawing fails on
  *  both. The CPU is a backstop against a gross regression only (about 2× the first machine, 2.8× the runner).
+ *  These ms hold on GitHub alone: a slower machine took 495-518 ms for what took the runner 173 (2027-01). Elsewhere the
+ *  last release is built and opened in turn with this build, and neither may be over `COLD_OVER_RELEASE` times its.
  *  The test prints both, with the machine's cores. */
 const COLD_TASK_BUDGET_MS = 450
 const COLD_BUDGET_MS = 2800
+const COLD_OVER_RELEASE = 1.2
 
 const REPORT = !!process.env.MUXTOWER_SWITCH_REPORT
 const PROFILE = !!process.env.MUXTOWER_SWITCH_PROFILE
@@ -66,8 +69,7 @@ const ROUNDS = 3
 /** Conversation sizes a cold open is reported at (0: the demo's own 19 items). */
 const COLD_LONG = (process.env.MUXTOWER_SWITCH_COLD_LONG ?? '0,400').split(',').map(Number)
 
-let server: Server | undefined
-let dir: string | undefined
+let site: Site | undefined
 let base = process.env.MUXTOWER_SWITCH_URL ?? ''
 
 const TYPES: Record<string, string> = {
@@ -81,35 +83,74 @@ const TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
 }
 
-test.beforeAll(async () => {
-  if (base) return
-  test.setTimeout(180_000)
-  dir = mkdtempSync(join(tmpdir(), 'muxtower-switch-'))
-  execFileSync('npx', ['vite', 'build', '--mode', 'demo', '--outDir', dir, '--emptyOutDir', '--logLevel', 'warn'], {
+interface Site {
+  url: string
+  close: () => Promise<void>
+}
+
+/** The demo's production build of the app in the folder `app`, served. */
+async function buildAndServe(app = process.cwd()): Promise<Site> {
+  const root = mkdtempSync(join(tmpdir(), 'muxtower-switch-'))
+  execFileSync('npx', ['vite', 'build', '--mode', 'demo', '--outDir', root, '--emptyOutDir', '--logLevel', 'warn'], {
+    cwd: app,
     stdio: 'inherit',
     env: { ...process.env, MUXTOWER_BASE: '/', ...(PROFILE ? { MUXTOWER_PROFILE: '1' } : {}) },
   })
-  const root = dir
-  server = createServer((req, res) => {
+  const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname)
     let file = join(root, path)
     if (!file.startsWith(root) || !existsSync(file) || statSync(file).isDirectory()) file = join(root, 'index.html')
     res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' })
     createReadStream(file).pipe(res)
   })
-  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
-  base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`
+  return {
+    url: `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/`,
+    close: async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      rmSync(root, { recursive: true, force: true })
+    },
+  }
+}
+
+/** The last release before this commit (its newest version tag, not one on the commit itself), built from its own source
+ *  with the packages installed here, and served. */
+async function lastRelease(): Promise<Site & { tag: string }> {
+  const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+  const here = git('tag', '--points-at', 'HEAD').split('\n')
+  const tag = git('tag', '--merged', 'HEAD', '--list', 'v*', '--sort=-v:refname')
+    .split('\n')
+    .find((t) => t && !here.includes(t))
+  if (!tag) throw new Error('No release tag to compare the cold open with: git fetch --tags')
+  const source = mkdtempSync(join(tmpdir(), 'muxtower-release-'))
+  try {
+    const tar = join(source, 'source.tar')
+    const tree = join(source, 'tree')
+    mkdirSync(tree)
+    // Of the daemon, the version alone: the app's build reads it.
+    execFileSync('git', ['-C', git('rev-parse', '--show-toplevel'), 'archive', '-o', tar, tag, 'app', 'daemon/pyproject.toml'])
+    execFileSync('tar', ['-xf', tar, '-C', tree])
+    symlinkSync(join(process.cwd(), 'node_modules'), join(tree, 'app', 'node_modules'))
+    return { tag, ...(await buildAndServe(join(tree, 'app'))) }
+  } finally {
+    rmSync(source, { recursive: true, force: true })
+  }
+}
+
+test.beforeAll(async () => {
+  if (base) return
+  test.setTimeout(180_000)
+  site = await buildAndServe()
+  base = site.url
 })
 
 // A worker may come back to this file for its other test after this ran (fullyParallel): it then builds and
 // serves again, not at the closed server's address.
 test.afterAll(async () => {
-  if (!server) return
-  await new Promise<void>((resolve) => server!.close(() => resolve()))
-  if (dir) rmSync(dir, { recursive: true, force: true })
-  server = undefined
-  dir = undefined
+  if (!site) return
+  await site.close()
+  site = undefined
   base = ''
 })
 
@@ -684,8 +725,14 @@ const COLD_RUNS = Number(process.env.MUXTOWER_SWITCH_COLD_RUNS ?? 5)
 const COLD_PHONE = !!process.env.MUXTOWER_SWITCH_COLD_PHONE
 
 /** Cold opens on each target in turn, `n` each. */
-async function measureCold(browser: Browser, cpu: number, long: number, n: number, phone = COLD_PHONE) {
-  const urls = TARGETS.length ? TARGETS.map(([, u]) => u) : [base]
+async function measureCold(
+  browser: Browser,
+  cpu: number,
+  long: number,
+  n: number,
+  phone = COLD_PHONE,
+  urls = TARGETS.length ? TARGETS.map(([, u]) => u) : [base],
+) {
   const out = urls.map((): Load[] => [])
   const trees = urls.map(() => new Map<string, number>())
   const renders = urls.map(() => new Map<string, { ms: number; n: number }>())
@@ -863,17 +910,25 @@ if (REPORT) {
     })
 } else {
   test('a cold open paints within its budget (main-thread CPU, a phone, CPU ×4)', async ({ browser }) => {
-    test.setTimeout(180_000)
-    const [r] = await measureCold(browser, 4, 0, COLD_RUNS, true)
-    printCold('', 4, 0, r!, true)
-    const longest = median(r!.map((x) => x.longest[0]))
-    const cpu = median(r!.map((x) => x.toPaint))
-    console.log(
-      `cold open guard: longest task ${longest} ms (budget ${COLD_TASK_BUDGET_MS}), CPU to paint ${cpu} ms (budget ${COLD_BUDGET_MS}), ${cpus().length} cores`,
-    )
-    expect(r!.filter((x) => !x.missing).length).toBe(r!.length)
-    expect(longest).toBeLessThan(COLD_TASK_BUDGET_MS)
-    expect(cpu).toBeLessThan(COLD_BUDGET_MS)
+    test.setTimeout(300_000)
+    const release = process.env.CI ? undefined : await lastRelease()
+    try {
+      const all = await measureCold(browser, 4, 0, COLD_RUNS, true, release ? [base, release.url] : [base])
+      const [now, then] = all.map((r) => ({ task: median(r.map((x) => x.longest[0])), cpu: median(r.map((x) => x.toPaint)) }))
+      all.forEach((r, k) => printCold(k ? release!.tag : '', 4, 0, r, true))
+      const budget = then
+        ? { task: then.task * COLD_OVER_RELEASE, cpu: then.cpu * COLD_OVER_RELEASE }
+        : { task: COLD_TASK_BUDGET_MS, cpu: COLD_BUDGET_MS }
+      console.log(
+        `cold open guard: longest task ${now!.task} ms (budget ${budget.task.toFixed(0)}), CPU to paint ${now!.cpu} ms (budget ${budget.cpu.toFixed(0)}), ` +
+          `${release ? `${COLD_OVER_RELEASE} times ${release.tag} beside it, ` : ''}${cpus().length} cores`,
+      )
+      for (const r of all) expect(r.filter((x) => !x.missing).length).toBe(r.length)
+      expect(now!.task).toBeLessThan(budget.task)
+      expect(now!.cpu).toBeLessThan(budget.cpu)
+    } finally {
+      await release?.close()
+    }
   })
 
   test('a session switch paints within its budget (main-thread CPU, 80 sessions)', async ({ browser }) => {
