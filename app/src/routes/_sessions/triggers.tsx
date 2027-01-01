@@ -25,8 +25,11 @@ function TriggersPage() {
   const [open, setOpen] = useState<OpenTrigger | null>(null)
   // The hubs a new one can be made on, as they were when its form opened.
   const [making, setMaking] = useState<Daemon[] | null>(null)
-  // No hub has timers: its triggers are in its settings, as before this page.
-  if (known && !shown) return <Navigate to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} replace />
+  // No hub has timers: its triggers are in its settings, as before this page. One that did not answer says nothing of that:
+  // while none has, this page stays and says why.
+  const unheard = hubs.length > 0 && hubs.every((h) => h.error)
+  if (known && !shown && !unheard)
+    return <Navigate to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} replace />
   // A hub with timers first: one from before them makes only those from outside.
   const makers = [...hubs]
     .filter((h) => !h.error)
@@ -52,7 +55,7 @@ function TriggersPage() {
         ))}
       {!entries.length && (!known || hubs.some((h) => h.isPending)) ? (
         <Loading />
-      ) : (
+      ) : !entries.length && unheard ? null : (
         <TriggerList entries={entries} hubs={hubs.length} onOpen={setOpen} />
       )}
     </>

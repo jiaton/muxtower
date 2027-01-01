@@ -95,11 +95,8 @@ export function TriggerEditor({
   const plan = was?.trigger.plan
   const kinds = was ? (plan ? (['once', 'repeats'] as const) : (['outside'] as const)) : timers === null ? (['outside'] as const) : (['once', 'repeats', 'outside'] as const) // prettier-ignore
   const taken = useMemo(() => (others ?? []).map((t) => t.name), [others])
-  const d: FormDraft = {
-    ...draft,
-    when: (kinds as readonly string[]).includes(draft.when) ? draft.when : kinds[0],
-    name: draft.named ? draft.name : nameFrom(draft.instruction, taken),
-  }
+  const asked = { ...draft, when: (kinds as readonly string[]).includes(draft.when) ? draft.when : kinds[0] }
+  const d: FormDraft = asked.named ? asked : { ...asked, name: nameFrom(asked, taken) }
   const outside = d.when === 'outside'
   const found = formProblems(d, now, zone, was)
   const errors = tried ? found : {}

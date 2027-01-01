@@ -6,7 +6,7 @@ import { fakeHub } from '@/features/triggers/test/hub'
 import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
 import { here } from '@/features/triggers/model/timing'
 import { useDaemonsStore } from '@/lib/daemons/store'
-import { preloadRoute, wrapper } from '@/test/render'
+import { preloadRoute, testClient, wrapper } from '@/test/render'
 import { Route } from './triggers'
 
 const state = vi.hoisted(() => ({ split: true }))
@@ -38,7 +38,8 @@ function openPage() {
     routeTree: root.addChildren([layout.addChildren([page, home]), settings]),
     history: createMemoryHistory({ initialEntries: ['/triggers'] }),
   })
-  const Wrapper = wrapper()
+  const client = testClient()
+  const Wrapper = wrapper(client)
   render(
     <Wrapper>
       <WithTriggers>
@@ -46,6 +47,7 @@ function openPage() {
       </WithTriggers>
     </Wrapper>,
   )
+  return client
 }
 
 /** Opens a menu by its key. */
@@ -91,6 +93,25 @@ it('on a phone it is a sheet, New on its title’s line', async () => {
   const sheet = await screen.findByRole('dialog', { name: 'Triggers' }, { timeout: 10_000 })
   expect(within(sheet).getByRole('button', { name: 'New' })).toBeInTheDocument()
   expect(await within(sheet).findByText('check-ci')).toBeInTheDocument()
+})
+
+it('no hub answers: the page stays and says so, and fills once one does', async () => {
+  const hub = fakeHub('box', { triggers: [CI], down: true })
+  const client = openPage()
+  expect(await screen.findByText(/^box: /)).toBeInTheDocument()
+  expect(screen.queryByText('No triggers yet')).toBeNull()
+  expect(screen.queryByText('its settings')).toBeNull()
+  hub.back()
+  await client.refetchQueries()
+  expect(await screen.findByText('check-ci')).toBeInTheDocument()
+  expect(screen.queryByText(/^box: /)).toBeNull()
+})
+
+it('one answers without timers, another is down: to the settings', async () => {
+  fakeHub('old', { timers: false })
+  fakeHub('box', { down: true })
+  openPage()
+  expect(await screen.findByText('its settings')).toBeInTheDocument()
 })
 
 it('with none, it says so and offers New alone', async () => {

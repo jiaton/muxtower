@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { threads } from '@/lib/api/conversation'
 import type { ConversationItem } from '@/lib/api/types'
 import { wrapper } from '@/test/render'
+import { runOf } from '../model/team'
 import { useTeamOpen } from '../team-open'
 import { ConversationView } from './conversation-view'
 
@@ -37,9 +39,9 @@ it('folds team traffic by default and keeps the last reply in full', () => {
   expect(screen.getByText('Plan the launch')).toBeInTheDocument()
 })
 
-const runMessage = (seq: number, number: number): ConversationItem => {
+const runMessage = (seq: number, number: number, line = `Run ${number}, planned 14:10. Your own timer, every 10 min.`): ConversationItem => {
   const head = '[trigger check-ci] '
-  return { seq, kind: 'prompt', text: `${head}Run ${number}, planned 14:10. Your own timer, every 10 min.\nLook at CI.`, at, team: { via: 'task', name: 'check-ci', role: null, session_id: null, body_at: head.length, kind: 'trigger' } }
+  return { seq, kind: 'prompt', text: `${head}${line}\nLook at CI.`, at, team: { via: 'task', name: 'check-ci', role: null, session_id: null, body_at: head.length, kind: 'trigger' } }
 } // prettier-ignore
 
 it("a timer's run by its name and number, and how it ended; no second line without the hub's word", () => {
@@ -50,6 +52,21 @@ it("a timer's run by its name and number, and how it ended; no second line witho
   expect(screen.getByRole('button', { name: /run 7/ }).textContent).toBe('check-ci · run 7nothing new')
   fireEvent.click(screen.getByRole('button', { name: /run 7/ }))
   expect(document.querySelector('[data-team-prompt]')!.textContent).toMatch(/^check-ci · run 7 →nothing newRun 7, planned 14:10/)
+})
+
+const LINES = JSON.parse(readFileSync('../daemon/tests/trigger_runs.json', 'utf8')) as Record<
+  'runs' | 'others',
+  { line: string; number: number | null }[]
+>
+
+it.each([...LINES.runs, ...LINES.others])('the hub’s first line "$line" is run $number', ({ line, number }) => {
+  expect(runOf(runMessage(1, 0, line))).toEqual(number === null ? null : { name: 'check-ci', number })
+})
+
+it('a run asked for with Run now stands among the planned ones', () => {
+  const [planned, asked] = LINES.runs
+  render(<ConversationView items={[runMessage(1, 7, planned!.line), runMessage(2, 8, asked!.line)]} />)
+  expect(screen.getByRole('button', { name: /check-ci/ }).textContent).toBe('check-ci · runs 7–8')
 })
 
 it('several runs of one timer in a row are one line', () => {

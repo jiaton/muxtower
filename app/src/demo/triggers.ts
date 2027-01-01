@@ -114,7 +114,8 @@ function store(world: object): Store {
   }) // prettier-ignore
   runs.add(ci, minutes(-76), { result: 'skipped', reason: 'previous' })
   runs.add(ci, minutes(-66), { result: 'finished' })
-  for (let n = 56; n >= 6; n -= 10) runs.add(ci, minutes(-n))
+  for (let n = 56; n >= 16; n -= 10) runs.add(ci, minutes(-n))
+  runs.add(ci, minutes(-6), { by: 'now' })
   for (const night of [2, 1, 0])
     runs.add(backup, lastNight - night * 86_400_000, { result: 'failed', detail: 'the turn failed: no connection' })
   for (const t of found.triggers) note(found, t.id)

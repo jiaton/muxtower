@@ -83,6 +83,23 @@ it('a new timer: three questions, its name from the text, and it is made', async
   ])
 })
 
+it('a text in Chinese: its name follows the schedule until one is typed', async () => {
+  open([fakeHub('box', { sessions: SESSIONS, triggers: [timer('every-10-min')] })], { to: 'writer' })
+  await screen.findByRole('option', { name: 'writer · shop' })
+  const name = () => screen.getByRole('textbox', { name: /^Name/ })
+  press(/^More/)
+  type('What', '检查部署')
+  choose('Repeats')
+  await waitFor(() => expect(name()).toHaveValue('every-10-min-2'))
+  type('Every', '20')
+  expect(name()).toHaveValue('every-20-min')
+  choose('From outside')
+  expect(name()).toHaveValue('from-outside')
+  type(/^Name/, 'deploys')
+  choose('Repeats')
+  expect(name()).toHaveValue('deploys')
+})
+
 it('says the cost from 24 runs a day on, without a number where none is known', async () => {
   open([fakeHub('box', { sessions: SESSIONS })], { to: 'writer' })
   await screen.findByRole('option', { name: 'writer · shop' })

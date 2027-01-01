@@ -81,7 +81,7 @@ export const zoneNote = (zone: string | null | undefined, now: number, reader = 
 export const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const
 const WEEK = Object.keys(DAY_NAMES) as (keyof typeof DAY_NAMES)[]
 
-function daysText(days: readonly (keyof typeof DAY_NAMES)[] | undefined): string {
+export function daysText(days: readonly (keyof typeof DAY_NAMES)[] | undefined): string {
   const on = WEEK.filter((d) => days?.includes(d))
   if (!on.length || on.length === 7) return 'every day'
   const key = on.join()
@@ -90,7 +90,7 @@ function daysText(days: readonly (keyof typeof DAY_NAMES)[] | undefined): string
   return on.map((d) => DAY_NAMES[d]).join(', ')
 }
 
-function everyText(seconds: number): string {
+export function everyText(seconds: number): string {
   if (seconds === 3600) return 'every hour'
   if (seconds % 3600 === 0) return `every ${seconds / 3600} h`
   if (seconds % 60 === 0) return `every ${seconds / 60} min`

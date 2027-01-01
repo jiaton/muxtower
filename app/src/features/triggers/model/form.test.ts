@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { at, NOW, outside, plan, timer } from '../test/timers'
 import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, wallClock, type FormDraft, type Opened } from './form'
+import { NAME_PATTERN } from './summary'
 import { here } from './timing'
 
 const now = NOW.getTime()
@@ -130,10 +131,37 @@ it('reads a moment by another zone’s clock, over midnight', () => {
   expect(formOf(t, now)).toMatchObject({ day: '2026-12-31', time: '08:30' })
 })
 
-it('names it after its first words, never like one that is there', () => {
-  expect(nameFrom('Look at CI on the open pull request.', [])).toBe('look-at-ci')
-  expect(nameFrom('Look at CI', ['look-at-ci', 'look-at-ci-2'])).toBe('look-at-ci-3')
-  expect(nameFrom("L'été à Paris", [])).toBe('lete-a-paris')
-  expect(nameFrom('部署', [])).toBe('trigger')
-  expect(nameFrom(' ', [])).toBe('')
+describe('a name for what has none typed', () => {
+  const named = (instruction: string, more: Partial<FormDraft> = {}, taken: string[] = []) =>
+    nameFrom(form({ instruction, ...more }), taken)
+
+  it('the first words of its text, never one that is there', () => {
+    expect(named('Look at CI on the open pull request.')).toBe('look-at-ci')
+    expect(named('Look at CI', {}, ['look-at-ci', 'look-at-ci-2'])).toBe('look-at-ci-3')
+    expect(named("L'été à Paris")).toBe('lete-a-paris')
+    expect(named('检查 CI 是否通过')).toBe('ci')
+    expect(named(' ')).toBe('')
+  })
+
+  const on = (...days: FormDraft['days']): Partial<FormDraft> => ({ when: 'repeats', unit: 'days', time: '09:00', days })
+  it.each([
+    ['once-1620', { when: 'once', time: '16:20' }],
+    ['every-10-min', { when: 'repeats', every: '10', unit: 'minutes' }],
+    ['every-2-h', { when: 'repeats', every: '2', unit: 'hours' }],
+    ['every-hour', { when: 'repeats', every: '1', unit: 'hours' }],
+    ['every-90-s', { when: 'repeats', every: '90', unit: 'seconds' }],
+    ['daily-0900', on('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')],
+    ['weekdays-0900', on('mon', 'tue', 'wed', 'thu', 'fri')],
+    ['weekends-0900', on('sat', 'sun')],
+    ['mon-wed-0900', on('wed', 'mon')],
+    ['from-outside', { when: 'outside' }],
+    // not filled in yet
+    ['once', { when: 'once', time: '' }],
+    ['repeats', { when: 'repeats', every: '', unit: 'minutes' }],
+    ['days-0900', on()],
+  ] as [string, Partial<FormDraft>][])('no word in its text: %s', (name, more) => {
+    expect(named('检查部署', more)).toBe(name)
+    expect(named('检查部署', more, [name, `${name}-2`])).toBe(`${name}-3`)
+    expect(name).toMatch(NAME_PATTERN)
+  })
 })

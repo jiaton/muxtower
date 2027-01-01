@@ -14,6 +14,8 @@ export interface FakeHub {
   reads: () => number
   triggers: Trigger[]
   sessions: Session[]
+  /** one that was `down` answers from now on */
+  back: () => void
 }
 
 /** A paired hub at `http://<name>.test` with these triggers. `timers: false`: one from before timers, which has no such
@@ -31,8 +33,9 @@ export function fakeHub(
 ): FakeHub {
   const url = `http://${name}.test`
   let reads = 0
+  let away = down
   const daemon = useDaemonsStore.getState().add({ name, url, token: 'good' })
-  const hub: FakeHub = { id: daemon.id, sent: [], reads: () => reads, triggers, sessions }
+  const hub: FakeHub = { id: daemon.id, sent: [], reads: () => reads, triggers, sessions, back: () => void (away = false) }
   const note = async (request: Request) =>
     hub.sent.push([`${request.method} ${new URL(request.url).pathname}`, request.body ? await request.json() : null])
   const none = () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })
@@ -70,6 +73,6 @@ export function fakeHub(
       return new HttpResponse(null, { status: 204 })
     }),
   )
-  if (down) server.use(http.all(`${url}/*`, () => HttpResponse.error()))
+  if (down) server.use(http.all(`${url}/*`, () => (away ? HttpResponse.error() : undefined)))
   return hub
 }

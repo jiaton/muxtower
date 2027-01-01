@@ -1,7 +1,7 @@
 /** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
 import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
 import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf, whole, type Draft } from './draft'
-import { here } from './timing'
+import { daysText, everyText, here } from './timing'
 
 type When = NewPlan['when']
 type Ends = TriggerPlan['ends']
@@ -23,7 +23,7 @@ export interface FormDraft extends Draft {
   count: string
   lastDay: string
   tell: NewPlan['tell']
-  /** its name was typed; until then it follows the text */
+  /** its name was typed; until then it follows the text, or the schedule */
   named: boolean
 }
 
@@ -215,11 +215,23 @@ export function formProblems(d: FormDraft, now: number, zone: string, was?: Open
   return Object.fromEntries(Object.entries(out).filter(([, text]) => text))
 }
 
-/** A name made from the text: its first words, as `muxtower trigger` takes them, and not one that is there already. */
-export function nameFrom(text: string, taken: readonly string[]): string {
-  if (!text.trim()) return ''
-  const words = text.normalize('NFKD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? [] // prettier-ignore
-  const base = words.slice(0, 3).join('-').slice(0, 40).replace(/-$/, '') || 'trigger'
+const wordsOf = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? [] // prettier-ignore
+
+/** When it goes off, in a name's words: "once 1620", "every 10 min", "daily 0900", "weekdays 0900", "from outside". What is
+ *  not filled in yet is left out. */
+function scheduleWords(d: FormDraft): string {
+  if (d.when === 'outside') return 'from outside'
+  const time = d.time.replace(':', '')
+  if (d.when === 'once') return `once ${time}`
+  if (d.unit === 'days') return `${d.days.length === WEEK.length ? 'daily' : d.days.length ? daysText(d.days) : 'days'} ${time}`
+  return whole(d.every) >= 1 ? everyText(whole(d.every) * SECONDS[d.unit]) : 'repeats'
+}
+
+/** A name for what has none typed, as `muxtower trigger` takes it: the text's first words, or, of a text without a Latin
+ *  letter or digit (Chinese), its schedule; never one that is there already. */
+export function nameFrom(d: FormDraft, taken: readonly string[]): string {
+  if (!d.instruction.trim()) return ''
+  const base = wordsOf(d.instruction).slice(0, 3).join('-').slice(0, 40).replace(/-$/, '') || wordsOf(scheduleWords(d)).join('-')
   let name = base
   for (let n = 2; taken.includes(name); n++) name = `${base}-${n}`
   return name

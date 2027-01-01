@@ -19,10 +19,11 @@ export function senderOf(item: ConversationItem): TeamSender | undefined {
   return team && FOLDED.has((team.kind as TeamSenderKind | undefined) ?? 'teammate') ? team : undefined
 }
 
-/** A timer's run, as its message's first line says it (`[trigger check-ci] Run 7, planned 14:10.`); null for any other. */
+/** A timer's run, as its message's first line says it: the head and "Run 7,", whatever follows ("planned 14:10.", "asked for
+ *  now."); null for any other. `daemon/tests/trigger_runs.json` has the lines. */
 export function runOf(item: ConversationItem): { name: string; number: number } | null {
   if (item.kind !== 'prompt' || item.team?.kind !== 'trigger') return null
-  const number = /^Run (\d+), planned /.exec(teamBody(item))?.[1]
+  const number = /^Run (\d+),/.exec(teamBody(item))?.[1]
   return number ? { name: item.team.name, number: Number(number) } : null
 }
 

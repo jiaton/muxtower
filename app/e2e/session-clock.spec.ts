@@ -182,9 +182,9 @@ test('a finger drawn along the title bar from the clock goes to the next tab, an
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('a timer’s run in the conversation: its name, its number, and how it ended', async ({ browser }) => {
+test('a timer’s runs in the conversation, one asked for with Run now: its name, their numbers, and how they ended', async ({ browser }) => {
   const page = await openDemo(browser, '#/d/demo/s/laptop~shop-api-ui', { viewport: { width: 1440, height: 900 } })
   const conversation = page.getByRole('radio', { name: 'Conversation' })
   if (await conversation.count()) await conversation.click()
-  await expect(page.getByRole('button', { name: 'check-ci · run 37' })).toHaveText(/check-ci · run 37nothing new/)
+  await expect(page.getByRole('button', { name: 'check-ci · runs 37–38' })).toHaveText(/check-ci · runs 37–38nothing new ×2/)
 })

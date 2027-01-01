@@ -278,9 +278,11 @@ const SUGGESTED = 'add a test for the label'
 const LABEL_TEST =
   'This is the demo, so nothing ran. On your own machine I would add a test that the button reads "Pay $42.00" for a $42 cart, and that it changes when the cart does.'
 
-/** A run of its timer (`demo/triggers.ts` has it, and how it ended). */
-const CI_RUN = `Run 37, planned ${clock(new Date(ago(16)))}. The owner's trigger, every 10 min.
+/** Two runs of its timer, one planned and one the owner asked for (`demo/triggers.ts` has them, and how they ended). */
+const ciRun = (head: string) => `${head} The owner's trigger, every 10 min.
 Look at CI on the open pull request. If it failed, find out why and fix it. Done when it is green.`
+const CI_PLANNED = ciRun(`Run 37, planned ${clock(new Date(ago(16)))}.`)
+const CI_ASKED = ciRun('Run 38, asked for now.')
 
 /** The same project on the other computer: a checkout of shop-api on the laptop, so grouping by project
  *  shows one project across devices (each row saying where it runs). */
@@ -301,7 +303,7 @@ export function shopApiLaptop(): Scene {
       machine: NODE,
       on_host: false,
       created_at: ago(90),
-      updated_at: ago(15),
+      updated_at: ago(5),
       context: demoContext(86_000),
       suggestion: SUGGESTED, // Claude Code's suggested next prompt: Send (or ⌘↵) takes it
     }),
@@ -309,15 +311,19 @@ export function shopApiLaptop(): Scene {
       ...claudeWelcome('~/code/shop-api'),
       ...said('Make the checkout button say what it charges.'),
       ...answered('It now reads "Pay $42.00".'),
-      ...said(`[trigger check-ci] ${CI_RUN}`),
+      ...said(`[trigger check-ci] ${CI_PLANNED}`),
       ...answered('CI is still running.'),
+      ...said(`[trigger check-ci] ${CI_ASKED}`),
+      ...answered('CI is still running: 4 of 6 jobs are done.'),
     ],
     footer: claudeInput,
     items: [
       prompt(1, { text: 'Make the checkout button say what it charges.', at: ago(26) }),
       reply(2, { text: 'It now reads "Pay $42.00".', at: ago(25) }),
-      muxtowerPrompt(3, { trigger: 'check-ci' }, { text: CI_RUN, at: ago(16) }),
+      muxtowerPrompt(3, { trigger: 'check-ci' }, { text: CI_PLANNED, at: ago(16) }),
       reply(4, { text: 'CI is still running.', at: ago(15) }),
+      muxtowerPrompt(5, { trigger: 'check-ci' }, { text: CI_ASKED, at: ago(6) }),
+      reply(6, { text: 'CI is still running: 4 of 6 jobs are done.', at: ago(5) }),
     ],
     reply: talk('claude', 10, { [SUGGESTED]: LABEL_TEST }),
   }
