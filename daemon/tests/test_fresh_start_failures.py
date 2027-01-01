@@ -225,17 +225,17 @@ async def test_a_link_dead_and_not_noticed_loses_nothing(world: World, monkeypat
     """The hub never sees the frame; and where it did, but its answer was lost, it is told once all the same."""
     real, answers = routes._reply, []
 
-    async def deaf(ws: Any, tools: Any, name: str, frame: dict[str, Any]) -> None:
+    async def deaf(ws: Any, tools: Any, name: str, frame: dict[str, Any], version: int) -> None:
         if frame["method"] == "fresh_start_failed" and len(answers) < 2:
             answers.append(frame["params"]["id"])
             if len(answers) == 2:  # handled, and the answer lost
 
                 async def lost(_text: str) -> None: ...
 
-                await real(SimpleNamespace(app=ws.app, send_text=lost), tools, name, frame)  # type: ignore[arg-type]
+                await real(SimpleNamespace(app=ws.app, send_text=lost), tools, name, frame, version)  # type: ignore[arg-type]
             await ws.close()
             return
-        await real(ws, tools, name, frame)
+        await real(ws, tools, name, frame, version)
 
     monkeypatch.setattr(routes, "_reply", deaf)
     async with world.serving() as port, world.linked(port) as client:
