@@ -47,6 +47,7 @@ class Tell:
     kind: Literal["one", "away", "back"]
     computer: str | None
     rows: tuple[Row, ...]
+    at: datetime  # when its rows were marked: the time it counts as shown, however long it takes to go
 
 
 class _Is(Enum):
@@ -222,14 +223,14 @@ class LimitsOver:
                 # Not while it is back for less than SETTLES: that it is offline would be untrue.
                 if loud and not computer.here and not any(row.away_at for row in rows):
                     self._mark(loud, away_at=now)
-                    tells.append(Tell("away", name, loud))
+                    tells.append(Tell("away", name, loud, now))
             elif computer.settled is _Is.HERE and computer.here:
                 self._mark([row for row in rows if row.away_at], away_at=None)
                 self._mark(new, pushed_at=now)
                 if name is not None and name in came and loud:
-                    tells.append(Tell("back", name, loud))
+                    tells.append(Tell("back", name, loud, now))
                 else:
-                    tells += [Tell("one", name, (row,)) for row in loud]
+                    tells += [Tell("one", name, (row,), now) for row in loud]
         return tells
 
     def _mark(self, rows: Sequence[Row], **marks: datetime | None) -> None:

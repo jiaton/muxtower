@@ -548,6 +548,23 @@ def test_a_first_wait_is_seen_raw_on_a_node(tmp_path: Path) -> None:
     assert hub.says_wait()
 
 
+def test_a_push_that_goes_late_is_shown_as_of_its_marking(hub: Told) -> None:
+    """Devices that do not answer hold the pushes of a round: the one after the return still stands for its sessions."""
+    away(hub, *five())
+    tell = hub.push.notify_limits_over
+
+    def late(*args: Any) -> int:
+        hub.now += 2 * MINUTE
+        return tell(*args)
+
+    hub.push.notify_limits_over = late  # type: ignore[method-assign]
+    hub.comes("mac", *[working(f"mac{n}", "mac") for n in range(2, 5)], *five(wait="stale")[:2])
+    hub.after(3)
+    assert len(hub.sent) == 2 and hub.cleared() == []
+    hub.put(working("mac0", "mac"), working("mac1", "mac"))
+    assert hub.cleared() == ["limit_over:mac"]
+
+
 def test_through_the_app(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     one = Limited(app, tmux, tmp_path, monkeypatch)
     said, at = soon()

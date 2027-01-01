@@ -78,7 +78,7 @@ class Pushes(Protocol):
 
     def notify_over(self, session_id: str) -> int: ...
     def notify_limits_over(
-        self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool
+        self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool, at: datetime
     ) -> int: ...
 
 
@@ -149,7 +149,9 @@ class LimitRounds:
                 self._pushes.notify_over(row.session_id)
             return
         sessions = [(row.session_id, row.name) for row in tell.rows]
-        self._pushes.notify_limits_over(tell.computer, self._label(tell.computer), sessions, tell.kind == "away")
+        self._pushes.notify_limits_over(
+            tell.computer, self._label(tell.computer), sessions, tell.kind == "away", tell.at
+        )
 
     async def run_loop(self, bus: EventBus) -> None:
         queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()

@@ -230,10 +230,12 @@ class PushService:
         title, body = limits_over_text([view.name], "", offline=False)
         return self._send(view, "attention", title, body, lambda sub: AgentState.ERROR in sub.states)
 
-    def notify_limits_over(self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool) -> int:
+    def notify_limits_over(
+        self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool, at: datetime
+    ) -> int:
         """The same of a computer's sessions (id, name) together: one push, where it is offline or just back. On each
         device without those muted there. Its key is the computer's also where it names a session: else it would take
-        the place of that session's own."""
+        the place of that session's own. `at`: when it counts as shown (`LimitsOver.settled`)."""
         checked_at, key = time.time(), notice_key("limit_over", computer=computer)
         told: dict[str, list[str]] = {}
         for sub in self._paired():
@@ -248,7 +250,7 @@ class PushService:
             if self._deliver(sub, payload, self._settled(sub.id, checked_at, key)) == "sent":
                 told[sub.id] = payload.settled
         if told:
-            self._sent(told, key, checked_at)
+            self._sent(told, key, at.timestamp())
         return len(told)
 
     def notify_done(self, session_id: str, of_run: bool = False) -> int:
