@@ -340,3 +340,35 @@ describe('a hub whose timers can do more than go into a session', () => {
     expect(sentBy(hub)).toMatchObject({ plan: { fresh: 'quiet' } })
   })
 })
+
+it('the examples in a row under what an agent can be asked; one tapped fills in the form, and the next takes its place', async () => {
+  const hub = fakeHub('box', { sessions: SESSIONS, level: 2 })
+  open([hub], { to: 'builder' })
+  const row = await screen.findByRole('group', { name: 'Examples' })
+  expect(screen.getByText(ASK).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  const chips = within(row).getAllByRole('button')
+  expect(chips.map((b) => b.textContent)).toEqual([
+    'Every morning at 9 in a new session',
+    'Every Monday, fresh start first',
+    'Check the CI until it is green',
+  ])
+  choose('Once') // what was chosen before gives way
+  fireEvent.click(chips[2]!)
+  expect(chips[2]).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('radio', { name: 'Repeats' })).toBeChecked()
+  expect(screen.getByRole('textbox', { name: 'What' })).toHaveValue('Look at CI. Done when it is green.')
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('builder')
+  fireEvent.click(chips[0]!)
+  expect(screen.getByRole('radio', { name: 'New session' })).toBeChecked()
+  expect(screen.getByLabelText('Time')).toHaveValue('09:00')
+  expect(screen.getByRole('textbox', { name: 'What' })).toHaveValue('') // the other's text went with it
+  expect(hub.sent).toEqual([]) // nothing is made by a tap
+})
+
+it('no examples in the form of one that is there', async () => {
+  const hub = fakeHub('box', { sessions: SESSIONS, level: 2 })
+  open([hub], { trigger: timer('check-ci') })
+  await screen.findByRole('option', { name: 'builder · shop' })
+  expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull()
+  expect(screen.queryByText(ASK)).toBeNull()
+})

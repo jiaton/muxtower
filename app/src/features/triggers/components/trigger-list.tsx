@@ -7,7 +7,9 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { entryKey } from '@/features/sessions/model/facets'
 import { useNow } from '@/lib/use-now'
 import { ordered, type TriggerEntry } from '../model/order'
+import type { Example } from '../model/examples'
 import { AskAgent } from './ask-agent'
+import { ExampleList } from './examples'
 import { TriggerDialog } from './trigger-dialog'
 import { TriggerEditor } from './trigger-editor'
 import { TriggerLine } from './trigger-line'
@@ -25,11 +27,16 @@ export interface OpenTrigger {
 export function TriggerList({
   entries,
   hubs,
+  examples,
+  onExample,
   onOpen,
 }: {
   entries: readonly TriggerEntry[]
   /** how many hubs there are: each line names its own where there are several */
   hubs: number
+  /** ready-made ones to begin with, while there is none */
+  examples: readonly Example[]
+  onExample: (example: Example) => void
   onOpen: (open: OpenTrigger) => void
 }) {
   const now = useNow()
@@ -50,10 +57,11 @@ export function TriggerList({
   )
   if (!entries.length)
     return (
-      <div className="p-4">
+      <div className="flex flex-col gap-4 p-4">
         <EmptyState icon={<AlarmClock />} title="No triggers yet">
           <AskAgent />
         </EmptyState>
+        <ExampleList examples={examples} onPick={onExample} />
       </div>
     )
   return (

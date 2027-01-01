@@ -143,13 +143,23 @@ it('one answers without timers, another is down: to the settings', async () => {
   expect(await screen.findByText('its settings')).toBeInTheDocument()
 })
 
-it('with none, it says so and offers New alone', async () => {
+it('with none, it says so and offers New, and examples that open it filled in', async () => {
   fakeHub('box')
   openPage()
   expect(await screen.findByText('No triggers yet')).toBeInTheDocument()
   expect(screen.getByText(/^Ask an agent in its session: /)).toBeInTheDocument()
   await waitFor(() => expect(screen.getByRole('button', { name: 'New' })).toBeEnabled())
-  expect(screen.getAllByRole('button')).toHaveLength(1)
+  const list = screen.getByRole('list', { name: 'Examples' }) // what this hub's timers can do
+  expect(
+    within(list)
+      .getAllByRole('button')
+      .map((b) => b.textContent),
+  ).toEqual(['Check the CI until it is greenevery 10 min, until done'])
+  expect(screen.getAllByRole('button')).toHaveLength(2)
+  fireEvent.click(within(list).getByRole('button'))
+  const form = await screen.findByRole('dialog', { name: 'New trigger' })
+  expect(within(form).getByText(/^Ask an agent in its session: /)).toBeInTheDocument()
+  expect(within(form).getByRole('textbox', { name: 'What' })).toHaveValue('Look at CI. Done when it is green.')
 })
 
 it('a row’s menu, by keyboard: Run now, Pause, Delete; what the hub refuses is said in the row', async () => {

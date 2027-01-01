@@ -8,9 +8,11 @@ import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { look } from '@/components/ui/intents'
 import { Loading } from '@/components/ui/skeleton'
 import { useAllTriggers } from '@/features/triggers/api/session-index'
+import { useTimers } from '@/features/triggers/api/use-triggers'
 import { TriggerEditor } from '@/features/triggers/components/trigger-editor'
 import { OpenedTrigger, TriggerList, type OpenTrigger } from '@/features/triggers/components/trigger-list'
 import { START_MODE_SETTING } from '@/features/triggers/components/triggers-settings'
+import { examplesFor, type Example } from '@/features/triggers/model/examples'
 import type { Daemon } from '@/lib/daemons/types'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 
@@ -23,8 +25,10 @@ function TriggersPage() {
   const navigate = useNavigate()
   const { shown, known, hubs, entries } = useAllTriggers()
   const [open, setOpen] = useState<OpenTrigger | null>(null)
-  // The hubs a new one can be made on, as they were when its form opened.
-  const [making, setMaking] = useState<Daemon[] | null>(null)
+  // The hubs a new one can be made on, as they were when its form opened, and the example it began with.
+  const [making, setMaking] = useState<{ hubs: Daemon[]; example?: Example } | null>(null)
+  // The hub a new one is made on first (`makers`), by what its timers can do.
+  const examples = examplesFor(useTimers(hubs.find((h) => h.timers && !h.error)?.daemon.id ?? '').data)
   // No hub has timers: its triggers are in its settings, as before this page. One that did not answer says nothing of that:
   // while none has, this page stays and says why.
   const unheard = hubs.length > 0 && hubs.every((h) => h.error)
@@ -56,12 +60,18 @@ function TriggersPage() {
       {!entries.length && (!known || hubs.some((h) => h.isPending)) ? (
         <Loading />
       ) : !entries.length && unheard ? null : (
-        <TriggerList entries={entries} hubs={hubs.length} onOpen={setOpen} />
+        <TriggerList
+          entries={entries}
+          hubs={hubs.length}
+          examples={examples}
+          onExample={(example) => setMaking({ hubs: makers, example })}
+          onOpen={setOpen}
+        />
       )}
     </>
   )
   const add = (
-    <Button variant="outline" size="sm" disabled={!shown} onClick={() => setMaking(makers)}>
+    <Button variant="outline" size="sm" disabled={!shown} onClick={() => setMaking({ hubs: makers })}>
       <Plus /> New
     </Button>
   )
@@ -82,7 +92,7 @@ function TriggersPage() {
         </Pane>
       )}
       <OpenedTrigger entries={entries} open={open} onChange={setOpen} onShowSetting={showSetting} />
-      {making?.length ? <TriggerEditor hubs={making} onClose={() => setMaking(null)} onShowSetting={showSetting} /> : null}
+      {making?.hubs.length ? <TriggerEditor {...making} onClose={() => setMaking(null)} onShowSetting={showSetting} /> : null}
     </>
   )
 }

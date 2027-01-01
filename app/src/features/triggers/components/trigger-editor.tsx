@@ -20,12 +20,14 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
 import { useLayer } from '../hooks/use-layer'
 import { lengthOf, MAX_PUSHED } from '../model/draft'
+import { examplesFor, withExample, type Example } from '../model/examples'
 import { changed, fitted, formOf, formProblems, nameFrom, newForm, newTrigger, timeHere, type FormDraft, type Opened } from '../model/form'
 import { canStartFresh, hasPlaces } from '../model/places'
 import { sessionsFor } from '../model/targets'
 import { endsText } from '../model/timing'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { AskAgent } from './ask-agent'
+import { ExampleRow } from './examples'
 import { StartFields } from './action-fields'
 import { FilterRows } from './filter-rows'
 import { LimitFields } from './limit-fields'
@@ -44,18 +46,21 @@ const MORE = ['name', 'count', 'lastDay', 'message', 'filter', 'dedupe', 'rate']
  * held here alone, as the trigger was when it opened: a list read again, a hub that goes away or a page folded does not
  * touch it. Nothing is said wrong until a save is tried.
  *
- * `hubs`: where a new one can be made, the first chosen. `to`: the session it is for already.
+ * `hubs`: where a new one can be made, the first chosen. `to`: the session it is for already. `example`: what it begins
+ * filled in with.
  */
 export function TriggerEditor({
   hubs,
   trigger,
   to,
+  example: begins,
   onClose,
   onShowSetting,
 }: {
   hubs: readonly Daemon[]
   trigger?: Trigger
   to?: string
+  example?: Example
   onClose: () => void
   /** shows the setting a new session's mode comes from (the form closes first) */
   onShowSetting?: (daemonId: string) => void
@@ -70,7 +75,8 @@ export function TriggerEditor({
   // Only what was typed, over what it began with: a new one's first time follows the hub's zone, known a moment later.
   const [start] = useState(Date.now)
   const [typed, setTyped] = useState<Partial<FormDraft>>({})
-  const draft: FormDraft = { ...(was?.form ?? newForm(start, zone, to)), ...typed }
+  const [example, setExample] = useState(begins)
+  const draft: FormDraft = { ...(was?.form ?? newForm(start, zone, to)), ...example?.fills, ...typed }
   const set = (patch: Partial<FormDraft>) => setTyped((d) => ({ ...d, ...patch }))
   const [tried, setTried] = useState(false)
   const [more, setMore] = useState(false)
@@ -149,7 +155,19 @@ export function TriggerEditor({
               save()
             }}
           >
-            {was || !timers ? null : <AskAgent />}
+            {was || !timers ? null : (
+              <>
+                <AskAgent />
+                <ExampleRow
+                  examples={examplesFor(timers)}
+                  picked={example?.id}
+                  onPick={(picked) => {
+                    setExample(picked)
+                    setTyped((d) => withExample(d, picked))
+                  }}
+                />
+              </>
+            )}
             <WhenFields
               draft={d}
               set={set}
