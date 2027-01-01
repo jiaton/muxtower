@@ -410,6 +410,64 @@ describe('SwipeActions', () => {
     expect(tray).toHaveAttribute('aria-hidden', 'true')
   })
 
+  it('a finger that drifts on an action taps it, once, the row still; off it or farther, it runs none', () => {
+    const [hide, archive] = [vi.fn(), vi.fn()]
+    render(
+      <SwipeActions
+        actions={
+          <>
+            <SwipeAction icon={() => null} label="Hide" onClick={hide} />
+            <SwipeAction icon={() => null} label="Archive" onClick={archive} />
+          </>
+        }
+      >
+        <span>row</span>
+      </SwipeActions>,
+    )
+    const row = screen.getByText('row').parentElement!
+    row.setPointerCapture = () => {}
+    const tray = document.querySelector('[data-swipe-row]')!.firstElementChild as HTMLElement
+    Object.defineProperty(tray, 'offsetWidth', { value: 128 })
+    const at = (x: number) => ({ pointerType: 'touch', clientX: x, clientY: 10, pointerId: 1 })
+    const open = () => {
+      fireEvent.pointerDown(row, at(200))
+      fireEvent.pointerMove(row, at(20))
+      fireEvent.pointerUp(row, at(20))
+      expect(tray).toHaveAttribute('aria-hidden', 'false')
+    }
+    /** On the action from 0 to 64, or the one after it, pressed at `from`, lifted `dx` on; whether the browser is left
+     *  to make a click of it. */
+    const press = (name: string, from: number, dx: number) => {
+      const pressed = screen.getByRole('button', { name })
+      const was = row.style.transform
+      fireEvent.pointerDown(pressed, at(from))
+      fireEvent.pointerMove(pressed, at(from + dx))
+      if (Math.abs(dx) < 24) expect(row.style.transform).toBe(was)
+      fireEvent.pointerUp(pressed, at(from + dx))
+      return fireEvent.touchEnd(pressed)
+    }
+    const boxes = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return new DOMRect(this.textContent === 'Archive' ? 64 : 0, 0, 64, 40)
+    })
+    try {
+      for (const dx of [0, 12, -12, 23, -23]) {
+        open()
+        expect(press('Archive', 96, dx)).toBe(false)
+        expect(archive).toHaveBeenCalledOnce()
+        expect(tray).toHaveAttribute('aria-hidden', 'true')
+        archive.mockClear()
+      }
+      open()
+      expect(press('Archive', 70, -12)).toBe(false) // nor a click of the browser's own, on either
+      expect(tray).toHaveAttribute('aria-hidden', 'false')
+      press('Archive', 70, 80)
+      expect(tray).toHaveAttribute('aria-hidden', 'true')
+      expect([hide, archive].flatMap((run) => run.mock.calls)).toEqual([])
+    } finally {
+      boxes.mockRestore()
+    }
+  })
+
   it('leaves a swipe right on a closed row to what is around it (the list: the sidebar)', () => {
     const opened = vi.fn()
     render(

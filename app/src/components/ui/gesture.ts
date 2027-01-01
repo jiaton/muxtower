@@ -14,9 +14,9 @@ const LAND_SPEED = 1.6 // px/ms: a released swipe lands at least this fast, fast
 const LAND_MS = [110, 190] as const // and takes no less, and no more, than this
 export const LAND_EASE = 'cubic-bezier(0.25, 0.8, 0.25, 1)' // quick to start, easing into place
 
-/** The axis of a gesture that moved `dx`, `dy`: undefined until it moved far enough to tell. */
-export function axisOf(dx: number, dy: number): 'x' | 'y' | undefined {
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < START_PX) return undefined
+/** The axis of a gesture that moved `dx`, `dy`: undefined until it moved far enough to tell (`start`). */
+export function axisOf(dx: number, dy: number, start = START_PX): 'x' | 'y' | undefined {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < start) return undefined
   return Math.abs(dy) < Math.abs(dx) * SIDEWAYS ? 'x' : 'y'
 }
 

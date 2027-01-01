@@ -1,17 +1,32 @@
 import { useEffect, useRef, useState, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { axisOf, holdScroll, LAND_EASE, landing, landMs, Speed } from './gesture'
+import { axisOf, holdScroll, LAND_EASE, landing, landMs, Speed, START_PX } from './gesture'
 
 const OVERDRAG_PX = 24
+const TAP_PX = 24 // on an action a finger may drift this far and still tap it: farther, it is a swipe or a scroll
 const CLICK_MS = 500 // a click the browser makes of a swipe comes within this of its last move, even on a busy phone
 
-type Gesture = { x: number; y: number; dx: number; from: number; on: HTMLElement; axis?: 'x' | 'y'; speed: Speed }
+type Gesture = {
+  x: number
+  y: number
+  dx: number
+  from: number
+  on: HTMLElement
+  /** The action pressed: a tap on it until the finger goes TAP_PX (`axis`). */
+  action?: HTMLElement | null
+  /** Sideways so far, if not yet far enough for a swipe of an action. */
+  leans?: boolean
+  axis?: 'x' | 'y'
+  speed: Speed
+}
+const startOf = (g: Gesture) => (g.action ? TAP_PX : START_PX)
 
 /** A list row that a finger can swipe left to reveal `actions` on its right (like a mail app). A
  *  vertical move scrolls as usual; once a swipe, a finger drifting up or down keeps it a swipe, and let
  *  go, it opens or closes by how far and how fast it went (a short flick is enough). A tap on the row
  *  while it is open closes it instead of opening the row; pressing anywhere else closes it too. A swipe on
- *  the actions shown is the row's as well (they cover most of a narrow one), and runs none of them. An open
+ *  the actions shown is the row's as well (they cover most of a narrow one), and runs none of them; until the
+ *  finger has gone TAP_PX there it is a tap, the row stays still, and it runs the action it pressed if it lifts on it. An open
  *  row says so (`data-swipe-open`); every one says it is a swiping row (`data-swipe-row`), for a swipe
  *  starting on it to be the row's alone (not a drawer's around it closing as the row opens). Mice and
  *  keyboards do not swipe: give them another way to the same actions (a menu). A swipe right on a closed
@@ -23,6 +38,8 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
   const gesture = useRef<Gesture | null>(null)
   /** The last swipe: the part it began on (the row, or its actions) and when it last moved. */
   const swiped = useRef<{ on: HTMLElement; at: number } | null>(null)
+  /** The action a finger just tapped (`null`: it lifted off it), until the touch's own end, which comes next. */
+  const tapped = useRef<{ action: HTMLElement | null } | null>(null)
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [slide, setSlide] = useState(landMs(Infinity))
@@ -32,7 +49,22 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
   const open = offset < 0 && !dragging
   const width = () => tray.current?.offsetWidth ?? 0
 
-  useEffect(() => holdScroll(root.current!, () => gesture.current?.axis === 'x'), [])
+  useEffect(() => holdScroll(root.current!, () => gesture.current?.axis === 'x' || Boolean(gesture.current?.leans)), [])
+
+  // A tap on an action is told here, by the rule that tells the swipe, not by the browser's click: its own idea of a tap
+  // ends at a shorter drift, and what is between the two would do nothing. React's touch listeners cannot prevent that click.
+  useEffect(() => {
+    const el = tray.current!
+    const lift = (e: TouchEvent) => {
+      const tap = tapped.current
+      tapped.current = null
+      if (!tap || !e.cancelable) return
+      e.preventDefault()
+      tap.action?.click()
+    }
+    el.addEventListener('touchend', lift, { passive: false })
+    return () => el.removeEventListener('touchend', lift)
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -43,8 +75,12 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
 
-  /** The row `dx` across from where the gesture began, as the finger has it. */
-  const follow = (g: Gesture, dx: number) => setOffset(Math.min(0, Math.max(-width() - OVERDRAG_PX, g.from + dx)))
+  /** The row `dx` across from where the gesture began, as the finger has it; from an action, from where it became a
+   *  swipe, or the row would jump there. */
+  const follow = (g: Gesture, dx: number) => {
+    const by = g.action ? Math.sign(dx) * Math.max(0, Math.abs(dx) - TAP_PX) : dx
+    setOffset(Math.min(0, Math.max(-width() - OVERDRAG_PX, g.from + by)))
+  }
 
   const end = (e: ReactPointerEvent) => {
     const g = gesture.current
@@ -53,9 +89,16 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
     const lifted = e.type === 'pointerup' // a cancel may carry no position: the last move's then
     const dx = lifted ? e.clientX - g.x : g.dx
     if (lifted) g.speed.add(e.clientX)
-    if (!g.axis && lifted && axisOf(dx, e.clientY - g.y) === 'x' && (dx < 0 || g.from < 0)) {
-      g.axis = 'x' // a flick so quick that its only move is the lift
-      follow(g, dx)
+    if (!g.axis && lifted) {
+      const axis = axisOf(dx, e.clientY - g.y, startOf(g))
+      if (axis === 'x' && (dx < 0 || g.from < 0)) {
+        g.axis = 'x' // a flick so quick that its only move is the lift
+        follow(g, dx)
+      } else if (!axis && g.action) {
+        const box = g.action.getBoundingClientRect() // where it lifted: the event's own target is what was pressed
+        const within = e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom
+        tapped.current = { action: within ? g.action : null }
+      }
     }
     if (g.axis !== 'x') return
     swiped.current = { on: g.on, at: performance.now() }
@@ -75,11 +118,13 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
       data-swipe-open={open || undefined}
       onPointerDown={(e) => {
         swiped.current = null
+        tapped.current = null
         // Not in something opened from the row (a menu, a dialog), whose events come here through React alone.
         if (e.pointerType === 'mouse' || !root.current?.contains(e.target as Node)) return
         setTouched(true)
         const on = row.current!.contains(e.target as Node) ? row.current! : tray.current!
-        gesture.current = { x: e.clientX, y: e.clientY, dx: 0, from: offset, on, speed: new Speed() }
+        const action = on === tray.current ? (e.target as Element).closest('button') : null
+        gesture.current = { x: e.clientX, y: e.clientY, dx: 0, from: offset, on, action, speed: new Speed() }
         gesture.current.speed.add(e.clientX) // from the first touch: a short flick has few moves
       }}
       onPointerMove={(e) => {
@@ -88,7 +133,9 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
         const dx = (g.dx = e.clientX - g.x)
         g.speed.add(e.clientX)
         if (!g.axis) {
-          g.axis = axisOf(dx, e.clientY - g.y)
+          const dy = e.clientY - g.y
+          g.axis = axisOf(dx, dy, startOf(g))
+          g.leans = !g.axis && axisOf(dx, dy) === 'x' // the browser starts no scroll of it meanwhile
           if (g.axis !== 'x') return
           if (dx > 0 && g.from === 0) {
             gesture.current = null // a swipe right on a closed row: the list's (the sidebar), not the row's
