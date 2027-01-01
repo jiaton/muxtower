@@ -3,6 +3,8 @@ source cannot do (a screen, input as typed, resizing, renaming, stopping) goes t
 
 Every daemon is built with it; one that no node has joined behaves exactly as `SessionDirectory`."""
 
+import logging
+import threading
 from collections.abc import Callable, Sequence
 from typing import Any, TypeVar
 
@@ -19,6 +21,7 @@ from muxtower.nodes.processes import NodeProcesses
 from muxtower.nodes.shared import node_read, node_stat
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.box import BoxState
+from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt
 from muxtower.sessions.images import ImageFile
@@ -27,6 +30,7 @@ from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
 from muxtower.sessions.models import Conversation, Session, UpdateSession
 from muxtower.sessions.names import NameSeen
+from muxtower.sessions.ports import SessionSourcePort
 from muxtower.sessions.skipping import OTHER_PROMPT
 from muxtower.sessions.thoughts import Thinking
 from muxtower.sessions.titles import Titles
@@ -34,6 +38,9 @@ from muxtower.shared.models import SharedFile
 from muxtower.terminal.models import Resize, Screen, Sender, SendInput
 
 T = TypeVar("T")
+
+
+logger = logging.getLogger("muxtower.nodes")
 
 
 class HubDirectory(SessionDirectory):
@@ -118,11 +125,25 @@ class HubDirectory(SessionDirectory):
         self.nodes.send_input(session_id, body, sender, restricted=restricted)
 
     def owner_wrote(self, session_id: str) -> None:
-        """Kept by its machine's own clock. An older node cannot take it (Conflict): there it does not count."""
+        """Kept by its machine's own clock, and nobody waits for that. An older node cannot take it, and one that is
+        offline now is not told later: there it does not count."""
         if self._on_node(session_id):
-            self.nodes.owner_wrote(session_id)
+            threading.Thread(target=self._tell_wrote, args=(session_id,), daemon=True).start()
         else:
             super().owner_wrote(session_id)
+
+    def _tell_wrote(self, session_id: str) -> None:
+        try:
+            self.nodes.owner_wrote(session_id)
+        except Exception as exc:  # noqa: BLE001 - what they sent goes in all the same
+            logger.info("%s was not told that the owner wrote: %s", session_id, exc)
+
+    def _source_denies(
+        self, source: SessionSourcePort, session_id: str, expected: str | None, by_owner: bool
+    ) -> AgentState:
+        if source is self.nodes:
+            return self.nodes.deny(session_id, expected, by_owner=by_owner)
+        return super()._source_denies(source, session_id, expected, by_owner)
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):

@@ -3,7 +3,6 @@
 (`schedule.py`), never by an agent: each exactly once (claimed in the same transaction as what it does).
 Nothing here writes into a session but the one task a hand-off is, and the concierge's weekly nudge."""
 
-import logging
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -35,8 +34,6 @@ from muxtower.infra.db import Database
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.teams.service import Member, TeamService
 from muxtower.teams.tasks import TaskService
-
-logger = logging.getLogger("muxtower.inbox")
 
 FROM = "the owner's Todo"  # who a hand-off task is from, as its head says
 
@@ -216,10 +213,7 @@ class InboxService:
             written = self.handed_now(row, target, actor)
         self.changed()
         if by_owner and written.handed_session:
-            try:
-                self.directory.owner_wrote(written.handed_session)
-            except Exception as exc:  # noqa: BLE001 - its machine is not there: handed all the same
-                logger.info("item %s: %s is not told that the owner wrote: %s", item_id, written.handed_session, exc)
+            self.directory.owner_wrote(written.handed_session)
         return self.item(written)
 
     def targets(self, project: str) -> HandoffTargets:

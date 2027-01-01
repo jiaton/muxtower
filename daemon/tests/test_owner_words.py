@@ -14,8 +14,10 @@ from fastapi.testclient import TestClient
 from muxtower.inbox.models import HandTarget
 from muxtower.sessions.models import Session
 from muxtower.terminal.models import Sender, SendInput
+from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_fresh_start import Clock, _auth, _hook, _launch
+from tests.test_teams import _tool
 
 START = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 
@@ -147,6 +149,29 @@ def test_a_bare_command_is_whose_it_is(desk: Desk, sender: Sender, owners: bool)
     assert (desk.at == desk.now) is owners and (desk.at == before) is not owners
 
 
+def test_the_owners_same_words_count_where_an_agents_were_never_reported(desk: Desk) -> None:
+    """An answer to a dialog, say, of which its program reports no prompt."""
+    send = desk.app.state.directory.send_input
+    send(desk.sid, SendInput(text="1", enter=True), sender=Sender.TEAM)
+    desk.now += timedelta(minutes=1)
+    send(desk.sid, SendInput(text="1", enter=True))
+    assert desk.at == desk.now
+
+
+@pytest.mark.parametrize("text", ["/compact", "Look at it"])
+def test_what_a_device_sends_through_mcp_is_not_the_owners(desk: Desk, text: str) -> None:
+    """Bare (a command), as well as under its head."""
+    before = desk.at
+    desk.now += timedelta(minutes=5)
+    _, token = desk.app.state.tokens.create("speaker")
+    said = _tool(TestClient(desk.app), token, "send_message", session_id=desk.sid, text=text)
+    assert said.startswith("Typed into"), said
+    [typed] = [t for kind, t in desk.pane.sent if kind != "key"]  # a head and its text are pasted
+    assert typed.startswith("[") is (text != "/compact")
+    desk.prompt(typed)
+    assert desk.at == before
+
+
 def test_a_fresh_start_the_owner_presses_is_no_word_of_theirs(desk: Desk) -> None:
     """Also gone ahead with past an input box that is not seen, where it is typed as their command."""
     desk.now += timedelta(minutes=5)
@@ -180,3 +205,42 @@ def test_one_handed_over_by_its_time_or_by_an_agent_is_not(desk: Desk) -> None:
     assert app.state.inbox_work.fire_due(datetime(2027, 1, 2, tzinfo=UTC)) == 1
     inbox.hand(_todo(desk), HandTarget.model_validate(to), "session x", by_owner=False)
     assert len(app.state.team_tasks.repo.held()) == 2 and desk.at == before
+
+
+# --- answers ------------------------------------------------------------------------------------------------
+
+
+def _asks(desk: Desk) -> None:
+    desk.pane.screen = screens.PERMISSION
+    desk.app.state.monitor.tick()
+    assert desk.app.state.directory.get(desk.sid).on_prompt
+    desk.now += timedelta(minutes=5)
+
+
+@pytest.mark.parametrize("how", ["approve", "deny", "input"])
+def test_an_answer_the_owner_gives_is_their_word(desk: Desk, how: str) -> None:
+    _asks(desk)
+    body = {"key": "Enter"} if how == "input" else {}
+    answer = TestClient(desk.app).post(f"/v1/sessions/{desk.sid}/{how}", headers=_auth(desk.app), json=body)
+    assert answer.status_code < 300, answer.text
+    assert desk.at == desk.now
+
+
+@pytest.mark.parametrize("who", ["agent approves", "agent denies", "auto", "team trust"])
+def test_an_answer_anyone_else_gives_is_not(desk: Desk, who: str) -> None:
+    before, state = desk.at, desk.app.state
+    _asks(desk)
+    if who == "agent approves":
+        state.directory.approve(desk.sid, None, restricted=True)
+    elif who == "agent denies":
+        state.directory.deny(desk.sid)
+    else:  # as auto-approve and team trust do it, each by itself
+        state.directory.approvals.approve(desk.sid, None, True)
+    assert desk.pane.sent and desk.at == before
+
+
+def test_a_key_pressed_where_nothing_asks_is_no_word(desk: Desk) -> None:
+    before = desk.at
+    desk.now += timedelta(minutes=5)
+    desk.app.state.directory.send_input(desk.sid, SendInput(key="Up"))
+    assert desk.at == before

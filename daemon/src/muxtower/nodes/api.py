@@ -175,7 +175,7 @@ class NodeApi:
                 restricted = method == "restricted_approve" or params.get("owner") is not True
                 return _json(d.approve(sid, option, answers, expected, params.get("typed"), restricted=restricted))
             case "deny":
-                return _json(d.deny(sid, params.get("expected")))
+                return _json(d.deny(sid, params.get("expected"), by_owner=params.get("owner") is True))
             case "interrupt":  # protocol 6
                 return _json(InterruptResult(session_id=sid, state=d.interrupt(sid)))
             case "box_state":  # protocol 11

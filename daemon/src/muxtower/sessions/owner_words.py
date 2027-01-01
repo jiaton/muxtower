@@ -4,7 +4,15 @@ after before it starts the session fresh (`triggers/fresh_runs.py`).
 Theirs is every prompt that no head of muxtower's opens (`teams/heads.py`): typed in muxtower, in its terminal, or
 elsewhere. A prompt whose text is not told counts as theirs, too; and so does a Todo item they hand over themselves
 (`tapped`), though it goes in under a head. Not theirs, though it has no head: what this daemon has just typed for
-anyone else, a fresh start's handover or an agent's command, known by its very words (`itself`)."""
+anyone else, a fresh start's handover or an agent's command, known by its very words (`itself`).
+
+An answer they give to a prompt counts as their words (`tapped`); one by auto-approve, a rule, team trust or an agent
+does not. What one of their devices sends through MCP comes under a head, as a script's may, and does not either.
+
+Known limits. A node that is offline as they hand over a Todo item is never told. The tap's time counts, not when the
+item goes in, which may be hours later. What was typed for someone else is known for five minutes, and until the agent
+says it once: an agent's bare command sent from the input box later than that counts as the owner's, and their own same
+words within it, where that command never went in, do not. Prompts taken while this daemon is down are not heard."""
 
 import threading
 import time

@@ -815,7 +815,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         keys = session.capabilities.keys
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
-        owners = sender in (Sender.OWNER, Sender.HELD) and not fresh_start  # a fresh start is no word of theirs
+        # Theirs, and no fresh start, nor what one of their devices sends through MCP (a script's may look the same).
+        owners = sender in (Sender.OWNER, Sender.HELD) and not fresh_start and not restricted
         into_dialog = into_dialog or (session.state in PROMPT_STATES and (sender is Sender.OWNER or _is_told(session)))
         source = self.source_of(session_id)
         if body.images and not session.capabilities.images:
@@ -862,8 +863,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
+        if source is None and owners and body.key is not None and session.state in PROMPT_STATES:
+            self.local.owner_words.tapped(session_id)  # an answer, by its key
         if source is None and body.text is not None and body.enter and owners:
-            self.local.owner_words.wrote(session_id, body.text)  # not every agent says what was typed into it
+            self.local.owner_words.tapped(session_id)  # whatever the words: an agent may just have sent the same
 
     def owner_wrote(self, session_id: str) -> None:
         """What the owner just sent there goes in under a head of muxtower's (a Todo item they hand over), which no
@@ -1888,6 +1891,17 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None,
         typed: Typed | None = None, *, restricted: bool = False,
     ) -> ApprovalResult:  # fmt: skip
+        """`restricted`: an agent's. The owner's answer counts as their words (auto-approve and team trust do not come
+        through here)."""
+        said = self._approve(session_id, option, answers, expected, typed, restricted)
+        if not restricted:
+            self.local.owner_words.tapped(session_id)
+        return said
+
+    def _approve(
+        self, session_id: str, option: str | None, answers: Answers | None, expected: str | None,
+        typed: Typed | None, restricted: bool,
+    ) -> ApprovalResult:  # fmt: skip
         if typed is not None and expected is None:  # wherever the session runs: words fit only what they answer
             raise Invalid("a typed answer needs the request it is for (`expected`)")
         if (
@@ -2021,9 +2035,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             return SIGN_IN
         return UNNAMED if not told and runtime.cannot_name(shown.rule) else None
 
-    def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
+    def deny(self, session_id: str, expected: str | None = None, *, by_owner: bool = False) -> ApprovalResult:
+        """`by_owner`: from a device of theirs, not an agent's: it counts as their words."""
         asked = self.find(session_id)
-        result = self._deny(session_id, expected)
+        result = self._deny(session_id, expected, by_owner)
+        if by_owner:
+            self.local.owner_words.tapped(session_id)
         if asked is not None and self._quits_when_declined(asked):
             try:
                 self.declined(asked)
@@ -2042,7 +2059,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         runtime = self.local.runtimes.get(asked.runtime)
         return bool(runtime and runtime.has_own_deny(asked.matched_rule))
 
-    def _deny(self, session_id: str, expected: str | None) -> ApprovalResult:
+    def _deny(self, session_id: str, expected: str | None, by_owner: bool) -> ApprovalResult:
         source = self.source_of(session_id)
         if source is None and (linker := self._linker(session_id)) and linker.answers_for(session_id):
             linker.deny(session_id, expected)
@@ -2054,4 +2071,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
                     self._observe_held_login(session_id)
                 self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
                 return self.approvals.deny(session_id)
-        return ApprovalResult(session_id=session_id, state=source.deny(session_id, expected), option=None)
+        state = self._source_denies(source, session_id, expected, by_owner)
+        return ApprovalResult(session_id=session_id, state=state, option=None)
+
+    def _source_denies(
+        self, source: SessionSourcePort, session_id: str, expected: str | None, by_owner: bool
+    ) -> AgentState:
+        return source.deny(session_id, expected)

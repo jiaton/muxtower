@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -333,6 +334,15 @@ def test_a_client_cannot_say_whose_words_it_sends(linked: Linked, claimed: str, 
     assert "sender" not in SendInput.model_fields
 
 
+def _and_told(act: Callable[[], object]) -> None:
+    """What is told aside is told before the link goes."""
+    before = set(threading.enumerate())
+    act()
+    for aside in set(threading.enumerate()) - before:
+        if aside.daemon:
+            aside.join(10)
+
+
 @pytest.mark.parametrize("protocol", [15, PROTOCOL])
 def test_what_the_owner_hands_over_in_todo_is_kept_as_their_word_by_its_machine(linked: Linked, protocol: int) -> None:
     words, hub = linked.node.state.sessions.owner_words, linked.hub.state
@@ -341,7 +351,39 @@ def test_what_the_owner_hands_over_in_todo_is_kept_as_their_word_by_its_machine(
     target = HandTarget(project=hub.teams.find(linked.id).project, session_id=linked.id)
     for by_owner in (False, True):
         item = hub.inbox.add(NewInboxItem(text="Look"), "phone")
-        linked.over(partial(hub.inbox.hand, item.id, target, "phone", by_owner), protocol=protocol)
-        kept = linked.node.state.sessions.repo.get(linked.id.split("~")[1]).owner_wrote_at
+        linked.over(partial(_and_told, partial(hub.inbox.hand, item.id, target, "phone", by_owner)), protocol=protocol)
+        kept = linked.node.state.sessions.repo.get(linked.sid).owner_wrote_at
         assert (kept == later) is (by_owner and protocol == PROTOCOL)
     assert hub.inbox.inbox().items[-1].handed is not None
+
+
+def test_the_hand_over_does_not_wait_for_a_node_that_does_not_answer(
+    linked: Linked, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub, answers, over = linked.hub.state, threading.Event(), threading.Event()
+
+    def waits(_sid: str) -> None:
+        answers.wait(5)
+        over.set()
+
+    monkeypatch.setattr(hub.directory.nodes, "owner_wrote", waits)
+    target = HandTarget(project=hub.teams.find(linked.id).project, session_id=linked.id)
+    item = hub.inbox.add(NewInboxItem(text="Look"), "phone")
+    assert hub.inbox.hand(item.id, target, "phone", by_owner=True).handed is not None and not over.is_set()
+    answers.set()
+    assert over.wait(5)
+
+
+@pytest.mark.parametrize("no", [False, True])
+@pytest.mark.parametrize("by_owner", [False, True])
+def test_an_answer_to_a_prompt_there_is_the_owners_word_only_where_it_is_theirs(
+    linked: Linked, by_owner: bool, no: bool
+) -> None:
+    linked.shows(screens.CODEX_COMMAND)
+    node, directory = linked.node.state, linked.hub.state.directory
+    later = datetime.now(UTC) + timedelta(hours=1)
+    node.sessions.owner_words.clock = lambda: later
+    act = partial(directory.deny, by_owner=by_owner) if no else partial(directory.approve, option=None,
+                                                                        restricted=not by_owner)  # fmt: skip
+    linked.over(lambda: act(linked.id))
+    assert (node.sessions.repo.get(linked.sid).owner_wrote_at == later) is by_owner

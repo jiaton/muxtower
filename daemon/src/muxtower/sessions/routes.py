@@ -471,7 +471,7 @@ def fresh_start(
 def deny(
     session_id: str, device: CurrentDevice, directory: Directory, audit: Audit, body: Deny | None = None
 ) -> ApprovalResult:
-    result = directory.deny(session_id, body.expected if body else None)
+    result = directory.deny(session_id, body.expected if body else None, by_owner=True)
     audit.record(device.name, "deny", session_id, f"state={result.state}")
     return result
 

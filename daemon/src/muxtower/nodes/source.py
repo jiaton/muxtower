@@ -307,8 +307,10 @@ class NodeSource(PaneInputSource):
         result = ApprovalResult.model_validate(self._call(session_id, method, params))
         return result.state, result.option or ""
 
-    def deny(self, session_id: str, expected: str | None = None) -> AgentState:
-        params = {"expected": expected} if expected is not None else None
+    def deny(self, session_id: str, expected: str | None = None, *, by_owner: bool = False) -> AgentState:
+        params: dict[str, Any] = {"owner": True} if by_owner else {}
+        if expected is not None:
+            params["expected"] = expected
         return ApprovalResult.model_validate(self._call(session_id, "deny", params)).state
 
     def send_input(
