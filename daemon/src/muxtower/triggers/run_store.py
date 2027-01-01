@@ -337,6 +337,9 @@ class RunStore:
             held.setdefault(run.trigger_id, []).append(run)
         return held
 
+    def holds_push(self, run_id: int) -> bool:
+        return bool(self._kept(run_id, "held_push"))
+
     def pushed(self, run_ids: list[int]) -> None:
         with self.db.connect() as conn:
             conn.executemany("UPDATE trigger_runs SET held_push = 0 WHERE id = ?", [(i,) for i in run_ids])

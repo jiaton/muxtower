@@ -270,6 +270,51 @@ def test_a_single_time_right_after_a_run_now_pushes_too(hub: Agent) -> None:
     assert hub.announced == [hub.sid] * 2 and hub.store.runs.held_pushes() == {}
 
 
+def test_the_loop_looks_for_held_ones_while_a_finish_is_being_told(hub: Agent) -> None:
+    """A run's end wakes the loop, whose round may come in the middle: one push."""
+    tid, finished = hub.timer(hub.sid), hub.results.finished
+
+    def meanwhile(session_id: str) -> None:
+        assert hub.results.push_due(hub.clock) is None
+        finished(session_id)
+
+    hub.results.finished = meanwhile
+    hub.turn(tid, 10)
+    assert hub.announced == [hub.sid] and hub.late == []
+    hub.at(80)
+    assert hub.late == []
+
+
+def test_stopped_before_its_push_it_is_pushed_late(hub: Agent) -> None:
+    tid = hub.timer(hub.sid)
+    hub.results.finished = lambda sid: 1 / 0
+    hub.turn(tid, 10)
+    assert hub.result(tid) == "finished" and hub.announced == []
+    hub.again()
+    hub.at(11)
+    assert hub.late == ["check-ci: 1 run finished, 13:10"]
+
+
+def test_held_ones_are_not_put_off_by_those_that_push_at_once(hub: Agent) -> None:
+    tid = hub.timer(hub.sid)
+    hub.turn(tid, 10)
+    hub.turn(tid, 20)  # held
+    for minute, say in ((30, "nothing_new"), (40, None), (50, "nothing_new"), (60, None)):
+        hub.turn(tid, minute, say=say)
+    hub.at(70)
+    assert len(hub.announced) == 3 and hub.late == ["check-ci: 1 run finished, 13:20"]
+
+
+def test_done_on_the_owners_timer_that_goes_on_is_a_plain_finish(hub: Agent) -> None:
+    hub.engine.has_tools = lambda session: True
+    tid = hub.timer(hub.sid)
+    for minute in (10, 20, 30, 40):
+        hub.turn(tid, minute, say="done")
+    assert hub.announced == [hub.sid] and "None of your last three runs said so" in hub.keys[-1]
+    hub.at(70)
+    assert hub.late == ["check-ci: 3 runs finished, last 13:40"]
+
+
 # --- failures ---------------------------------------------------------------------------------------------
 
 
@@ -398,12 +443,80 @@ def test_a_turn_that_ends_in_a_question(hub: Agent) -> None:
     assert hub.result(tid) == "finished" and hub.announced == [hub.sid]
 
 
+@pytest.mark.parametrize("seen_idle", [False, True])
+def test_cleared_and_written_to_the_owners_turn_is_told(hub: Agent, seen_idle: bool) -> None:
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.shows(BUSY, 4)
+    hub.items = []
+    if seen_idle:
+        hub.shows(IDLE, 2)
+    hub.items = [(PROMPT, "Something else")]
+    hub.shows(BUSY, 10)
+    hub.items.append((REPLY, "Yes"))
+    hub.shows(IDLE, 8)
+    assert hub.announced == [f"turn of {hub.sid}"] and hub.unread()
+    assert hub.result(tid) == "not_known"
+
+
+def test_cleared_and_written_to_again_and_again_every_turn_is_told(hub: Agent) -> None:
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.again()  # started again: nobody saw it work
+    hub.items = []
+    for n in (1, 2, 3):
+        hub.items += [(PROMPT, f"Question {n}"), (REPLY, "Yes")]
+        hub.shows(BUSY, 10)
+        hub.shows(IDLE, 8)
+        assert hub.announced == [f"turn of {hub.sid}"] * n
+    assert hub.result(tid) == "not_known"
+
+
+def test_nothing_new_then_cleared_and_written_to(hub: Agent) -> None:
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.shows(BUSY, 4)
+    hub.results.nothing_new(hub.sid, "check-ci")
+    hub.items = [(PROMPT, "Something else"), (REPLY, "Yes")]
+    hub.shows(BUSY, 10)
+    hub.shows(IDLE, 8)
+    assert hub.result(tid) == "nothing_new" and hub.announced == [f"turn of {hub.sid}"] and hub.unread()
+
+
+def test_a_turn_left_to_a_run_that_cannot_claim_it_is_unread_at_least(hub: Agent) -> None:
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.shows(BUSY, 10)
+
+    def gone(*_: Any) -> Conversation:
+        raise Unavailable("its conversation cannot be read now")
+
+    hub.directory.conversation = gone
+    hub.results._tracks.clear()  # it was not followed then
+    hub.shows(IDLE, 40)
+    assert hub.result(tid) == "going" and not hub.unread() and hub.announced == []
+    hub.shows(IDLE, 30)
+    assert hub.result(tid) == "not_known" and hub.unread()
+
+
+def test_its_message_not_there_yet_is_waited_for(hub: Agent) -> None:
+    """Typed, still listed as idle, and the conversation a moment behind: not taken for cleared."""
+    tid = hub.timer(hub.sid)
+    hub.items = [(PROMPT, "Before"), (REPLY, "Yes")]
+    hub.starts(tid, 10)
+    own = hub.items.pop()
+    hub.shows(IDLE, 12)
+    assert hub.result(tid) == "going"
+    hub.items += [own, (REPLY, "Fine")]
+    hub.shows(BUSY, 4)
+    hub.shows(IDLE, 8)
+    assert hub.result(tid) == "finished" and hub.announced == [hub.sid]
+
+
 # --- never for ever ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "case", ["cleared", "cleared_and_written", "never_started", "stopped", "unanswered", "unreadable"]
-)
+@pytest.mark.parametrize("case", ["cleared", "never_started", "stopped", "unanswered", "unreadable"])
 def test_one_that_cannot_be_told_ends_within_a_minute_or_so(hub: Agent, case: str) -> None:
     tid = hub.timer(hub.sid)
     hub.starts(tid, 10)
@@ -412,8 +525,8 @@ def test_one_that_cannot_be_told_ends_within_a_minute_or_so(hub: Agent, case: st
         hub.shows(BUSY, 4)
     if case == "never_started" or case == "unreadable":
         pass
-    elif case.startswith("cleared"):
-        hub.items = [(PROMPT, "Something else"), (REPLY, "Yes")] if case == "cleared_and_written" else []
+    elif case == "cleared":
+        hub.items = []
     elif case == "stopped":
         fields = {"state_source": StateSource.STALE_HOOK}
     else:
@@ -429,7 +542,7 @@ def test_one_that_cannot_be_told_ends_within_a_minute_or_so(hub: Agent, case: st
     assert hub.result(tid) == "going"
     hub.shows(IDLE, 20, **fields)
     assert hub.result(tid) == "not_known" and hub.pushes == [] and hub.late == []
-    assert hub.get(tid).enabled and hub.store.runs.open() == []
+    assert hub.get(tid).enabled and hub.store.runs.open() == [] and not hub.unread()
 
 
 @pytest.mark.parametrize("gone", ["archived", "unlisted"])

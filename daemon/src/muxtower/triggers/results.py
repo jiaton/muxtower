@@ -1,7 +1,8 @@
 """How a timer's run ends, and what is told of it.
 
 A run that goes is followed in the very pass that looks for finished turns (`sessions/turns.py`), so that one turn is
-told once: while a run goes in a session, its finished turn is the run's to tell. Turns of a few seconds count too.
+told once: while a run goes in a session, its finished turn is the run's to tell, as long as the run may still claim
+it: where its message is gone from the conversation, turns are told as any. Turns of a few seconds count too.
 
 The result is its own turn's: by its message in the conversation, and what came after it. It never goes for ever, for
 it keeps the session's other timers waiting: once its session is idle, a turn that cannot be told from that (the
@@ -12,6 +13,7 @@ A plain finish is unread, and pushes at once if the agent says `nothing_new` at 
 rest in one push when the hour is over."""
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -27,6 +29,7 @@ from muxtower.teams.tasks import MISSING_SECONDS, excerpt
 from muxtower.triggers.last_metre import LOOK_AGAIN, LOOKED_FOR
 from muxtower.triggers.messages import first_line
 from muxtower.triggers.models import Trigger
+from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.plans import EndReason, Once, RunReason, RunResult, RunState, Tell, TriggerRun
 from muxtower.triggers.service import TriggerService
 
@@ -45,6 +48,8 @@ class _Track:
     idle_since: float | None = None
     gone_since: float | None = None
     looked: float | None = None
+    claims: bool = True  # False: its message is not in the conversation, as last looked
+    swallowed: bool = False  # a finished turn was left to it to tell
 
 
 @dataclass(frozen=True)
@@ -53,7 +58,7 @@ class _Turn:
 
     there: bool  # its message is, or so much came after it that it is out of sight
     answered: bool  # the agent wrote or did something after it
-    others: bool  # another message came after it: what the session does now may be that one's
+    others: bool  # another message came after it (or stands there without it): what it does now may be that one's
 
 
 def _turn(items: list[ConversationItem], run: TriggerRun) -> _Turn:
@@ -61,7 +66,7 @@ def _turn(items: list[ConversationItem], run: TriggerRun) -> _Turn:
     prompts = [n for n, i in enumerate(items) if i.kind is ConversationItemKind.PROMPT]
     own = next((n for n in reversed(prompts) if (items[n].text or "").lstrip().startswith(line)), None)
     if own is None and len(items) < ITEMS:
-        return _Turn(False, False, False)
+        return _Turn(False, False, bool(prompts))
     after = items if own is None else items[own + 1 :]
     others = [n for n, i in enumerate(after) if i.kind is ConversationItemKind.PROMPT]
     return _Turn(True, bool(after[: others[0]] if others else after), bool(others))
@@ -85,6 +90,8 @@ class Results:
         self.seen_at: Callable[[str], datetime | None] = lambda _sid: None  # when the owner last opened it
         self._tracks: dict[int, _Track] = {}
         self._taken: set[str] = set()
+        self._pushing: set[int] = set()  # finishes being pushed now, by whom it was decided
+        self._lock = threading.Lock()
         self._passing: dict[str, float] = {}  # told that nothing is unread, until
 
     # --- followed ------------------------------------------------------------------------------------
@@ -113,8 +120,14 @@ class Results:
                 self.pass_on_read(session_id)
 
     def takes(self, session_id: str) -> bool:
-        """Whether the turn that finished there in this pass is a run's, told here."""
-        return session_id in self._taken
+        """Asked of each turn that finished there in this pass: whether it is a run's, told here. What the run then
+        cannot claim keeps its unread mark."""
+        if session_id not in self._taken:
+            return False
+        for run in self.runs.open():
+            if run.session_id == session_id and run.id in self._tracks:
+                self._tracks[run.id].swallowed = True
+        return True
 
     def _follow(self, run: TriggerRun, session: Session | None, now: float) -> None:
         track = self._tracks.setdefault(run.id, _Track())
@@ -127,9 +140,10 @@ class Results:
         if session.state == AgentState.BUSY and not session.offline:
             if track.idle_since is not None and (turn := self._read(run, session)) is not None and turn.others:
                 # It was idle, and works on another message: its own turn is over. That one's end is told as any.
-                self._over(run, session, RunResult.FINISHED, tell=False)
-                return
-            track.worked, track.idle_since = True, None
+                if turn.there or track.worked:
+                    self._over(run, session, RunResult.FINISHED if turn.there else RunResult.NOT_KNOWN, tell=False)
+                    return
+            track.worked, track.idle_since, track.claims = True, None, True
             return
         quiet = session.state in (AgentState.IDLE, AgentState.ERROR) and session.fresh_start is None
         if session.offline or session.archived_at is not None or not quiet:
@@ -137,16 +151,24 @@ class Results:
             track.idle_since = track.looked = None
             return
         track.idle_since = now if track.idle_since is None else track.idle_since
+        if not track.claims:
+            self._taken.discard(session.id)
         idle = now - track.idle_since
         if idle < SETTLE_SECONDS or (track.looked is not None and now - track.looked < LOOK_AGAIN):
             return
         track.looked = now
         turn = self._read(run, session)
+        # Cleared, and written to: what it did since is another message's. Where nobody saw it work, its own may only
+        # not be there yet.
+        replaced = turn is not None and not turn.there and turn.others
+        track.claims = turn is None or turn.there or (self.runs.said(run.id) is not None and not replaced)
+        if not track.claims:
+            self._taken.discard(session.id)
         if session.state == AgentState.ERROR:
             done = self._failed(run, session, turn)
         else:
             done = self._finished(run, session, turn, track.worked)
-        if not done and idle >= LOOKED_FOR:
+        if not done and (idle >= LOOKED_FOR or (replaced and track.worked)):
             self._over(run, session, RunResult.NOT_KNOWN)
 
     def _read(self, run: TriggerRun, session: Session) -> _Turn | None:
@@ -164,7 +186,8 @@ class Results:
                 return False
             if not (worked if turn is None else turn.there and (worked or turn.answered)):
                 return False
-        self._over(run, session, RunResult.FINISHED, others=turn is not None and turn.others)
+        there = turn is None or turn.there or not turn.others
+        self._over(run, session, RunResult.FINISHED, others=turn is not None and turn.others, tell=there)
         return True
 
     def _failed(self, run: TriggerRun, session: Session, turn: _Turn | None) -> bool:
@@ -202,11 +225,29 @@ class Results:
             result = RunResult.NOTHING_NEW
         plain = result is RunResult.FINISHED and tell and not others
         pushes = plain and plan is not None and plan.tell is Tell.ALWAYS
-        at_once = plan is not None and (word is not None or isinstance(plan.when, Once) or self._free(run, now))
-        # Held until it is pushed, in the transaction that ends it: a stop in between loses none.
-        if not self.end(run, result, reason=reason, detail=detail, was=[RunState.GOING], held_push=int(pushes)):
-            return
+        last_word = plan is not None and plan.ended is not None and plan.ended.why is EndReason.DONE
+        at_once = plan is not None and (last_word or isinstance(plan.when, Once) or self._free(run, now))
+        # Held until it is pushed, in the transaction that ends it: a stop in between loses none. Whose push it is, is
+        # decided before that, for a round of the loop may look for held ones the moment it is written.
+        with self._lock:
+            if pushes and at_once:
+                self._pushing.add(run.id)
+        try:
+            if self.end(run, result, reason=reason, detail=detail, was=[RunState.GOING], held_push=int(pushes)):
+                self._told(run, session, result, trigger, plan, now, others, tell, pushes and at_once)
+        finally:
+            with self._lock:
+                self._pushing.discard(run.id)
+
+    def _told(
+        self, run: TriggerRun, session: Session | None, result: RunResult, trigger: Trigger, plan: PlanRow | None,
+        now: datetime, others: bool, tell: bool, push: bool,
+    ) -> None:  # fmt: skip
+        """Once it has ended."""
+        track = self._tracks.get(run.id) or _Track()
         if result is RunResult.NOT_KNOWN:
+            if track.swallowed and session is not None:  # a turn finished there, whosever it was
+                self.finished(session.id)
             if plan is not None and isinstance(plan.when, Once):
                 self.service.push_once(
                     trigger, "not known", f"{trigger.name}: it cannot be told how its run ended. Look there"
@@ -217,14 +258,21 @@ class Results:
         if result is RunResult.NOTHING_NEW and not others:
             if not self._was_unread(run, session):
                 self.quiet(session.id, now)
-                self._passing[session.id] = (self._tracks[run.id].looked or 0.0) + PASS_ON
+                self._passing[session.id] = (track.looked or 0.0) + PASS_ON
             return
         self.finished(session.id)
-        if others or (pushes and at_once):
+        if others or push:
             self.announce(session.id)
-        if pushes and at_once:
-            self.runs.pushed([run.id])
-            self.plans.pushed(run.trigger_id, now)
+        if push:
+            self._pushed(run.trigger_id, [run.id], now)
+
+    def _pushed(self, trigger_id: str, run_ids: list[int], now: datetime) -> None:
+        """The hour starts with it, but not for finishes still held back: theirs goes on, or they would wait for ever
+        behind an agent whose others push at once."""
+        with self.store.db.transaction():
+            self.runs.pushed(run_ids)
+            if trigger_id not in self.runs.held_pushes():
+                self.plans.pushed(trigger_id, now)
 
     def _was_unread(self, run: TriggerRun, session: Session) -> bool:
         """Before this run, and not opened since: it stays so."""
@@ -241,12 +289,16 @@ class Results:
     def never_says(self, trigger: Trigger) -> bool:
         """Three plain finishes in a row: its next message says what comes of that."""
         last = self.runs.ended(trigger.id, LAST)
-        return len(last) == LAST and all(r.result is RunResult.FINISHED and self.runs.said(r.id) is None for r in last)
+        return len(last) == LAST and all(r.result is RunResult.FINISHED for r in last)
 
     def push_due(self, now: datetime) -> datetime | None:
         """Pushes what was held back, once its timer's hour is over. When the next one is."""
         times = []
-        for trigger_id, held in self.runs.held_pushes().items():
+        for trigger_id, rows in self.runs.held_pushes().items():
+            with self._lock:
+                held = [r for r in rows if r.id not in self._pushing and self.runs.holds_push(r.id)]
+            if not held:
+                continue
             plan, last = self.plans.get(trigger_id), self.plans.pushed_at(trigger_id)
             if last is not None and now - last < HOUR:
                 times.append(last + HOUR)
@@ -258,8 +310,8 @@ class Results:
                 at = (fresh[-1].ended_at or now).astimezone(ZoneInfo(plan.zone))
                 runs = "1 run finished," if len(fresh) == 1 else f"{len(fresh)} runs finished, last"
                 self.push_held(session_id, f"{self.store.get(trigger_id).name}: {runs} {at:%H:%M}")
-                self.plans.pushed(trigger_id, now)
-            self.runs.pushed([r.id for r in held])
+                self._pushed(trigger_id, [r.id for r in held], now)
+            self.runs.pushed([r.id for r in held])  # those the owner has seen, or wants no push of
         return min(times, default=None)
 
     # --- what its agent says -------------------------------------------------------------------------
