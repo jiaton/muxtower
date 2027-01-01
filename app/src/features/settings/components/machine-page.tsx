@@ -24,6 +24,7 @@ import { HUB_PANEL_IDS } from '../panels/registry'
 import { useNodes } from '@/lib/daemons/use-nodes'
 import { useChangeSettings, useMachineSettings } from '../api/use-settings'
 import { pageModel } from '../model/page-model'
+import { removalWords } from '../model/removal'
 import { GroupView, type Changer } from './group-view'
 import { RestartBanner } from './restart-banner'
 
@@ -44,6 +45,15 @@ function UpdateHow({ how }: { how: NodeInfo['update_how'] }) {
     <>
       : {how.command ? <>{code(how.command)}, </> : null}
       {note}
+    </>
+  )
+}
+
+function RemovalWords({ node }: { node: NodeInfo }) {
+  const { what, when } = removalWords(node)
+  return (
+    <>
+      {what} {when ? <span className="mt-2 block">{when}</span> : null}
     </>
   )
 }
@@ -150,11 +160,11 @@ export function MachinePage({ daemonId, machine }: { daemonId: string; machine: 
           </Button>
         </div>
       ) : null}
-      {confirm ? (
+      {confirm && node ? (
         <ConfirmDialog
           weight="destructive"
           title={`Remove ${named}?`}
-          description="Its sessions leave the lists, and it can only join again with a new code."
+          description={<RemovalWords node={node} />}
           action={
             <>
               <Trash2 /> Remove {named}

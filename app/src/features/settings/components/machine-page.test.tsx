@@ -100,6 +100,15 @@ it('a node: its folder and its update; removed only after a confirm that can be 
   expect(m.remove).toHaveBeenCalledWith('mac', expect.anything())
 })
 
+it('removing one says what ends, and when for this one', () => {
+  render(<MachinePage daemonId="h1" machine="old" />) // offline, and of an older version
+  fireEvent.click(screen.getByRole('button', { name: 'Remove old…' }))
+  const dialog = screen.getByRole('alertdialog', { name: 'Remove old?' })
+  expect(dialog).toHaveAccessibleDescription(
+    /^Its sessions leave the lists.* in its own paired devices\. ?It runs an older muxtower and it is offline: direct access ends only once it is updated\.$/,
+  )
+})
+
 it('a node to update: the command its hub gives for how it was installed, or what to do where none fits', () => {
   const line = () => screen.getByText(/Runs 0\.1\.66; update it to 0\.1\.67/).textContent
   m.how = { command: 'uv pip install --python /x/bin/python muxtower==0.1.67', note: 'then restart muxtower' }
