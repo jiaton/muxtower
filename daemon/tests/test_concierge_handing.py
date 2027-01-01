@@ -2,21 +2,25 @@
 owner turns it off. Made-up data only."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from muxtower.concierge.lifecycle import INSTRUCTIONS_FILE
 from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.errors import Conflict
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.interrupted import resume_args
+from muxtower.sessions.left_running import AgentProcess
 from muxtower.triggers.models import DeliverAction, TriggerPatch
 from muxtower.triggers.plans import EndReason, PausedBy, RunState
 from tests.fakes import FakeTmux, is_concierge, mcp_bearer
 from tests.test_concierge_timers import Assistant
+from tests.test_terminal_closed import Table, _use
 
 pytestmark = pytest.mark.usefixtures("signed_in")
 
@@ -191,3 +195,71 @@ def test_a_session_continued_in_a_terminal_still_takes_its_typed_run_along(hub: 
     hub.starts(tid, 10)
     hub.app.state.continuer.carry.reaim(old, new)
     assert hub.run(tid).state is RunState.GOING and hub.run(tid).session_id == new
+
+
+# --- muxtower killed while one is archived (`Archiver.undo_cut_off`) -----------------------------------------
+
+
+class Killed(BaseException):
+    pass
+
+
+def _cut_off(hub: Assistant, monkeypatch: pytest.MonkeyPatch, act: Callable[[], object]) -> None:
+    """`act` archives one: it is written down, then the process is gone before its terminal closed."""
+    sessions, store = hub.app.state.sessions, hub.app.state.archiver.archive_store
+
+    def killed(*_: Any) -> None:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions, "close", killed)
+        patch.setattr(store, "delete", lambda _sid: None)
+        with pytest.raises(Killed):
+            act()
+
+
+def _agents(hub: Assistant, app: FastAPI, table: Table) -> None:
+    """Every session's agent has a process of its own, noted as the monitor would."""
+    for n, (ref, pane) in enumerate(hub.tmux.panes.items()):
+        pid = 7000 + n
+        table.procs.setdefault(pid, (f"m{pid}", ("claude",), 0))
+        pane.info = replace(pane.info, pid=pid)
+        for record in app.state.sessions.repo.list():
+            if (record.pane.socket, record.pane.pane_id) == ref:
+                app.state.sessions.repo.note_agent_process(record.id, AgentProcess(pid, f"m{pid}").dump())
+
+
+def _start_again(make_app: Callable[..., FastAPI], table: Table, folder: Path, enabled: bool) -> FastAPI:
+    app = _use(make_app(**{"concierge.enabled": enabled, "concierge.cwd": folder / "home"}), table)
+    with TestClient(app):
+        pass
+    app.state.concierge.ensure()
+    return app
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_killed_while_one_is_archived_it_is_ended_at_the_next_start(
+    hub: Assistant, make_app: Callable[..., FastAPI], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, off: bool
+) -> None:
+    """Replaced by another, or (`off`) turned off. Never two at work, and none once it is off."""
+    table, concierge, old = Table(), hub.app.state.concierge, hub.sid
+    _use(hub.app, table)
+    tid = hub.makes(every=10)
+    _agents(hub, hub.app, table)
+    _cut_off(hub, monkeypatch, concierge.starts.stop if off else lambda: concierge.starts.relaunch("its new name"))
+    _agents(hub, hub.app, table)
+    kept = hub.app.state.archiver.archive_store.record
+    new = concierge.state.session_id
+    assert kept(old) is not None and (new == old) is off
+    assert len([p for p in hub.tmux.panes.values() if is_concierge(p)]) == (1 if off else 2)
+
+    app = _start_again(make_app, table, tmp_path, enabled=not off)
+    left = [p.info.session_name for p in hub.tmux.panes.values() if is_concierge(p)]
+    repo = app.state.sessions.repo
+    assert app.state.archiver.archive_store.record(old) is not None and repo.get(old) is None
+    if off:
+        assert left == [] and app.state.concierge.state.session_id is None
+        return
+    assert app.state.concierge.state.session_id == new and app.state.concierge.state.handing == []
+    assert left == [repo.get(new).tmux_session] and _aim(hub, tid) == new
+    assert app.state.archiver.archive_store.record(new) is None

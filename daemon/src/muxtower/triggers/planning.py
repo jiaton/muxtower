@@ -46,7 +46,6 @@ OWN_ACTIVE = 10  # per session, paused ones too
 OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
-NOT_YET = "a timer cannot be only a push, for now: give a session, or start a new one each time"
 
 
 def following(plan: PlanRow, after: datetime) -> datetime | None:
@@ -174,8 +173,6 @@ class Planner:
 
     @staticmethod
     def _fits(spec: TriggerSpec) -> None:
-        if not isinstance(spec.action, DeliverAction | StartAction):
-            raise Conflict(NOT_YET)
         if spec.filter or spec.dedupe is not None:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
         if not (spec.instruction or "").strip():

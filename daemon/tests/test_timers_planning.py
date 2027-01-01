@@ -36,7 +36,6 @@ def refused(hub: Hub, status: int, **body: Any) -> str:
 
 def test_what_a_timer_cannot_be_is_refused(hub: Hub) -> None:
     plan = {"when": EVERY}
-    assert "only a push" in refused(hub, 409, plan=plan, action={"kind": "notify"})
     assert "message out" in refused(hub, 400, plan=plan, action={"kind": "start", "message": "look"})
     assert "no filter" in refused(hub, 409, plan=plan, dedupe={"days": 1})
     assert "no filter" in refused(hub, 409, plan=plan, filter=[{"field": "a", "op": "equals", "value": "b"}])
@@ -164,8 +163,7 @@ def test_a_plan_is_for_timers_and_events_for_the_others(hub: Hub) -> None:
     assert "events from outside" in hub.patch(outside, 409, plan={"when": EVERY})["detail"]
     hub.press(outside, 409)
     tid = hub.timer(agent)
-    for body in ({"dedupe": {"days": 1}}, {"filter": [{"field": "a", "op": "equals", "value": "b"}]},
-                 {"action": {"kind": "notify"}}):  # fmt: skip
+    for body in ({"dedupe": {"days": 1}}, {"filter": [{"field": "a", "op": "equals", "value": "b"}]}):
         hub.patch(tid, 409, **body)
     assert hub.patch(tid, 400, instruction="")["detail"].startswith("a timer needs its text")
     assert hub.patch(tid, rate_per_hour=5)["rate_per_hour"] is None

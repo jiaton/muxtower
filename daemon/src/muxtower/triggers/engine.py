@@ -25,7 +25,7 @@ from muxtower.triggers import clock
 from muxtower.triggers.fresh_runs import FreshRuns
 from muxtower.triggers.last_metre import ITEMS, LOOK_AGAIN, LastMetre
 from muxtower.triggers.messages import run_message
-from muxtower.triggers.models import DeliverAction, StartAction, Trigger, TriggerPatch
+from muxtower.triggers.models import DeliverAction, NotifyAction, StartAction, Trigger, TriggerPatch
 from muxtower.triggers.new_runs import NewRuns, skipped_text
 from muxtower.triggers.plan_store import Place, PlanRow, place_of
 from muxtower.triggers.planning import following
@@ -168,7 +168,7 @@ class TimerEngine:
                 return
             if not _may_run(trigger):
                 self._stand_still(trigger, plan, now)
-            elif plan.place is not place_of(action) or plan.place is Place.PUSH:  # an older daemon changed it
+            elif plan.place is not place_of(action):  # an older daemon changed it
                 self._pause(trigger, plan, None, now)
                 say = f"{trigger.name} paused: where it goes was changed by an older muxtower. Look at it"
             elif archived and plan.whose == "agent":
@@ -256,7 +256,9 @@ class TimerEngine:
         if isinstance(trigger.action, StartAction):
             self._start_new(run, trigger, trigger.action)
             return
-        assert isinstance(trigger.action, DeliverAction)
+        if isinstance(trigger.action, NotifyAction):
+            self._only_push(run, trigger, now)
+            return
         session, gone = self._session(trigger.action.to, run)
         if session is None:
             if gone is not None:
@@ -331,6 +333,18 @@ class TimerEngine:
         if self.end(run, RunResult.FAILED, detail=why) and plan is not None and isinstance(plan.when, Once):
             text = f"{trigger.name}: its run failed before it was sent ({why.rstrip('.')})"
             self.service.push_once(trigger, "failed", text)
+
+    def _only_push(self, run: TriggerRun, trigger: Trigger, now: datetime) -> None:
+        """Its text to the owner's devices. Marked before it goes out: a stop in between never sends it twice."""
+        with self.db.transaction():
+            if self._numbered(trigger, run, now, state=RunState.TYPING, session_id=None) is None:
+                return
+        try:
+            failed = None if self.service.push(trigger.name, trigger.instruction or "") else "no device took the push"
+        except Exception:
+            logger.exception("timer %s: could not push", trigger.id)
+            failed = "it could not be pushed"
+        self.end(run, RunResult.FAILED if failed else RunResult.FINISHED, detail=failed)
 
     # --- a new session each time (`new_runs.py`) -----------------------------------------------------
 
@@ -461,7 +475,7 @@ class TimerEngine:
     def _look_for(self, run: TriggerRun) -> None:
         """One that may have gone in (`last_metre.py`). Not known in the end: a single time is said once, as it will
         not come again; a repeating one takes its next time."""
-        if run.state is RunState.TYPING and run.session_id is None:  # its new session was being started
+        if run.state is RunState.TYPING and run.session_id is None:  # its session was being started, or its push sent
             if not self.new.started_by_us(run.id):  # muxtower stopped in between: it may be there
                 self._not_known(run)
             return
@@ -486,6 +500,8 @@ class TimerEngine:
             text = f"{trigger.name}: it cannot be told whether its run reached its session. Look there"
             if plan.place is Place.NEW:
                 text = f"{trigger.name}: it cannot be told whether its new session was started. Look in the list"
+            elif plan.place is Place.PUSH:
+                text = f"{trigger.name}: it cannot be told whether its push went out: {trigger.instruction}"
             self.service.push_once(trigger, "not known", text)
 
     # --- its end -------------------------------------------------------------------------------------

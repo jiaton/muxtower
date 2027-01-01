@@ -60,12 +60,9 @@ def asked(rig: Rig, **more: Any) -> tuple[int, str]:
     return answer.status_code, str(answer.json().get("detail"))
 
 
-def test_what_is_not_there_yet_is_refused_and_never_made_as_something_else(rig: Rig, tmp_path: Path) -> None:
+def test_a_plan_without_a_fresh_start_says_so(rig: Rig, tmp_path: Path) -> None:
     session = rig.session("first", tmp_path)
     deliver = {"kind": "deliver", "to": session.id}
-    assert asked(rig, plan=EVERY)[0] == 409  # only a push
-    assert rig.client.get("/v1/triggers", headers=rig.auth).json() == []
-
     assert asked(rig, action=deliver, plan={**EVERY, "fresh": "off"})[0] == 201
     made = rig.client.get("/v1/triggers", headers=rig.auth).json()[0]
     assert made["plan"]["fresh"] == "off" and made["origin"]["concierge"] is False
