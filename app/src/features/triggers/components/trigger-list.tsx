@@ -7,6 +7,7 @@ import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries
 import { entryKey } from '@/features/sessions/model/facets'
 import { useNow } from '@/lib/use-now'
 import { ordered, type TriggerEntry } from '../model/order'
+import { AskAgent } from './ask-agent'
 import { TriggerDialog } from './trigger-dialog'
 import { TriggerEditor } from './trigger-editor'
 import { TriggerLine } from './trigger-line'
@@ -50,7 +51,9 @@ export function TriggerList({
   if (!entries.length)
     return (
       <div className="p-4">
-        <EmptyState icon={<AlarmClock />} title="No triggers yet" />
+        <EmptyState icon={<AlarmClock />} title="No triggers yet">
+          <AskAgent />
+        </EmptyState>
       </div>
     )
   return (

@@ -21,6 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const ASK = 'Ask an agent in its session: "Check CI every 10 minutes until it is green."'
 const SESSIONS = [
   session('builder', {
     team_role: 'builder',
@@ -131,8 +132,10 @@ it('several hubs: it asks which, and a hub before timers makes only those from o
   const old = fakeHub('old', { sessions: [session('buyer')], timers: false })
   open([box, old], { to: 'builder' })
   expect(screen.getByRole('radio', { name: 'Repeats' })).toBeInTheDocument()
+  expect(await screen.findByText(ASK)).toBeInTheDocument()
   pick('Hub', old.id)
   await waitFor(() => expect(screen.queryByRole('radio', { name: 'Repeats' })).toBeNull())
+  expect(screen.queryByText(ASK)).toBeNull() // no agent can set one up there
   await screen.findByRole('option', { name: 'buyer · shop' })
   expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('') // the other hub's session is none of its own
   pick('Session', 'buyer')
@@ -193,6 +196,8 @@ it('a timer’s edit stays a timer; an ended one is started with what it is give
   const hub = fakeHub('box', { sessions: SESSIONS, triggers: [t] })
   const onClose = open([hub], { trigger: t })
   expect(screen.getAllByRole('radio', { name: /Once|Repeats|From outside/ }).map((r) => r.textContent)).toEqual(['Once', 'Repeats'])
+  await screen.findByRole('option', { name: 'builder · shop' }) // the hub has answered
+  expect(screen.queryByText(ASK)).toBeNull() // only for a new one
   press(/^More/)
   expect(screen.getByRole('combobox', { name: 'Ends' })).toHaveTextContent('until done, 50 runs')
   choose('Only on failure or need')

@@ -22,6 +22,7 @@ import { useLayer } from '../hooks/use-layer'
 import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, type FormDraft, type Opened } from '../model/form'
 import { endsText } from '../model/timing'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
+import { AskAgent } from './ask-agent'
 import { StartFields } from './action-fields'
 import { FilterRows } from './filter-rows'
 import { LimitFields } from './limit-fields'
@@ -130,6 +131,7 @@ export function TriggerEditor({
               save()
             }}
           >
+            {was || !timers ? null : <AskAgent />}
             <WhenFields
               draft={d}
               set={set}

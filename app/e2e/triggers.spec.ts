@@ -71,3 +71,15 @@ test('folded and unfolded: an opened trigger stays open, and a half filled form 
   await expect(page.locator('[data-component="triggers"]')).toBeVisible()
   await typed()
 })
+
+test('a new one on a short phone: the line about asking an agent leaves Create on the screen', async ({ browser }) => {
+  const viewport = { width: 412, height: 740 }
+  const page = await openDemo(browser, '#/triggers', { viewport, screen: viewport, hasTouch: true, isMobile: true })
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'New trigger' })
+  await expect(form.getByText(/^Ask an agent in its session: /)).toBeVisible()
+  for (const kind of ['Once', 'Repeats', 'From outside']) {
+    await form.getByRole('radio', { name: kind }).click()
+    await expect(form.getByRole('button', { name: 'Create' })).toBeInViewport({ ratio: 1 })
+  }
+})

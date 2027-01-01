@@ -1,10 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Trigger } from '@/lib/api/types'
+import type { Session, Trigger } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
 import { useFollowSessions } from '../api/use-follow-sessions'
-import { fakeHub } from '../test/hub'
+import { useSession } from '@/features/sessions/api/use-sessions'
+import { fakeHub, session } from '../test/hub'
 import { at, NOW, outside, plan, run, timer } from '../test/timers'
 import { SessionTriggersDialog, useSessionClock } from './session-triggers'
 
@@ -19,6 +20,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const ASK = 'Ask an agent in its session: "Check CI every 10 minutes until it is green."'
 const CI = timer('check-ci', { plan: plan({ ends: { when_done: true } }) })
 const DEPLOY = timer('look-at-deploy', {
   origin: { kind: 'agent' },
@@ -38,7 +40,7 @@ function Menu({ daemonId }: { daemonId: string }) {
 }
 
 function show(way: 'badge' | 'menu', triggers: Trigger[]) {
-  const hub = fakeHub('box', { triggers })
+  const hub = fakeHub('box', { triggers, sessions: [session('builder', { source: 'launched' })] })
   const Wrapper = wrapper()
   render(<Wrapper>{way === 'badge' ? <Badge daemonId={hub.id} /> : <Menu daemonId={hub.id} />}</Wrapper>)
   return hub
@@ -101,7 +103,29 @@ it('none: the sheet offers only New', async () => {
   show('menu', [])
   const box = await sheet('menu')
   expect(within(box).getByText('No triggers yet')).toBeInTheDocument()
+  expect(await within(box).findByText(ASK)).toBeInTheDocument()
   expect(within(box).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual([' New', 'Close']) // prettier-ignore
+})
+
+it.each([
+  ['of Remote Control', { source: 'remote_control' }],
+  ['adopted', { source: 'adopted' }],
+  ['a sign-in', { source: 'launched', login_terminal: true }],
+  ['archived', { source: 'launched', archived_at: NOW.toISOString() }],
+] as [string, Partial<Session>][])('none, and its session is %s: nothing about asking its agent', async (_, more) => {
+  const Wrapper = wrapper()
+  const hub = fakeHub('box', { sessions: [session('builder', more)] })
+  const Seen = () => <p>{useSession(hub.id, 'builder').session ? 'session read' : ''}</p>
+  render(
+    <Wrapper>
+      <Menu daemonId={hub.id} />
+      <Seen />
+    </Wrapper>,
+  )
+  await screen.findByText('session read')
+  await waitFor(() => expect(hub.reads()).toBeGreaterThan(0)) // its hub has timers
+  expect(screen.getByText('No triggers yet')).toBeInTheDocument()
+  expect(screen.queryByText(ASK)).toBeNull()
 })
 
 it('the clock: the next time, and how many beside it; none where no timer will go off', async () => {

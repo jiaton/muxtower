@@ -1,5 +1,5 @@
 import { History, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -12,10 +12,12 @@ import { useDaemon } from '@/lib/daemons/store'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useNow } from '@/lib/use-now'
 import { HeaderClock } from '@/features/sessions/components/header-clock'
-import { useSessionTriggers } from '../api/session-index'
+import { useSession } from '@/features/sessions/api/use-sessions'
+import { useHasTimers, useSessionTriggers } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { countOf, hasClock, ordered, type TriggerEntry } from '../model/order'
 import { clockSaid, hasTwoClocks, nextSaid, PAUSED_BY_FAILURES, planText, type ClockSaid } from '../model/timing'
+import { AskAgent } from './ask-agent'
 import { DeleteTrigger } from './delete-trigger'
 import { TriggerEditor } from './trigger-editor'
 import { OpenedTrigger, type OpenTrigger } from './trigger-list'
@@ -64,14 +66,29 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
   )
 }
 
-function Blocks({ entries, onOpen }: { entries: readonly TriggerEntry[]; onOpen: (open: OpenTrigger) => void }) {
+/** That its agent can set one up itself: for that it needs muxtower's tools, which a session muxtower started has (the
+ *  hub's own rule for one on another computer); but one that only signs its CLI in has no agent. */
+function AskItsAgent({ daemonId, sessionId }: { daemonId: string; sessionId: string }) {
+  const { session } = useSession(daemonId, sessionId)
+  const timers = useHasTimers(daemonId)
+  return timers && session?.source === 'launched' && !session.archived_at && !session.login_terminal ? <AskAgent /> : null
+}
+
+/** `empty`: what stands under "No triggers yet". */
+function Blocks({ entries, empty, onOpen }: { entries: readonly TriggerEntry[]; empty: ReactNode; onOpen: (open: OpenTrigger) => void }) {
   const now = useNow()
   const [showEnded, setShowEnded] = useState(false)
   const { open, ended } = ordered(entries)
   const block = (entry: TriggerEntry) => (
     <Block key={entry.key} entry={entry} now={now} onOpen={() => onOpen({ key: entry.key, editing: null })} />
   )
-  if (!entries.length) return <p className={ink.hint}>No triggers yet</p>
+  if (!entries.length)
+    return (
+      <div className="flex flex-col gap-1">
+        <p className={ink.hint}>No triggers yet</p>
+        {empty}
+      </div>
+    )
   return (
     <div>
       {open.length ? (
@@ -114,7 +131,7 @@ function useSheet(daemonId: string, sessionId: string) {
         <Plus /> New
       </Button>
     ),
-    list: <Blocks entries={entries} onOpen={setOpen} />,
+    list: <Blocks entries={entries} empty={<AskItsAgent daemonId={daemonId} sessionId={sessionId} />} onOpen={setOpen} />,
     over: (
       <>
         <OpenedTrigger entries={entries} open={open} onChange={setOpen} />

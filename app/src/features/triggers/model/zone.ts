@@ -43,8 +43,14 @@ export function sameClock(a: string, b: string, now: number): boolean {
 
 /** The reader's own zone. */
 export const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-/** Whether this browser has a clock for `zone`: an older one lacks those renamed since. */
-export const isKnown = (zone: string) => offsetOf(zone, 0) !== null
+const known = new Map<string, boolean>()
+/** Whether this browser has a clock for `zone`: an older one lacks those renamed since. Asked once for each: a line asks
+ *  several times as it is drawn. */
+export function isKnown(zone: string): boolean {
+  let has = known.get(zone)
+  if (has === undefined) known.set(zone, (has = offsetOf(zone, 0) !== null))
+  return has
+}
 /** A zone this browser can read: this one, else its own. */
 export const readable = (zone: string | null | undefined) => (zone && isKnown(zone) ? zone : (here() ?? 'UTC'))
 /** "Europe/Berlin" as "Berlin". */
