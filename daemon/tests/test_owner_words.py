@@ -3,6 +3,7 @@ opens, but for what this daemon typed by itself. Made-up data only."""
 
 import json
 import sqlite3
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.inbox.models import HandTarget
-from muxtower.sessions.models import Session
+from muxtower.runtimes.errors import ErrorKind
+from muxtower.runtimes.models import AgentState
+from muxtower.sessions.failures import FailedTurn
+from muxtower.sessions.models import LimitWait, Session
 from muxtower.terminal.models import Sender, SendInput
 from tests import screens
 from tests.fakes import FakeTmux
@@ -243,4 +247,112 @@ def test_a_key_pressed_where_nothing_asks_is_no_word(desk: Desk) -> None:
     before = desk.at
     desk.now += timedelta(minutes=5)
     desk.app.state.directory.send_input(desk.sid, SendInput(key="Up"))
+    assert desk.at == before
+
+
+# --- an agent that goes on by itself after its usage limit ------------------------------------------------------
+
+
+def _waits(desk: Desk, wait: LimitWait = "waits") -> None:
+    svc = desk.app.state.sessions
+    live, record = svc.live_of(desk.sid), svc.record(desk.sid)
+    until = datetime.now(UTC) + timedelta(hours=1) if wait == "waits" else None
+    live.failure = FailedTurn(ErrorKind.USAGE_LIMIT, time.monotonic(), wait=wait, wait_until=until)
+    svc.refresh(record, live, AgentState.IDLE)
+
+
+def _fired(desk: Desk, kind: str = "quota_auto_resume_fired") -> None:
+    _hook(desk.app, desk.headers, hook_event_name="Notification", notification_type=kind, message="Going on")
+
+
+@pytest.mark.parametrize("prompt_first", [False, True])
+@pytest.mark.parametrize(("apart", "own"), [(0, True), (9, True), (11, False)])
+def test_its_own_prompt_after_the_limit_is_not_the_owners(
+    desk: Desk, prompt_first: bool, apart: int, own: bool
+) -> None:
+    desk.prompt("Look")
+    before = desk.at
+    _waits(desk)
+    desk.now += timedelta(hours=3)
+    said = desk.now
+    if prompt_first:
+        desk.prompt("Continue")
+        assert desk.at == said
+        desk.now += timedelta(seconds=apart)
+        _fired(desk)
+    else:
+        _fired(desk)
+        desk.now += timedelta(seconds=apart)
+        said = desk.now
+        desk.prompt("Continue")
+    assert desk.at == (before if own else said)
+
+
+def test_what_the_owner_wrote_since_stays(desk: Desk) -> None:
+    """Its prompt, then theirs, and only then the hook: nothing is put back."""
+    _waits(desk)
+    desk.prompt("Continue")
+    desk.now += timedelta(seconds=2)
+    desk.prompt("And the tests, please")
+    desk.now += timedelta(seconds=2)
+    _fired(desk)
+    assert desk.at == desk.now - timedelta(seconds=2)
+
+
+def test_an_answer_the_owner_tapped_since_stays(desk: Desk) -> None:
+    _waits(desk)
+    desk.prompt("Continue")
+    desk.now += timedelta(seconds=2)
+    desk.words.tapped(desk.sid)
+    _fired(desk)
+    assert desk.at == desk.now
+
+
+def test_one_hook_is_for_one_prompt(desk: Desk) -> None:
+    _waits(desk)
+    _fired(desk)
+    desk.prompt("Continue")
+    desk.now += timedelta(seconds=2)
+    desk.prompt("And the tests, please")
+    assert desk.at == desk.now
+
+
+def test_one_hook_told_twice_puts_back_one_prompt(desk: Desk) -> None:
+    _waits(desk)
+    desk.prompt("Continue")
+    _fired(desk)
+    desk.now += timedelta(seconds=2)
+    desk.prompt("And the tests, please")
+    _fired(desk)
+    assert desk.at == desk.now
+
+
+def test_without_its_hook_it_is_the_owners(desk: Desk) -> None:
+    _waits(desk)
+    desk.now += timedelta(hours=3)
+    desk.prompt("Continue")
+    assert desk.at == desk.now
+    _fired(desk, "quota_auto_resume_stale")
+    assert desk.at == desk.now
+
+
+@pytest.mark.parametrize("wait", ["none", "stopped", "looking"])
+@pytest.mark.parametrize("prompt_first", [False, True])
+def test_the_hook_where_it_did_not_wait_counts_for_nothing(desk: Desk, wait: LimitWait, prompt_first: bool) -> None:
+    _waits(desk, wait)
+    desk.now += timedelta(hours=3)
+    if not prompt_first:
+        _fired(desk)
+    desk.prompt("Look")
+    if prompt_first:
+        _fired(desk)
+    assert desk.at == desk.now
+
+
+def test_a_teammates_task_then_is_no_word_of_the_owners_and_stays_so(desk: Desk) -> None:
+    before = desk.at
+    _waits(desk)
+    desk.now += timedelta(hours=3)
+    desk.prompt("[muxtower task from Builder (dev) · ab12] Look")
+    _fired(desk)
     assert desk.at == before

@@ -20,6 +20,10 @@ GONE_SECONDS = 5.0  # its lines read as not there, and again this long after: ca
 LOOKED_AT = ("looking", "waits", "stale")  # the words the hub acts on by its clock (`limit_rounds.py`)
 
 
+def waits(failure: FailedTurn | None) -> bool:
+    return failure is not None and failure.wait == "waits"
+
+
 def monotonic() -> float:
     return time.monotonic()
 

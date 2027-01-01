@@ -134,6 +134,14 @@ class SqliteSessionRepository:
                 {"at": _stamp(at), "id": session_id},
             )
 
+    def owner_did_not_write(self, session_id: str, at: datetime, before: datetime | None) -> None:
+        """What was taken for their word at that time was none. Nothing where they wrote since."""
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET owner_wrote_at = :before WHERE id = :id AND owner_wrote_at = :at",
+                {"at": _stamp(at), "before": _stamp(before) if before else None, "id": session_id},
+            )
+
     def load_hook_state(self, session_id: str) -> str | None:
         with self.db.connect() as conn:
             row = conn.execute("SELECT hook_state FROM sessions WHERE id = ?", (session_id,)).fetchone()

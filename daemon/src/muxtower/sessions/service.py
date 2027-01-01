@@ -990,7 +990,7 @@ class SessionService:
                     question.free_text = bool(runtime.free_text)
             errors = runtime.errors if runtime else None
             live.heard(event)
-            self.owner_words.heard(session_id, event)
+            self.owner_words.heard(session_id, event, waits=limit_waits.waits(live.failure))
             self.limits.heard(session_id, record.runtime, event)
             live.mode_word = event.mode_word or live.mode_word
             live.failure = after_event(live.failure, event, errors, time.monotonic())
