@@ -179,7 +179,7 @@ describe('the demo daemon over HTTP', () => {
     })
     expect((await call(w, 'POST', '/v1/sessions/web-app/approve', {})).status).toBe(409)
     expect((await call(w, 'POST', '/v1/sessions/docs/read', { read: true })).status).toBe(204)
-    expect((await call(w, 'DELETE', '/v1/devices/This%20browser')).status).toBe(409) // not part of the demo
+    expect((await call(w, 'DELETE', '/v1/devices/Phone')).status).toBe(409) // not part of the demo
     expect((await (await call(w, 'GET', '/v1/sessions/shop-api/tasks')).json())[0].from_id).toBe('release-notes')
     expect((await call(w, 'POST', '/v1/sessions/web-app/resize', { cols: 90, rows: 40 })).status).toBe(204)
     expect(plain((await (await call(w, 'GET', '/v1/sessions/web-app/screen')).json()).ansi)).toContain(`╭${'─'.repeat(88)}╮`)

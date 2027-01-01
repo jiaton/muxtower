@@ -9,7 +9,7 @@ import { AppUpdateBanner } from '@/features/daemons/components/app-update-banner
 import { MarkFailedBanner } from '@/features/sessions/components/mark-failed-banner'
 import { NewSessionHost } from '@/features/sessions/components/new-session-host'
 import { PaletteHost } from '@/features/palette/components/palette-host'
-import { useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-subscriptions'
+import { useDropForgottenPush, useKeepPushSubscriptions } from '@/features/push/hooks/use-keep-push-subscriptions'
 import { settledIn, useCloseSettledNotifications } from '@/features/push/hooks/use-notifications'
 import { useReportPushLog } from '@/features/push/hooks/use-report-push-log'
 import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
@@ -109,6 +109,7 @@ function RootLayout() {
   useHubFallback()
   useRecheckRejected()
   useKeepPushSubscriptions()
+  useDropForgottenPush()
   useReportPushLog()
   useForgetRemovedScreens()
   useWatchSettingsReturn()

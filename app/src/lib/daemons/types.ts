@@ -14,6 +14,8 @@ export interface Daemon {
   streamAuth?: StreamAuth
   /** The daemon answered 401 to this token (revoked): stop polling and reconnecting until re-paired. */
   rejected?: boolean
+  /** This device is ending its access there (Forget): of which token, and since when (`ENDING_MS`). */
+  ending?: { token: string; at: number }
   /** This browser's push subscription on the daemon, if notifications are on. */
   pushSubscriptionId?: string
   /** Push also says when an agent finishes a turn (default on). */

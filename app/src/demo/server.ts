@@ -488,7 +488,9 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   },
   // The demo's daemon is a hub: it joined none.
   'GET /v1/hub': () => json({ url: null, connected: false }),
-  'GET /v1/devices': () => json([{ name: 'This browser', created_at: new Date().toISOString(), last_used_at: null, current: true }]),
+  'GET /v1/devices': () =>
+    json(['This browser', 'Phone'].map((name, i) => ({ name, created_at: new Date().toISOString(), last_used_at: null, current: !i }))),
+  'DELETE /v1/devices/This%20browser': () => empty(),
   'GET /v1/usage': () => json(USAGE()),
   'GET /v1/settings': (_, __, url) => json(SETTINGS.list(url.searchParams.get('node') || DEMO_DAEMON.name)),
   'PATCH /v1/settings': (_, body, url) => {

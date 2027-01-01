@@ -72,7 +72,10 @@ export const useDaemonsStore = create<DaemonsState>()(
           takeStored()
           const merge = (existing: Daemon) => {
             const merged = { ...existing, ...input, url, token: input.token ?? existing.token }
-            if (input.token) merged.rejected = false // a fresh token from pairing
+            if (input.token) {
+              merged.rejected = false // a fresh token from pairing
+              delete merged.ending
+            }
             return merged
           }
           const at = (daemons: Daemon[]) => daemons.find((d) => d.url === url)
@@ -91,8 +94,8 @@ export const useDaemonsStore = create<DaemonsState>()(
         update: (id, patch) => {
           const change = (daemons: Daemon[]) =>
             daemons.map((d) => (d.id === id ? { ...d, ...patch, url: patch.url ? normalizeUrl(patch.url) : d.url } : d))
-          // What a daemon said of a token is not said again: the pairing may have another by then.
-          if ('rejected' in patch) set((s) => ({ daemons: change(s.daemons) }))
+          // What is said of a token is not said again: the pairing may have another by then.
+          if ('rejected' in patch || 'ending' in patch) set((s) => ({ daemons: change(s.daemons) }))
           else make(id, change)
         },
         remove: (id) => {
@@ -185,7 +188,33 @@ export function markRejected(id: string, token = find(id)?.token) {
   takeStored()
   const daemon = find(id)
   // Paired again meanwhile, in another window: that token was not the one refused.
-  if (daemon && daemon.token === token && !daemon.rejected) useDaemonsStore.getState().update(id, { rejected: true })
+  if (!daemon || daemon.token !== token) return
+  // Refused as its access was being ended: that is done, so the pairing goes, in whichever window hears it.
+  if (isEnding(daemon)) finishForget(id, daemon.token)
+  else if (!daemon.rejected) useDaemonsStore.getState().update(id, { rejected: true })
+}
+
+/** How long a refusal of a token counts as the end asked for here: longer than the asking (`END_ACCESS_MS`), and short,
+ *  as a window closed meanwhile leaves the mark behind; after it a refusal is shown as one. */
+export const ENDING_MS = 15_000
+const isEnding = ({ ending, token }: Daemon) => ending?.token === token && Math.abs(Date.now() - ending!.at) < ENDING_MS
+
+/** This device asks the daemon to end `token` now (again: its time starts anew). */
+export function startEnding(id: string, token: string) {
+  takeStored()
+  if (find(id)?.token === token) useDaemonsStore.getState().update(id, { ending: { token, at: Date.now() } })
+}
+
+/** The owner keeps the pairing after all: a refusal is shown as one. */
+export function stopEnding(id: string) {
+  takeStored()
+  if (find(id)?.ending) useDaemonsStore.getState().update(id, { ending: undefined })
+}
+
+/** Drops the pairing that has `token`: not one made anew meanwhile, which has its id. */
+export function finishForget(id: string, token: string | null) {
+  takeStored()
+  if (find(id)?.token === token) useDaemonsStore.getState().remove(id)
 }
 const find = (id: string) => useDaemonsStore.getState().daemons.find((d) => d.id === id)
 export const useUnpairedDaemons = () => useDaemonsStore(useShallow((s) => s.daemons.filter((d) => d.token === null)))

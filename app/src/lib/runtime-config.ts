@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { normalizeUrl, useDaemonsStore, useUnpairedDaemons } from '@/lib/daemons/store'
+import type { Daemon } from '@/lib/daemons/types'
 
 /**
  * Optional `/config.json` served next to index.html. Nothing about a daemon is baked into the bundle.
@@ -75,4 +76,12 @@ export function usePairDestination() {
   const current = data?.daemons?.flatMap(({ url }) => saved.filter((d) => d.url === normalizeUrl(url)))
   const preferred = current?.find((d) => d.url === location.origin) ?? current?.find((d) => /^https:\/\//i.test(d.url))
   return { isPending, target: preferred ?? current?.[0] ?? (data?.daemons?.length ? undefined : saved[0]) }
+}
+
+/** Whether a daemon's token is the one this deployment ships. The mark on it does not say: it stays on one this device was
+ *  paired with by itself since. Not known (no config to read, or no longer in it): as marked. */
+export function isPresetToken(daemon: Daemon, config: RuntimeConfig | undefined) {
+  if (!daemon.preset) return false
+  const shipped = config?.daemons?.find((d) => normalizeUrl(d.url) === daemon.url)?.token
+  return !shipped || shipped === daemon.token
 }

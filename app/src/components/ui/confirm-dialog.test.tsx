@@ -194,3 +194,46 @@ it('an on-screen keyboard typing in a field shows no key', () => {
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'a', code: 'KeyA' })
   expect(action().querySelector('kbd')).toBeNull()
 })
+
+it('a second way out stands between Cancel and the action, and no key presses it', () => {
+  const [onConfirm, onOther] = [vi.fn(), vi.fn()]
+  render(
+    <ConfirmDialog
+      weight="normal"
+      title="No answer"
+      action="Try again"
+      other={{ label: 'Go on anyway', onPress: onOther }}
+      onConfirm={onConfirm}
+      onCancel={vi.fn()}
+    />,
+  )
+  const names = screen.getAllByRole('button').map((b) => b.textContent)
+  expect(names.filter(Boolean)).toEqual(['Cancel', 'Go on anyway', expect.stringMatching(/^Try again/)])
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Enter', code: 'Enter' })
+  expect([onConfirm.mock.calls.length, onOther.mock.calls.length]).toEqual([1, 0])
+  fireEvent.click(screen.getByRole('button', { name: 'Go on anyway' }))
+  expect(onOther).toHaveBeenCalledTimes(1)
+})
+
+it('what cannot be taken back while it runs is not cancelled then, by no way', () => {
+  const onCancel = vi.fn()
+  const dialog = (isPending: boolean) => (
+    <ConfirmDialog
+      weight="normal"
+      title="End it?"
+      action="End"
+      held
+      progress={{ isPending, error: null }}
+      onConfirm={vi.fn()}
+      onCancel={onCancel}
+    />
+  )
+  const { rerender } = render(dialog(true))
+  expect(cancel()).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape', code: 'Escape' })
+  expect(onCancel).not.toHaveBeenCalled()
+  rerender(dialog(false))
+  fireEvent.click(cancel())
+  expect(onCancel).toHaveBeenCalledTimes(1)
+})

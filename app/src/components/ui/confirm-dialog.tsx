@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { ariaKeysOf, keysOf, matches, type ShortcutId } from '@/lib/shortcuts'
+import { cn } from '@/lib/cn'
 import { useKeyHints } from '@/lib/use-key-hints'
 import { Banner } from './banner'
 import { Button, type ButtonProps } from './button'
@@ -64,6 +65,9 @@ export interface ConfirmProgress {
  * buttons; a failure (`progress.error`) shows above them, and the dialog stays, the focus back on the action.
  * The weight may change while it is open (a session starts working): the keys follow, the focus stays.
  * `disabled`: the action cannot be done now (its reason shown in `children`); no key confirms it either.
+ * `other`: a second way out, between Cancel and the action; no key is its own. `held`: what runs cannot be taken back, so
+ * nothing cancels it until it is done. `apart`: what the action does changed by a press of it: it stands at the other
+ * side, so that the second tap of a double one does not take it.
  */
 export function ConfirmDialog({
   weight,
@@ -74,6 +78,9 @@ export function ConfirmDialog({
   onCancel,
   progress,
   disabled = false,
+  other,
+  held = false,
+  apart = false,
   children,
 }: {
   weight: ConfirmWeight
@@ -86,6 +93,9 @@ export function ConfirmDialog({
   onCancel: () => void
   progress?: ConfirmProgress
   disabled?: boolean
+  other?: { label: ReactNode; onPress: () => void }
+  held?: boolean
+  apart?: boolean
   children?: ReactNode
 }) {
   const actionRef = useRef<HTMLButtonElement>(null)
@@ -97,6 +107,7 @@ export function ConfirmDialog({
     if (!pending && !disabled) onConfirm()
   }
   const cancel = () => {
+    if (held && pending) return
     progress?.reset?.()
     onCancel()
   }
@@ -133,10 +144,15 @@ export function ConfirmDialog({
       >
         {children}
         {progress?.error ? <Banner tone="error">{progress.error.message}</Banner> : null}
-        <div className="flex justify-end gap-2">
-          <Button ref={cancelRef} variant="ghost" onClick={cancel}>
+        <div className={cn('flex flex-wrap gap-2', apart ? 'flex-row-reverse justify-between' : 'justify-end')}>
+          <Button ref={cancelRef} variant="ghost" disabled={held && pending} onClick={cancel}>
             Cancel
           </Button>
+          {other ? (
+            <Button variant="secondary" disabled={pending} onClick={other.onPress}>
+              {other.label}
+            </Button>
+          ) : null}
           <Button
             ref={actionRef}
             variant={w.variant}

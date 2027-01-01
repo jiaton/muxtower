@@ -3,8 +3,10 @@ import { Server } from 'lucide-react'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ink } from '@/components/ui/intents'
 import { Loading } from '@/components/ui/skeleton'
+import { TextLink } from '@/components/ui/text-link'
 import { PairCodeForm } from '@/features/pairing/components/pair-code-form'
 import { WaitingPage } from '@/features/pairing/components/waiting-page'
+import { LOCKED_OUT } from '@/lib/docs'
 import { usePairDestination } from '@/lib/runtime-config'
 
 /** What the session list shows while this browser is paired with no daemon. */
@@ -39,6 +41,13 @@ function PairWithCode({ target }: { target: { name: string; url: string } }) {
               Run <code className={ink.code}>muxtower pair</code> on that machine and enter the code.
             </p>
             <PairCodeForm key={target.url} url={target.url} />
+            <p className={ink.hint}>
+              No paired device left there? See{' '}
+              <TextLink href={LOCKED_OUT} target="_blank" rel="noreferrer noopener">
+                Locked out
+              </TextLink>
+              .
+            </p>
           </div>
         </EmptyState>
       </div>

@@ -1,7 +1,6 @@
 import { KeyRound, Plus, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ink, look } from '@/components/ui/intents'
 import { StatusDot } from '@/components/ui/status-dot'
@@ -9,9 +8,10 @@ import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { PresetWarning } from '@/features/daemons/components/preset-warning'
 import { UpdateNoticeLine } from '@/features/daemons/components/update-notice'
 import { AddDaemonDialog } from '@/features/pairing/components/add-daemon-dialog'
+import { ForgetDialog } from '@/features/pairing/components/forget-dialog'
 import { ApiError } from '@/lib/api/client'
 import { useStreamStatus } from '@/lib/api/streams'
-import { useDaemonsStore, useOwnDaemons } from '@/lib/daemons/store'
+import { useOwnDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 
 function useStatus(daemon: Daemon) {
@@ -28,10 +28,9 @@ function useStatus(daemon: Daemon) {
 }
 
 /** A daemon this device is paired with: its status, name and address; pairing again where it was never paired or
- *  removed this device; forgetting it here (confirmed); a quiet line about a newer muxtower. */
+ *  removed this device; forgetting it, which ends this device's access there (`ForgetDialog`); a quiet line about a newer muxtower. */
 function DaemonHere({ daemon, onPair }: { daemon: Daemon; onPair: () => void }) {
   const status = useStatus(daemon)
-  const remove = useDaemonsStore((s) => s.remove)
   const [forget, setForget] = useState(false)
   const paired = !!daemon.token && !daemon.rejected
   return (
@@ -59,20 +58,7 @@ function DaemonHere({ daemon, onPair }: { daemon: Daemon; onPair: () => void }) 
           <UpdateNoticeLine daemonId={daemon.id} />
         </div>
       ) : null}
-      {forget ? (
-        <ConfirmDialog
-          weight="normal"
-          title={`Forget ${daemon.name} on this device?`}
-          description="Its sessions leave this device's lists; pairing again brings them back."
-          action={
-            <>
-              <Trash2 /> Forget
-            </>
-          }
-          onConfirm={() => remove(daemon.id)}
-          onCancel={() => setForget(false)}
-        />
-      ) : null}
+      {forget ? <ForgetDialog daemon={daemon} onClose={() => setForget(false)} /> : null}
     </li>
   )
 }

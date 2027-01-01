@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createDaemonClient } from '@/lib/api/client'
-import { usePairedDaemons } from '@/lib/daemons/store'
-import { pushSupport, renewSubscription } from '../api/use-push'
+import { useOwnDaemons, usePairedDaemons } from '@/lib/daemons/store'
+import type { Daemon } from '@/lib/daemons/types'
+import { dropPush, pushSupport, renewSubscription } from '../api/use-push'
 
 const renewed = new Set<string>()
 
@@ -19,5 +20,17 @@ export function useKeepPushSubscriptions() {
         renewed.delete(daemon.id) // try again on the next change
       })
     }
+  }, [daemons])
+}
+
+/** A pairing that goes, in whichever window, takes this browser's push with it: the window that ended it may be closed by
+ *  then. */
+export function useDropForgottenPush() {
+  const daemons = useOwnDaemons()
+  const before = useRef<Daemon[]>([])
+  useEffect(() => {
+    for (const gone of before.current.filter((d) => !daemons.some(({ id }) => id === d.id)))
+      void dropPush(gone.id, gone.token).catch(() => undefined) // the daemon ends it with the device too
+    before.current = daemons
   }, [daemons])
 }

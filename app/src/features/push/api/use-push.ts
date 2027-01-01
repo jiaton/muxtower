@@ -77,6 +77,18 @@ export async function subscribe(client: Client, daemonId: string) {
   await save(client, daemonId, sub, daemon?.pushDone ?? true)
 }
 
+/** Ends this browser's push of a pairing that goes, the one that had `token`. Doing it twice (two windows) does no harm; a
+ *  pairing made anew has the same id, and so the same push, which then stays: looked at just before. */
+export async function dropPush(daemonId: string, token: string | null) {
+  if (pushSupport() !== 'ok') return
+  const reg = await registration(daemonId)
+  const sub = await reg?.pushManager.getSubscription()
+  const anew = () => (useDaemonsStore.getState().daemons.find((d) => d.id === daemonId)?.token ?? token) !== token
+  if (!reg || anew()) return
+  await sub?.unsubscribe()
+  if (!anew()) await reg.unregister()
+}
+
 /** Whether this browser receives pushes from any of these daemons. */
 export async function anySubscribed(daemonIds: string[]) {
   for (const id of daemonIds) if (await (await registration(id))?.pushManager.getSubscription()) return true
