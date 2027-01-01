@@ -24,6 +24,7 @@ from muxtower.teams.heads import read_head
 from muxtower.terminal.models import SendInput
 from tests import screens
 from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
+from tests.test_codex_pictures import TUI, Pane
 from tests.test_codex_source import THREAD, FakeAppServer, _client
 from tests.test_limit_waits import Limited, box, soon, waiting
 from tests.test_linked_answers import Server, _up
@@ -441,6 +442,10 @@ def test_it_looks_and_types_under_one_hold_of_the_input_lock(one: Resuming) -> N
     assert lines(one.pane) == [LINE, "mine"]
 
 
+def no_answer(*_: Any) -> Any:
+    raise Unavailable("no answer")
+
+
 # --- agents without a pane to read ---------------------------------------------------------------------------
 
 
@@ -482,6 +487,25 @@ def test_a_session_linked_to_its_agents_server_takes_it_whole(
     assert directory.resume_after_limit(sid, since, check_only=True) == READY and server.posts() == []
     assert directory.resume_after_limit(sid, since, check_only=False) == SENT
     assert server.posts() == [("/session/ses_a/prompt_async", {"parts": [{"type": "text", "text": LINE}]})]
+
+
+def test_a_message_its_server_never_answered_may_be_in(
+    at_limit: tuple[Any, str, Any, datetime],
+    server: Server,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory, sid, _, since = at_limit
+    now = directory.local.owner_words.clock()
+    directory.local.owner_words.clock = lambda: now
+    prompt = directory.local.linker.prompt
+    monkeypatch.setattr(directory.local.linker, "prompt", no_answer)
+    with pytest.raises(Unavailable):
+        directory.send_input(sid, SendInput(text="look here first", enter=True))
+    monkeypatch.setattr(directory.local.linker, "prompt", prompt)
+    now += timedelta(seconds=29)
+    assert directory.resume_after_limit(sid, since, check_only=False) == not_now("just_wrote") and server.posts() == []
+    now += timedelta(seconds=2)
+    assert directory.resume_after_limit(sid, since, check_only=False) == SENT and len(server.posts()) == 1
 
 
 def test_one_sent_before_it_still_waits_for_its_turn(
@@ -554,13 +578,19 @@ def test_a_headless_thread_takes_what_is_held_also_after_a_turn_that_failed(tmp_
 
 def test_a_server_that_does_not_answer_is_not_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory, app_server, since = headless(tmp_path)
-
-    def silent(*_: Any) -> Any:
-        raise Unavailable("no answer")
-
-    monkeypatch.setattr(app_server, "request", silent)
+    monkeypatch.setattr(app_server, "request", no_answer)
     with pytest.raises(Unavailable):
         directory.resume_after_limit(THREAD, since, check_only=False)
+
+
+def fails(sessions: Any, sid: str) -> None:
+    """Its turn in its pane, on a usage limit."""
+    from muxtower.runtimes.errors import ErrorKind
+    from muxtower.sessions.failures import FailedTurn
+
+    live = sessions.live_of(sid)
+    live.failure = FailedTurn(ErrorKind.USAGE_LIMIT, 0.0, source="hook", since=datetime.now(UTC))
+    sessions.refresh(sessions.record(sid), live, AgentState.IDLE)
 
 
 def test_codex_in_a_pane(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -569,13 +599,7 @@ def test_codex_in_a_pane(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypat
     [pane] = tmux.panes.values()
     pane.screen, pane.cursor = EMPTY_BOX["codex"], (2, 1)
     app.state.monitor.tick()
-    from muxtower.runtimes.errors import ErrorKind
-    from muxtower.sessions.failures import FailedTurn
-
-    at = datetime.now(UTC)
-    live = app.state.sessions.live_of(session.id)
-    live.failure = FailedTurn(ErrorKind.USAGE_LIMIT, 0.0, source="hook", since=at)
-    app.state.sessions.refresh(app.state.sessions.record(session.id), live, AgentState.IDLE)
+    fails(app.state.sessions, session.id)
     app.state.sessions.owner_words.clock = lambda: datetime.now(UTC) + timedelta(minutes=1)
     shown = app.state.directory.get(session.id)
     assert shown.state is AgentState.ERROR and shown.pending.error.wait is None
@@ -585,6 +609,34 @@ def test_codex_in_a_pane(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypat
     assert app.state.directory.resume_after_limit(session.id, since, check_only=True) == READY
     assert app.state.directory.resume_after_limit(session.id, since, check_only=False) == SENT
     assert lines(pane) == [LINE]
+
+
+@pytest.mark.parametrize("by", ["pane", "thread"])
+def test_a_codex_pane_that_is_a_thread_of_its_server_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    """A message of the owner's whose answer never came may be in, though no time of it is kept as theirs."""
+    joined = Pane(tmp_path, thread=TUI, screen=EMPTY_BOX["codex"])
+    joined.pane.cursor = (2, 1)
+    directory = joined.client.app.state.directory  # type: ignore[attr-defined]
+    fails(directory.local, sid := joined.view()["id"])
+    found = directory.get(sid)
+    assert found.remote_id == TUI and found.pending is not None and found.pending.error is not None
+    since, now = found.pending.error.since, datetime.now(UTC) + timedelta(minutes=1)
+    directory.local.owner_words.clock = lambda: now
+    assert directory.resume_after_limit(found.id, since, check_only=True) == READY
+    with monkeypatch.context() as silent:
+        silent.setattr(joined.source, "send_text", no_answer)
+        with pytest.raises(Unavailable):
+            directory.send_input(TUI if by == "thread" else sid, SendInput(text="look here first", enter=True))
+    now += timedelta(seconds=29)
+    for check_only in (True, False):
+        assert directory.resume_after_limit(found.id, since, check_only=check_only) == not_now("just_wrote")
+    assert joined.server.calls == [] and joined.pane.sent == []
+    now += timedelta(seconds=2)
+    assert directory.resume_after_limit(found.id, since, check_only=False) == SENT
+    [(method, params)] = joined.server.calls
+    assert method == "turn/start" and params["input"] == [{"type": "text", "text": LINE}] and joined.pane.sent == []
 
 
 # --- over the link -------------------------------------------------------------------------------------------

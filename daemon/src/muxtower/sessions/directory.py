@@ -233,7 +233,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
-        # When a message last went to a session with no terminal, whose turn shows a moment later (`limit_resume.py`).
+        # When a message last went to an agent's own server: its turn shows a moment later (`limit_resume.py`).
         self.sent_to_server: dict[str, datetime] = {}
         self.quieting: Callable[[str], bool] = lambda _: False  # set by the app: a run with nothing new goes there
         self.goes_on: Callable[[Session], Continues | None] | None = None  # set by the app: `limits_over.py`
@@ -865,12 +865,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
             files = self.terminal.attachments.paths(session_id, body.attachments)
+            self._goes_to_server(session.id)
             linker.prompt(session_id, "".join(as_pasted(path) for path in files) + body.text, body.images)
         elif source is None and remote is not None and body.text is not None and session.capabilities.linked_thread:
             # A pane that is also a thread of its agent's shared server (Codex's app-server): the message goes
             # to the thread, whole (its files' paths ahead of the words).
             files = self.terminal.attachments.paths(session_id, body.attachments)
             text = "".join(as_pasted(path) for path in files) + body.text
+            self._goes_to_server(session.id)
             remote.send_text(session.remote_id or "", text, body.images)
         elif source is None:
             # A session in tmux here: typed (or pasted) into its pane. A Claude Code one also on Remote Control
@@ -880,7 +882,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
                 session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
             )
         elif body.text is not None:
-            self.sent_to_server[session_id] = self.local.owner_words.clock()  # before: one without an answer may be in
+            self._goes_to_server(session.id)
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
@@ -888,6 +890,10 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             self.local.owner_words.tapped(session_id)  # an answer, by its key
         if source is None and body.text is not None and body.enter and owners:
             self.local.owner_words.tapped(session_id)  # whatever the words: an agent may just have sent the same
+
+    def _goes_to_server(self, session_id: str) -> None:
+        """Before a message is passed to its agent's server: one without an answer may be in."""
+        self.sent_to_server[session_id] = self.local.owner_words.clock()
 
     def owner_wrote(self, session_id: str) -> None:
         """What the owner just sent there goes in under a head of muxtower's (a Todo item they hand over), which no

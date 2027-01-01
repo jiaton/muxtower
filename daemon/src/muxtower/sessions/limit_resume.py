@@ -148,7 +148,7 @@ def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) 
         return "held"  # a linked session takes none of them by itself after a turn that failed
     # One that goes in by itself does so once nothing else is in the way: what is, is said first.
     until = error.wait_until or pending.resets_at
-    return _at_hand(directory, session_id, record, since, until) or ("busy" if waiting else None)
+    return _at_hand(directory, session.id, record, since, until) or ("busy" if waiting else None)
 
 
 def _at_hand(
@@ -158,9 +158,10 @@ def _at_hand(
     since: datetime,
     until: datetime | None,
 ) -> Why | None:
-    # One with no terminal keeps no time of the owner's words: when a message last went to its server, by muxtower.
-    wrote = record.owner_wrote_at if record is not None else directory.sent_to_server.get(session_id)
-    if wrote is not None and timedelta(0) <= directory.local.owner_words.clock() - wrote < JUST_WROTE:
+    # Of one that went to its agent's server and was not answered, or has no terminal, only muxtower knows the time.
+    now = directory.local.owner_words.clock()
+    times = (record.owner_wrote_at if record is not None else None, directory.sent_to_server.get(session_id))
+    if any(at is not None and timedelta(0) <= now - at < JUST_WROTE for at in times):
         return "just_wrote"
     if record is None:
         return None  # its server takes the line whole

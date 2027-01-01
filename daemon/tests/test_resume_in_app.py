@@ -23,7 +23,7 @@ from muxtower.sessions.resumes_store import Resume
 from muxtower.terminal.models import SendInput
 from tests.fakes import FakeTmux
 from tests.test_codex_source import THREAD
-from tests.test_limit_resume import Resuming, box, headless, lines
+from tests.test_limit_resume import Resuming, box, headless, lines, no_answer
 from tests.test_limits_gate import Team, words
 from tests.test_node_sender import Linked
 from tests.test_timers_fresh import Fresher
@@ -142,6 +142,22 @@ def test_a_sending_that_is_refused_leaves_both_as_they_were(one: Tapped) -> None
     one.pane.screen = box(typed="half a thought")
     assert one.held("send") == 409
     assert state(one.app) == "set" and one.app.state.directory.held(one.sid) == 1 and lines(one.pane) == []
+
+
+@pytest.mark.parametrize("then", ["send", "drop"])
+def test_one_whose_sending_breaks_off_is_held_again_and_goes_first(
+    one: Tapped, monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    holds(one.app.state.directory, one.sid)
+    with monkeypatch.context() as broken:
+        broken.setattr(one.app.state.directory, "send_input", no_answer)
+        assert one.held("send") == 409
+    for after in (0, 31, 120, 300):
+        one.round(after)
+        assert state(one.app) == "set" and one.shown() == ("blocked", "held") and lines(one.pane) == []
+    assert one.held(then) == 204
+    one.round(61)
+    assert lines(one.pane) == [MINE if then == "send" else LINE]
 
 
 @pytest.mark.parametrize("act", ["send", "resolve"])
