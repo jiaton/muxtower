@@ -21,7 +21,7 @@ export function act(state: AppState, action: Action, now: number): Outcome {
   const place = current(state.nav)
   if (place.screen === 'home') return homeAct(state, action, now)
   if (place.screen === 'group') return groupAct(state, place.group, action, now)
-  return sessionAct(state, place.id, action)
+  return sessionAct(state, place.id, action, now)
 }
 
 /** Shown on "tap, then long press". Names stay within the firmware's 32 bytes. */

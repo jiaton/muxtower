@@ -1,5 +1,5 @@
 /** Home: what needs the owner, inline (longest waiting first), then one row per machine with counts. */
-import { columns } from '@/display/text'
+import { columns, width } from '@/display/text'
 import type { Session } from '@/hub/types'
 import type { Screen } from '@/display/screen'
 import {
@@ -17,12 +17,19 @@ import {
   type Outcome,
 } from '@/state/model'
 import type { Action } from '@/input/gestures'
-import { age, stateLabel } from './format'
+import { age } from './format'
+import { isMarked, stateWord } from './limit'
 import { ROW_WIDTH, arrange, draw, move, resolveCursor, type Row } from './list'
 import { footerFor, linkLabel } from './chrome'
 
 const NAME_PX = 250
 const MACHINE_PX = 140
+
+/** The last column: its state and since when. */
+function statusOf(s: Session, now: number): string {
+  const since = ` ${age(s.updated_at, now)}`
+  return stateWord(s, now, ROW_WIDTH - NAME_PX - MACHINE_PX - width(since)) + since
+}
 
 const waitingSince = (s: Session) => Date.parse(s.updated_at)
 
@@ -37,8 +44,8 @@ export function homeRows(state: AppState, now: number): Row[] {
   const rows: Row[] = []
   const concierge = conciergeOf(state)
   if (concierge) {
-    const mark = concierge.needs_attention ? '! ' : '◆ '
-    const status = `${stateLabel(concierge.state)} ${age(concierge.updated_at, now)}`
+    const mark = isMarked(concierge) ? '! ' : '◆ '
+    const status = statusOf(concierge, now)
     rows.push({ id: `s:${concierge.id}`, text: columns([`${mark}${concierge.name}`, '', status], [NAME_PX, MACHINE_PX], ROW_WIDTH) })
   }
   const waiting = needsYou(workers(state)).sort((a, b) => waitingSince(a) - waitingSince(b))
@@ -46,7 +53,7 @@ export function homeRows(state: AppState, now: number): Row[] {
     ...waiting.map((s) => ({
       id: `s:${s.id}`,
       text: columns(
-        [`! ${s.name}`, groupLabel(groupOf(s, state.hubName), state.sessions), `${stateLabel(s.state)} ${age(s.updated_at, now)}`],
+        [`! ${s.name}`, groupLabel(groupOf(s, state.hubName), state.sessions), statusOf(s, now)],
         [NAME_PX, MACHINE_PX],
         ROW_WIDTH,
       ),

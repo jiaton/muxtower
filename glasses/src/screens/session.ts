@@ -7,7 +7,8 @@ import type { PendingAction, PendingQuestion, Session } from '@/hub/types'
 import type { Action } from '@/input/gestures'
 import { back, findSession, placeKey, type AppState, type Draft, type Nav, type Outcome } from '@/state/model'
 import { linkLabel } from './chrome'
-import { age, failedLine, plain, stateLabel } from './format'
+import { age, failedLine, plain } from './format'
+import { limitLine, stateWord } from './limit'
 import { answer, draftFor, oneTap, questionLayout, questionsOf, type Choice } from './questions'
 
 const READING = 'read'
@@ -47,7 +48,8 @@ function promptLayout(pending: PendingAction, session: Session) {
   return { lines, choices }
 }
 
-export function layout(session: Session, draft: Draft | null = null): Layout {
+/** `now`: for the day a usage limit lifts on; without it, as on the day of its last activity. */
+export function layout(session: Session, draft: Draft | null = null, now = Date.parse(session.updated_at)): Layout {
   const lines: string[] = []
   let choices: Choice[] = []
   const questions = questionsOf(session)
@@ -62,7 +64,9 @@ export function layout(session: Session, draft: Draft | null = null): Layout {
     choices = asking.choices
   }
   if (session.terminal_closed) lines.push(...wrap('Its terminal is closed, but the agent still runs.', TEXT_WIDTH), '')
-  if (session.state === 'error') lines.push(...wrap(failedLine(session.pending), TEXT_WIDTH), '')
+  const limit = limitLine(session, now)
+  if (limit) lines.push(...wrap(limit, TEXT_WIDTH), '')
+  else if (session.state === 'error') lines.push(...wrap(failedLine(session.pending), TEXT_WIDTH), '')
   // A trigger its agent made, waiting for approval: said with its instruction, never approved here (in the app).
   for (const ask of session.trigger_approvals ?? []) {
     lines.push(...wrap(`Trigger approval: ${ask.name}`, TEXT_WIDTH))
@@ -105,7 +109,7 @@ function cursorOf(nav: Nav, id: string, choices: Choice[]): string {
 export function sessionView(state: AppState, id: string, now: number): Screen {
   const session = findSession(state, id)
   if (!session) return { header: 'Session ended', body: ['This session is gone.'], footer: '2× back' }
-  const { lines, choices } = layout(session, state.nav.draft)
+  const { lines, choices } = layout(session, state.nav.draft, now)
   const cursor = cursorOf(state.nav, id, choices)
   const chosen = choices.find((c) => c.key === cursor)
   // While choosing, the page holds the cursor; while reading, it starts at the reading position.
@@ -121,15 +125,16 @@ export function sessionView(state: AppState, id: string, now: number): Screen {
   const footer = armed
     ? `tap again: ${armed.label}`
     : (state.notice ?? (chosen ? 'tap choose · 2× back' : `${pages > 1 ? `${page}/${pages} · ` : ''}tap: talk · 2× back`))
-  const status = linkLabel(state) ?? `${stateLabel(session.state)} ${age(session.updated_at, now)}`
+  const since = ` ${age(session.updated_at, now)}`
+  const status = linkLabel(state) ?? stateWord(session, now, TEXT_WIDTH - NAME_PX - width(since)) + since
   return { header: columns([session.name, status], [NAME_PX], TEXT_WIDTH), body, footer }
 }
 
-export function sessionAct(state: AppState, id: string, action: Action): Outcome {
+export function sessionAct(state: AppState, id: string, action: Action, now?: number): Outcome {
   const { nav } = state
   const session = findSession(state, id)
   if (action === 'back' || !session) return { nav: action === 'back' ? back(nav) : nav, notice: null }
-  const { lines, choices, questions } = layout(session, nav.draft)
+  const { lines, choices, questions } = layout(session, nav.draft, now)
   const cursor = cursorOf(nav, id, choices)
   const at = choices.findIndex((c) => c.key === cursor)
   const set = (patch: Partial<Nav>, to = cursor): Outcome => ({
