@@ -40,7 +40,7 @@ class _Aside:
 
     row: Resume
     passing: int = 1  # messages on their way
-    went: bool = False  # one of them went in, or may have
+    went: bool = False  # one of them went in, or may have; or it was cancelled: it does not come back
 
 
 def _changed() -> Conflict:
@@ -157,8 +157,8 @@ class Resumes:
         not the card any more."""
         with self._lock:
             said, row = self._tapped(session, failed_since)
-            if said is not None and row is not None and row.state == "set":
-                if row.at_once if now else said.state != "over":
+            if said is not None and said.state != "over" and row is not None and row.state == "set":
+                if row.at_once or not now:
                     return False  # it is so
             if said is None or ("now" if now else "at") not in said.taps or session.pending is None:
                 raise _changed()
@@ -180,8 +180,16 @@ class Resumes:
             return True
 
     def cancel(self, session: Session, failed_since: datetime) -> bool:
-        """Whether something was set."""
+        """Whether something was set. Also where it made way for a message on its way in: then it does not come back."""
         with self._lock:
+            aside = self._aside.get(session.id) if not self.joined() else None
+            if aside is not None and aside.row.state == "typing":
+                raise _changed()  # its line is on its way, whatever shows
+            if aside is not None and session.id not in self._rows:
+                as_shown = self._stands(session, aside.row) or aside.row
+                if as_shown.failed_since == failed_since and as_shown.state == "set":
+                    new, aside.went = not aside.went, True
+                    return new
             said, row = self._tapped(session, failed_since)
             if row is None:
                 return False
@@ -189,6 +197,8 @@ class Resumes:
                 raise _changed()
             self.store.write([], [session.id])
             del self._rows[session.id]
+            if aside is not None:
+                aside.went = True
             return True
 
     def _tapped(self, session: Session, failed_since: datetime) -> tuple[Continues | None, Resume | None]:

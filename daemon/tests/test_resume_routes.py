@@ -3,6 +3,7 @@ taken, and what a card that is no longer true gets. Stand-in agents. Made-up dat
 
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from muxtower.auth.deps import CLI_WRITES, require_owner_device
+from muxtower.errors import Conflict
 from muxtower.nodes.protocol import HUB_METHODS
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.limit_resume import LINE
@@ -50,8 +52,6 @@ class Taps(Hub):
         return self._told(lambda: self.rounds.cancel(sid, since), sid)
 
     def _told(self, call: Any, sid: str) -> Any:
-        from muxtower.errors import Conflict
-
         try:
             call()
         except Conflict as exc:
@@ -185,6 +185,79 @@ def test_cancelled_it_never_goes(hub: Taps) -> None:
     hub.cancel()
     hub.at(DUE + HOUR)
     assert hub.typed == [] and hub.shows()[0] == "offered"
+
+
+@pytest.mark.parametrize("messages", [1, 2])
+def test_cancelled_while_a_message_of_theirs_is_on_its_way_it_never_comes_back(hub: Taps, messages: int) -> None:
+    """The row makes way for the message, and is put back where that did not go in: not one that was cancelled."""
+    hub.tap()
+    ways = [hub.rounds.way_for("a") for _ in range(messages)]
+    for way in ways:
+        way.__enter__()
+    changes = hub.changes
+    assert hub.cancel()[0] == "offered" and hub.changes == changes + 1
+    assert hub.cancel()[0] == "offered" and hub.changes == changes + 1  # twice: nothing new
+    for way in ways:
+        way.__exit__(Conflict, Conflict("no"), None)
+        hub.at(DUE)
+        assert hub.resumes.rows() == hub.resumes.store.all() == []
+    hub.at(DUE + HOUR)
+    assert hub.typed == []
+
+
+def test_cancelled_then_their_message_is_held(hub: Taps) -> None:
+    hub.tap()
+    with hub.rounds.way_for("a") as was_held:
+        hub.cancel()
+        was_held()
+    hub.at(DUE)
+    assert hub.typed == [] and hub.resumes.rows() == []
+
+
+def test_an_old_card_leaves_what_made_way_as_it_is(hub: Taps) -> None:
+    hub.tap()
+    with hub.rounds.way_for("a") as was_held:
+        assert hub.cancel(START - MINUTE) == CHANGED
+        was_held()
+    assert len(hub.resumes.rows()) == 1
+
+
+def test_made_way_with_its_line_on_its_way_it_is_not_cancelled(hub: Taps) -> None:
+    hub.tap()
+    said: list[Any] = []
+
+    def passes() -> None:
+        with hub.rounds.way_for("a"):
+            said.append(hub.cancel())
+
+    hub.before_keys = passes
+    hub.at(DUE)
+    assert said == [CHANGED] and hub.typed == ["a"]
+
+
+def test_tapped_anew_and_cancelled_while_a_message_passes(hub: Taps) -> None:
+    """Neither the new one nor the one that made way."""
+    hub.tap()
+    with hub.rounds.way_for("a") as was_held:
+        hub.tap()
+        hub.cancel()
+        was_held()
+    hub.at(DUE)
+    assert hub.typed == [] and hub.resumes.rows() == []
+
+
+def test_now_once_more_where_it_did_nothing(hub: Taps) -> None:
+    """Sent off at once, and ten minutes later not gone: it is over, and Resume now is a new try."""
+    hub.now = AT
+    hub.tap("now")
+    hub.resumes.put(replace(hub.resumes.rows()[0], told=frozenset({"over"})))
+    hub.now = AT + 10 * MINUTE
+    assert hub.shows()[0] == "over"
+    assert hub.tap("now") == WAITS
+    [row] = hub.resumes.store.all()
+    assert (row.due_at, row.tapped_at, row.told, row.at_once) == (hub.now, hub.now, frozenset(), True)
+    hub.now += SECOND
+    assert hub.tap("now") == WAITS and hub.resumes.rows() == [row]
 
 
 def test_offline_it_can_be_cancelled_and_not_set(hub: Taps) -> None:
