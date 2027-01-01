@@ -91,6 +91,13 @@ def answer(
         return [_to_node(t, node).model_dump(mode="json") for t in found]
     if op == "timers":
         return service.timers().model_dump(mode="json")
+    if op == "runs":
+        limit, before = params.get("limit"), params.get("before")
+        size = min(limit, MAX_RUNS_PAGE) if isinstance(limit, int) and limit > 0 else SHOWN_RUNS
+        runs = service.runs_in(
+            f"{node}{SEPARATOR}{params.get('session')}", size, before if isinstance(before, int) else None
+        )
+        return [r.model_copy(update={"session_id": params.get("session")}).model_dump(mode="json") for r in runs]
     if op == "start_modes":
         return [m.model_dump(mode="json") for m in _modes(service)]
     if op == "fire":
@@ -106,9 +113,14 @@ def answer(
 
 
 def _to_node(trigger: Trigger, node: str) -> Trigger:
-    """The session it is aimed at, when that is one of the node's own, by the id the node knows it by."""
-    own = (trigger.session_id or "").removeprefix(f"{node}{SEPARATOR}")
-    return trigger if own == (trigger.session_id or "") else trigger.model_copy(update={"session_id": own})
+    """Its sessions (the one it is aimed at, its runs') that are the node's own by the ids the node knows them by."""
+
+    def own(session_id: str | None) -> dict[str, str | None]:
+        return {"session_id": session_id.removeprefix(f"{node}{SEPARATOR}") if session_id else None}
+
+    runs = {"run": trigger.run, "last_run": trigger.last_run}
+    told = {name: run.model_copy(update=own(run.session_id)) for name, run in runs.items() if run}
+    return trigger.model_copy(update={**own(trigger.session_id), **told})
 
 
 def _modes(service: TriggerService) -> list[StartMode]:
@@ -134,6 +146,24 @@ def timers(request: Request, _: CurrentDevice) -> Timers:
     except Invalid:  # a hub from before them knows no such request
         return Timers(available=False)
     return _service(request).timers() if answered is None else Timers.model_validate(answered)
+
+
+@router.get("/triggers/runs")
+def session_runs(
+    session_id: str, request: Request, _: CurrentDevice,
+    limit: Annotated[int, Query(ge=1, le=MAX_RUNS_PAGE)] = SHOWN_RUNS,
+    before: Annotated[int | None, Query(description="only runs older than this one's `id`")] = None,
+) -> list[TriggerRun]:  # fmt: skip
+    """The timers' runs that went to one session, newest first, for its conversation: also of a trigger renamed or
+    aimed elsewhere since. On a node: its hub's (none from a hub before timers)."""
+    asked = {"op": "runs", "session": session_id, "limit": limit, "before": before}
+    try:
+        answered = _hubs(request, asked)
+    except Invalid:
+        return []
+    if answered is not None:
+        return [TriggerRun.model_validate(r) for r in answered]
+    return _service(request).runs_in(session_id, limit, before)
 
 
 @router.get("/triggers")
@@ -166,7 +196,7 @@ def update_trigger(
     trigger_id: str, body: TriggerPatch, request: Request, device: CurrentDevice, audit: Audit
 ) -> Trigger:
     """The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer
-    whose text, plan or target changes is the owner's from then on."""
+    becomes the owner's as `Origin` says."""
     if body.plan is not None:
         raise _service(request).no_timers()
     trigger = _store(request).update(trigger_id, body, owner=True)
@@ -201,7 +231,7 @@ def delete_trigger(trigger_id: str, request: Request, device: CurrentDevice, aud
 
 @router.post("/triggers/{trigger_id}/secret")
 def rotate_secret(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> TriggerSecret:
-    """A new secret, shown this once; the old one no longer fires it."""
+    """A new secret, shown this once; the old one no longer fires it. A timer has none (409)."""
     secret = _store(request).rotate(trigger_id)
     audit.record(device.name, "trigger_secret", trigger_id, "rotated")
     return TriggerSecret(secret=secret)
@@ -238,7 +268,8 @@ def run_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit:
 
 @router.post("/triggers/{trigger_id}/test")
 def test_trigger(trigger_id: str, body: TestFire, request: Request, device: CurrentDevice, audit: Audit) -> Firing:
-    """Fires it with a sample payload, through all its rules and its action (logged as a test)."""
+    """Fires it with a sample payload, through all its rules and its action (logged as a test). A timer takes no
+    events (409): it has Run now (`run`)."""
     trigger = _store(request).get(trigger_id)
     size = _size(body.payload)
     firing = _service(request).fire(trigger, body.payload, body.key, "test", size)
@@ -273,7 +304,8 @@ def fire_by_name(
 ) -> Firing:
     """`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
     machine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires
-    nothing until the owner approved it. On a node, fired by its hub, which keeps the triggers."""
+    nothing until the owner approved it, and a timer takes no events (409). On a node, fired by its hub, which
+    keeps the triggers."""
     asked = {"op": "fire", "body": body.model_dump(mode="json")}
     if firer.session_id is not None:
         asked["session"] = firer.session_id  # the hub decides for it (a hub from before this fires any)
@@ -319,7 +351,7 @@ async def fire(
     key: str | None = None,
 ) -> Firing:
     """An event from outside (a webhook): JSON or text, at most 64 KB; `?key=` for its dedupe key. Fired by
-    the trigger's secret (the header), never by a device's token."""
+    the trigger's secret (the header), never by a device's token. A timer takes none (409)."""
     return await _fire(request, trigger_id, secret, key)
 
 

@@ -87,7 +87,8 @@ Action = Annotated[DeliverAction | StartAction | NotifyAction, Field(discriminat
 
 class Origin(BaseModel):
     """Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its
-    session. An agent's timer the owner changed is the owner's from then on."""
+    session. An agent's timer becomes the owner's once they change its instruction, `when`, `ends` or target;
+    not by `tell` alone, by pausing it or by Run now."""
 
     kind: Literal["owner", "agent"] = "owner"
     session_id: str | None = Field(
@@ -144,8 +145,8 @@ class TriggerPatch(BaseModel):
     action: Action | None = None
     plan: NewPlan | None = Field(
         default=None,
-        description="a timer's, whole; one that had ended starts anew with it, its history kept. A trigger from "
-        "outside does not become a timer, nor the other way round (409)",
+        description="a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer "
+        "a filter, dedupe, or an action that starts a session or only pushes",
     )
 
 

@@ -2392,9 +2392,31 @@ export interface paths {
          * Fire By Name
          * @description `muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this
          *     machine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires
-         *     nothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.
+         *     nothing until the owner approved it, and a timer takes no events (409). On a node, fired by its hub, which
+         *     keeps the triggers.
          */
         post: operations["fire_by_name_v1_triggers_fire_by_name_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Runs
+         * @description The timers' runs that went to one session, newest first, for its conversation: also of a trigger renamed or
+         *     aimed elsewhere since. On a node: its hub's (none from a hub before timers).
+         */
+        get: operations["session_runs_v1_triggers_runs_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2461,7 +2483,7 @@ export interface paths {
         /**
          * Update Trigger
          * @description The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer
-         *     whose text, plan or target changes is the owner's from then on.
+         *     becomes the owner's as `Origin` says.
          */
         patch: operations["update_trigger_v1_triggers__trigger_id__patch"];
         trace?: never;
@@ -2499,7 +2521,7 @@ export interface paths {
         /**
          * Fire
          * @description An event from outside (a webhook): JSON or text, at most 64 KB; `?key=` for its dedupe key. Fired by
-         *     the trigger's secret (the header), never by a device's token.
+         *     the trigger's secret (the header), never by a device's token. A timer takes none (409).
          */
         post: operations["fire_v1_triggers__trigger_id__fire_post"];
         delete?: never;
@@ -2622,7 +2644,7 @@ export interface paths {
         put?: never;
         /**
          * Rotate Secret
-         * @description A new secret, shown this once; the old one no longer fires it.
+         * @description A new secret, shown this once; the old one no longer fires it. A timer has none (409).
          */
         post: operations["rotate_secret_v1_triggers__trigger_id__secret_post"];
         delete?: never;
@@ -2642,7 +2664,8 @@ export interface paths {
         put?: never;
         /**
          * Test Trigger
-         * @description Fires it with a sample payload, through all its rules and its action (logged as a test).
+         * @description Fires it with a sample payload, through all its rules and its action (logged as a test). A timer takes no
+         *     events (409): it has Run now (`run`).
          */
         post: operations["test_trigger_v1_triggers__trigger_id__test_post"];
         delete?: never;
@@ -4971,12 +4994,14 @@ export interface components {
         };
         /**
          * NewPlan
-         * @description The owner's plan for a timer, made or changed.
+         * @description The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next
+         *     time and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,
+         *     its count at 0. Its zone stays.
          */
         NewPlan: {
             /**
              * Browser Zone
-             * @description the zone of the browser it is made in (IANA): used only where the hub knows no name for the owner's own (`Timers.zone`). A plan keeps its zone when changed
+             * @description the zone of the browser it is made in (IANA): used only where the hub knows no name for the owner's own (`Timers.zone`); a name the hub does not know counts as none. With no zone known at all: 400
              */
             browser_zone?: string | null;
             ends?: components["schemas"]["Ends"];
@@ -5219,7 +5244,8 @@ export interface components {
         /**
          * Origin
          * @description Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its
-         *     session. An agent's timer the owner changed is the owner's from then on.
+         *     session. An agent's timer becomes the owner's once they change its instruction, `when`, `ends` or target;
+         *     not by `tell` alone, by pausing it or by Run now.
          */
         Origin: {
             /**
@@ -7742,7 +7768,7 @@ export interface components {
             instruction?: string | null;
             /** Name */
             name?: string | null;
-            /** @description a timer's, whole; one that had ended starts anew with it, its history kept. A trigger from outside does not become a timer, nor the other way round (409) */
+            /** @description a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or an action that starts a session or only pushes */
             plan?: components["schemas"]["NewPlan"] | null;
             /** Rate Per Hour */
             rate_per_hour?: number | null;
@@ -13037,6 +13063,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Firing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    session_runs_v1_triggers_runs_get: {
+        parameters: {
+            query: {
+                session_id: string;
+                limit?: number;
+                /** @description only runs older than this one's `id` */
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerRun"][];
                 };
             };
             /** @description Validation Error */

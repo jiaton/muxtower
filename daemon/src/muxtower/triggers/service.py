@@ -19,7 +19,7 @@ from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
 from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
 from muxtower.triggers.modes import StartModes
-from muxtower.triggers.plans import Timers
+from muxtower.triggers.plans import Timers, TriggerRun
 from muxtower.triggers.rules import MISSING, field, text_of, why_filtered
 from muxtower.triggers.store import TriggerStore
 
@@ -50,6 +50,10 @@ class TriggerService:
     def timers(self) -> Timers:
         """Whether there are timers here: not before their loop is (the contract came first)."""
         return Timers(available=False)
+
+    def runs_in(self, session_id: str, limit: int, before: int | None) -> list[TriggerRun]:
+        """The timers' runs that went to this session, newest first."""
+        return []
 
     def no_timers(self) -> Invalid:
         return Invalid("this muxtower has no timers yet: nothing was made or changed")

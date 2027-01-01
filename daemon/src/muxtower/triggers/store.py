@@ -125,7 +125,8 @@ class TriggerStore:
 
     @staticmethod
     def _spec(spec: TriggerSpec) -> str:
-        return json.dumps(spec.model_dump(mode="json", exclude={"name", "enabled"}))
+        """The fields of a spec alone, whatever else `spec` has: a plan in it a daemon from before could not read."""
+        return json.dumps(spec.model_dump(mode="json", include=set(TriggerSpec.model_fields) - {"name", "enabled"}))
 
     def create(
         self, spec: TriggerSpec, origin: Origin | None = None, approved_by: str | None = None

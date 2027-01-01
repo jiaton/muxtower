@@ -3,8 +3,9 @@ for a reading of the triggers, the sessions read once for all of them; never whi
 lists them."""
 
 from muxtower.errors import Conflict, NotFound
+from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import Member
-from muxtower.teams.tasks import CONCIERGE, TaskService
+from muxtower.teams.tasks import TaskService
 from muxtower.triggers.models import DeliverAction, NoSession, Trigger
 
 
@@ -29,5 +30,6 @@ def _target(to: str, tasks: TaskService, everyone: list[Member]) -> tuple[str | 
     except Conflict:
         return None, "several"
     except NotFound:
-        return None, "nobody" if "@" in to or to.strip().lower() == CONCIERGE else "gone"
+        # A session of a node's, or one muxtower has known: gone. Any other word is a role nobody holds.
+        return None, "gone" if SEPARATOR in to or tasks.teams.kept(to) is not None else "nobody"
     return (None, "archived") if session.archived_at is not None else (session.id, None)

@@ -4595,19 +4595,18 @@
         "type": "object"
       },
       "NewPlan": {
-        "description": "The owner's plan for a timer, made or changed.",
+        "description": "The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next\ntime and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,\nits count at 0. Its zone stays.",
         "properties": {
           "browser_zone": {
             "anyOf": [
               {
-                "maxLength": 64,
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "the zone of the browser it is made in (IANA): used only where the hub knows no name for the owner's own (`Timers.zone`). A plan keeps its zone when changed",
+            "description": "the zone of the browser it is made in (IANA): used only where the hub knows no name for the owner's own (`Timers.zone`); a name the hub does not know counts as none. With no zone known at all: 400",
             "title": "Browser Zone"
           },
           "ends": {
@@ -5165,7 +5164,7 @@
         "type": "object"
       },
       "Origin": {
-        "description": "Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its\nsession. An agent's timer the owner changed is the owner's from then on.",
+        "description": "Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its\nsession. An agent's timer becomes the owner's once they change its instruction, `when`, `ends` or target;\nnot by `tell` alone, by pausing it or by Run now.",
         "properties": {
           "kind": {
             "default": "owner",
@@ -10597,7 +10596,7 @@
                 "type": "null"
               }
             ],
-            "description": "a timer's, whole; one that had ended starts anew with it, its history kept. A trigger from outside does not become a timer, nor the other way round (409)"
+            "description": "a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or an action that starts a session or only pushes"
           },
           "rate_per_hour": {
             "anyOf": [
@@ -18228,7 +18227,7 @@
     },
     "/v1/triggers/fire-by-name": {
       "post": {
-        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires\nnothing until the owner approved it. On a node, fired by its hub, which keeps the triggers.",
+        "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires\nnothing until the owner approved it, and a timer takes no events (409). On a node, fired by its hub, which\nkeeps the triggers.",
         "operationId": "fire_by_name_v1_triggers_fire_by_name_post",
         "requestBody": {
           "content": {
@@ -18263,6 +18262,83 @@
           }
         },
         "summary": "Fire By Name",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/runs": {
+      "get": {
+        "description": "The timers' runs that went to one session, newest first, for its conversation: also of a trigger renamed or\naimed elsewhere since. On a node: its hub's (none from a hub before timers).",
+        "operationId": "session_runs_v1_triggers_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "only runs older than this one's `id`",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "only runs older than this one's `id`",
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TriggerRun"
+                  },
+                  "title": "Response Session Runs V1 Triggers Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Session Runs",
         "tags": [
           "triggers"
         ]
@@ -18391,7 +18467,7 @@
         ]
       },
       "patch": {
-        "description": "The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer\nwhose text, plan or target changes is the owner's from then on.",
+        "description": "The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer\nbecomes the owner's as `Origin` says.",
         "operationId": "update_trigger_v1_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -18500,7 +18576,7 @@
     },
     "/v1/triggers/{trigger_id}/fire": {
       "post": {
-        "description": "An event from outside (a webhook): JSON or text, at most 64 KB; `?key=` for its dedupe key. Fired by\nthe trigger's secret (the header), never by a device's token.",
+        "description": "An event from outside (a webhook): JSON or text, at most 64 KB; `?key=` for its dedupe key. Fired by\nthe trigger's secret (the header), never by a device's token. A timer takes none (409).",
         "operationId": "fire_v1_triggers__trigger_id__fire_post",
         "parameters": [
           {
@@ -18872,7 +18948,7 @@
     },
     "/v1/triggers/{trigger_id}/secret": {
       "post": {
-        "description": "A new secret, shown this once; the old one no longer fires it.",
+        "description": "A new secret, shown this once; the old one no longer fires it. A timer has none (409).",
         "operationId": "rotate_secret_v1_triggers__trigger_id__secret_post",
         "parameters": [
           {
@@ -18915,7 +18991,7 @@
     },
     "/v1/triggers/{trigger_id}/test": {
       "post": {
-        "description": "Fires it with a sample payload, through all its rules and its action (logged as a test).",
+        "description": "Fires it with a sample payload, through all its rules and its action (logged as a test). A timer takes no\nevents (409): it has Run now (`run`).",
         "operationId": "test_trigger_v1_triggers__trigger_id__test_post",
         "parameters": [
           {

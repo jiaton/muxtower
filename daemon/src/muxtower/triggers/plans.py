@@ -72,27 +72,26 @@ class Tell(StrEnum):
 
 
 class NewPlan(BaseModel):
-    """The owner's plan for a timer, made or changed."""
+    """The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next
+    time and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,
+    its count at 0. Its zone stays."""
 
     when: When
     ends: Ends = Field(default_factory=Ends)
     tell: Tell = Tell.ALWAYS
     browser_zone: str | None = Field(
         default=None,
-        max_length=64,
         description="the zone of the browser it is made in (IANA): used only where the hub knows no name for the "
-        "owner's own (`Timers.zone`). A plan keeps its zone when changed",
+        "owner's own (`Timers.zone`); a name the hub does not know counts as none. With no zone known at all: 400",
     )
 
     @field_validator("browser_zone")
     @classmethod
     def _known(cls, zone: str | None) -> str | None:
-        if zone is None or not zone.strip():
-            return None
         try:
-            return ZoneInfo(zone.strip()).key
-        except (ValueError, OSError, KeyError) as exc:  # not found: a KeyError
-            raise ValueError(f"no time zone {zone!r}") from exc
+            return ZoneInfo(zone.strip()).key if zone and zone.strip() else None
+        except (ValueError, OSError, KeyError):  # "Etc/Unknown": a browser says it
+            return None
 
 
 class EndReason(StrEnum):
