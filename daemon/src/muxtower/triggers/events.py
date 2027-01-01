@@ -217,7 +217,8 @@ class Finder:
         sure, said = self.turns.not_of(session, seen.mark.told, news.said or "", heads)
         if not sure:
             ended = quiet[-1].ended_at
-            return None if ended is not None and now - ended < LOG_LAGS else [news]  # once too often, never lost
+            waits = ended is not None and timedelta(0) <= now - ended < LOG_LAGS  # less: the clock was put back
+            return None if waits else [news]  # once too often, never lost
         return [News(news.kind, news.after, news.latest, said)] if said is not None else []
 
     def _at(self, session: Session, mark: Mark, news: News, now: datetime) -> str:

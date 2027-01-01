@@ -194,13 +194,15 @@ class Turns:
             return False, None
         log = _Log(_log_id(session, read), read.latest_seq, [_reply(i) for i in read.items if _is_reply(i)])
         new, theirs, found = {r.seq: " ".join((r.text or "").split()) for r in _new(told, log)}, False, None
-        known = " ".join(last.split()).removesuffix("…")
+        known = " ".join(last.split())
+        whole = not known.endswith("…")
+        known = known.removesuffix("…")
         for item in read.items:
             if item.kind == ConversationItemKind.PROMPT:
                 theirs = (item.text or "").lstrip().startswith(tuple(heads))
             elif item.seq in new and not theirs:
                 found = item.text or found
-        return any(text.startswith(known) for text in new.values()), found
+        return any(text == known if whole else text.startswith(known) for text in new.values()), found
 
     # --- what is new --------------------------------------------------------------------------
 

@@ -568,6 +568,39 @@ def test_a_log_that_never_has_the_reply_is_not_waited_for_for_ever(hub: Hub, do:
     assert do.kept(tid) == [("writer", "finished")]
 
 
+def test_a_reply_that_only_begins_the_same_is_not_the_one_waited_for(hub: Hub, do: Doings) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    do.look()
+    timer = run_in(hub, do, writer)
+    do.look()
+    do.replies(writer, "Done: nothing there")
+    hub.engine.end(hub.run(timer), RunResult.NOTHING_NEW, others=False)
+    do.later()
+    do.stops(writer, "Done")  # another turn's, whole, and not in the log yet
+    do.look()
+    assert do.kept(tid) == [] and do.finder.waits
+    do.item(writer, PROMPT, "go on")
+    do.item(writer, REPLY, "Done")
+    do.look()
+    assert do.kept(tid) == [("writer", "finished")]
+
+
+def test_a_clock_put_back_does_not_make_a_reply_wait(hub: Hub, do: Doings) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    do.look()
+    timer = run_in(hub, do, writer)
+    do.look()
+    do.replies(writer, "nothing there")
+    hub.engine.end(hub.run(timer), RunResult.NOTHING_NEW, others=False)
+    hub.clock -= timedelta(hours=1)
+    do.stops(writer, "never in the log")
+    do.look()
+    do.look()
+    assert do.kept(tid) == [("writer", "finished")]
+
+
 def test_the_owner_needed_during_a_run_is_told_and_its_finish_once(hub: Hub, do: Doings) -> None:
     writer, pm = hub.agent("writer"), hub.agent("pm")
     tid = made(hub, pm, events(writer, on=ALL))
