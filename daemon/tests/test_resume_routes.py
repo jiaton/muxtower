@@ -139,6 +139,18 @@ def test_now_after_it_did_not_go_on_is_a_new_try(hub: Taps, state: Any) -> None:
     assert hub.typed == ["a"]
 
 
+def test_typed_and_not_sent_takes_now_only_while_its_box_is_empty(hub: Taps) -> None:
+    hub.resumes.put(asked(stuck(), state="unsent", typed_at=DUE, told=frozenset({"unsent"})))
+    hub.now = DUE + MINUTE
+    assert (hub.tap(), hub.tap("now"), hub.cancel()) == (CHANGED, CHANGED, CHANGED)
+    hub.rounds.round()
+    assert hub.typed == [] and hub.tap("now") == WAITS
+    [row] = hub.resumes.store.all()
+    assert (row.state, row.typed_at, row.told) == ("set", None, frozenset())
+    hub.rounds.round()
+    assert hub.typed == ["a"] and hub.state() == "typed"
+
+
 # --- twice, two devices, and too late --------------------------------------------------------------------------
 
 
@@ -477,8 +489,10 @@ def test_on_a_joined_computer_its_hub_does_it(one: Tapping, monkeypatch: pytest.
 # --- which sessions can be ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("runtime", "can"), [("claude", True), ("codex", True), ("shell", False)])
-def test_a_pane_can_where_its_box_can_be_told_empty(
+@pytest.mark.parametrize(
+    ("runtime", "can"), [("claude", True), ("codex", True), ("antigravity", False), ("shell", False)]
+)
+def test_a_pane_can_where_its_file_says_so(
     make_app: Callable[..., FastAPI], tmp_path: Path, runtime: str, can: bool
 ) -> None:
     (tmp_path / "config" / "runtimes").mkdir(parents=True)

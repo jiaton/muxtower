@@ -7,7 +7,7 @@ from typing import Literal, cast, get_args
 
 from muxtower.infra.db import Database
 
-ResumeState = Literal["set", "typing", "typed", "not_known", "late"]
+ResumeState = Literal["set", "typing", "typed", "not_known", "unsent", "late"]
 
 
 @dataclass(frozen=True)

@@ -163,6 +163,8 @@ def test_a_computer_of_a_hub_offers_nothing_itself(hub: Kept) -> None:
         ({"state": "typed", "typed_at": DUE}, 72.9, ("typing", None, []), ("typing", None, [])),
         ({"state": "typed", "typed_at": DUE}, 73, ("over", None, ["now"]), ("over", None, [])),
         ({"state": "not_known", "typed_at": DUE}, 99, ("not_known", None, []), ("not_known", None, [])),
+        ({"state": "unsent", "typed_at": DUE}, 63.1, ("over", "unsent", []), ("over", "unsent", [])),
+        ({"state": "unsent", "typed_at": DUE}, 9999, ("over", "unsent", []), ("over", "unsent", [])),
         ({"state": "late"}, 9999, ("over", "late", ["now"]), ("over", "late", [])),
     ],
 )
@@ -171,7 +173,7 @@ def test_what_each_row_says(hub: Kept, row: dict[str, Any], after: float, here: 
     hub.now = START + after * MINUTE
     for session, (state, why, taps) in ((stuck(computer="mac"), here), (stuck(computer="mac", offline=True), away)):
         said = hub.says(session)
-        assert word(said) == (state, "muxtower", why, state == "over" and session.offline, taps)
+        assert word(said) == (state, "muxtower", why, state == "over" and why != "unsent" and session.offline, taps)
         assert said is not None and said.failed_since == (START if taps else None)
         assert said.at == (START if row.get("due_at") == START else AT)
         needs = session.model_copy(update={"continues": said})
@@ -215,7 +217,7 @@ def test_it_stays_while_its_failure_stands(hub: Kept) -> None:
         assert hub.look(session) == [row]
 
 
-@pytest.mark.parametrize("state", ["set", "typing", "typed", "not_known", "late"])
+@pytest.mark.parametrize("state", ["set", "typing", "typed", "not_known", "unsent", "late"])
 @pytest.mark.parametrize(
     "session",
     [
@@ -294,7 +296,10 @@ def test_the_same_failure_told_by_a_second_source(hub: Kept, seconds: int) -> No
     [
         ({"since": START + timedelta(seconds=61)}, "set"),
         ({"since": START + timedelta(seconds=30), "resets": AT + MINUTE}, "set"),
-        *[({"since": START + timedelta(seconds=30)}, state) for state in ("typing", "typed", "not_known", "late")],
+        *[
+            ({"since": START + timedelta(seconds=30)}, state)
+            for state in ("typing", "typed", "not_known", "unsent", "late")
+        ],
     ],
 )
 def test_any_other_is_a_new_one(hub: Kept, over: dict[str, Any], state: Any) -> None:

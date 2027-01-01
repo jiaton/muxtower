@@ -20,7 +20,7 @@ from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.sessions.continues_store import ContinuesStore, Row
 from muxtower.sessions.models import Continues, NotifyLevel, Session
 from muxtower.sessions.resumes_store import Resume
-from muxtower.sessions.resumes_told import WAITS_FOR_ITS_COMPUTER, Telling, Theirs, is_news
+from muxtower.sessions.resumes_told import ONCE_BACK, WAITS_FOR_ITS_COMPUTER, Telling, Theirs, is_news
 
 GRACE = timedelta(minutes=10)  # after its time, for its turn to be seen
 SETTLES = timedelta(minutes=2)  # a computer is there, or away, once it was so for this long
@@ -295,7 +295,7 @@ class LimitsOver:
                 asked = [row for row in asked if row not in seen]
             if computer.settled is _Is.AWAY:
                 self._mark([row for row in new if row not in loud], pushed_at=now)  # not told late either
-                asked = [row for row in asked if theirs.words[row.session_id] != "late"]  # how it ended: once back
+                asked = [row for row in asked if theirs.words[row.session_id] not in ONCE_BACK]
                 theirs.told([row for row in asked if not self._is_loud(row)])
                 heard: tuple[Row | Resume, ...] = (*loud, *(row for row in asked if self._is_loud(row)))
                 before = any(row.away_at for row in rows) or any(row.away_at for row in there)

@@ -42,6 +42,10 @@ STILL = {
     "unseen": "The limit is over. The terminal's input box is not showing. Open the terminal to see why.",
     "held": "The limit is over. A message of yours waits to be sent. Send it, or drop it and the session continues "
     "by itself.",
+    "running": "The limit is over. An agent that this session started may still be running. Have a look and resume it, "
+    "or it continues once that is done.",
+    "unsent": "The limit is over. muxtower's line was typed in the terminal but not sent. Send or clear what is in the "
+    "input box.",
     "not_known": "The limit is over. It may have continued. Open the terminal to see.",
 }
 

@@ -2,8 +2,9 @@
 has one push for all its sessions, whoever goes on there by itself or is resumed.
 
 Of each row one push of a kind at most, marked before it goes: what blocks it, after a minute of that; that it is not
-known whether it went in; that its limit is over and no turn came; that it was over too long ago. The last one not where
-what blocks it, or that it is over, was told before: nothing new is asked of the owner then."""
+known whether it went in; that the line was typed and not sent; that its limit is over and no turn came; that it was
+over too long ago. The last one not where what blocks it, or that it is over, was told before: nothing new is asked of
+the owner then."""
 
 from collections.abc import Container, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -15,13 +16,14 @@ from muxtower.sessions.models import Session
 from muxtower.sessions.resumes_store import Resume, ResumesStore
 
 BLOCKED_FOR = timedelta(minutes=1)  # before it is told: the owner may be typing there just then
+ONCE_BACK = ("late", "unsent")  # how it ended, for certain: not with "it may have continued", of one that is away
 WAITS_FOR_ITS_COMPUTER = ("over", "late")  # with its computer's absence or return; the others were seen there just now
 
 
 @dataclass
 class Telling:
-    """The rows that stand, and the word on each that needs the owner: "over", "late", "not_known", or what blocks it.
-    Changes are kept by `write`, and count once its `with` ends well."""
+    """The rows that stand, and the word on each that needs the owner: "over", "late", "not_known", "unsent", or what
+    blocks it. Changes are kept by `write`, and count once its `with` ends well."""
 
     rows: Mapping[str, Resume] = field(default_factory=dict)
     words: Mapping[str, str] = field(default_factory=dict)
@@ -50,7 +52,7 @@ class Telling:
 
 
 def _kind(word: str) -> str:
-    return word if word in ("over", "late", "not_known") else "blocked"
+    return word if word in ("over", "late", "not_known", "unsent") else "blocked"
 
 
 def is_news(row: Resume, word: str) -> bool:

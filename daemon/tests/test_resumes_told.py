@@ -113,6 +113,8 @@ def test_its_turn_in_time_tells_nothing(hub: Asked) -> None:
         ("draft", UNSENT),
         ("menu", "The limit is over. A menu is open in the terminal. Answer what it asks there, then it continues."),
         ("unseen", "The limit is over. The terminal's input box is not showing. Open the terminal to see why."),
+        ("running", "The limit is over. An agent that this session started may still be running. Have a look and "
+                    "resume it, or it continues once that is done."),
         ("held", "The limit is over. A message of yours waits to be sent. Send it, or drop it and the session "
                  "continues by itself."),
     ],
@@ -153,6 +155,50 @@ def test_not_known_is_told_at_once_and_never_as_over(hub: Asked) -> None:
     assert hub.said == [("name-a", MAYBE)]
     hub.after(60)
     assert len(hub.sent) == 1
+
+
+IN_THE_BOX = (
+    "The limit is over. muxtower's line was typed in the terminal but not sent. Send or clear what is in the input box."
+)
+
+
+def test_typed_and_not_sent_is_told_once_and_nothing_after_it(hub: Asked) -> None:
+    hub.asks(stuck())
+    hub.to(DUE)
+    hub.becomes("unsent", typed_at=DUE)
+    hub.look()
+    assert hub.said == [("name-a", IN_THE_BOX)]
+    for empty in (True, False, True):
+        hub.resumes.clear(hub.row(), empty)
+        hub.after(20)
+    hub.restart()
+    hub.after(13 * 60)
+    assert len(hub.sent) == 1 and hub.row().told == {"unsent"}
+
+
+def test_typed_and_not_sent_of_one_that_went_offline_is_told_once_back(hub: Asked) -> None:
+    """Not among those that may have continued."""
+    hub.asks(*laptop(1))
+    hub.to(DUE)
+    hub.leaves("mac")
+    hub.becomes("unsent", "s0", typed_at=DUE)
+    hub.after(60)
+    assert hub.said == []
+    back(hub, *laptop(1))
+    assert hub.said == [("name-s0", IN_THE_BOX)]
+    hub.after(60)
+    assert len(hub.sent) == 1
+
+
+def test_typed_and_not_sent_is_never_called_over_while_it_is_not_listed(hub: Asked) -> None:
+    """Its computer was away when the hub began: known by its row alone."""
+    hub.asks(*laptop(1))
+    hub.becomes("unsent", "s0", typed_at=DUE)
+    hub.leaves("mac")
+    hub.sessions.clear()
+    hub.restart()
+    hub.to(DUE + HOUR)
+    assert hub.said == [] and hub.row("s0").told == frozenset()
 
 
 def test_a_dialog_over_it_has_a_push_of_its_own(hub: Asked) -> None:

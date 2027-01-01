@@ -3633,9 +3633,9 @@ export interface components {
             unseen: boolean;
             /**
              * Why
-             * @description blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something there. unseen: its input box is not showing. held: a message of the owner's waits for them to send or drop it); over: late = its time was more than 12 hours ago, so nothing was typed. null: nothing to say. One not known here: show its state without a reason
+             * @description blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something there. unseen: its input box is not showing. held: a message of the owner's waits for them to send or drop it. running: an agent its agent started may still run, and could ask for a permission as the line goes in: `now` resumes it all the same); over: late = its time was more than 12 hours ago, so nothing was typed. unsent = the line was typed there and not sent, and its input box was not seen empty since. In any other state too, with `now` in `taps`: running, to be said before that tap. null: nothing to say. One not known here: show its state without a reason
              */
-            why?: ("draft" | "menu" | "unseen" | "held" | "late") | null;
+            why?: ("draft" | "menu" | "unseen" | "held" | "running" | "late" | "unsent") | null;
         };
         /** Conversation */
         Conversation: {

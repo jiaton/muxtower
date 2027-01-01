@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from muxtower.errors import Conflict, ConflictCode
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
+from muxtower.runtimes.running import may_ask
 from muxtower.sessions.failures import TOLD_AGAIN
 from muxtower.sessions.limits_over import GRACE
 from muxtower.sessions.models import Continues, ResumeTap, ResumeWhy, Session, TurnError
@@ -76,6 +77,10 @@ class Resumes:
         self._set: dict[str, int] = {}  # by session: its number in that order
         # What its box or its screen shows that keeps a row out, as the last look found it. Never kept: found anew.
         self._blocked: dict[str, _Blocked] = {}
+        # Of a line typed and not sent: the tap its row is of, where its box was empty again at the last look.
+        self._clear: dict[str, datetime] = {}
+        # The taps on "now" under a card that said a helper may still run. After a restart the owner is asked again.
+        self._though_running: dict[str, datetime] = {}
 
     def rows(self) -> list[Resume]:
         with self._lock:
@@ -105,6 +110,12 @@ class Resumes:
     def continues(self, session: Session, agents: Continues | None) -> Continues | None:
         """`Session.continues`, from what its agent's own wait makes of it. Without the lock, as
         `LimitsOver.continues`."""
+        said = self._continues(session, agents)
+        if said is not None and "now" in said.taps and may_ask(session.background_tasks):
+            return said.model_copy(update={"why": "running"})  # said before that tap, which then counts for it
+        return said
+
+    def _continues(self, session: Session, agents: Continues | None) -> Continues | None:
         if session.archived_at is not None:
             return None
         row = self._rows.get(session.id)
@@ -133,9 +144,15 @@ class Resumes:
         taps: list[ResumeTap] = ["now"] if able else []
         known = self._blocked.get(session.id)
         if row.state == "set" and known is not None and known.tapped_at == row.tapped_at and able:
-            said, taps = Continues(state="blocked", by="muxtower", at=at, why=known.why), ["cancel"]
+            said = Continues(state="blocked", by="muxtower", at=at, why=known.why)
+            taps = ["now", "cancel"] if known.why == "running" else ["cancel"]
         elif row.state == "not_known":
             said, taps = Continues(state="not_known", by="muxtower", at=at), []
+        elif row.state == "unsent":
+            # Also offline: that it may have gone on there would be untrue. Nothing is offered before its box is empty.
+            clear = able and self._clear.get(session.id) == row.tapped_at
+            said = Continues(state="over", by="muxtower", at=at, why=None if clear else "unsent")
+            taps = ["now"] if clear else []
         elif row.state == "late":
             said = Continues(state="over", by="muxtower", at=at, unseen=session.offline, why="late")
         elif now >= self._since(row) + GRACE:
@@ -158,7 +175,7 @@ class Resumes:
         with self._lock:
             said, row = self._tapped(session, failed_since)
             if said is not None and said.state != "over" and row is not None and row.state == "set":
-                if row.at_once or not now:
+                if not now or (row.at_once and said.why != "running"):
                     return False  # it is so
             if said is None or ("now" if now else "at") not in said.taps or session.pending is None:
                 raise _changed()
@@ -177,7 +194,13 @@ class Resumes:
             if self._stands(session, fresh) is None:
                 raise _changed()
             self._put(fresh)
+            if now and said.why == "running":
+                self._though_running[session.id] = at
             return True
+
+    def though_running(self, row: Resume) -> bool:
+        """Whether the owner was told that a helper may still run there, and tapped "now" for this row all the same."""
+        return self._though_running.get(row.session_id) == row.tapped_at
 
     def cancel(self, session: Session, failed_since: datetime) -> bool:
         """Whether something was set. Also where it made way for a message on its way in: then it does not come back."""
@@ -328,6 +351,14 @@ class Resumes:
             since = known.since if known is not None and known.tapped_at == row.tapped_at else self.clock()
             self._blocked[row.session_id] = _Blocked(row.tapped_at, why, since)
 
+    def clear(self, row: Resume, is_clear: bool) -> None:
+        """Of a line typed and not sent: whether its session could be resumed now, its box empty again."""
+        with self._lock:
+            if is_clear and self._same(row) is not None:
+                self._clear[row.session_id] = row.tapped_at
+            else:
+                self._clear.pop(row.session_id, None)
+
     # --- a message of the owner's goes first -----------------------------------------------------------------
 
     def steps_aside(self, session_id: str) -> bool:
@@ -410,7 +441,7 @@ class Resumes:
     def _word(self, session: Session | None, row: Resume) -> str | None:
         """What of it needs the owner."""
         if session is None:  # offline since the hub's start: by the clock
-            if row.state in ("late", "not_known"):
+            if row.state in ("late", "not_known", "unsent"):
                 return row.state
             return "over" if self.clock() >= self._since(row) + GRACE else None
         said = self._of_row(session, row)
@@ -419,6 +450,8 @@ class Resumes:
         if said.state == "blocked":
             long = self.clock() - self._blocked[session.id].since >= BLOCKED_FOR
             return said.why if long else None
+        if row.state == "unsent":
+            return "unsent"  # told once, whatever its card says since
         return said.why or said.state
 
     def next_told(self) -> list[datetime]:

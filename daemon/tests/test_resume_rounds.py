@@ -45,6 +45,7 @@ class Hub(Kept):
         self.types: Any = SENT
         self.looked: list[str] = []
         self.typed: list[str] = []  # each time a line may have been typed
+        self.running: list[bool] = []  # as each call said it
         self.changes, self.lists = 0, 0
         self.before_keys: Callable[[], object] = lambda: None
         super().__init__(folder)
@@ -72,10 +73,11 @@ class Hub(Kept):
     def changed(self) -> None:
         self.changes += 1
 
-    def call(self, sid: str, since: datetime, check_only: bool) -> Resumed:
+    def call(self, sid: str, since: datetime, check_only: bool, though_running: bool) -> Resumed:
+        self.running.append(though_running)
         if check_only:
             self.looked.append(sid)
-            said = self.looks
+            said = self.looks.pop(0) if isinstance(self.looks, list) else self.looks
         else:
             assert self.state(sid) == "typing", "marked before the call"
             self.before_keys()
@@ -179,7 +181,7 @@ def test_not_before_its_computers_list_is_there(hub: Hub) -> None:
 @pytest.mark.parametrize(
     ("said", "state"),
     [
-        (UNSENT, "not_known"),
+        (UNSENT, "unsent"),
         (not_now("busy"), "set"),
         (Conflict("no"), "set"),
         (NotSent("the link is down"), "set"),
@@ -196,7 +198,189 @@ def test_what_each_answer_makes_of_it(hub: Hub, said: Any, state: str) -> None:
     for minutes in (1, 2, 3, 30):
         hub.at(DUE + minutes * MINUTE)
     assert len(hub.typed) == 1  # only where nothing was typed it is tried again
-    assert hub.state() == ("typed" if state == "set" else "not_known")
+    assert hub.state() == {"set": "typed", "unsent": "unsent"}.get(state, "not_known")
+
+
+# --- a helper that still runs --------------------------------------------------------------------------------
+
+
+ASKS = ("blocked", "muxtower", "running", False, ["now", "cancel"])
+
+
+def helped(**more: Any) -> Session:
+    return stuck(**more).model_copy(update={"background_tasks": ["1 agent"]})
+
+
+def test_it_goes_by_itself_once_the_helper_is_done(hub: Hub) -> None:
+    hub.looks = not_now("running")
+    hub.at(DUE)
+    assert hub.shows() == ASKS and hub.typed == [] and hub.running == [False]
+    hub.looks = READY
+    hub.at(DUE + 15 * SECOND)
+    assert hub.typed == ["a"]
+
+
+def test_a_tap_under_the_card_that_said_so_goes_all_the_same(hub: Hub) -> None:
+    hub.looks = not_now("running")
+    hub.at(DUE)
+    hub.now += SECOND
+    hub.rounds.ask("a", "now", stuck().pending.error.since)  # type: ignore[union-attr,arg-type]
+    hub.looks = READY
+    hub.rounds.round()
+    assert hub.running == [False, True, True] and hub.typed == ["a"]
+
+
+def test_a_tap_that_was_told_nothing_does_not_stand_for_it(hub: Hub) -> None:
+    """In a narrow pane only its computer sees the helper. The card then says it, and the second tap goes; and once
+    more after a restart between the two."""
+    since = stuck().pending.error.since  # type: ignore[union-attr]
+    assert since is not None
+    hub.looks = not_now("running")
+    hub.at(AT)
+    assert hub.shows() == ("waits", "muxtower", None, False, ["now", "cancel"])
+    hub.rounds.ask("a", "now", since)
+    hub.rounds.round()
+    assert hub.shows() == ASKS and hub.typed == [] and hub.running == [False]
+    hub.now += SECOND
+    hub.rounds.ask("a", "now", since)
+    hub.restart()
+    hub.rounds.round()
+    assert hub.shows() == ASKS and hub.typed == [] and hub.running == [False, False]
+    hub.now += SECOND
+    hub.rounds.ask("a", "now", since)
+    hub.looks = READY
+    hub.rounds.round()
+    assert hub.running[-2:] == [True, True] and hub.typed == ["a"]
+
+
+def test_a_tap_stands_for_what_ran_at_that_tap_alone(hub: Hub) -> None:
+    since = stuck().pending.error.since  # type: ignore[union-attr]
+    assert since is not None
+    hub.looks = not_now("running")
+    hub.at(DUE)
+    hub.now += SECOND
+    hub.rounds.ask("a", "now", since)
+    hub.looks = READY
+    hub.rounds.round()
+    hub.now += HOUR  # no turn came. A helper of a later time is another one
+    hub.rounds.ask("a", "now", since)
+    hub.rounds.round()
+    assert hub.running == [False, True, True, False, False] and hub.typed == ["a", "a"]
+
+
+def test_an_offered_now_says_it_first(hub: Hub) -> None:
+    hub.resumes.drop(hub.resumes.rows()[0])
+    hub.now = DUE
+    hub.sets(helped())
+    assert hub.shows() == ("offered", "muxtower", "running", False, ["now"])
+    hub.sets(stuck().model_copy(update={"background_tasks": ["1 shell", "1 monitor"]}))
+    assert hub.shows() == ("offered", "muxtower", None, False, ["now"])
+    hub.now = AT - MINUTE
+    hub.sets(helped())
+    assert hub.shows() == ("offered", "muxtower", None, False, ["at"])
+
+
+@pytest.mark.parametrize("state", ["typed", "late"])
+def test_so_does_one_that_has_not_gone_on(hub: Hub, state: Any) -> None:
+    hub.resumes.put(asked(stuck(), state=state, typed_at=DUE))
+    hub.sets(helped())
+    hub.now = DUE + 13 * HOUR
+    assert hub.shows() == ("over", "muxtower", "running", False, ["now"])
+
+
+# --- typed and not sent --------------------------------------------------------------------------------------
+
+
+STILL_IN_IT = ("over", "muxtower", "unsent", False, [])
+EMPTY_AGAIN = ("over", "muxtower", None, False, ["now"])
+
+
+@pytest.fixture
+def unsent(hub: Hub) -> Hub:
+    """Its line stands in the box, with the owner's words or not."""
+    hub.types, hub.looks = UNSENT, [READY, not_now("draft")]
+    hub.at(DUE)
+    assert hub.state() == "unsent" and hub.typed == ["a"] and hub.shows() == STILL_IN_IT
+    hub.looks = not_now("draft")
+    return hub
+
+
+def test_now_is_offered_only_once_its_box_is_empty(unsent: Hub) -> None:
+    hub, changes = unsent, unsent.changes
+    for answer in (not_now("draft"), not_now("just_wrote"), not_now("held"), Unavailable("no answer"), OSError("tmux")):
+        hub.looks = answer
+        hub.at(hub.now + 15 * SECOND)
+        assert hub.shows() == STILL_IN_IT
+    assert hub.changes == changes
+    hub.looks = READY
+    hub.at(hub.now + 15 * SECOND)
+    assert hub.shows() == EMPTY_AGAIN and hub.changes == changes + 1 and hub.running[-1]
+    hub.looks = not_now("draft")
+    hub.at(hub.now + 15 * SECOND)
+    assert hub.shows() == STILL_IN_IT and hub.typed == ["a"] and hub.state() == "unsent"
+
+
+def test_it_is_looked_at_as_one_that_is_set(unsent: Hub) -> None:
+    """At each change of it, every 15 seconds, and after ten minutes every minute."""
+    hub = unsent
+    looks = lambda: len(hub.looked)  # noqa: E731
+    hub.at(DUE + SECOND)  # it stands elsewhere now
+    before = looks()
+    hub.at(DUE + 15 * SECOND)
+    assert looks() == before
+    hub.at(DUE + 16 * SECOND)
+    assert looks() == before + 1
+    hub.sets(stuck().model_copy(update={"name": "renamed"}))
+    hub.at(DUE + 17 * SECOND)
+    assert looks() == before + 2
+    hub.at(DUE + 11 * MINUTE)
+    hub.at(DUE + 11 * MINUTE + 59 * SECOND)
+    assert looks() == before + 3
+    hub.at(DUE + 12 * MINUTE)
+    assert looks() == before + 4
+
+
+def test_nothing_of_it_goes_by_itself(unsent: Hub) -> None:
+    hub = unsent
+    hub.looks, hub.types = READY, SENT
+    for minutes in (1, 9, 11, 60, 13 * 60):
+        hub.at(DUE + minutes * MINUTE)
+        assert hub.shows() == EMPTY_AGAIN
+    hub.restart()
+    hub.at(hub.now + MINUTE)
+    assert hub.typed == ["a"] and hub.state() == "unsent"
+    assert not hub.resumes.holds(stuck()) and not hub.resumes.keeps("a")
+
+
+def test_a_restart_finds_anew_whether_its_box_is_empty(unsent: Hub) -> None:
+    hub = unsent
+    hub.looks = READY
+    hub.at(hub.now + 15 * SECOND)
+    hub.restart()
+    assert hub.shows() == STILL_IN_IT
+    hub.rounds.round()
+    assert hub.shows() == EMPTY_AGAIN
+
+
+def test_offline_it_says_the_same_and_offers_nothing(unsent: Hub) -> None:
+    hub = unsent
+    hub.looks = READY
+    hub.at(hub.now + 15 * SECOND)
+    hub.sets(stuck(offline=True))
+    looked = len(hub.looked)
+    hub.at(hub.now + HOUR)
+    assert hub.shows() == STILL_IN_IT and len(hub.looked) == looked
+
+
+@pytest.mark.parametrize("session", [at_work(stuck()), at_work(stuck(), AgentState.IDLE), stuck(since=LATER)])
+def test_it_goes_as_any_does(unsent: Hub, session: Session) -> None:
+    """Also where the owner sent what stood there."""
+    unsent.sets(session)
+    unsent.at(DUE + SECOND)
+    assert unsent.state() is None
+
+
+# --- not known ------------------------------------------------------------------------------------------------
 
 
 def test_not_known_is_looked_at_for_a_minute_while_its_computer_is_there(hub: Hub) -> None:
@@ -660,7 +844,7 @@ def test_a_disk_that_is_full_keeps_no_message_back(hub: Hub, monkeypatch: pytest
     assert hub.resumes.rows() == []
 
 
-@pytest.mark.parametrize("state", ["set", "late", "typed", "not_known"])
+@pytest.mark.parametrize("state", ["set", "late", "typed", "not_known", "unsent"])
 @pytest.mark.parametrize("wrote", [LATER, None])
 def test_sent_on_its_own_computer(hub: Hub, wrote: datetime | None, state: Any) -> None:
     hub.resumes.put(asked(stuck(), state=state, typed_at=DUE))

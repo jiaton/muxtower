@@ -104,7 +104,7 @@ class TurnError(BaseModel):
 # What the owner can do about it: have it resumed at `at`, or now, or cancel what was set.
 ResumeTap = Literal["at", "now", "cancel"]
 # What keeps a resume from its session, or kept it.
-ResumeWhy = Literal["draft", "menu", "unseen", "held", "late"]
+ResumeWhy = Literal["draft", "menu", "unseen", "held", "running", "late", "unsent"]
 
 
 class Continues(BaseModel):
@@ -132,8 +132,11 @@ class Continues(BaseModel):
         default=None,
         description="blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something "
         "there. unseen: its input box is not showing. held: a message of the owner's waits for them to send or drop "
-        "it); over: late = its time was more than 12 hours ago, so nothing "
-        "was typed. null: nothing to say. One not known here: show its state without a reason",
+        "it. running: an agent its agent started may still run, and could ask for a permission as the line goes in: "
+        "`now` resumes it all the same); over: late = its time was more than 12 hours ago, so nothing was typed. "
+        "unsent = the line was typed there and not sent, and its input box was not seen empty since. In any other "
+        "state too, with `now` in `taps`: running, to be said before that tap. null: nothing to say. One not known "
+        "here: show its state without a reason",
     )
     taps: list[ResumeTap] = Field(
         default_factory=list,

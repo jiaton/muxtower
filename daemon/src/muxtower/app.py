@@ -744,7 +744,9 @@ def create_app(
         directory.find,
         limits.here,
         limits.kept,
-        lambda sid, since, check_only: directory.resume_after_limit(sid, since, check_only=check_only),
+        lambda sid, since, check_only, running: directory.resume_after_limit(
+            sid, since, check_only=check_only, though_running=running
+        ),
         team_tasks.releases,
         limits.changed,
         lambda: sessions.says_limit()

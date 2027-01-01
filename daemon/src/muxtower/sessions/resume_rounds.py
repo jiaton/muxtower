@@ -3,8 +3,9 @@ as a call to a computer can take a minute and no push may wait for that. One aft
 
 One try: looked at on its computer, typing nothing; let through as the one message of its failure (`teams/releases.py`);
 marked `typing` before the call; then the call, which looks at all of it again and types (`limit_resume.py`). What is
-not known to have been typed or not is never typed again. A message of the owner's that goes in is the going on, so the
-line never follows it (`way_for`)."""
+not known to have been typed or not is never typed again, nor what was typed and not sent: of that the computer is asked
+whether its box is empty again, and only then the owner is offered another try. A message of the owner's that goes in is
+the going on, so the line never follows it (`way_for`)."""
 
 import asyncio
 import contextlib
@@ -35,6 +36,7 @@ SENDING = timedelta(seconds=60)  # from when a held message was taken to go in, 
 
 _BLOCKS: dict[Why, ResumeWhy] = {
     "draft": "draft", "shell": "draft", "menu": "menu", "unseen": "unseen", "held": "held",
+    "running": "running",
 }  # fmt: skip
 
 
@@ -44,7 +46,7 @@ class Gate(Protocol):
 
 @dataclass
 class _Tried:
-    tapped_at: datetime
+    of: tuple[datetime, str]  # which tap, and where its row stood
     first: datetime
     at: datetime
     session: Session  # as it was then
@@ -89,7 +91,7 @@ class ResumeRounds:
         find: Callable[[str], Session | None],
         here: Callable[[], Mapping[str | None, bool]],
         kept: Callable[[], Mapping[str | None, Container[str]]],
-        call: Callable[[str, datetime, bool], Resumed],
+        call: Callable[[str, datetime, bool, bool], Resumed],
         gate: Gate,
         changed: Callable[[], None],
         limited: Callable[[], bool],
@@ -164,28 +166,40 @@ class ResumeRounds:
                 self.resumes.becomes(row, "late")
             elif session.capabilities.resumes_limit and self._is_time(row, session):
                 self._try(row, session)
+        elif row.state == "unsent" and session.state == AgentState.ERROR:
+            if session.capabilities.resumes_limit and self._is_time(row, session):
+                said = self._looked_at(row, session)
+                self.resumes.clear(row, said is not None and said.result == "ready")
 
     def _now(self) -> datetime:
         return self.resumes.clock()
 
     def _is_time(self, row: Resume, session: Session) -> bool:
         known = self._known.tried.get(row.session_id)
-        if known is None or known.tapped_at != row.tapped_at:
+        if known is None or known.of != (row.tapped_at, row.state):
             return True
         return self._now() >= known.at or _without(known.session) != _without(session)
 
     # --- one try ---------------------------------------------------------------------------------------------
 
-    def _try(self, row: Resume, session: Session) -> None:
+    def _looked_at(self, row: Resume, session: Session) -> Resumed | None:
+        """What its computer says of it, which types nothing. None: no answer."""
         now, known = self._now(), self._known.tried.get(row.session_id)
-        first = known.first if known is not None and known.tapped_at == row.tapped_at else now
+        first = known.first if known is not None and known.of == (row.tapped_at, row.state) else now
         self._known.tried[row.session_id] = _Tried(
-            row.tapped_at, first, now + (AGAIN if now - first < SOON else AGAIN_LATER), session
+            (row.tapped_at, row.state), first, now + (AGAIN if now - first < SOON else AGAIN_LATER), session
         )
         try:
-            said = self.call(row.session_id, row.failed_since, True)
+            # Of one not sent only its box is asked: nothing is typed by this answer, and its card says what runs.
+            running = row.state == "unsent" or self.resumes.though_running(row)
+            return self.call(row.session_id, row.failed_since, True, running)
         except Exception as exc:  # noqa: BLE001 - it only looked: nothing was typed
             logger.info("session %s could not be looked at to be resumed: %s", row.session_id, type(exc).__name__)
+            return None
+
+    def _try(self, row: Resume, session: Session) -> None:
+        said = self._looked_at(row, session)
+        if said is None:
             return
         if said.result != "ready":
             self._not_now(row, said)
@@ -210,14 +224,14 @@ class ResumeRounds:
             return False
         self.changed()
         try:
-            said = self.call(row.session_id, marked.failed_since, False)
+            said = self.call(row.session_id, marked.failed_since, False, self.resumes.though_running(marked))
         except Exception as exc:  # noqa: BLE001 - what it says decides
             if not nothing_typed(exc):
                 logger.warning("session %s: not known whether it was resumed: %s", row.session_id, type(exc).__name__)
                 return True  # it stays `typing`, until a turn shows or nothing does
             said = None
         if said is not None and said.result in ("sent", "unsent"):
-            self._becomes(marked, "typed" if said.result == "sent" else "not_known")
+            self._becomes(marked, "typed" if said.result == "sent" else "unsent")
             return True
         if self.resumes.becomes(marked, "set") and said is not None:
             self._not_now(row, said)
