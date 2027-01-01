@@ -57,6 +57,7 @@ export function docs(): Scene {
         place: false,
         images: false,
         resume: false,
+        resumes_limit: false,
         continue_terminal: false,
         bang_commands: false,
         holds_dialog_input: false,
