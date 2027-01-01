@@ -1,0 +1,29 @@
+{
+  "why": "The first line of a trigger's message, past its [trigger NAME] head, and the number of the run it is. The app tells a run by it (app/src/features/conversation/model/team.ts, runOf). Tested by the app (conversation-team.test.tsx) and to be by the daemon: each line of `runs` is what it writes for that `by`. number null: no run of a timer.",
+  "runs": [
+    {
+      "by": "plan",
+      "line": "Run 7, planned 14:10. Your own timer, every 10 min.",
+      "number": 7
+    },
+    {
+      "by": "now",
+      "line": "Run 8, asked for now. Your own timer, every 10 min.",
+      "number": 8
+    },
+    {
+      "by": "plan",
+      "line": "Run 37, planned 14:10. The owner's trigger, every 10 min.",
+      "number": 37
+    },
+    {
+      "by": "now",
+      "line": "Run 38, asked for now. The owner's trigger, every 10 min.",
+      "number": 38
+    }
+  ],
+  "others": [
+    { "line": "Run the tests.", "number": null },
+    { "line": "Look at run 7, planned 14:10.", "number": null }
+  ]
+}
