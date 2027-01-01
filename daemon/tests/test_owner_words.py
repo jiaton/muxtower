@@ -327,6 +327,18 @@ def test_one_hook_told_twice_puts_back_one_prompt(desk: Desk) -> None:
     assert desk.at == desk.now
 
 
+def test_a_prompt_from_an_earlier_wait_does_not_use_up_its_hook(desk: Desk) -> None:
+    _waits(desk)
+    desk.prompt("And the tests, please")  # the owner's, in its place: no hook comes
+    written = desk.at
+    desk.now += timedelta(hours=3)
+    _waits(desk)
+    _fired(desk)
+    desk.now += timedelta(seconds=2)
+    desk.prompt("Continue")
+    assert desk.at == written
+
+
 def test_without_its_hook_it_is_the_owners(desk: Desk) -> None:
     _waits(desk)
     desk.now += timedelta(hours=3)

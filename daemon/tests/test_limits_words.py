@@ -85,7 +85,9 @@ def test_a_held_task_says_when_it_goes(team: Team, auth: dict[str, str], soon: d
     assert "gets the task after that" in held["held_note"]
 
 
-def test_a_sender_is_not_told_to_send_it_again(team: Team, auth: dict[str, str], soon: datetime, app: FastAPI) -> None:
+def test_a_sender_is_not_told_to_send_it_again(
+    team: Team, auth: dict[str, str], soon: datetime, tmux: FakeTmux
+) -> None:
     team.sends("Add retries")
     assert team.typed() == ["Add retries"]
     prompted(team, typed(team.pane)[0])
@@ -95,9 +97,13 @@ def test_a_sender_is_not_told_to_send_it_again(team: Team, auth: dict[str, str],
     words(team, "waits", soon, ago=0)
     for _ in range(3):
         team.tasks.deliver()
-    [told] = lead_tasks(team, auth)
+    assert len(lead_tasks(team, auth)) == 1  # kept cut short: what was typed is whole
+    [told] = [text for pane in tmux.panes.values() if pane is not team.pane for text in typed(pane)]
     assert "but its turn stopped: usage limit, continues by itself at" in told
-    assert "do not send it again" in told and "send it again once" not in told
+    assert told.endswith(
+        " It should go on with it by itself then: do not send it again now. You are not told if it does not: look at "
+        "it ten minutes after that time, and send it again only if it has not gone on."
+    )
 
 
 def test_a_sender_hears_of_any_other_limit_as_before(team: Team, auth: dict[str, str], app: FastAPI) -> None:

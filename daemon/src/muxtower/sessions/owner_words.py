@@ -80,9 +80,11 @@ class OwnerWords:
         elif event.hook_event_name == "Notification" and event.notification_type == FIRED:
             with self._lock:
                 perhaps = self._perhaps.pop(session_id, None)
+                if perhaps is not None and abs(at - perhaps[0]) > GOES_ON_SECONDS:
+                    perhaps = None  # the owner's, in an earlier wait
                 if perhaps is None:
                     self._fired[session_id] = at
-            if perhaps is not None and abs(at - perhaps[0]) <= GOES_ON_SECONDS:
+            if perhaps is not None:
                 self.repo.owner_did_not_write(session_id, *perhaps)
 
     def _prompt(self, session_id: str, text: str | None, at: datetime, waits: bool) -> None:

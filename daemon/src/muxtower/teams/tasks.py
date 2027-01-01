@@ -523,7 +523,10 @@ class TaskService:
             then = " It is not sent again by itself: send it again once that has passed."
             if session.continues is not None and session.continues.state == "waits":
                 told = f"Your task {task.id} reached {session.name}, but its turn stopped: {limit_said(session)}."
-                then = " It goes on with it by itself: do not send it again."
+                then = (
+                    " It should go on with it by itself then: do not send it again now. You are not told if it does "
+                    "not: look at it ten minutes after that time, and send it again only if it has not gone on."
+                )
             self._say(task, told + (f" It said: {excerpt(said)}" if said else "") + then, lambda: None)
 
     def retry(self, session_id: str) -> bool:
