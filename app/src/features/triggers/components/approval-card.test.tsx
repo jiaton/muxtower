@@ -124,7 +124,7 @@ it('approves nothing that changed since it was shown: it says so and shows it as
     http.get(`${DAEMON_URL}/v1/triggers`, () => HttpResponse.json([changed])),
     http.post(`${DAEMON_URL}/v1/triggers/:id/approve`, async ({ request }) => {
       asked.push(await request.json())
-      return HttpResponse.json({ detail: 'changed since you saw it' }, { status: 409 })
+      return HttpResponse.json({ detail: 'acme-web-releases changed since you saw it: look at it again' }, { status: 409 })
     }),
   )
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Approve/ }))
@@ -132,7 +132,7 @@ it('approves nothing that changed since it was shown: it says so and shows it as
   expect(sent).toEqual([])
   const shown = await card()
   await waitFor(() => expect(shown).toHaveTextContent('Push to main.'))
-  expect(shown).toHaveTextContent('acme-web-releases changed since you saw it. Check it again before you approve it.')
+  expect(shown).toHaveTextContent('acme-web-releases changed since you saw it: look at it again')
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
@@ -165,7 +165,7 @@ it('a timer with new sessions: when, in which folder, on which machine and in wh
   show()
   const shown = await card()
   expect(shown).toHaveTextContent('It does not run until you approve it.')
-  expect(shown).toHaveTextContent('Whenweekdays 09:00')
+  expect(shown).toHaveTextContent(/Whenweekdays 09:00Starts.*MachineboxPermission modeAutoEndsneverAgentclaude-codeMade by/)
   expect(shown).toHaveTextContent(/StartsA new session in .*code\/shop/)
   expect(shown).toHaveTextContent('Machinebox')
   expect(shown).toHaveTextContent('Permission modeAuto')
@@ -175,6 +175,56 @@ it('a timer with new sessions: when, in which folder, on which machine and in wh
   expect(ask).toHaveTextContent(/A new session starts weekdays 09:00 in .*code\/shop on box, in the mode Auto\./)
   fireEvent.click(within(ask).getByRole('button', { name: /Approve/ }))
   await waitFor(() => expect(sent).toContainEqual(['POST acme-web approve', { content: 'c-acme-web' }]))
+})
+
+it('shows all that the approval is for: its end, its role and project; before an existing session, the fresh start', async () => {
+  serveTriggers([
+    { ...PROPOSED, action: { ...PROPOSED.action, role: 'reviewer', project: 'acme/shop' } as Trigger['action'], plan: { ...PROPOSED.plan!, ends: { when_done: true, runs: 50 } } },
+  ]) // prettier-ignore
+  show()
+  const shown = await card()
+  expect(shown).toHaveTextContent('Endsuntil done, 50 runsAgentclaude-codeRolereviewerProjectacme/shopMade by')
+})
+
+it.each([
+  ['quiet', 'Fresh start first, after an hour of quiet'],
+  ['always', 'Fresh start first, always'],
+  ['off', null],
+] as const)('one into a session, fresh: %s', async (fresh, words) => {
+  serveTriggers([{ ...PENDING, plan: { ...PROPOSED.plan!, fresh } }])
+  show()
+  const shown = await card()
+  if (words) expect(shown).toHaveTextContent(words)
+  else expect(shown).not.toHaveTextContent('Fresh start')
+})
+
+it('its time passed while it waited: the hub’s words on the card, which waits on', async () => {
+  const once = { ...PROPOSED, plan: { ...PROPOSED.plan!, when: { kind: 'once', at: '2026-12-30T15:00:00Z' } as const } }
+  const sent = serveTriggers([once])
+  server.use(
+    http.post(`${DAEMON_URL}/v1/triggers/:id/approve`, () =>
+      HttpResponse.json({ detail: 'acme-web: its time has passed. Give it a new one, then approve it' }, { status: 409 }),
+    ),
+  )
+  show()
+  fireEvent.click(within(await card()).getByRole('button', { name: 'Approve' }))
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Approve/ }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  const shown = await card()
+  expect(shown).toHaveTextContent('acme-web: its time has passed. Give it a new one, then approve it')
+  expect(shown).not.toHaveTextContent('changed since')
+  expect(within(shown).getByRole('button', { name: 'Edit' })).toBeEnabled()
+  expect(sent).toEqual([])
+})
+
+it('a mode the hub does not tell: said so, and no Approve', async () => {
+  serveTriggers([{ ...PROPOSED, started: null }])
+  show()
+  const shown = await card()
+  expect(shown).toHaveTextContent('Permission modenot known, so it cannot be approved')
+  expect(shown).toHaveTextContent(/StartsA new session in .*code\/shop/)
+  expect(within(shown).queryByRole('button', { name: 'Approve' })).toBeNull()
+  expect(within(shown).getByRole('button', { name: 'Reject' })).toBeEnabled()
 })
 
 it.each([

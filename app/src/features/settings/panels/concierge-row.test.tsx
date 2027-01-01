@@ -1,25 +1,31 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { fakeHub, session } from '@/features/triggers/test/hub'
 import { timer } from '@/features/triggers/test/timers'
 import type { SettingView, Trigger } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
-import { wrapper } from '@/test/render'
+import { daemonKey } from '@/lib/query'
+import { testClient, wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { CONCIERGE_KEY, ConciergeRow } from './concierge-row'
 
 beforeEach(() => useDaemonsStore.setState({ daemons: [] }))
 
 const HELPER = session('helper', { role: 'concierge' })
-const own = timer('own', { origin: { kind: 'agent', session_id: 'helper', concierge: false } })
+const own = timer('own', {
+  action: { kind: 'deliver', to: 'helper' },
+  session_id: 'helper',
+  origin: { kind: 'agent', session_id: 'helper', concierge: false },
+})
 const other = timer('other', { origin: { kind: 'agent', session_id: 'helper', concierge: true } })
 
 /** The row on a hub with these timers, its switch drawn as a plain button. */
 async function show({ triggers = [], level = 2, on = true }: { triggers?: Trigger[]; level?: number; on?: boolean }) {
   const hub = fakeHub('box', { triggers, level, sessions: [HELPER, session('builder')] })
   const set = vi.fn()
-  const Wrapper = wrapper()
+  const client = testClient()
+  const Wrapper = wrapper(client)
   render(
     <Wrapper>
       <ConciergeRow daemonId={hub.id} view={{ key: CONCIERGE_KEY, value: on } as SettingView} change={{ set, busy: false }}>
@@ -28,7 +34,7 @@ async function show({ triggers = [], level = 2, on = true }: { triggers?: Trigge
     </Wrapper>,
   )
   await waitFor(() => expect(hub.reads()).toBeGreaterThan(0))
-  return { hub, set }
+  return { hub, set, client }
 }
 const restart = () => screen.findByRole('button', { name: 'Restart' })
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
@@ -100,4 +106,22 @@ it('Restart asks once, sends the session that was seen, and a refusal stays in t
   fireEvent.click(confirm)
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   expect(sent).toEqual([{ session_id: 'helper' }, { session_id: 'helper' }])
+})
+
+it('restarts the one that was seen when it asked, though another has come in its place since', async () => {
+  const sent: unknown[] = []
+  const { hub, client } = await show({})
+  server.use(
+    http.post('http://box.test/v1/concierge/restart', async ({ request }) => {
+      sent.push(await request.json())
+      return HttpResponse.json({ detail: 'another one runs by now' }, { status: 409 })
+    }),
+  )
+  await waitFor(async () => expect(await restart()).toBeEnabled())
+  press('Restart')
+  const ask = screen.getByRole('alertdialog')
+  act(() => void client.setQueryData(daemonKey(hub.id, 'sessions'), [session('helper-2', { role: 'concierge' }), session('builder')]))
+  fireEvent.click(within(ask).getByRole('button', { name: /^Restart/ }))
+  expect(await within(ask).findByText('another one runs by now')).toBeInTheDocument()
+  expect(sent).toEqual([{ session_id: 'helper' }])
 })

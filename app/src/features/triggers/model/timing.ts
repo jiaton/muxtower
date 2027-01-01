@@ -132,6 +132,11 @@ export function planText(t: Pick<Trigger, 'plan'>, now: number): string {
   const { plan } = t
   return [scheduleText(t, now), plan?.when ? endsText(plan.ends, zoneNote(plan.zone, now)) : ''].filter(Boolean).join(', ')
 }
+/** Its end apart from its schedule, for who decides on it: "never" too; empty for one that runs once. */
+export function wholeEnd({ plan }: Pick<Trigger, 'plan'>, now: number): string {
+  if (!plan?.when || !runsADay(plan.when)) return ''
+  return endsText(plan.ends, zoneNote(plan.zone, now)) || 'never'
+}
 const UNREADABLE = "This muxtower can't read its schedule"
 
 /** A timer whose schedule the hub cannot read: it does not run until it is given another. */

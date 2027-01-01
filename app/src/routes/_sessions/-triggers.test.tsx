@@ -194,6 +194,15 @@ it('offers no Run now to a paused one, and only what is left to a rejected one',
   ])
 })
 
+it('offers no Run now to one that waits for approval: the hub would refuse it', async () => {
+  const asks = timer('evening-review', { approval: { state: 'pending' }, needs_owner: 'approval', plan: plan({ next_at: null }) })
+  fakeHub('box', { triggers: [asks] })
+  openPage()
+  openMenu(within(await row('evening-review')).getByRole('button', { name: /^More/ }))
+  expect(await screen.findByRole('menuitem', { name: /Delete/ })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: /Run now/ })).toBeNull()
+})
+
 it('a schedule the hub cannot read: said so, with no time, and neither Run now nor Resume', async () => {
   fakeHub('box', { triggers: [timer('from-later', { enabled: false, plan: plan({ when: null, next_at: null }) })] })
   openPage()

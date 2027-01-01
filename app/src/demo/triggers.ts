@@ -69,8 +69,20 @@ function startedOf(t: Trigger): Trigger['started'] {
   } // prettier-ignore
 }
 
-/** Who asks for a new session each time, for a look at the card: `?asks=default` in the usual mode, `?asks=above` above it. */
+/** Who asks for a new session each time, for a look at the card: `?asks=default` in the usual mode, `?asks=above` above it,
+ *  `?asks=full` with a long text and all there can be to say. */
 const ASKS = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('asks')
+
+const FULL = `
+
+For each one say:
+1. what it changes for who uses the shop
+2. which test holds it, by its file
+3. what you would ask its author
+
+Leave out what only moves files or renames. Where a change has no test, try it yourself in a copy of the folder, and write down what you saw. Compare the totals with https://example.com/reports/acme/shop-api/checkout-totals-by-country-and-currency-2027.
+
+At the end, one line: how many were merged, how many need a second look, and the one you would read first.`
 
 /** A timer's start action: its text is the instruction, and it has no message. */
 const starts = (more: Partial<Extract<TriggerAction, { kind: 'start' }>>) => withMode({ kind: 'start', runtime: 'claude-code', ...more })
@@ -170,12 +182,13 @@ function store(world: object): Store {
       release,
     ],
   }
-  if (ASKS === 'default' || ASKS === 'above')
+  const full = ASKS === 'full'
+  if (ASKS === 'default' || ASKS === 'above' || full)
     found.triggers.push(
-      trigger('evening-review', starts({ cwd: '~/code/shop-api', project: 'acme/shop-api', ...(ASKS === 'above' ? { permission_mode: 'bypassPermissions' } : {}) }), {
-        instruction: 'Read what was merged today and list what needs a second look tomorrow.',
+      trigger('evening-review', starts({ cwd: '~/code/shop-api', project: 'acme/shop-api', ...(full ? { role: 'evening reviewer', machine: NODE } : {}), ...(ASKS === 'default' ? {} : { permission_mode: 'bypassPermissions' }) }), {
+        instruction: 'Read what was merged today and list what needs a second look tomorrow.' + (full ? FULL : ''),
         origin: { kind: 'agent', session_id: builder.to, concierge: false }, approval: { state: 'pending', by: null, at: null }, needs_owner: 'approval',
-        plan: plan({ kind: 'daily', time: '18:00', days: onWeekdays.days }, null), rate_per_hour: null, created_at: ago(5), updated_at: ago(5),
+        plan: plan({ kind: 'daily', time: '18:00', days: onWeekdays.days }, null, full ? { ends: { when_done: true, runs: 50, on: '2027-03-31' } } : {}), rate_per_hour: null, created_at: ago(5), updated_at: ago(5),
       }), // prettier-ignore
     )
   if (WITH_CONCIERGE)

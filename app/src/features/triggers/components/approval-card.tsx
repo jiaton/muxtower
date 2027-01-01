@@ -10,9 +10,9 @@ import type { Session, Trigger } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import { folderLabelForPath } from '@/lib/folder-paths'
 import { useNow } from '@/lib/use-now'
-import { TriggerChangedError, useDecideTrigger, useTriggers } from '../api/use-triggers'
+import { stillWaits, useDecideTrigger, useTriggers } from '../api/use-triggers'
 import { fireCommand, limitsSummary } from '../model/summary'
-import { planText, scheduleText } from '../model/timing'
+import { scheduleText, wholeEnd } from '../model/timing'
 import { sessionsFor } from '../model/targets'
 import { EditTrigger } from './edit-trigger'
 
@@ -56,7 +56,8 @@ function useHubSessions(daemonId: string): Session[] {
  * whom it reaches, which session made it, its limits and the command its watcher fires it with; Approve (after a
  * word of what it means), Reject, or Edit (the trigger's form: the owner's fix keeps its approval, given next).
  * Until approved its events are logged and dropped. A timer with new sessions says when, where and in which mode
- * instead: nothing comes in from outside, and no command fires it.
+ * instead: nothing comes in from outside, and no command fires it. It shows all that the approval is for;
+ * where the hub does not tell the mode, it cannot be given.
  */
 export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId: string; trigger: Trigger; sessions: Session[] }) {
   const decide = useDecideTrigger(daemonId)
@@ -67,7 +68,11 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
   const limits = limitsSummary(trigger)
   const now = useNow()
   const { plan, started } = trigger
-  const folder = started?.folder ? (folderLabelForPath(started.folder) ?? started.folder) : 'its default folder'
+  const starts = plan && trigger.action.kind === 'start' ? trigger.action : null
+  const path = started?.folder ?? starts?.cwd
+  const folder = path ? (folderLabelForPath(path) ?? path) : 'its default folder'
+  const fresh = plan && to ? plan.fresh : 'off'
+  const end = wholeEnd(trigger, now)
   const maker = trigger.origin?.session_id
   const madeBy = maker
     ? said(
@@ -77,47 +82,58 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
     : 'You'
   const rejecting = decide.isPending && decide.variables?.decision === 'reject'
   return (
-    <li className={`${look.alertCard} flex flex-col gap-2 p-3`} data-component="trigger-approval" aria-label={`Trigger ${trigger.name}`}>
-      <div className="flex items-center gap-1.5">
-        <ShieldQuestionMark aria-hidden className="size-4" />
-        <span className={ink.strong}>Approve trigger {trigger.name}?</span>
-      </div>
-      <p className={ink.hint}>
-        An agent made it. {plan ? 'It does not run until you approve it.' : 'Until you approve it, its events are logged and dropped.'}
-      </p>
-      {trigger.instruction ? <p className={`${look.panel} ${ink.body} p-2 whitespace-pre-wrap`}>{trigger.instruction}</p> : null}
-      <DetailList>
-        {plan ? <DetailItem label="When">{planText(trigger, now)}</DetailItem> : null}
-        <DetailItem label={plan && started ? 'Starts' : 'Reaches'}>{plan && started ? `A new session in ${folder}` : target}</DetailItem>
-        {plan && started ? (
-          <>
-            <DetailItem label="Machine">{started.machine}</DetailItem>
-            <DetailItem label="Permission mode">
-              <ModeSaid started={started} />
-            </DetailItem>
-          </>
+    <li className={look.askCard} data-component="trigger-approval" aria-label={`Trigger ${trigger.name}`}>
+      <div className="flex flex-col gap-2 px-3 pt-3">
+        <div className="flex items-center gap-1.5">
+          <ShieldQuestionMark aria-hidden className="size-4" />
+          <span className={ink.strong}>Approve trigger {trigger.name}?</span>
+        </div>
+        <p className={ink.hint}>
+          An agent made it. {plan ? 'It does not run until you approve it.' : 'Until you approve it, its events are logged and dropped.'}
+        </p>
+        {trigger.instruction ? (
+          <p className={`${look.panel} ${ink.body} p-2 break-words whitespace-pre-wrap`}>{trigger.instruction}</p>
         ) : null}
-        <DetailItem label="Made by">{madeBy}</DetailItem>
-        {plan ? null : (
-          <>
-            <DetailItem label="Limits">{limits || 'none'}</DetailItem>
-            <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
-              {fireCommand(trigger.name)}
+        <DetailList>
+          {plan ? <DetailItem label="When">{scheduleText(trigger, now)}</DetailItem> : null}
+          <DetailItem label={starts ? 'Starts' : 'Reaches'}>{starts ? `A new session in ${folder}` : target}</DetailItem>
+          {starts && started ? <DetailItem label="Machine">{started.machine}</DetailItem> : null}
+          {starts ? (
+            <DetailItem label="Permission mode">
+              {started ? <ModeSaid started={started} /> : <span className={ink.asking}>not known, so it cannot be approved</span>}
             </DetailItem>
-          </>
-        )}
-      </DetailList>
-      {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
-      <div className="flex justify-end gap-2">
+          ) : null}
+          {end ? <DetailItem label="Ends">{end}</DetailItem> : null}
+          {fresh && fresh !== 'off' ? (
+            <DetailItem label="Before each">Fresh start first, {fresh === 'quiet' ? 'after an hour of quiet' : 'always'}</DetailItem>
+          ) : null}
+          {starts ? <DetailItem label="Agent">{starts.runtime}</DetailItem> : null}
+          {starts?.role ? <DetailItem label="Role">{starts.role}</DetailItem> : null}
+          {starts?.project ? <DetailItem label="Project">{starts.project}</DetailItem> : null}
+          <DetailItem label="Made by">{madeBy}</DetailItem>
+          {plan ? null : (
+            <>
+              <DetailItem label="Limits">{limits || 'none'}</DetailItem>
+              <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
+                {fireCommand(trigger.name)}
+              </DetailItem>
+            </>
+          )}
+        </DetailList>
+        {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
+      </div>
+      <div className={`${look.answers} flex justify-end gap-2 px-3 pt-2 pb-3`} data-component="trigger-answers">
         <Button variant="ghost" size="sm" className="mr-auto" disabled={decide.isPending} onClick={() => setEditing(true)}>
           <Pencil /> Edit
         </Button>
         <Button variant="outline" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ trigger, decision: 'reject' })}>
           <X /> {rejecting ? 'Rejecting…' : 'Reject'}
         </Button>
-        <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
-          <Check /> Approve
-        </Button>
+        {starts && !started ? null : (
+          <Button variant="primary" size="sm" disabled={decide.isPending} onClick={() => setConfirming(true)}>
+            <Check /> Approve
+          </Button>
+        )}
       </div>
       {confirming ? (
         <ConfirmDialog
@@ -147,8 +163,8 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
               { trigger, decision: 'approve' },
               {
                 onSuccess: () => setConfirming(false),
-                // Changed since it was shown: the card shows it as it is now, and says so; nothing was approved.
-                onError: (error) => error instanceof TriggerChangedError && setConfirming(false),
+                // Nothing was approved: the card shows it as it is now, with the hub's words for why.
+                onError: (error) => stillWaits(error) && setConfirming(false),
               },
             )
           }

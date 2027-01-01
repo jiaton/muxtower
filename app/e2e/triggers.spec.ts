@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { openDemo, test } from './demo'
+import { openDemo, routeDrawn, test } from './demo'
 
 const SIZES = { phone: { width: 412, height: 900 }, unfolded: { width: 832, height: 900 }, desktop: { width: 1440, height: 900 } }
 
@@ -83,3 +83,40 @@ test('a new one on a short phone: the line about asking an agent leaves Create o
     await expect(form.getByRole('button', { name: 'Create' })).toBeInViewport({ ratio: 1 })
   }
 })
+
+// A phone upright, one on its side, and one with its keyboard open.
+for (const [where, viewport, path] of [
+  ['opened on a phone', { width: 412, height: 915 }, '#/triggers'],
+  ['opened in a low window', { width: 915, height: 412 }, '#/triggers'],
+  ['in its session, in a low window', { width: 412, height: 520 }, '#/d/demo/s/laptop~shop-api-ui'],
+] as const)
+  test(`the fullest approval card ${where}: all of it can be read, and the answers stay in reach`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await openDemo(page, `?asks=full${path}`)
+    if (path === '#/triggers') await page.getByRole('button', { name: /^evening-review/ }).click()
+    const card = page.getByRole('listitem', { name: 'Trigger evening-review' })
+    const answers = [card.getByRole('button', { name: 'Reject' }), card.getByRole('button', { name: 'Approve' })]
+    await routeDrawn(answers[1]!)
+    const last = card.getByText('checkout page (worker@acme/shop-api)')
+    for (const at of [card.getByText('Approve trigger evening-review?'), card.getByText('Bypass permissions, above your default'), last]) {
+      await at.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await expect(at).toBeInViewport({ ratio: 1 })
+      for (const answer of answers) await expect(answer).toBeInViewport({ ratio: 1 })
+    }
+    // Scrolled up again, its text passes under the answers and does not show below them.
+    await card.getByText('Approve trigger evening-review?').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const under = await answers[1]!.evaluate((el) => {
+      const at = el.getBoundingClientRect()
+      return [16, 20].map(
+        (y) => !!document.elementFromPoint(at.x + at.width / 2, at.bottom + y)?.closest('[data-component="trigger-answers"]'),
+      )
+    })
+    expect(under).toEqual([true, true])
+    // Scrolled to its end, the answers stand under the last line, not over it.
+    await last.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const [line, answer] = [(await last.boundingBox())!, (await answers[1]!.boundingBox())!]
+    expect(line.y + line.height).toBeLessThanOrEqual(answer.y)
+    // Nothing is cut at the side: a long address breaks.
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    expect(await overflow(page)).toBe(0)
+  })

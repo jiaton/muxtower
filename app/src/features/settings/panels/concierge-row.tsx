@@ -37,8 +37,10 @@ export function ConciergeRow({
   const { entries, loading } = useSessionEntries()
   const session = entries.find((e) => e.daemon.id === daemonId && isAssistant(e.session) && !e.session.archived_at)?.session
   const restart = useRestartConcierge(daemonId)
-  // What is asked: to restart it, or to set it to this value (false, or null: back to the default, which is off).
-  const [asking, setAsking] = useState<'restart' | { value: unknown } | null>(null)
+  // What is asked: to restart this very one, as the owner saw it then (another device may have put a new one in its place
+  // meanwhile: the hub refuses then, and that one works on); or to set it to this value (false, or null: back to the
+  // default, which is off).
+  const [asking, setAsking] = useState<{ restart: string } | { value: unknown } | null>(null)
   const isOn = view.value === true
   const after = places && triggers && !loading ? afterConcierge(triggers, session?.id ?? null) : ''
   const close = () => setAsking(null)
@@ -57,19 +59,19 @@ export function ConciergeRow({
           help="A new conversation; its timers and the sessions it watches are kept."
           size={size}
         >
-          <Button variant="outline" size={size} onClick={() => setAsking('restart')}>
+          <Button variant="outline" size={size} onClick={() => setAsking({ restart: session.id })}>
             Restart
           </Button>
         </SettingRow>
       ) : null}
-      {asking === 'restart' ? (
+      {asking && 'restart' in asking ? (
         <ConfirmDialog
           weight="ending"
           title="Restart the Concierge?"
           description="A new conversation starts; the old one stays under Archived. Its timers and the sessions it watches are kept. What it is working on now is cut off."
           action={<>Restart</>}
           progress={restart}
-          onConfirm={() => session && restart.mutate(session.id, { onSuccess: close })}
+          onConfirm={() => restart.mutate(asking.restart, { onSuccess: close })}
           onCancel={close}
         />
       ) : asking ? (
