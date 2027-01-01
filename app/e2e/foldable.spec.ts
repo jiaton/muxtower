@@ -93,7 +93,8 @@ for (const unfolded of [FOLD, [692, 717]] as const)
   }) => {
     const page = await touch(browser, '?pins&sessions=60#/d/demo/s/docs', unfolded)
     await expectTabs(page, true)
-    await expect(page.getByRole('log').first()).toContainText('Working') // its first and only asking is over
+    // Its first content is there, so its first and only asking is over. By a line that stays: the demo's turn ends after 17 s.
+    await expect(page.getByRole('log').first()).toContainText('Ask Codex to do anything')
     await page.evaluate(async () => {
       const { DemoSocket } = await import('/src/demo/socket.ts' as string)
       const asked: string[] = []
