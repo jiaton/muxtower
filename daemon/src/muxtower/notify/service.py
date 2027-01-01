@@ -49,6 +49,7 @@ NoticeKind = Literal[
     "ended",
     "team_trust",
     "undelivered",
+    "limit_over",
 ]
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
@@ -61,6 +62,7 @@ def notice_key(
     inbox_item: int | None = None,
     plan_account: str | None = None,
     session_id: str | None = None,
+    computer: str | None = None,
 ) -> str:
     """The key a notice of the daemon's own is remembered and named under: the tag the app shows it under,
     after the daemon's ref (`pushTag`), as a session's is its id. An older app closes it by that tag too."""
@@ -72,6 +74,8 @@ def notice_key(
         return f"plan_usage:{plan_account}"
     if kind in ("fresh_start", "ended", "team_trust", "undelivered") and session_id:
         return f"{kind}:{session_id}"
+    if kind == "limit_over" and computer:  # also where it names a session: one per computer
+        return f"limit_over:{computer}"
     return kind
 
 

@@ -129,6 +129,7 @@ class NodeSource(PaneInputSource):
 
     def view(self, node: Node, session: Session) -> Session:
         update: dict[str, object] = {"id": hub_id(node.record.name, session), "node": node.record.name}
+        update["continues"] = None  # the hub's own word, worked out here
         if not node.online:
             update.update(offline=True, capabilities=OFFLINE, needs_attention=False)
             update.update(can_auto_approve=False, queue=Queue.NONE, background_tasks=[])

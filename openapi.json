@@ -1424,6 +1424,51 @@
         "title": "ContinueStep",
         "type": "string"
       },
+      "Continues": {
+        "description": "A turn that failed on a usage limit and goes on by itself: the hub's word, never a node's.",
+        "properties": {
+          "at": {
+            "description": "when it goes on, or was to",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "const": "agent",
+            "description": "who makes it go on. One not known here: as for `state`",
+            "title": "By",
+            "type": "string"
+          },
+          "holds": {
+            "default": false,
+            "description": "something waits to go in: POST /retry sends it at once",
+            "title": "Holds",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "waits: it goes on by itself at `at`, nothing is asked of the owner. over: 10 minutes after `at` no turn was seen to begin, or its agent said it could not: it needs the owner. One not known here: show the session as with no `continues`",
+            "enum": [
+              "waits",
+              "over"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unseen": {
+            "default": false,
+            "description": "over, and its computer is offline: it may have gone on there or not",
+            "title": "Unseen",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "by",
+          "at"
+        ],
+        "title": "Continues",
+        "type": "object"
+      },
       "Conversation": {
         "properties": {
           "items": {
@@ -7809,6 +7854,17 @@
             "description": "why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)",
             "title": "Continue Blocked"
           },
+          "continues": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Continues"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its last turn failed on a usage limit, and its agent goes on by itself (worked out by the hub). `state` stays error and `needs_attention` as it is; `needs_you` goes by this. null: nothing of the kind"
+          },
           "conversed_at": {
             "anyOf": [
               {
@@ -8024,7 +8080,7 @@
             "type": "boolean"
           },
           "needs_you": {
-            "description": "it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every \"needs you\" goes by",
+            "description": "it waits for the owner: its agent is stopped on a prompt (`needs_attention`) and does not go on by itself (`continues` waits), or was to go on and has not (`continues` over), or a trigger its agent made waits for approval (`trigger_approvals`). What every \"needs you\" goes by",
             "readOnly": true,
             "title": "Needs You",
             "type": "boolean"
@@ -11152,6 +11208,39 @@
             "format": "date-time",
             "title": "Since",
             "type": "string"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "enum": [
+                  "looking",
+                  "waits",
+                  "none",
+                  "cancelled",
+                  "stopped",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "usage_limit: whether its agent goes on by itself once the limit is over. looking: its screen is being read, for 10 seconds at most. waits: it says so, for `wait_until`. none: it does not. cancelled: it did, and was stopped before. stopped, stale: it says itself that it will not, or could not. null: not told (an older muxtower there, or an agent that has no such thing)",
+            "title": "Wait"
+          },
+          "wait_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "waits, stale: when its agent said it goes on; null: every other",
+            "title": "Wait Until"
           }
         },
         "required": [

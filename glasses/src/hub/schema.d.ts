@@ -3555,6 +3555,42 @@ export interface components {
          * @enum {string}
          */
         ContinueStep: "ready" | "blocked" | "closing" | "starting" | "done" | "failed";
+        /**
+         * Continues
+         * @description A turn that failed on a usage limit and goes on by itself: the hub's word, never a node's.
+         */
+        Continues: {
+            /**
+             * At
+             * Format: date-time
+             * @description when it goes on, or was to
+             */
+            at: string;
+            /**
+             * By
+             * @description who makes it go on. One not known here: as for `state`
+             * @constant
+             */
+            by: "agent";
+            /**
+             * Holds
+             * @description something waits to go in: POST /retry sends it at once
+             * @default false
+             */
+            holds: boolean;
+            /**
+             * State
+             * @description waits: it goes on by itself at `at`, nothing is asked of the owner. over: 10 minutes after `at` no turn was seen to begin, or its agent said it could not: it needs the owner. One not known here: show the session as with no `continues`
+             * @enum {string}
+             */
+            state: "waits" | "over";
+            /**
+             * Unseen
+             * @description over, and its computer is offline: it may have gone on there or not
+             * @default false
+             */
+            unseen: boolean;
+        };
         /** Conversation */
         Conversation: {
             /** Items */
@@ -6503,6 +6539,8 @@ export interface components {
              * @description why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)
              */
             continue_blocked?: string | null;
+            /** @description its last turn failed on a usage limit, and its agent goes on by itself (worked out by the hub). `state` stays error and `needs_attention` as it is; `needs_you` goes by this. null: nothing of the kind */
+            continues?: components["schemas"]["Continues"] | null;
             /**
              * Conversed At
              * @description when its own transcript first held a message to its agent, after it started: its agent got past its trust dialog (set only for a runtime with one; null: not seen, or a daemon from before)
@@ -6612,7 +6650,7 @@ export interface components {
             needs_attention: boolean;
             /**
              * Needs You
-             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
+             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`) and does not go on by itself (`continues` waits), or was to go on and has not (`continues` over), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
              */
             readonly needs_you: boolean;
             /**
@@ -8072,6 +8110,16 @@ export interface components {
              * @description when that turn failed
              */
             since: string;
+            /**
+             * Wait
+             * @description usage_limit: whether its agent goes on by itself once the limit is over. looking: its screen is being read, for 10 seconds at most. waits: it says so, for `wait_until`. none: it does not. cancelled: it did, and was stopped before. stopped, stale: it says itself that it will not, or could not. null: not told (an older muxtower there, or an agent that has no such thing)
+             */
+            wait?: ("looking" | "waits" | "none" | "cancelled" | "stopped" | "stale") | null;
+            /**
+             * Wait Until
+             * @description waits, stale: when its agent said it goes on; null: every other
+             */
+            wait_until?: string | null;
         };
         /** TurnOff */
         TurnOff: {

@@ -3,9 +3,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from muxtower.runtimes.errors import ErrorKind
@@ -46,6 +46,10 @@ class TriggerAsk(BaseModel):
     instruction: str | None = Field(default=None, description="what its events ask the agent to do")
 
 
+# What an agent does about its usage limit, as its computer sees it.
+LimitWait = Literal["looking", "waits", "none", "cancelled", "stopped", "stale"]
+
+
 class TurnError(BaseModel):
     """Why a session's last turn failed; it stands until a later turn."""
 
@@ -63,12 +67,44 @@ class TurnError(BaseModel):
         default=None,
         description="a digest of the prompt whose turn failed, by which a task's sender is told; null: not known",
     )
+    wait: LimitWait | None = Field(
+        default=None,
+        description="usage_limit: whether its agent goes on by itself once the limit is over. looking: its screen is "
+        "being read, for 10 seconds at most. waits: it says so, for `wait_until`. none: it does not. cancelled: it "
+        "did, and was stopped before. stopped, stale: it says itself that it will not, or could not. null: not told "
+        "(an older muxtower there, or an agent that has no such thing)",
+    )
+    wait_until: datetime | None = Field(
+        default=None, description="waits, stale: when its agent said it goes on; null: every other"
+    )
 
     @field_validator("kind", mode="before")
     @classmethod
     def _known(cls, kind: object) -> object:
         """A newer node's kind reads as unknown: never a session refused whole."""
         return kind if not isinstance(kind, str) or kind in set(ErrorKind) else ErrorKind.UNKNOWN
+
+    @field_validator("wait", mode="before")
+    @classmethod
+    def _known_wait(cls, wait: object) -> object:
+        """A newer node's word reads as not told."""
+        return wait if wait in get_args(LimitWait) else None
+
+
+class Continues(BaseModel):
+    """A turn that failed on a usage limit and goes on by itself: the hub's word, never a node's."""
+
+    state: Literal["waits", "over"] = Field(
+        description="waits: it goes on by itself at `at`, nothing is asked of the owner. over: 10 minutes after `at` "
+        "no turn was seen to begin, or its agent said it could not: it needs the owner. One not known here: show the "
+        "session as with no `continues`"
+    )
+    by: Literal["agent"] = Field(description="who makes it go on. One not known here: as for `state`")
+    at: datetime = Field(description="when it goes on, or was to")
+    unseen: bool = Field(
+        default=False, description="over, and its computer is offline: it may have gone on there or not"
+    )
+    holds: bool = Field(default=False, description="something waits to go in: POST /retry sends it at once")
 
 
 # Said after the options where words tell of them (agents, the concierge, listen), with `PendingAction.more_choices`.
@@ -600,6 +636,11 @@ class Session(BaseModel):
     matched_rule: str | None
     needs_attention: bool
     pending: PendingAction | None
+    continues: Continues | None = Field(
+        default=None,
+        description="its last turn failed on a usage limit, and its agent goes on by itself (worked out by the hub). "
+        "`state` stays error and `needs_attention` as it is; `needs_you` goes by this. null: nothing of the kind",
+    )
     trigger_approvals: list[TriggerAsk] = Field(
         default_factory=list,
         description="triggers its agent made that wait for the owner's approval (listed by the hub): the session "
@@ -615,6 +656,15 @@ class Session(BaseModel):
     def folder(self) -> str:
         return self.folder_cwd or self.cwd
 
+    @field_validator("continues", mode="before")
+    @classmethod
+    def _known_continues(cls, value: object) -> object:
+        """A newer muxtower's that says what this one does not know: as none, never a session refused whole."""
+        try:
+            return Continues.model_validate(value) if value is not None else None
+        except ValidationError:
+            return None
+
     @field_validator("held_inputs", mode="before")
     @classmethod
     def read_legacy_held_ids(cls, value: object) -> object:
@@ -626,12 +676,15 @@ class Session(BaseModel):
         return value
 
     @computed_field(  # type: ignore[prop-decorator]
-        description="it waits for the owner: its agent is stopped on a prompt (`needs_attention`), or a trigger "
-        'its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by'
+        description="it waits for the owner: its agent is stopped on a prompt (`needs_attention`) and does not go "
+        "on by itself (`continues` waits), or was to go on and has not (`continues` over), or a trigger its agent made "
+        'waits for approval (`trigger_approvals`). What every "needs you" goes by'
     )
     @property
     def needs_you(self) -> bool:
-        return self.needs_attention or bool(self.trigger_approvals)
+        goes_on = self.continues.state if self.continues is not None else None
+        # Over counts by itself: `needs_attention` is false for a session whose computer is offline.
+        return bool(self.trigger_approvals) or goes_on == "over" or (self.needs_attention and goes_on != "waits")
 
     @property
     def on_prompt(self) -> bool:

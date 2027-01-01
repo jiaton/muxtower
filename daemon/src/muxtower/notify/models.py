@@ -61,6 +61,7 @@ class PushPayload(BaseModel):
         "ended",
         "team_trust",
         "undelivered",
+        "limit_over",
         "clear",
     ] = Field(
         description="a session needs the owner, or finished a turn; the daemon's Claude login expired; a "
@@ -70,7 +71,9 @@ class PushPayload(BaseModel):
         "`session_id`); a session ended on its own just after the owner declined its prompt, or at its trust "
         "prompt (`ended`, `session_id`: no longer listed); muxtower trusted a folder of the team's repository for "
         "the owner (`team_trust`, `session_id`); a team task to a session could not be delivered and its sender "
-        "cannot be told (`undelivered`, `session_id`: the receiver); clear: only `settled` (the device clears them by "
+        "cannot be told (`undelivered`, `session_id`: the receiver); usage limits are over on a computer that is, or "
+        "was, offline (`limit_over`, `computer`; `session_id`: the one session it is about, which a tap opens; null: "
+        "several, a tap opens the list of those that need the owner); clear: only `settled` (the device clears them by "
         "showing a quiet notice under each tag and closing it, and keeps one where none of its own would stay)"
     )
     trigger: str | None = Field(
@@ -82,13 +85,19 @@ class PushPayload(BaseModel):
         description="the account a `plan_usage` push is about (`<provider>:<key>`): one per account, shown under "
         "`plan_usage:<plan_account>`; an older app shows them all under `plan_usage`",
     )
+    computer: str | None = Field(
+        default=None,
+        description="the computer a `limit_over` push is about (its name as `Session.node`, not its label): one per "
+        "computer, shown under `limit_over:<computer>` also where it names a session",
+    )
     title: str
     body: str
     settled: list[str] = Field(
         default_factory=list,
         description="notifications that can go, by their tag after the daemon's ref: sessions notified about "
         "before, seen or answered since; the daemon's own notices settled since (`login`, `plan_usage`, "
-        "`plan_usage:<plan_account>`, `recovery`, `inbox:<id>`, `trigger:<name>`, `trigger_approval:<name>`)",
+        "`plan_usage:<plan_account>`, `recovery`, `inbox:<id>`, `trigger:<name>`, `trigger_approval:<name>`, "
+        "`limit_over:<computer>`)",
     )
 
     def fit_settled(self, candidates: list[str]) -> str:
