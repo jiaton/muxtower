@@ -42,6 +42,12 @@ export function useSayDrawn(daemonId: string, sessionId: string, drawn: boolean)
   }, [daemonId, sessionId, drawn])
 }
 
+/** Where a chip stands, and whether it is chosen. */
+const placeOf = (chip: Element) => {
+  const { x, y, width, height } = chip.getBoundingClientRect()
+  return [x, y, width, height, chip.querySelector('[data-current="true"]') !== null].join()
+}
+
 const keyOf = ({ open }: ListAt) => open && tabKey(open.daemonId, open.sessionId)
 
 /**
@@ -52,7 +58,10 @@ const keyOf = ({ open }: ListAt) => open && tabKey(open.daemonId, open.sessionId
  *
  * A press made on the old list and taken up on the new one (the browser was busy drawing it) does nothing: something else
  * has come under the finger. By when it went down, so also for a finger that was still held. Scrolling is the browser's own,
- * the pane's edge does not move, and a key presses what has the focus. A row pressed and let go before the change opens its
+ * the pane's edge does not move, and a key presses what has the focus. Nor is a chip dropped that is what it was: the same
+ * one, in the same place, chosen or not as before (a press on the chosen one lets it go, so one that has just become it, or
+ * was it until now, has changed its meaning without moving). By the chip, not by where the finger went down: a busy page is
+ * told of that after the change too. A row pressed and let go before the change opens its
  * session with the tab's group in the address: rare, nothing is lost.
  */
 export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLElement | null>): ListAt {
@@ -101,6 +110,27 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
     return () => useListFollow.setState({ waits: false })
   }, [waiting])
 
+  // The chips of the list as it was. Not at once: their boxes are at hand after the paint, and would be a layout of the page
+  // in the middle of the tab's press. No more from the commit that changes the list: it scrolls the chosen chip into view,
+  // and is told of that scrolling only later.
+  const stood = useRef(new Map<Element, string>())
+  useLayoutEffect(() => {
+    const el = pane.current
+    if (!waiting || !el) return
+    let over = false
+    const note = () => {
+      if (!over) stood.current = new Map([...el.querySelectorAll('[data-chip-id]')].map((chip) => [chip, placeOf(chip)]))
+    }
+    const scrolled = (e: Event) => void (e.target instanceof Element && e.target.querySelector('[data-chip-id]') && note())
+    stood.current = new Map()
+    afterFrame(note)
+    el.addEventListener('scroll', scrolled, { capture: true, passive: true })
+    return () => {
+      over = true
+      el.removeEventListener('scroll', scrolled, true)
+    }
+  }, [waiting, pane])
+
   /** When the list last changed so: drawn, and as the reader saw it (once painted). */
   const drawnAt = useRef(-Infinity)
   const changed = useRef(0)
@@ -123,6 +153,8 @@ export function useListAfter(at: ListAt, beside: boolean, pane: RefObject<HTMLEl
     const drop = (e: Event) => {
       const on = e.target instanceof Element && pane.current?.contains(e.target) ? e.target : null
       if (!on || !old(e) || on.closest('[role="separator"]')) return
+      const chip = on.closest('[data-chip-id]')
+      if (chip && stood.current.get(chip) === placeOf(chip)) return
       e.stopPropagation()
       if (e.type === 'click' || e.type === 'contextmenu') e.preventDefault()
     }

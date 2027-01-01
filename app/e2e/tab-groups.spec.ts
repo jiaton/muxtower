@@ -1,6 +1,6 @@
 // A chosen tab chooses the group of projects its session is in: the group's chip and the session's row both in view, in one
 // step, with a mouse, a finger or a key.
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import { openDemo, routeDrawn, test } from './demo'
 import { holdBack } from './hold-back'
 
@@ -266,38 +266,40 @@ test('sessions changing all the time do not keep the new list from coming, and i
   expect(came).toBeLessThan(4000) // one second and its drawing; without that limit it had not come after five
 })
 
-test('what is done while the new list is drawn wins: another tab, Back, a chip, a search; the list before it never flashes', async ({
-  browser,
-}) => {
-  test.setTimeout(120_000)
-  // Slowed four times, beside other tests, the list's drawing alone can take over three seconds, and begins one to three after
-  // the press. This test is about the order; how long it may take is held by the test above.
-  const slow = { timeout: 10_000 }
-  const page = await (await browser.newContext(UNFOLDED)).newPage()
-  await keepPins(page)
-  // How many lists there were when the page heard of what is done: counted there and then, before the app hears of it (its own
-  // listeners are set later), with what was changed until then told first.
-  await page.addInitScript(() => {
-    const w = window as unknown as { seen?: string[]; had: number; told?: () => void }
-    const heard = () => {
-      w.told?.()
-      w.had = w.seen?.length ?? 0
-    }
-    for (const type of ['click', 'popstate', 'input']) addEventListener(type, heard, true)
-  })
-  await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
-  await routeDrawn(tab(page, 'web-app'))
-  await choose(page, 'web-app')
-  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  const field = list(page).getByRole('searchbox', { name: 'Search sessions' })
-  const chip = (name: RegExp) => chips(page).getByRole('link', { name })
-  const then: [string, () => Promise<unknown>, string][] = [
-    ['another tab', () => tab(page, 'docs-site').dispatchEvent('click'), 'docs-site All'],
-    ['Back', () => page.evaluate(() => history.back()), 'laptop~infra Ops'],
-    ['a chip', () => chip(/^PMs/).dispatchEvent('click'), '* PMs'],
-    ['a search', () => field.fill('web'), 'web-app Product web'],
-  ]
-  for (const [what, act, end] of then)
+// Each with a start of its own: slowed so, all four in one page use up the time a test has.
+for (const what of ['another tab', 'Back', 'a chip', 'a search'] as const)
+  test(`what is done while the new list is drawn wins: ${what}; the list before it never flashes`, async ({ browser }) => {
+    test.setTimeout(120_000)
+    // Slowed four times, beside other tests, the list's drawing alone can take over three seconds, and begins one to three after
+    // the press. This test is about the order; how long it may take is held by the test above.
+    const slow = { timeout: 10_000 }
+    const page = await (await browser.newContext(UNFOLDED)).newPage()
+    await keepPins(page)
+    // How many lists there were when the page heard of what is done: counted there and then, before the app hears of it (its own
+    // listeners are set later), with what was changed until then told first.
+    await page.addInitScript(() => {
+      const w = window as unknown as { seen?: string[]; had: number; told?: () => void; times?: string[] }
+      const heard = (e: Event) => {
+        w.told?.()
+        w.had = w.seen?.length ?? 0
+        w.times?.push(`${Math.round(performance.now())} ${e.type}`)
+      }
+      for (const type of ['click', 'popstate', 'input']) addEventListener(type, heard, true)
+    })
+    await openDemo(page, '?keep&sessions=60#/d/demo/s/nightly-train')
+    await routeDrawn(tab(page, 'web-app'))
+    await choose(page, 'web-app')
+    await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    const field = list(page).getByRole('searchbox', { name: 'Search sessions' })
+    const chip = (name: RegExp) => chips(page).getByRole('link', { name })
+    const [act, end] = (
+      {
+        'another tab': [() => tab(page, 'docs-site').dispatchEvent('click'), 'docs-site All'],
+        Back: [() => page.evaluate(() => history.back()), 'laptop~infra Ops'],
+        'a chip': [() => chip(/^PMs/).dispatchEvent('click'), '* PMs'],
+        'a search': [() => field.fill('web'), 'web-app Product web'],
+      } satisfies Record<typeof what, [() => Promise<unknown>, string]>
+    )[what]
     // By the last its drawing has begun, and is put off for what is done: slowed so, that is where it could come up after all.
     for (const after of what === 'another tab' || what === 'Back' ? [120, 260, 400] : [120, 260]) {
       await tab(page, 'laptop~infra').tap()
@@ -305,26 +307,36 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
       await field.fill('')
       await settled(page)
       await page.evaluate(() => {
-        const w = window as unknown as { seen: string[]; told: () => void; watch?: MutationObserver }
+        const w = window as unknown as { seen: string[]; told: () => void; times: string[]; watch?: MutationObserver }
         w.seen = []
+        w.times = []
         w.watch?.disconnect()
         const look = () => {
           const chosen = document.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent ?? 'All'
           const typed = document.querySelector<HTMLInputElement>('[data-component="session list"] input[type="search"]')?.value ?? ''
           const now = `${chosen.replace(/\d+$/, '')} ${typed}`.trim()
-          if (w.seen.at(-1) !== now) w.seen.push(now)
+          if (w.seen.at(-1) === now) return
+          w.seen.push(now)
+          w.times.push(`${Math.round(performance.now())} shows ${now}`)
         }
         w.watch = new MutationObserver(look)
         w.told = () => void (w.watch!.takeRecords().length && look())
         w.watch.observe(document.body, { subtree: true, childList: true, attributes: true })
       })
+      const stood = await chip(/^PMs/).boundingBox()
       await tab(page, 'web-app').dispatchEvent('click')
       await page.waitForTimeout(after)
       await page.evaluate(() => 0) // answered between two pieces of the drawing: so what is done falls into it, not before it
       await act()
       const [id, ...shows] = end.split(' ')
       const now = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
-      await expect.poll(async () => (await now()).at(-1), { message: `${what} after ${after} ms`, ...slow }).toBe(shows.join(' '))
+      await expect
+        .poll(async () => (await now()).at(-1), { message: `${what} after ${after} ms`, ...slow })
+        .toBe(shows.join(' '))
+        .catch(async (e: Error) => {
+          const { had, seen, times } = await page.evaluate(() => window as unknown as { had: number; seen: string[]; times: string[] })
+          throw new Error(`${e.message}\n${had} shown when it was done, of: ${seen.join(', ')}\nat (ms): ${times.join(', ')}`)
+        })
       await settled(page)
       const seen = await now()
       expect(seen.at(-1), `${what} after ${after} ms`).toBe(shows.join(' '))
@@ -335,10 +347,12 @@ test('what is done while the new list is drawn wins: another tab, Back, a chip, 
       const had = await page.evaluate(() => (window as unknown as { had: number }).had)
       if (what !== 'a search')
         expect(seen.slice(Math.max(1, had)).filter((s) => s === 'Product').length, `${what} after ${after} ms: ${seen.join(', ')}`).toBe(0)
+      // Pressed at once, also where the new list came just before: this chip is what it was, and its press counts.
+      if (what === 'a chip') expect(await chip(/^PMs/).boundingBox(), `${what} after ${after} ms`).toEqual(stood)
       if (id !== '*') await expect(page).toHaveURL(new RegExp(`/s/${id}`))
       if (id !== '*' && what !== 'a search') await expect(row(page, id!).locator('[aria-current="page"]')).toBeVisible()
     }
-})
+  })
 
 test('a row of the old list tapped while the new one is drawn opens its own session, or nothing; never another', async ({ browser }) => {
   test.setTimeout(90_000)
@@ -384,4 +398,86 @@ test('a row of the old list tapped while the new one is drawn opens its own sess
       `after ${after} ms`,
     ).toEqual([])
   }
+})
+
+test('a press in the moment between the new list and its paint: a chip that is what it was counts; one that moved, or is chosen or let go by it, and a row do nothing', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000)
+  const page = await (await browser.newContext(UNFOLDED)).newPage()
+  await keepPins(page)
+  // By the page's clock, which stands still: one frame after the tab its conversation counts as drawn, and the list comes; that
+  // the list is painted it hears a frame later, which comes only once the clock goes on. So just one frame must pass: counted.
+  const frames = () => page.evaluate(() => (window as unknown as { framesSeen: number }).framesSeen)
+  await page.clock.install()
+  await openDemo(page, '?keep&sessions=60#/d/demo/s/laptop~infra')
+  await routeDrawn(tab(page, 'web-app'))
+  const cdp = await page.context().newCDPSession(page)
+  const finger = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number }[] = []) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+  const middle = async (on: Locator) => {
+    const { x, y, width, height } = (await on.boundingBox())!
+    return { x: x + width / 2, y: y + height / 2 }
+  }
+  const chip = (name: RegExp) => chips(page).getByRole('link', { name })
+  const scroller = chips(page).locator('[data-scroll-row]')
+  const tapped = async (on: Locator) => {
+    const at = await middle(on)
+    expect(await on.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), at)).toBe(true) // not cut off there
+    await page.touchscreen.tap(at.x, at.y)
+  }
+  const another = list(page).locator('[data-row]:not(:has([aria-current="page"])) [data-row-link]').first()
+  const cases: [string, () => Promise<unknown>, RegExp, { before?: () => Promise<unknown>; down?: Locator }?][] = [
+    ['a chip that is what it was', () => tapped(chip(/^PMs/)), /^PMs/],
+    ['its click alone', () => chip(/^PMs/).dispatchEvent('click'), /^PMs/],
+    ['a finger on it since before the change', () => finger('touchEnd'), /^PMs/, { down: chip(/^PMs/) }],
+    ['the chip just chosen', () => tapped(chip(/^Product/)), /^Product/],
+    ['the chip just let go', () => tapped(chip(/^Ops/)), /^Product/],
+    ['a row', () => tapped(another), /^Product/],
+    // Last, as the row stays this narrow: the chosen chip is half out of view, and is scrolled into it.
+    [
+      'a chip that moved',
+      () => tapped(chip(/^PMs/)),
+      /^Product/,
+      {
+        before: async () => {
+          await page.addStyleTag({ content: 'nav[aria-label="Projects"] { width: 250px }' })
+          await scroller.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+        },
+      },
+    ],
+  ]
+  for (const [what, press, end, { before, down } = {}] of cases)
+    await test.step(what, async () => {
+      await tab(page, 'laptop~infra').tap()
+      await expect(chosen(page)).toHaveText(/^Ops/)
+      await before?.()
+      await settled(page)
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+      await page.evaluate(() => {
+        const w = window as unknown as { framesSeen: number }
+        const count = () => void (w.framesSeen++, requestAnimationFrame(count))
+        if (w.framesSeen === undefined) requestAnimationFrame(count)
+        w.framesSeen = 0
+      })
+      while (!(await frames())) await page.clock.runFor(1)
+      const left = await scroller.evaluate((el) => el.scrollLeft)
+      const stood = await chip(/^PMs/).boundingBox()
+      await tab(page, 'web-app').dispatchEvent('click')
+      await expect(page).toHaveURL(/\/s\/web-app/)
+      await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('billing')
+      await expect(chosen(page)).toHaveText(/^Ops/)
+      if (down) await finger('touchStart', [await middle(down)])
+      await page.clock.runFor(20) // 16 to a frame
+      await expect(chosen(page)).toHaveText(/^Product/)
+      if (before) expect(await scroller.evaluate((el) => el.scrollLeft)).not.toBe(left)
+      else expect(await chip(/^PMs/).boundingBox()).toEqual(stood)
+      expect(await frames()).toBe(2)
+      await press()
+      await page.evaluate(() => 0)
+      await page.clock.resume()
+      await settled(page)
+      await expect(chosen(page)).toHaveText(end)
+      if (String(end) === String(/^Product/)) await expect(page).toHaveURL(/\/s\/web-app/)
+    })
 })
