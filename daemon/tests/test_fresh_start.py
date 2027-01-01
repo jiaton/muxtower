@@ -225,6 +225,7 @@ def test_it_is_refused_when_it_cannot_start_fresh_now(
     for answer in (client.get(f"/v1/sessions/{sid}/fresh-start", headers=auth),
                    client.post(f"/v1/sessions/{sid}/fresh-start", headers=auth)):  # fmt: skip
         assert answer.status_code == 409 and why in answer.json()["detail"], answer.text
+        assert (answer.json().get("code") == "nothing_to_clear") is (setup == "no_agent")
     assert _texts(pane) == [] and starts.repo.list() == []
 
 

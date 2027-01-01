@@ -34,7 +34,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from muxtower.config import DEFAULT_FRESH_START_MESSAGE
-from muxtower.errors import SHOWS_DIALOG, BoxInShell, BoxNotKnown, BoxTaken, Conflict, NotFound
+from muxtower.errors import SHOWS_DIALOG, BoxInShell, BoxNotKnown, BoxTaken, Conflict, ConflictCode, NotFound
 from muxtower.infra.db import Database
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
@@ -281,7 +281,10 @@ class FreshStarts:
         if not self.offered(record):
             raise Conflict("this session cannot start fresh from muxtower")
         if record.agent_id is None:  # no conversation known: nothing to clear, and no baseline to tell a new one by
-            raise Conflict("nothing to clear yet: its agent has no conversation muxtower knows of")
+            raise Conflict(
+                "nothing to clear yet: its agent has no conversation muxtower knows of",
+                code=ConflictCode.NOTHING_TO_CLEAR,
+            )
         if record.interrupted_at:
             raise Conflict("this session is interrupted: start it again first")
         if self.sessions.terminal_closed(session_id):

@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from muxtower.errors import BoxTaken, Conflict, NotSent, Unavailable
+from muxtower.errors import BoxTaken, Conflict, ConflictCode, NotSent, Unavailable
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import Capabilities, FreshStartPhase
@@ -376,6 +376,14 @@ def test_refused_for_long_the_run_goes_in_without_but_never_past_a_draft(hub: Fr
     hub.seconds += 121
     hub.at(13)
     assert NOT_FRESH in hub.text() and hub.run(tid).fresh is RunFresh.FAILED
+
+
+def test_a_session_nobody_has_used_yet_gets_its_run_at_once(hub: Fresher) -> None:
+    """Nothing is there to clear: no wait, and neither word of a fresh start in the run. Told by its code alone."""
+    tid, hub.fails = hub.fresh_timer(), Conflict("made-up words", code=ConflictCode.NOTHING_TO_CLEAR)
+    hub.at(10)
+    assert hub.cleared == [hub.sid] and hub.word(tid) is Clear.NEEDLESS
+    assert NOT_FRESH not in hub.text() and hub.run(tid).fresh is None
 
 
 @pytest.mark.parametrize("why", ["busy", "not quiet"])

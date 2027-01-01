@@ -6,7 +6,8 @@ their words are not kept (an older machine), its last activity counts, the timer
 
 The run is marked `clearing` before anything is typed, and a marked run is never cleared again: a stop in between may
 cost it the clear, never the conversation twice. `started`: the clear is known to be under way. Then `cleared`, or
-`failed`, where it did not work or nobody can tell: the run goes in all the same, and its message says so.
+`failed`, where it did not work or nobody can tell: the run goes in all the same, and its message says so. Or
+`needless`: nobody has used its session yet, so the run goes in at once.
 
 The handover's own turn is not news: nothing is pushed of it and it leaves no unread mark (`Results`), unless the owner
 wrote there meanwhile. A failure or a question in it is told as always."""
@@ -15,7 +16,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from muxtower.errors import Conflict, NotSent, box_taken, nothing_typed
+from muxtower.errors import Conflict, NotSent, box_taken, nothing_to_clear, nothing_typed
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.fresh_start import CLOCKS_APART
 from muxtower.sessions.models import Session
@@ -156,6 +157,8 @@ class FreshRuns:
             logger.warning("run %s: whether its session was cleared cannot be told: %s", run.id, type(exc).__name__)
             self.again.append(now + NO_SIGN)
             return False  # marked as it is: seen under way, or given up on
+        if nothing_to_clear(exc):
+            return self._is(run, Clear.NEEDLESS)
         since = self._refused.setdefault(run.id, self.clock())
         if not isinstance(exc, NotSent) and not box_taken(exc) and self.clock() - since >= REFUSED:
             logger.info("run %s: its session was not cleared: %s", run.id, exc)
@@ -170,7 +173,7 @@ class FreshRuns:
         """A fresh start of this session failed: whether it was a run's own, which then goes in and says so itself."""
         for run in self.runs.open():
             word, at = self.runs.clear_of(run.id)
-            if run.session_id != session_id or word is None or at is None or word is Clear.FAILED:
+            if run.session_id != session_id or word is None or at is None or word in (Clear.FAILED, Clear.NEEDLESS):
                 continue
             if failed.started is None:  # an older node's word, which comes at once
                 if word is Clear.CLEARED:

@@ -29,6 +29,7 @@ class Clear(StrEnum):
     STARTED = "started"
     CLEARED = "cleared"
     FAILED = "failed"
+    NEEDLESS = "needless"  # nothing was there to clear: the run goes in, and nothing is said of it
 
 
 def _why(reason: RunReason | str | None) -> dict[str, str | None]:

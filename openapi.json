@@ -1085,6 +1085,7 @@
           "directory_missing",
           "terminal_server_missing",
           "owner_wrote",
+          "nothing_to_clear",
           "mode_gone",
           "files_elsewhere"
         ],
