@@ -66,8 +66,8 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
   )
 }
 
-/** That its agent can set one up itself: for that it needs muxtower's tools, which a session muxtower started has (the
- *  hub's own rule for one on another computer); but one that only signs its CLI in has no agent. */
+/** That its agent can set one up itself: for that it needs muxtower's tools, which a session muxtower started has (as
+ *  far as the app can tell); but one that only signs its CLI in has no agent. */
 function AskItsAgent({ daemonId, sessionId }: { daemonId: string; sessionId: string }) {
   const { session } = useSession(daemonId, sessionId)
   const timers = useHasTimers(daemonId)

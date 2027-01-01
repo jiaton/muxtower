@@ -151,9 +151,9 @@ it('names the clock only where it is not the reader’s', async () => {
   const hub = fakeHub('box', { sessions: SESSIONS })
   const daily = plan({ when: { kind: 'daily', time: '09:00', days: [] }, zone: far })
   open([hub], { trigger: timer('a', { instruction: 'x', plan: daily }) })
-  expect(screen.getByText(/^(Tokyo|New York) time$/)).toBeInTheDocument()
+  expect(screen.getByText(/^(Tokyo|New York) time \(\d\d:\d\d here\)$/)).toBeInTheDocument()
   pick('Unit', 'hours')
-  expect(screen.queryByText(/^(Tokyo|New York) time$/)).toBeNull()
+  expect(screen.queryByText(/^(Tokyo|New York) time/)).toBeNull()
 })
 
 it('a zone this browser does not know: a moment by this device’s clock, one on days by the plan’s, each named', async () => {

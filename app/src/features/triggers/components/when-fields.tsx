@@ -18,7 +18,8 @@ const KINDS: { value: FormDraft['when']; label: string }[] = [
 ]
 
 /** When it goes off. `kinds`: what it can be (a timer stays one, and so does one from outside); `today`: the day now
- *  where its clock is; `city`: whose clock, where it is not the reader's. */
+ *  where its clock is; `city`: whose clock, where it is not the reader's, and
+ *  `mine`: the time here then. */
 export function WhenFields({
   draft: d,
   set,
@@ -26,6 +27,7 @@ export function WhenFields({
   kinds,
   today,
   city,
+  mine,
 }: {
   draft: FormDraft
   set: (patch: Partial<FormDraft>) => void
@@ -33,6 +35,7 @@ export function WhenFields({
   kinds: readonly FormDraft['when'][]
   today: string
   city: string | null
+  mine: string
 }) {
   const tomorrow = dayAfter(today)
   const [picking, setPicking] = useState(false)
@@ -123,7 +126,9 @@ export function WhenFields({
       ) : (
         <p className={ink.hint}>A webhook, or a script.{kinds.length > 1 ? ' Its address and secret show once it is created.' : ''}</p>
       )}
-      {d.when !== 'outside' && city && (d.when === 'once' || d.unit === 'days') ? <p className={ink.meta}>{city} time</p> : null}
+      {d.when !== 'outside' && city && (d.when === 'once' || d.unit === 'days') ? (
+        <p className={ink.meta}>{`${city} time ${mine}`.trim()}</p>
+      ) : null}
       <Wrong>{errors.when}</Wrong>
       <Wrong>{errors.days}</Wrong>
     </Question>

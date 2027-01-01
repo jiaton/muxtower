@@ -19,7 +19,7 @@ import { useRuntimes } from '@/features/sessions/api/use-session-mutations'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
 import { useLayer } from '../hooks/use-layer'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, type FormDraft, type Opened } from '../model/form'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, timeHere, type FormDraft, type Opened } from '../model/form'
 import { endsText } from '../model/timing'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { AskAgent } from './ask-agent'
@@ -139,6 +139,7 @@ export function TriggerEditor({
               kinds={kinds}
               today={wallClock(now, zone).day}
               city={clockNote(hubZone, d.when === 'once' ? 'moment' : 'days', now)}
+              mine={timeHere(d, hubZone, now)}
             />
             <WhereFields
               draft={d}

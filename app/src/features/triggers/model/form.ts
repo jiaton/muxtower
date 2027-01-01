@@ -1,7 +1,7 @@
 /** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
 import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
 import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf, whole, type Draft } from './draft'
-import { daysText, everyText } from './timing'
+import { daysText, everyText, whenText } from './timing'
 import { here, isKnown, momentAt, readable, wallClock } from './zone'
 
 type When = NewPlan['when']
@@ -90,6 +90,16 @@ export function whenOf(d: FormDraft, zone?: string | null): When | null {
   }
   if (d.unit !== 'days') return { kind: 'every', seconds: whole(d.every) * SECONDS[d.unit] }
   return { kind: 'daily', time: d.time, days: d.days.length === WEEK.length ? [] : WEEK.filter((day) => d.days.includes(day)) }
+}
+
+/** The time here of what is filled in, where the hub's clock is not the reader's, as its line will say it: "(08:00 here)",
+ *  "(Tue-Sat 02:45 here)"; '' where there is none to say. */
+export function timeHere(d: FormDraft, zone: string | null | undefined, now: number, reader = here()): string {
+  if (!zone || d.when === 'outside' || (d.when === 'repeats' && !d.days.length)) return ''
+  const at = momentAt(d.day, d.time, zone)
+  if (d.when === 'once' && at === null) return ''
+  const when = d.when === 'once' ? { kind: 'once' as const, at: new Date(at!).toISOString() } : whenOf(d)!
+  return /\(.+ here\)$/.exec(whenText(when, zone, now, null, reader))?.[0] ?? ''
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)

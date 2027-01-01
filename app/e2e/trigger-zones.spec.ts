@@ -50,7 +50,7 @@ test('once: day and time are by the hub’s clock, and it goes off at that momen
   const edit = page.getByRole('dialog', { name: 'Edit water-the-plants' })
   await expect(time(edit)).toHaveValue('05:00')
   await expect(edit.getByRole('combobox', { name: 'Day' })).toHaveValue('tomorrow')
-  await expect(edit.getByText('Los Angeles time')).toBeVisible()
+  await expect(edit.getByText('Los Angeles time (08:00 here)')).toBeVisible()
   await page.evaluate(() => (location.hash = '#/d/demo/s/web-app'))
   const clock = page.getByRole('button', { name: 'Next run 08:00: water-the-plants' })
   await routeDrawn(clock)
@@ -77,6 +77,7 @@ test('on days: the schedule says the hub’s time and the time here; the next ti
   await form.getByRole('combobox', { name: 'Unit' }).selectOption('days')
   await expect(form.getByText('Los Angeles time')).toBeVisible()
   await time(form).fill('23:45')
+  await expect(form.getByText('Los Angeles time (Tue-Sat 02:45 here)')).toBeVisible()
   await form.getByRole('button', { name: 'Create' }).click()
   await expect(form).toBeHidden()
   // Monday 23:45 there is Tuesday 02:45 here, a quarter of an hour away.
@@ -103,7 +104,7 @@ test('on days: the schedule says the hub’s time and the time here; the next ti
   await opened.getByRole('button', { name: 'Edit' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit nightly-backup-check' })
   await expect(time(edit)).toHaveValue('02:00')
-  await expect(edit.getByText('Los Angeles time')).toBeVisible()
+  await expect(edit.getByText('Los Angeles time (05:00 here)')).toBeVisible()
 })
 
 test('a session’s sheet has both times whole', async ({ browser }) => {

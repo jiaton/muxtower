@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { at, NOW, outside, plan, timer } from '../test/timers'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, type FormDraft, type Opened } from './form'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, timeHere, type FormDraft, type Opened } from './form'
 import { NAME_PATTERN } from './summary'
 import { here, wallClock } from './zone'
 
@@ -135,6 +135,35 @@ describe('a zone this browser does not know', () => {
   it('on days, another time: as typed, for the hub to read by its zone', () => {
     const was = opened(there({ when: { kind: 'daily', time: '02:00', days: [] } }))
     expect(changed({ ...was.form, time: '03:30' }, was, zone).plan?.when).toEqual({ kind: 'daily', time: '03:30', days: [] })
+  })
+})
+
+describe('the time here, beside a time by the hub’s clock', () => {
+  const [LA, NY] = ['America/Los_Angeles', 'America/New_York']
+  // Monday 4 January 2027: 12:00 in Los Angeles, 15:00 in New York.
+  const noon = Date.parse('2027-01-04T20:00:00Z')
+  const on = (time: string, days: FormDraft['days']): Partial<FormDraft> => ({ when: 'repeats', unit: 'days', time, days })
+  const once = (day: string, time: string): Partial<FormDraft> => ({ when: 'once', day, time })
+  const WEEKDAYS: FormDraft['days'] = ['mon', 'tue', 'wed', 'thu', 'fri']
+  it.each([
+    ['(08:00 here)', once('2027-01-05', '05:00'), LA, NY],
+    ['(Tue 02:45 here)', once('2027-01-04', '23:45'), LA, NY],
+    ['(Mon 22:00 here)', once('2027-01-05', '01:00'), NY, LA],
+    ['(12:00 here)', on('09:00', WEEKDAYS), LA, NY],
+    ['(Tue-Sat 02:45 here)', on('23:45', WEEKDAYS), LA, NY],
+    // nothing to say: every so many minutes, from outside, one clock, a zone not known, not filled in
+    ['', { when: 'repeats', unit: 'minutes', every: '10' }, LA, NY],
+    ['', { when: 'outside' }, LA, NY],
+    ['', once('2027-01-05', '05:00'), LA, LA],
+    ['', once('2027-01-05', '05:00'), 'Not/A_Zone', NY],
+    ['', on('09:00', WEEKDAYS), 'Not/A_Zone', NY],
+    ['', on('09:00', WEEKDAYS), null, NY],
+    ['', once('', '05:00'), LA, NY],
+    ['', once('2027-01-05', ''), LA, NY],
+    ['', on('', WEEKDAYS), LA, NY],
+    ['', on('09:00', []), LA, NY],
+  ] as [string, Partial<FormDraft>, string | null, string][])('%s: %o, %s read in %s', (words, more, zone, reader) => {
+    expect(timeHere(form(more), zone, noon, reader)).toBe(words)
   })
 })
 
