@@ -1,25 +1,22 @@
 /** A trigger's times and results in a few words: when it goes off, its next time, its last run, its history. Every
  *  place that names them (the page, a session's sheet, the conversation) says them from here. */
 import type { FiringOutcome, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
+import { clock } from '@/lib/time'
 
 type When = NonNullable<TriggerPlan['when']>
 type Ends = TriggerPlan['ends']
 
 // Made once: a formatter built per call costs about a tenth of a millisecond.
-const CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { weekday: 'short' })
 const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 
-/** "9:00", as a person writes it. */
-const plain = (time: string) => time.replace(/^0(?=\d)/, '')
-const clockOf = (at: number) => plain(CLOCK.format(at))
 const dayStart = (at: number) => new Date(at).setHours(0, 0, 0, 0)
 /** How many days after today `at` is, by the calendar: negative before it. */
 const daysFrom = (now: number, at: number) => Math.round((dayStart(at) - dayStart(now)) / 86_400_000)
 
-/** A moment in this device's zone, its day named as far as it must be: "14:14", "yesterday 2:00", "tomorrow 9:00",
+/** A moment in this device's zone, its day named as far as it must be: "14:14", "yesterday 02:00", "tomorrow 09:00",
  *  "Mon 16:30" within the week, else "23 Dec 14:03". */
-export const dayTime = (iso: string, now: number) => dayOf(iso, now) + clockOf(Date.parse(iso))
+export const dayTime = (iso: string, now: number) => dayOf(iso, now) + clock(new Date(iso))
 
 /** The day of it alone, with the space after it; empty for today. */
 function dayOf(iso: string, now: number): string {
@@ -72,11 +69,16 @@ function sameClock(a: string, b: string, now: number): boolean {
   return same
 }
 
-const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+/** The reader's own zone. */
+export const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone
 /** "Europe/Berlin" as "Berlin". */
 const cityOf = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ')
 
-const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const
+/** The city a form names beside its times: only where that zone's clock is not the reader's. */
+export const zoneNote = (zone: string | null | undefined, now: number, reader = here()) =>
+  zone && !sameClock(zone, reader, now) ? cityOf(zone) : null
+
+export const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const
 const WEEK = Object.keys(DAY_NAMES) as (keyof typeof DAY_NAMES)[]
 
 function daysText(days: readonly (keyof typeof DAY_NAMES)[] | undefined): string {
@@ -95,7 +97,7 @@ function everyText(seconds: number): string {
   return `every ${seconds} s`
 }
 
-/** When it goes off: "once, 16:20", "every 10 min", "weekdays 9:00"; a clock time's zone named only where that zone's
+/** When it goes off: "once, 16:20", "every 10 min", "weekdays 09:00"; a clock time's zone named only where that zone's
  *  clock is not the reader's. */
 export function whenText(when: When, zone: string, now: number, reader = here()): string {
   switch (when.kind) {
@@ -104,7 +106,7 @@ export function whenText(when: When, zone: string, now: number, reader = here())
     case 'every':
       return everyText(when.seconds)
     case 'daily':
-      return `${daysText(when.days)} ${plain(when.time)}${sameClock(zone, reader, now) ? '' : `, ${cityOf(zone)}`}`
+      return `${daysText(when.days)} ${when.time}${sameClock(zone, reader, now) ? '' : `, ${cityOf(zone)}`}`
   }
 }
 
@@ -191,6 +193,9 @@ const OUTCOME_RESULT: Record<FiringOutcome, [Result, string]> = {
 
 /** When a run went in; one that never did, when it was for. */
 const timeOfRun = (run: TriggerRun) => run.handed_at ?? run.planned_at
+/** From when to when a run stands for: one, or several planned times skipped in a row. */
+const spanOf = (run: TriggerRun) =>
+  run.times > 1 ? { from: run.planned_at, to: run.ended_at ?? run.planned_at } : { from: timeOfRun(run), to: timeOfRun(run) }
 
 /** How it went last, and when (an outside event's day alone, once it is over); null for one from outside that was never
  *  set off, or whose events wait for its approval. */
@@ -248,17 +253,17 @@ function noteOf(run: TriggerRun, now: number): string {
 export function historyLines(newestFirst: readonly TriggerRun[], now: number): HistoryLine[] {
   const lines: (HistoryLine & { fold: string | null; count: number; newest: string; oldest: string })[] = []
   for (const run of newestFirst) {
-    const at = timeOfRun(run)
+    const { from, to } = spanOf(run)
     const note = noteOf(run, now)
     const fold = run.result === 'nothing_new' || run.result === 'skipped' ? `${run.result} ${note}` : null
     const last = lines.at(-1)
     if (fold && last?.fold === fold) {
       last.count += run.times
-      last.oldest = at
+      last.oldest = from
       continue
     }
     const words = run.result ? RESULT_WORDS[run.result] : isGoing(run) ? 'running' : 'waiting'
-    lines.push({ key: run.id, result: run.result ?? null, words, note, time: '', fold, count: run.times, newest: at, oldest: at })
+    lines.push({ key: run.id, result: run.result ?? null, words, note, time: '', fold, count: run.times, newest: to, oldest: from })
   }
   return lines.map(({ key, result, words, note, count, newest, oldest }) => {
     const [from, to] = [dayTime(oldest, now), dayTime(newest, now)]

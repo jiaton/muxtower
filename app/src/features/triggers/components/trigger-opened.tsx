@@ -6,7 +6,7 @@ import { MetaLine } from '@/components/ui/meta-line'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { cn } from '@/lib/cn'
 import { useNow } from '@/lib/use-now'
-import { useTriggerActions } from '../hooks/use-trigger-actions'
+import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
 import type { TriggerEntry } from '../model/order'
 import { endsText, nextSaid, runsADay, scheduleText, waitsFor } from '../model/timing'
 import { whereText } from '../model/where'
@@ -21,7 +21,7 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 function headline({ trigger: t }: TriggerEntry, now: number): string {
   const { words } = nextSaid(t, now)
   if (!words) return ''
-  if (t.needs_owner === 'failures') return 'Paused: its last runs failed'
+  if (t.needs_owner === 'failures') return 'Paused after 3 failures' // the hub's rule: three in a row
   if (t.run && t.enabled) return [capital(words), waitsFor(t.run)].filter(Boolean).join(': ')
   return t.plan?.next_at && t.enabled && !t.plan.ended ? `Next: ${words}` : capital(words)
 }
@@ -37,6 +37,19 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
   const asks = t.approval.state === 'pending'
   const next = headline(entry, now)
   const often = t.plan?.when ? runsADay(t.plan.when) : 0
+  const resume = actions.find((a) => a.id === 'resume') // beside the word that it is paused
+  const button = (a: TriggerAction) => (
+    <Button
+      key={a.id}
+      variant={a.id === 'edit' ? 'ghost' : 'outline'}
+      size="sm"
+      className={cn(a.id === 'edit' && 'ml-auto')}
+      disabled={busy}
+      onClick={a.act}
+    >
+      <a.icon /> {a.label}
+    </Button>
+  )
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent title={t.name} className="sm:max-w-xl" actions={<TriggerMenu entry={entry} actions={actions} />}>
@@ -47,7 +60,12 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
         ) : (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              {next ? <span className={ink.strong}>{next}</span> : null}
+              {next || resume ? (
+                <div className="flex items-center justify-between gap-2">
+                  <span className={ink.strong}>{next}</span>
+                  {resume ? button(resume) : null}
+                </div>
+              ) : null}
               <MetaLine className="flex-wrap whitespace-normal">
                 <span>
                   {t.plan ? [scheduleText(t, now), t.plan.when ? endsText(t.plan.ends) : ''].filter(Boolean).join(', ') : 'from outside'}
@@ -57,20 +75,7 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
                 {t.origin?.kind === 'agent' ? <span className="shrink-0">by the agent</span> : null}
               </MetaLine>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {actions.map((a) => (
-                <Button
-                  key={a.id}
-                  variant={a.id === 'edit' ? 'ghost' : 'outline'}
-                  size="sm"
-                  className={cn(a.id === 'edit' && 'ml-auto')}
-                  disabled={busy}
-                  onClick={a.act}
-                >
-                  <a.icon /> {a.label}
-                </Button>
-              ))}
-            </div>
+            <div className="flex flex-wrap gap-2">{actions.filter((a) => a !== resume).map(button)}</div>
             {error ? <Banner tone="error">{error.message}</Banner> : null}
             <section aria-label="History" className="flex flex-col gap-1">
               <h3 className={ink.eyebrow}>History</h3>

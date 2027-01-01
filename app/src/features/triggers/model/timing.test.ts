@@ -8,7 +8,7 @@ const here = plan().zone
 describe('when a trigger goes off, in words', () => {
   it.each([
     [{ kind: 'once', at: at(16, 20).toISOString() }, 'once, 16:20'],
-    [{ kind: 'once', at: at(9, 0, 31).toISOString() }, 'once, tomorrow 9:00'],
+    [{ kind: 'once', at: at(9, 0, 31).toISOString() }, 'once, tomorrow 09:00'],
     [{ kind: 'every', seconds: 30 }, 'every 30 s'],
     [{ kind: 'every', seconds: 600 }, 'every 10 min'],
     [{ kind: 'every', seconds: 3600 }, 'every hour'],
@@ -16,9 +16,9 @@ describe('when a trigger goes off, in words', () => {
     [{ kind: 'every', seconds: 5400 }, 'every 90 min'],
     [{ kind: 'every', seconds: 86400 }, 'every 24 h'],
     [{ kind: 'every', seconds: 90 }, 'every 90 s'],
-    [{ kind: 'daily', time: '02:00', days: [] }, 'every day 2:00'],
-    [{ kind: 'daily', time: '02:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }, 'every day 2:00'],
-    [{ kind: 'daily', time: '09:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, 'weekdays 9:00'],
+    [{ kind: 'daily', time: '02:00', days: [] }, 'every day 02:00'],
+    [{ kind: 'daily', time: '02:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }, 'every day 02:00'],
+    [{ kind: 'daily', time: '09:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, 'weekdays 09:00'],
     [{ kind: 'daily', time: '10:30', days: ['sat', 'sun'] }, 'weekends 10:30'],
     [{ kind: 'daily', time: '14:00', days: ['wed'] }, 'Wed 14:00'],
     [{ kind: 'daily', time: '14:00', days: ['mon', 'thu'] }, 'Mon, Thu 14:00'],
@@ -28,11 +28,11 @@ describe('when a trigger goes off, in words', () => {
 
   it('names the zone only where its clock is not the reader’s', () => {
     const daily = { kind: 'daily', time: '09:00', days: [] } as const
-    expect(whenText(daily as never, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every day 9:00, Tokyo')
-    expect(whenText(daily as never, 'Europe/Paris', now, 'Europe/Berlin')).toBe('every day 9:00') // the same clock all year
-    expect(whenText(daily as never, 'Africa/Lagos', now, 'Europe/Berlin')).toBe('every day 9:00, Lagos') // the same only in winter
+    expect(whenText(daily as never, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every day 09:00, Tokyo')
+    expect(whenText(daily as never, 'Europe/Paris', now, 'Europe/Berlin')).toBe('every day 09:00') // the same clock all year
+    expect(whenText(daily as never, 'Africa/Lagos', now, 'Europe/Berlin')).toBe('every day 09:00, Lagos') // the same only in winter
     expect(whenText({ kind: 'every', seconds: 600 }, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every 10 min')
-    expect(whenText(daily as never, 'Not/AZone', now, 'Europe/Berlin')).toBe('every day 9:00, AZone')
+    expect(whenText(daily as never, 'Not/AZone', now, 'Europe/Berlin')).toBe('every day 09:00, AZone')
   })
 
   it('counts the runs a day', () => {
@@ -60,9 +60,9 @@ describe('the next time', () => {
     [at(16, 0), 'in 1 h 40 min'],
     [at(16, 20), 'in 2 h'],
     [at(17, 20), '17:20'],
-    [at(0, 5, 31), 'tomorrow 0:05'],
-    [at(9, 0, 4, 0, 2027), 'Mon 9:00'],
-    [at(9, 0, 31, 0, 2027), '31 Jan 9:00'],
+    [at(0, 5, 31), 'tomorrow 00:05'],
+    [at(9, 0, 4, 0, 2027), 'Mon 09:00'],
+    [at(9, 0, 31, 0, 2027), '31 Jan 09:00'],
   ])('%s: %s', (when, words) => expect(timeUntil(when.toISOString(), now)).toBe(words))
 
   it.each([
@@ -109,14 +109,17 @@ describe('the last run', () => {
   it('says its result and when', () => {
     expect(lastSaid(timer('a'), now)).toEqual({ result: null, words: 'not run yet' })
     expect(lastSaid(timer('a', { last_run: run(6, at(14, 14)) }), now)).toEqual({ result: 'nothing_new', words: 'nothing new 14:14' })
-    expect(lastSaid(timer('a', { last_run: run(6, at(2), { result: 'failed' }) }), now)).toEqual({ result: 'failed', words: 'failed 2:00' })
+    expect(lastSaid(timer('a', { last_run: run(6, at(2), { result: 'failed' }) }), now)).toEqual({
+      result: 'failed',
+      words: 'failed 02:00',
+    })
     expect(lastSaid(outside('a', { last_fired_at: at(18, 5, 29).toISOString(), last_outcome: 'delivered' }), now)).toEqual({
       result: 'finished',
       words: 'delivered yesterday',
     })
     expect(lastSaid(outside('a', { last_fired_at: at(9).toISOString(), last_outcome: 'rate_limited' }), now)).toEqual({
       result: 'skipped',
-      words: 'rate limited 9:00',
+      words: 'rate limited 09:00',
     })
     expect(lastSaid(outside('a'), now)).toBeNull()
     const waits = { approval: { state: 'pending' }, last_fired_at: at(9).toISOString(), last_outcome: 'not_approved' } as const
@@ -154,6 +157,18 @@ describe('the history', () => {
       ['failed', 'the turn failed', '11:04'],
       ['not known', 'Run now', '11:02'],
     ])
+  })
+
+  it('several times skipped at once say the first and the last', () => {
+    const missed = run(0, at(12, 0), {
+      number: null,
+      result: 'skipped',
+      reason: 'hub_off',
+      handed_at: null,
+      ended_at: at(14, 10).toISOString(),
+      times: 14,
+    })
+    expect(historyLines([missed], now).map((l) => [l.words, l.time])).toEqual([['skipped ×14', '12:00–14:10']])
   })
 
   it('says what a run that has not ended waits for', () => {

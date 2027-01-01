@@ -71,7 +71,7 @@ it('lists every trigger, what needs the owner first, the ended folded', async ()
   const list = await screen.findByRole('list', { name: 'Triggers' }, { timeout: 10_000 })
   expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'watch-reviewswaits for your approvalfrom outside·builder·by the agent',
-    'nightly-backup-checkpausedevery day 2:00·builderfailed 2:00',
+    'nightly-backup-checkpausedevery day 02:00·builderfailed 02:00',
     'check-ciin 4 minevery 10 min·buildernothing new 14:14',
     'price-alertfrom outside·buyer@deals',
   ]) // prettier-ignore
@@ -155,6 +155,18 @@ it('opened: the next time, what it is, and its history with the quiet runs in on
   const lines = await within(dialog).findByRole('list', { name: 'Runs' })
   expect(within(lines).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['nothing new ×214:04–14:14', 'finished13:54']) // prettier-ignore
   expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled()
+})
+
+it('paused by its failures says so, with Resume; paused by the owner, only that', async () => {
+  fakeHub('box', { triggers: [BACKUP, timer('mine', { enabled: false, paused_by: 'owner', plan: plan({ next_at: null }) })] })
+  openPage()
+  fireEvent.click(within(await row('nightly-backup-check')).getByRole('button', { name: /^nightly/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'nightly-backup-check' })
+  expect(within(dialog).getByText('Paused after 3 failures')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Resume' })).toBeEnabled()
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  fireEvent.click(within(await row('mine')).getByRole('button', { name: /^mine/ }))
+  expect(within(await screen.findByRole('dialog', { name: 'mine' })).getByText('Paused')).toBeInTheDocument()
 })
 
 it('one that waits for approval opens its card', async () => {
