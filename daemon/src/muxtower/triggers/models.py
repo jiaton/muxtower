@@ -5,9 +5,9 @@ v1's one source is the fire endpoint (webhook and CLI both); email, schedules, R
 more `Source` kinds feeding the same pipeline (filter → dedupe → rate → action)."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.teams.heads import TRIGGER_NAME
@@ -18,6 +18,7 @@ SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
 MAX_BODY = 64 * 1024  # what a firing may carry
 MAX_CONDITIONS = 8
 MAX_INSTRUCTION = 4000
+MAX_PUSHED = 300  # characters of a push's text (`notify/service.py`)
 RATE_PER_HOUR = 60  # a new trigger's limit, the owner's and an agent's, unless the owner sets another or none
 # How long a node waits for its hub to fire one (a start action may wait on another machine); the CLI waits longer.
 ANSWER_SECONDS = 60.0
@@ -81,7 +82,13 @@ class StartAction(BaseModel):
         "which is written here, so that such a timer always tells its mode. null in any other change: as it is; name "
         "a mode to get another. Refused (409) for a trigger from outside: it goes by that setting each time",
     )
-    message: str = Field(min_length=1, max_length=4000)
+    message: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=4000,
+        description="of a trigger from outside, which needs it. null for a timer: its one text is its `instruction`, "
+        "and its new session gets that run's message as an existing one would; given for a timer it is refused (400)",
+    )
 
 
 class NotifyAction(BaseModel):
@@ -127,7 +134,8 @@ class TriggerSpec(BaseModel):
     instruction: str | None = Field(
         default=None, max_length=MAX_INSTRUCTION,
         description="what to do when it fires, the owner's words: sent before the event's data (a deliver action), "
-        "or before a start action's message",
+        "or before a start action's message. A timer's one text, whatever its action; where it only pushes, "
+        f"that is the push, cut after {MAX_PUSHED} characters",
     )  # fmt: skip
     source: Source = Field(default_factory=Source)
     filter: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
@@ -146,6 +154,12 @@ class NewTrigger(TriggerSpec):
         "and without filter or dedupe. On a hub whose `Timers.level` is below 2 only into a session that exists (a "
         "deliver action)",
     )
+
+    @model_validator(mode="after")
+    def one_text(self) -> Self:
+        if self.plan is None and isinstance(self.action, StartAction) and self.action.message is None:
+            raise ValueError("a trigger for events from outside needs its new session's `message`")
+        return self
 
 
 class TriggerPatch(BaseModel):

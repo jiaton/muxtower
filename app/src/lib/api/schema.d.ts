@@ -5063,7 +5063,7 @@ export interface components {
             filter?: components["schemas"]["Condition"][];
             /**
              * Instruction
-             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message. A timer's one text, whatever its action; where it only pushes, that is the push, cut after 300 characters
              */
             instruction?: string | null;
             /**
@@ -7308,8 +7308,11 @@ export interface components {
             kind: "start";
             /** Machine */
             machine?: string | null;
-            /** Message */
-            message: string;
+            /**
+             * Message
+             * @description of a trigger from outside, which needs it. null for a timer: its one text is its `instruction`, and its new session gets that run's message as an existing one would; given for a timer it is refused (400)
+             */
+            message?: string | null;
             /**
              * Permission Mode
              * @description a timer's alone: the mode its sessions run in, kept when the defaults change later. null for a new timer, another runtime, or a timer that started no sessions before: what `triggers.start_mode` says then, which is written here, so that such a timer always tells its mode. null in any other change: as it is; name a mode to get another. Refused (409) for a trigger from outside: it goes by that setting each time
@@ -7788,7 +7791,7 @@ export interface components {
             id: string;
             /**
              * Instruction
-             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message. A timer's one text, whatever its action; where it only pushes, that is the push, cut after 300 characters
              */
             instruction?: string | null;
             /** Last Fired At */

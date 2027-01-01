@@ -4738,7 +4738,7 @@
                 "type": "null"
               }
             ],
-            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message. A timer's one text, whatever its action; where it only pushes, that is the push, cut after 300 characters",
             "title": "Instruction"
           },
           "name": {
@@ -9389,10 +9389,18 @@
             "title": "Machine"
           },
           "message": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of a trigger from outside, which needs it. null for a timer: its one text is its `instruction`, and its new session gets that run's message as an existing one would; given for a timer it is refused (400)",
+            "title": "Message"
           },
           "permission_mode": {
             "anyOf": [
@@ -9437,9 +9445,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "message"
-        ],
         "title": "StartAction",
         "type": "object"
       },
@@ -10422,7 +10427,7 @@
                 "type": "null"
               }
             ],
-            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message",
+            "description": "what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message. A timer's one text, whatever its action; where it only pushes, that is the push, cut after 300 characters",
             "title": "Instruction"
           },
           "last_fired_at": {

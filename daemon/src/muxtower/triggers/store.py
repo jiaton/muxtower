@@ -19,6 +19,7 @@ from muxtower.triggers.models import (
     Firing,
     NeedsOwner,
     Origin,
+    StartAction,
     Trigger,
     TriggerPatch,
     TriggerSpec,
@@ -46,6 +47,11 @@ def content_hash(name: str, instruction: str | None, action: Any) -> str:
     return _hash(raw)
 
 
+# What is kept as a start action's message where a timer has none (its text is its instruction). A daemon from before
+# needs one in every start action: a null would cost it its whole list.
+NO_MESSAGE = "(this timer's text is its instruction)"
+
+
 def _content_of(spec: TriggerSpec) -> str:
     """Of the parsed spec, never the stored JSON: a field a later version adds to an action changes nothing.
     A field added here must leave the hash of a spec without it as it was (`tests/test_timers_kept.py`): every
@@ -57,7 +63,10 @@ def _content_of(spec: TriggerSpec) -> str:
 
 
 def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:
-    return TriggerSpec.model_validate({**spec, "name": name})
+    found = TriggerSpec.model_validate({**spec, "name": name})
+    if isinstance(found.action, StartAction) and found.action.message == NO_MESSAGE:
+        found.action.message = None
+    return found
 
 
 class TriggerStore:
@@ -97,13 +106,13 @@ class TriggerStore:
         self, row: Any, last: Any | None, plan: PlanRow | None = None, run: TriggerRun | None = None,
         last_run: TriggerRun | None = None,
     ) -> Trigger:  # fmt: skip
-        spec = json.loads(row["spec"])
+        spec = _parsed(row["name"], json.loads(row["spec"]))
         state: ApprovalState = row["approval"]
         approval = Approval(
             state=state, by=row["approval_by"],
             at=datetime.fromisoformat(row["approval_at"]) if row["approval_at"] else None,
         )  # fmt: skip
-        kept, content = row["approved_hash"], _content_of(_parsed(row["name"], spec))
+        kept, content = row["approved_hash"], _content_of(spec)
         if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
         enabled = bool(row["enabled"])
@@ -122,7 +131,7 @@ class TriggerStore:
             paused_by=plan.paused_by if plan and not enabled else None,  # `enabled` is what counts
             run=run,
             last_run=last_run,
-            id=row["id"], name=row["name"], enabled=enabled, **spec,
+            id=row["id"], enabled=enabled, **{k: getattr(spec, k) for k in TriggerSpec.model_fields if k != "enabled"},
             origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),
             last_fired_at=datetime.fromisoformat(last["at"]) if last else None,
@@ -172,7 +181,10 @@ class TriggerStore:
     @staticmethod
     def _spec(spec: TriggerSpec) -> str:
         """The fields of a spec alone, whatever else `spec` has: a plan in it a daemon from before could not read."""
-        return json.dumps(spec.model_dump(mode="json", include=set(TriggerSpec.model_fields) - {"name", "enabled"}))
+        kept = spec.model_dump(mode="json", include=set(TriggerSpec.model_fields) - {"name", "enabled"})
+        if kept["action"]["kind"] == "start" and kept["action"]["message"] is None:
+            kept["action"]["message"] = NO_MESSAGE
+        return json.dumps(kept)
 
     def create(
         self,

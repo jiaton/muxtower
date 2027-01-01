@@ -128,7 +128,7 @@ class TriggerService:
         if len(running) >= MAX_STARTED:
             return "failed", None, f"{MAX_STARTED} started sessions still running"
         mode = self.modes.of(action.runtime) if self.modes else None
-        text = framing.with_instruction(trigger.instruction, action.message)
+        text = framing.with_instruction(trigger.instruction, action.message or "")
         args = StartArgs(
             cwd=action.cwd, machine=action.machine, role=action.role, project=action.project,
             runtime=action.runtime, prompt=framing.instruction(trigger.name, text, payload),

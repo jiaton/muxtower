@@ -20,6 +20,7 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import episode
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import NotifyLevel, Session, SessionRole
+from muxtower.triggers.models import MAX_PUSHED
 
 logger = logging.getLogger("muxtower.push")
 
@@ -199,7 +200,7 @@ class PushService:
 
     def notify_trigger(self, name: str, body: str) -> int:
         """A trigger's news (its event, or trouble with it): to every device; its newest replaces its last."""
-        return self._to_all("trigger", f"Trigger {name}"[:80], body[:300], trigger=name)
+        return self._to_all("trigger", f"Trigger {name}"[:80], body[:MAX_PUSHED], trigger=name)
 
     def notify_trigger_approval(self, name: str, title: str, body: str, session_id: str | None = None) -> int:
         """An agent made a trigger that waits for the owner's approval: to every device, one per trigger, opening

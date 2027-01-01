@@ -28,6 +28,7 @@ from muxtower.triggers.models import (
     FireByName,
     Firing,
     NewTrigger,
+    StartAction,
     TestFire,
     Trigger,
     TriggerCreated,
@@ -37,7 +38,7 @@ from muxtower.triggers.models import (
 from muxtower.triggers.modes import StartMode
 from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
-from muxtower.triggers.store import TriggerStore
+from muxtower.triggers.store import NO_MESSAGE, TriggerStore
 from muxtower.triggers.tools import may_fire
 
 router = APIRouter(prefix="/v1", tags=["triggers"])
@@ -140,6 +141,8 @@ def _to_node(trigger: Trigger, node: str, version: int) -> Trigger:
             told["paused_by"] = None
         if trigger.needs_owner == "mode":
             told["needs_owner"] = None
+        if isinstance(trigger.action, StartAction) and trigger.action.message is None:
+            told["action"] = trigger.action.model_copy(update={"message": NO_MESSAGE})
     return trigger.model_copy(update={**own(trigger.session_id), **told})
 
 

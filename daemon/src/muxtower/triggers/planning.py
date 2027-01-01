@@ -75,6 +75,12 @@ def _no_mode(action: Action | None) -> None:
         )
 
 
+def _one_text(action: Action) -> None:
+    """A timer's text is its instruction, whatever it does."""
+    if isinstance(action, StartAction) and action.message is not None:
+        raise Invalid("a timer's text is its instruction, for a new session too: leave the action's message out")
+
+
 def _mode_kept(was: Action, new: Action) -> Action:
     """The owner's change of a timer names no mode: it stays as it is, and is never today's default: an app page from
     before sends the whole action without it. With another runtime, or no sessions before, there is none to keep."""
@@ -123,6 +129,7 @@ class Planner:
 
     def create(self, spec: NewTrigger, new: NewPlan, device: str) -> Trigger:
         """The owner's new timer."""
+        _one_text(spec.action)
         self._fits(spec)
         self._not_fresh(new)
         row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None)
@@ -241,6 +248,8 @@ class Planner:
                     self.store.get(trigger_id)  # 404 before 409
                     raise Conflict("this trigger is for events from outside: make a new one for a timer")
                 _no_mode(patch.action)
+                if isinstance(patch.action, StartAction) and patch.action.message is None:
+                    raise Invalid("a trigger for events from outside needs its new session's `message`")
                 return self.store.update(trigger_id, patch, owner=True)
             if (run := self.store.runs.open_of(trigger_id)) is not None and self.store.runs.give_back(run.id):
                 # Not typed yet: it goes in with what the timer says now, where it aims now, if at all.
@@ -253,6 +262,7 @@ class Planner:
         if patch.filter or patch.dedupe is not None:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
         if patch.action is not None:
+            _one_text(patch.action)
             patch = patch.model_copy(update={"action": _mode_kept(was.action, patch.action)})
             if not isinstance(patch.action, DeliverAction):
                 raise Conflict(NOT_YET)

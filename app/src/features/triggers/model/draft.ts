@@ -57,7 +57,14 @@ export function draftOf(t: Trigger): Draft {
     kind: a.kind,
     to: a.kind === 'deliver' ? a.to : '',
     ...(a.kind === 'start'
-      ? { machine: a.machine ?? '', cwd: a.cwd ?? '', role: a.role ?? '', project: a.project ?? '', message: a.message, runtime: a.runtime }
+      ? {
+          machine: a.machine ?? '',
+          cwd: a.cwd ?? '',
+          role: a.role ?? '',
+          project: a.project ?? '',
+          message: a.message ?? '',
+          runtime: a.runtime,
+        }
       : {}),
     instruction: t.instruction ?? '',
     filter: t.filter ?? [],
