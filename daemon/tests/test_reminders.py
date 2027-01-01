@@ -124,9 +124,22 @@ def test_one_that_may_have_gone_out_is_told_once_with_its_text(
     hub.next = doubt
     for minute in (after, 2, 5, 70):
         hub.late(minute)
-    assert len(hub.tries) == after + 1 and hub.state[:3] == (1, "ended", "not_known")
+    assert len(hub.tries) == after + 1
+    assert hub.state == (1, "ended", "not_known", "it cannot be told whether its push went out")
     [(_, said)] = hub.pushes
     assert "cannot be told whether its push went out" in said and "Water the plants" in said
+
+
+@pytest.mark.parametrize("says", [TOOK, NONE, DOUBT, NOBODY])
+def test_deleted_while_a_try_is_out(hub: Reminder, caplog: pytest.LogCaptureFixture, says: Reached) -> None:
+    def remind(name: str, body: str, due: str | None) -> Reached:
+        _deleted(hub)
+        return hub._remind(name, body, due)
+
+    hub.service.remind, hub.next = remind, says
+    hub.late(0)
+    hub.late(5)
+    assert hub.tries == [0] and hub.pushes == [] and "Traceback" not in caplog.text
 
 
 def test_a_stop_in_a_try_is_such_a_doubt(hub: Reminder) -> None:
@@ -139,7 +152,8 @@ def test_a_stop_in_a_try_is_such_a_doubt(hub: Reminder) -> None:
     hub.starts_again()
     hub.late(2)
     hub.late(5)
-    assert hub.tries == [0, 1] and hub.state[:3] == (1, "ended", "not_known") and len(hub.pushes) == 1
+    assert hub.tries == [0, 1] and len(hub.pushes) == 1
+    assert hub.state == (1, "ended", "not_known", "it cannot be told whether its push went out")
 
 
 def test_a_restart_between_two_tries_neither_loses_nor_doubles_it(hub: Reminder) -> None:

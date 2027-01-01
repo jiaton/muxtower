@@ -40,6 +40,7 @@ logger = logging.getLogger("muxtower.triggers")
 
 FAILURES = 3  # in a row, and it pauses itself
 LATE = timedelta(minutes=1)  # handed over this long after its time, a run is late
+PUSH_NOT_KNOWN = "it cannot be told whether its push went out"
 APPROVED = ("approved", "not_needed")
 OPEN = (RunState.WAITING, RunState.QUEUED, RunState.TYPING, RunState.GOING)
 _HELD = {
@@ -527,15 +528,17 @@ class TimerEngine:
 
     def _not_known(self, run: TriggerRun) -> None:
         _, told = self.runs.task_of(run.id)
-        if not self.end(run, RunResult.NOT_KNOWN, was=[RunState.TYPING]) or told:
+        plan = self.plans.get(run.trigger_id)
+        trigger = self.store.get(run.trigger_id) if plan is not None else None  # None: deleted meanwhile
+        detail = PUSH_NOT_KNOWN if trigger is not None and self._is_reminder(run, trigger) else None
+        if not self.end(run, RunResult.NOT_KNOWN, detail=detail, was=[RunState.TYPING]) or told:
             return
-        plan, trigger = self.plans.get(run.trigger_id), self.store.get(run.trigger_id)
-        if plan is not None and isinstance(plan.when, Once):
+        if plan is not None and trigger is not None and isinstance(plan.when, Once):
             text = f"{trigger.name}: it cannot be told whether its run reached its session. Look there"
             if plan.place is Place.NEW:
                 text = f"{trigger.name}: it cannot be told whether its new session was started. Look in the list"
             elif plan.place is Place.PUSH:
-                text = f"{trigger.name}: it cannot be told whether its push went out: {trigger.instruction}"
+                text = f"{trigger.name}: {PUSH_NOT_KNOWN}: {trigger.instruction}"
             self.service.push_once(trigger, "not known", text)
 
     # --- its end -------------------------------------------------------------------------------------

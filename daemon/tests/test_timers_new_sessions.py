@@ -139,6 +139,7 @@ def test_no_answer_is_not_known_and_never_a_second_session(hub: Starter, plan: d
     hub.at(10)
     hub.at(11)
     assert hub.runs(tid) == [(1, "ended", "not_known", None, 1)] and len(hub.asked) == 1
+    assert hub.run(tid).detail is None
     assert [("new session" in text) for _, text in hub.pushes] == ([True] if plan else [])
 
 
