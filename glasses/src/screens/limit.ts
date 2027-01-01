@@ -16,6 +16,9 @@ const continuesOf = ({ continues: c }: Session) => (c && KNOWN[c.by]?.includes(c
 /** Its limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => !!c.taps?.includes('at')
 
+/** muxtower's own line is due: its time has passed, and is not said as one to come. */
+const isDue = (c: Continues, now: number) => c.state === 'waits' && c.by === 'muxtower' && Date.parse(c.at) <= now
+
 /** Marked "!" and first in its group: by the hub's `needs_you` for such a session, which is right for one that only waits
  *  and for one whose computer is offline; else while its agent is stopped on something. */
 export const isMarked = (session: Session): boolean => (continuesOf(session) ? session.needs_you : session.needs_attention)
@@ -40,7 +43,7 @@ export function stateWord(session: Session, now: number, px: number): string {
   if (!c) return stateLabel(session.state)
   if (c.state === 'typing' || (c.state === 'offered' && isAhead(c))) return 'limit'
   if (c.state !== 'waits') return 'needs you'
-  const whole = `limit ${timeOf(c.at, now)}`
+  const whole = `limit ${isDue(c, now) ? 'soon' : timeOf(c.at, now)}`
   return width(whole) <= px ? whole : 'limit'
 }
 
@@ -63,6 +66,7 @@ export function limitLine(session: Session, now: number): string | null {
     case undefined:
       return null
     case 'waits':
+      if (isDue(c!, now)) return 'Usage limit. Continues soon.'
       return `Usage limit. Continues ${c!.by === 'agent' ? 'by itself ' : ''}${atTime(c!.at, now)}.`
     case 'typing':
       return 'Continuing…'

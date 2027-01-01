@@ -61,6 +61,20 @@ it.each([
   expect(tapsOf(c)).toEqual(of.taps ?? [])
 })
 
+it('once its time has passed muxtower’s line comes soon, and that time is not said any more; its agent’s own as before', () => {
+  const at = Date.parse(ours.at)
+  for (const [when, said, whole, short] of [
+    [at - 1, 'Usage limit. Continues at 15:45.', 'Continues 15:45', 'Limit · 15:45'],
+    [at, 'Usage limit. Continues soon.', 'Continues soon', 'Limit · soon'],
+  ] as const) {
+    expect(quietLine(ours, when)).toBe(said)
+    expect(rowLine(ours, when)).toEqual({ whole, short })
+  }
+  const own = { ...ours, by: 'agent' } as const
+  expect(quietLine(own, at)).toBe('Usage limit. Continues by itself at 15:45.')
+  expect(rowLine(own, at).short).toBe('Limit · 15:45')
+})
+
 it('a state, or who makes it go on, that is not known here, or not of the two together: as none', () => {
   const unknown = [
     { state: 'asks' },

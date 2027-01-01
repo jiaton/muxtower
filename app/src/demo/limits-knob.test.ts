@@ -26,7 +26,7 @@ it('each row as the hub lists it: whom it needs, and a failure to send back only
   const needs = (row: LimitRow) => [at(row).now().needs_attention, at(row).now().needs_you]
   for (const row of ['offered', 'reset', 'draft', 'menu', 'unseen', 'held', 'not_known', 'over', 'late', 'agent_over'] as const)
     expect(needs(row)).toEqual([true, true])
-  for (const row of ['set', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
+  for (const row of ['set', 'due', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
   for (const row of ['away', 'late_away'] as const) expect(needs(row)).toEqual([false, true])
   expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['cancel']) // not before its reset
   expect(at('typing').now().continues?.failed_since).toBeNull()
@@ -45,10 +45,42 @@ it('a tap as the hub takes it: set, taken back, gone on; not for another failure
   expect(now()).toMatchObject({ needs_you: true, continues: { state: 'offered', taps: ['at'] } })
 })
 
-it('resumed now, its line goes in and the agent works on', async () => {
+it('resumed now it waits a moment, its line goes in and the agent works on', async () => {
   const { call, now, run } = at('reset')
-  await call('POST', '', { when: 'now', failed_since: now().continues!.failed_since })
-  expect(now()).toMatchObject({ needs_you: false, continues: { state: 'typing', taps: [] } })
+  const failed_since = now().continues!.failed_since!
+  expect(await (await call('POST', '', { when: 'now', failed_since })).json()).toMatchObject({
+    state: 'waits',
+    taps: ['cancel'],
+    failed_since,
+  })
+  expect(now().needs_you).toBe(false)
   run()
   expect(now()).toMatchObject({ state: 'idle', continues: null, pending: null })
+})
+
+it('taken back before its line goes in, nothing goes in', async () => {
+  const { call, now, run } = at('due')
+  const failed_since = now().continues!.failed_since!
+  await call('POST', '', { when: 'now', failed_since })
+  await call('DELETE', `?failed_since=${encodeURIComponent(failed_since)}`)
+  run()
+  expect(now()).toMatchObject({ state: 'error', continues: { state: 'offered', taps: ['now'] } })
+})
+
+it('what is so already is no error: set twice, sent off twice, and nothing to take back; but it is once its line is on the way', async () => {
+  const since = (x: ReturnType<typeof at>) => x.now().pending!.error!.since!
+  const cancel = (x: ReturnType<typeof at>) => x.call('DELETE', `?failed_since=${encodeURIComponent(since(x))}`)
+  for (const row of ['offered', 'reset', 'agent'] as const) {
+    const x = at(row)
+    const was = x.now().continues
+    const said = await cancel(x)
+    expect([said.status, await said.json()]).toEqual([200, was])
+  }
+  for (const row of ['typing', 'not_known', 'over'] as const) expect((await cancel(at(row))).status).toBe(409)
+  const set = at('set')
+  expect((await set.call('POST', '', { when: 'reset', failed_since: since(set) })).status).toBe(200)
+  expect(set.now().continues).toMatchObject({ state: 'waits', taps: ['cancel'] })
+  expect((await set.call('POST', '', { when: 'now', failed_since: since(set) })).status).toBe(409) // not before its reset
+  const sent = at('reset')
+  for (let n = 0; n < 2; n++) expect((await sent.call('POST', '', { when: 'now', failed_since: since(sent) })).status).toBe(200)
 })

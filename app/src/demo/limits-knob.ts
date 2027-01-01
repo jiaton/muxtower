@@ -9,6 +9,7 @@ const ROWS = {
   offered: { state: 'offered', in: 85, taps: ['at'] },
   reset: { state: 'offered', in: -4, taps: ['now'] },
   set: { state: 'waits', in: 85, taps: ['cancel'] },
+  due: { state: 'waits', in: -1, taps: ['now', 'cancel'] }, // muxtower goes three minutes after the reset
   typing: { state: 'typing', in: -3 },
   draft: { state: 'blocked', in: -4, why: 'draft', taps: ['cancel'] },
   menu: { state: 'blocked', in: -4, why: 'menu', taps: ['cancel'] },
@@ -67,26 +68,40 @@ export function limitsKnob(query: URLSearchParams): ReadonlyMap<string, LimitRow
 /** Its computer is offline in that row. */
 export const isAway = (row: LimitRow) => 'offline' in ROWS[row]
 
-/** A tap on a session at its limit, as the hub takes it: null where it is not offered now, or is for another failure. Resumed
- *  now, its line goes in and the agent works on. */
+/** A tap on a session at its limit, as the hub takes it: null where it is not offered now, or is for another failure. What is
+ *  so already is no error: set twice, or taken back where nothing is set. Resumed now, its line goes in a moment later, until
+ *  when that can be taken back, and the agent works on. */
 export function tapLimit(
   world: World,
   id: string,
   tap: 'at' | 'now' | 'cancel',
   failedSince: unknown,
 ): { continues: Continues | null } | null {
-  const was = world.session(id)?.continues
-  if (!was?.taps?.includes(tap) || was.failed_since !== failedSince) return null
+  const session = world.session(id)
+  const was = session?.continues
+  const failed_since = session?.pending?.error?.since
+  if (!was || !failed_since || failed_since !== failedSince) return null
   const due = Date.parse(was.at) <= Date.now()
-  const to = (said: Partial<Continues>): Continues => ({ ...was, by: 'muxtower', unseen: false, why: null, ...said })
+  const isSet = was.by === 'muxtower' && (was.state === 'waits' || was.state === 'blocked')
+  const noRow = was.by === 'agent' || was.state === 'offered'
+  const sentOff = was.state === 'waits' && due && !was.taps?.includes('now')
+  if (tap === 'cancel' ? noRow : isSet && (tap === 'at' || sentOff)) return { continues: was }
+  if (!was.taps?.includes(tap)) return null
+  const to = (said: Partial<Continues>): Continues => ({ ...was, by: 'muxtower', unseen: false, why: null, failed_since, ...said })
   if (tap !== 'now') {
     const continues = tap === 'at' ? to({ state: 'waits', taps: ['cancel'] }) : to({ state: 'offered', taps: [due ? 'now' : 'at'] })
-    world.mark(id, { continues: world.session(id)?.offline ? null : continues })
+    world.mark(id, { continues: session.offline ? null : continues })
   } else {
-    world.mark(id, { continues: to({ state: 'typing', taps: [], failed_since: null }) })
+    const waits = to({ state: 'waits', at: new Date().toISOString(), taps: ['cancel'] })
+    world.mark(id, { continues: waits })
     world.play(id, [
-      { after: 1500, session: { state: 'busy', pending: null, continues: null } },
-      { after: 4000, session: { state: 'idle' } },
+      {
+        after: 1500,
+        only: ({ continues: c }) => c?.state === 'waits' && c.at === waits.at,
+        session: { continues: { ...waits, state: 'typing', taps: [], failed_since: null } },
+      },
+      { after: 1500, only: ({ continues: c }) => c?.state === 'typing', session: { state: 'busy', pending: null, continues: null } },
+      { after: 4000, only: ({ state }) => state === 'busy', session: { state: 'idle' } },
     ])
   }
   return { continues: world.session(id)?.continues ?? null }

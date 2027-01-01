@@ -95,8 +95,8 @@ it.each([
   ['set', { state: 'waits', taps: ['cancel'] }, 'Usage limit. Continues at 15:45.', ['Cancel']],
   [
     'set, and its time has passed',
-    { state: 'waits', taps: ['now', 'cancel'] },
-    'Usage limit. Continues at 15:45.',
+    { state: 'waits', at: new Date(NOW - 60_000).toISOString(), taps: ['now', 'cancel'] },
+    'Usage limit. Continues soon.',
     ['Resume now', 'Cancel'],
   ],
   ['its line on the way', { state: 'typing', taps: [] }, 'Continuing…', []],
@@ -112,6 +112,28 @@ it.each([
   )
   expect(screen.getByRole('status')).toHaveTextContent(says)
   expect(buttons()).toEqual(names)
+})
+
+it.each([
+  ['muxtower', 'Usage limit. Continues soon.'],
+  ['agent', 'Usage limit. Continues by itself at 14:21.'],
+] as const)('its time passes while the line is there, by %s', async (by, says) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+  vi.setSystemTime(NOW)
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  const at = new Date(NOW + 60_000).toISOString()
+  const continues = { ...ours, state: 'waits', by, at, taps: [] } as Continues
+  render(
+    <Wrapper>
+      <LimitStrip daemonId={id} session={wholeSession({ id: 's1', name: 'writer', cwd: '/w', state: 'error', continues })} />
+    </Wrapper>,
+  )
+  const line = screen.getByRole('status')
+  act(() => void vi.advanceTimersByTime(45_000))
+  expect(line).toHaveTextContent(/at 14:21\.$/)
+  act(() => void vi.advanceTimersByTime(15_000))
+  expect(line).toHaveTextContent(says)
 })
 
 it.each([

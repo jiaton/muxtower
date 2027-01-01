@@ -9,6 +9,8 @@ import { asksOf } from './triggers'
  *  new footer: the prompt box, a dialog, a spinner) and the conversation gains or updates items. */
 export interface Step {
   after: number
+  /** Left out where this is not so by then. */
+  only?: (now: Session) => boolean
   session?: Partial<Session>
   add?: Line[]
   footer?: Line[]
@@ -274,7 +276,7 @@ export class World {
 
   private apply(id: string, step: Step, touched = true) {
     const scene = this.scenes.get(id)
-    if (!scene) return
+    if (!scene || (step.only && !step.only(scene.session))) return
     if (step.session) {
       const session = { ...scene.session, ...step.session }
       session.needs_attention = ATTENTION.has(session.state) && !session.offline

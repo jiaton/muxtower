@@ -109,6 +109,22 @@ describe('SessionRow', () => {
     expect(screen.queryByText(/Limit hit/)).toBeNull()
   })
 
+  it('the time muxtower resumes it at passes while the row is there: soon, within a quarter of a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    try {
+      const NOW = new Date(2027, 0, 6, 14, 20).getTime()
+      vi.setSystemTime(NOW)
+      const at = new Date(NOW + 15_000).toISOString()
+      const continues = { state: 'waits', by: 'muxtower', at, unseen: false, holds: false, why: null, taps: ['cancel'], failed_since: at }
+      await renderRow({ ...base, state: 'error', needs_you: false, continues } as unknown as Session)
+      expect(line('said')).toHaveTextContent('Continues 14:20')
+      act(() => void vi.advanceTimersByTime(15_000))
+      expect(line('said')).toHaveTextContent('Continues soon')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('line 1: the name, its marks, the device, the source last; line 2: the role as stored and the folder; line 3: what it asks and when', async () => {
     await renderRow()
     const name = line('name')

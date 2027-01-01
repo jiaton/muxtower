@@ -156,3 +156,17 @@ it('nothing of it is cut: every row and header fits its width', () => {
     expect([top.includes('…'), width(top) <= TEXT_WIDTH]).toEqual([false, true])
   }
 })
+
+it('once its time has passed muxtower’s line comes soon, and that time is not said any more; its agent’s own as before', () => {
+  const row = (s: Session, when: number) =>
+    groupRows(appState([s]), 'box', when)[0]!
+      .text.replace(/\s+/g, ' ')
+      .trim()
+  const line = (s: Session, when: number) => layout(s, null, when).lines.join(' ')
+  const due = Date.parse(at)
+  expect([row(ours('waits'), due - 1), row(ours('waits'), due)]).toEqual(['api limit 15:45 1h', 'api limit soon 1h'])
+  expect(line(ours('waits'), due - 1)).toContain('Usage limit. Continues at 15:45.')
+  expect(line(ours('waits'), due)).toContain('Usage limit. Continues soon.')
+  expect(line(limited('api', 'waits'), due)).toContain('Usage limit. Continues by itself at 15:45.')
+  expect(row(limited('api', 'waits'), due)).toBe('api limit 15:45 1h')
+})

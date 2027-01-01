@@ -49,10 +49,15 @@ const timeOf = ({ at }: Continues, now: number) => clockAt(Date.parse(at), now)
 /** In a sentence: "at 15:45", "tomorrow 09:00". */
 const atTime = (c: Continues, now: number) => timeOf(c, now).replace(/^(?=\d)/, 'at ')
 
+/** muxtower's own line is due: its time has passed, and the line comes as soon as it can go in. That time is never said as
+ *  one to come. */
+const isDue = (c: Continues, now: number) => c.state === 'waits' && c.by === 'muxtower' && Date.parse(c.at) <= now
+
 /** Over the message box, while nobody is needed; null: the owner is (`cardOf`). */
 export function quietLine(c: Continues, now: number): string | null {
   if (c.state === 'typing') return 'Continuing…'
   if (c.state !== 'waits') return null
+  if (isDue(c, now)) return 'Usage limit. Continues soon.'
   return `Usage limit. Continues ${c.by === 'agent' ? 'by itself ' : ''}${atTime(c, now)}.`
 }
 
@@ -126,6 +131,7 @@ export function rowLine(c: Continues, now: number): { whole: string; short: stri
   const stopped = one('Limit over, not continued')
   switch (c.state) {
     case 'waits':
+      if (isDue(c, now)) return { whole: 'Continues soon', short: 'Limit · soon' }
       return { whole: `${c.by === 'agent' ? 'Usage limit. ' : ''}Continues ${timeOf(c, now)}`, short: `Limit · ${timeOf(c, now)}` }
     case 'typing':
       return one('Continuing…')

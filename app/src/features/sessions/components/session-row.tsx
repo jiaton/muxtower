@@ -90,7 +90,7 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
 /** In place of that, at a usage limit it goes on from: when it does, in fewer words where the row's line (its container) is
  *  narrow; or that it has not, and needs the owner (`asking`). */
 function LimitLine({ continues, asking }: { continues: Continues; asking: boolean }) {
-  const { whole, short } = rowLine(continues, useNow(60_000))
+  const { whole, short } = rowLine(continues, useNow())
   return (
     <span className={cn(asking ? ink.asking : ink.hint, 'flex min-w-0 flex-1 items-baseline gap-1')}>
       {isQuiet(continues) ? <Clock aria-hidden className="size-3.5 shrink-0 self-center" /> : null}
