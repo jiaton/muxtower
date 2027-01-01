@@ -205,6 +205,48 @@ def test_cancelled_while_a_message_of_theirs_is_on_its_way_it_never_comes_back(h
     assert hub.typed == []
 
 
+def fails_once(hub: Taps, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next write of a row does, and no other."""
+    write, left = hub.resumes.store.write, [OSError("disk full")]
+
+    def once(*args: Any) -> None:
+        if left:
+            raise left.pop()
+        write(*args)
+
+    monkeypatch.setattr(hub.resumes.store, "write", once)
+
+
+def test_cancelled_where_its_making_way_was_not_written_a_restart_does_not_bring_it_back(
+    hub: Taps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub.tap()
+    fails_once(hub, monkeypatch)
+    with hub.rounds.way_for("a") as was_held:
+        assert len(hub.resumes.store.all()) == 1
+        assert hub.cancel()[0] == "offered"
+        was_held()
+    hub.restart()
+    hub.at(DUE)
+    assert hub.resumes.rows() == hub.resumes.store.all() == [] and hub.typed == []
+
+
+@pytest.mark.parametrize("as_it_made_way_too", [False, True])
+def test_a_cancel_that_cannot_be_written_is_none(
+    hub: Taps, monkeypatch: pytest.MonkeyPatch, as_it_made_way_too: bool
+) -> None:
+    hub.tap()
+    before = hub.resumes.rows()
+    if as_it_made_way_too:
+        fails_once(hub, monkeypatch)
+    with pytest.raises(Conflict, match="refused"), hub.rounds.way_for("a"):
+        fails_once(hub, monkeypatch)
+        with pytest.raises(OSError, match="disk full"):
+            hub.cancel()
+        raise Conflict("refused")
+    assert hub.resumes.rows() == hub.resumes.store.all() == before and hub.shows() == WAITS
+
+
 def test_cancelled_then_their_message_is_held(hub: Taps) -> None:
     hub.tap()
     with hub.rounds.way_for("a") as was_held:

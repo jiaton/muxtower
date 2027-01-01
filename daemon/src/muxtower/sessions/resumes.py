@@ -188,6 +188,7 @@ class Resumes:
             if aside is not None and session.id not in self._rows:
                 as_shown = self._stands(session, aside.row) or aside.row
                 if as_shown.failed_since == failed_since and as_shown.state == "set":
+                    self.store.write([], [session.id])  # again: as it made way that may have failed (`steps_aside`)
                     new, aside.went = not aside.went, True
                     return new
             said, row = self._tapped(session, failed_since)
