@@ -1012,6 +1012,20 @@
         "title": "CliConfirmation",
         "type": "object"
       },
+      "ConciergeRestarted": {
+        "properties": {
+          "session_id": {
+            "description": "the concierge that runs now",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "ConciergeRestarted",
+        "type": "object"
+      },
       "Condition": {
         "description": "One test of the event's payload (JSON); a trigger's conditions all hold, or it is filtered out.",
         "properties": {
@@ -2556,6 +2570,16 @@
         ],
         "title": "FoldersAsked",
         "type": "object"
+      },
+      "Fresh": {
+        "description": "Whether its session starts fresh before each run (an empty conversation, then its handover). Only an agent that\ncan (`Capabilities.fresh_start`): for another, or where the clear fails, the run still goes in, and says so.",
+        "enum": [
+          "off",
+          "quiet",
+          "always"
+        ],
+        "title": "Fresh",
+        "type": "string"
       },
       "FreshStartMessage": {
         "description": "What a fresh start tells the session once its conversation is empty, as it will be sent.",
@@ -4612,6 +4636,17 @@
           "ends": {
             "$ref": "#/components/schemas/Ends"
           },
+          "fresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Fresh"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a fresh start first, into a session that exists. null or left out: as it is, off for a new one. Refused (409) by a hub whose `Timers.level` is below 2"
+          },
           "tell": {
             "$ref": "#/components/schemas/Tell",
             "default": "always"
@@ -4721,7 +4756,7 @@
                 "type": "null"
               }
             ],
-            "description": "set: a timer, which goes off by the clock instead of by events from outside. For now into a session that exists (a deliver action), with an instruction and without filter or dedupe"
+            "description": "set: a timer, which goes off by the clock instead of by events from outside, with an instruction and without filter or dedupe. On a hub whose `Timers.level` is below 2 only into a session that exists (a deliver action)"
           },
           "rate_per_hour": {
             "anyOf": [
@@ -5166,6 +5201,12 @@
       "Origin": {
         "description": "Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its\nsession. An agent's timer becomes the owner's once they change its instruction, `when`, `ends` or target;\nnot by `tell` alone, by pausing it or by Run now.",
         "properties": {
+          "concierge": {
+            "default": false,
+            "description": "a timer the concierge set for another session, as the owner asked it to. Its own, for itself, is `kind` agent with this false and its `session_id` both here and as the trigger's. Said by this alone: the session that made it may be archived since. Changed by the owner, it is theirs, and this false",
+            "title": "Concierge",
+            "type": "boolean"
+          },
           "kind": {
             "default": "owner",
             "enum": [
@@ -5562,7 +5603,8 @@
           "owner",
           "agent",
           "failures",
-          "archived"
+          "archived",
+          "mode"
         ],
         "title": "PausedBy",
         "type": "string"
@@ -5866,6 +5908,11 @@
           },
           "ends": {
             "$ref": "#/components/schemas/Ends"
+          },
+          "fresh": {
+            "$ref": "#/components/schemas/Fresh",
+            "default": "off",
+            "description": "its session starts fresh before each run"
           },
           "next_at": {
             "anyOf": [
@@ -6583,6 +6630,21 @@
         "title": "Resize",
         "type": "object"
       },
+      "RestartConcierge": {
+        "properties": {
+          "session_id": {
+            "description": "the concierge's session as the owner saw it. Another one runs by now: it was started again meanwhile, and nothing more is done",
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "RestartConcierge",
+        "type": "object"
+      },
       "RestoreContinued": {
         "properties": {
           "remote_id": {
@@ -6721,6 +6783,15 @@
         "title": "RunBy",
         "type": "string"
       },
+      "RunFresh": {
+        "description": "What became of the fresh start before a run.",
+        "enum": [
+          "cleared",
+          "failed"
+        ],
+        "title": "RunFresh",
+        "type": "string"
+      },
       "RunReason": {
         "description": "Why a run waits, ran late, was skipped or failed.",
         "enum": [
@@ -6733,7 +6804,9 @@
           "hub_off",
           "paused",
           "ended",
-          "no_session"
+          "no_session",
+          "not_quiet",
+          "sessions"
         ],
         "title": "RunReason",
         "type": "string"
@@ -7949,6 +8022,19 @@
             ],
             "description": "when the agent last said or did something (a reply, a tool call, the end of a turn), where its source tells; unread is about output after the owner last looked, not about other events (updated_at moves with those too: a reconnect, a restart)",
             "title": "Output At"
+          },
+          "owner_wrote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "when the owner last wrote to its agent, in muxtower, its terminal or elsewhere, by its machine's clock: a prompt that no head of muxtower's opens counts as theirs. Kept from when its muxtower began to (its last activity then); null: not kept there, so its last activity counts",
+            "title": "Owner Wrote At"
           },
           "pending": {
             "anyOf": [
@@ -9308,6 +9394,19 @@
             "title": "Message",
             "type": "string"
           },
+          "permission_mode": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a timer's alone: the mode its sessions run in, kept when the defaults change later. null: what `triggers.start_mode` says as the timer is made or changed, which is then written here: a timer with new sessions always tells its mode. Refused (409) for a trigger from outside: it goes by that setting each time",
+            "title": "Permission Mode"
+          },
           "project": {
             "anyOf": [
               {
@@ -9392,6 +9491,57 @@
           "configured"
         ],
         "title": "StartMode",
+        "type": "object"
+      },
+      "Started": {
+        "description": "What its new sessions run in, as the owner sees it before they approve it.",
+        "properties": {
+          "above_default": {
+            "description": "it may do more than a session the owner starts by default",
+            "title": "Above Default",
+            "type": "boolean"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: that machine's default folder, which is not known now",
+            "title": "Folder"
+          },
+          "machine": {
+            "description": "the daemon it starts on",
+            "title": "Machine",
+            "type": "string"
+          },
+          "mode": {
+            "description": "the permission mode's id, or \"agent\": the agent's own settings",
+            "title": "Mode",
+            "type": "string"
+          },
+          "mode_label": {
+            "description": "as the agent names it",
+            "title": "Mode Label",
+            "type": "string"
+          },
+          "mode_there": {
+            "default": true,
+            "description": "false: its agent has no such mode (any more)",
+            "title": "Mode There",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "machine",
+          "mode",
+          "mode_label",
+          "above_default"
+        ],
+        "title": "Started",
         "type": "object"
       },
       "StateSource": {
@@ -10146,6 +10296,12 @@
             "title": "Available",
             "type": "boolean"
           },
+          "level": {
+            "default": 1,
+            "description": "what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)",
+            "title": "Level",
+            "type": "integer"
+          },
           "zone": {
             "anyOf": [
               {
@@ -10219,7 +10375,7 @@
           },
           "content": {
             "default": "",
-            "description": "a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+            "description": "a hash of what an approval binds to (`approve` sends it): its name, instruction and action, and of a timer that needs one also its `when`, `ends` and `fresh`",
             "title": "Content",
             "type": "string"
           },
@@ -10325,7 +10481,8 @@
               {
                 "enum": [
                   "approval",
-                  "failures"
+                  "failures",
+                  "mode"
                 ],
                 "type": "string"
               },
@@ -10333,7 +10490,7 @@
                 "type": "null"
               }
             ],
-            "description": "it needs the owner: it waits for approval, or paused itself after failed runs",
+            "description": "it needs the owner: it waits for approval, or paused itself, after failed runs or because the mode of its new sessions is gone",
             "title": "Needs Owner"
           },
           "no_session": {
@@ -10419,6 +10576,17 @@
           },
           "source": {
             "$ref": "#/components/schemas/Source"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Started"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of a start action; null: none, or a hub whose `Timers.level` is below 2"
           },
           "updated_at": {
             "format": "date-time",
@@ -10604,7 +10772,7 @@
                 "type": "null"
               }
             ],
-            "description": "a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or an action that starts a session or only pushes"
+            "description": "a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or, where `Timers.level` is below 2, an action that starts a session or only pushes"
           },
           "rate_per_hour": {
             "anyOf": [
@@ -10652,6 +10820,17 @@
               }
             ],
             "title": "Ended At"
+          },
+          "fresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunFresh"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its fresh start, once tried; null: none, or not yet"
           },
           "handed_at": {
             "anyOf": [
@@ -10731,7 +10910,7 @@
                 "type": "null"
               }
             ],
-            "description": "the session it went to, or waits for",
+            "description": "the session it went to, or waits for; of a timer with new sessions: the one it started",
             "title": "Session Id"
           },
           "state": {
@@ -12454,6 +12633,51 @@
         "summary": "Claude Login",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/v1/concierge/restart": {
+      "post": {
+        "description": "A new concierge in place of the one that runs. Once it runs, the one before is archived, its conversation kept;\nits triggers, and the sessions it watches, go on with the new one. A hub from before answers 404.",
+        "operationId": "restart_concierge_v1_concierge_restart_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestartConcierge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConciergeRestarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "it is off, none runs, or the new one did not start: the one before runs on"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restart Concierge",
+        "tags": [
+          "concierge"
         ]
       }
     },

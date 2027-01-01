@@ -283,6 +283,8 @@ const REASONS: Record<Reason, [now: string, then: string]> = {
   paused: ['paused', 'it was paused'],
   ended: ['ended', 'it had ended'],
   no_session: ['no session for it', 'no session for it'],
+  not_quiet: ['once the session is quiet', 'the session was not quiet'],
+  sessions: ['three of its sessions are still open', 'three of its sessions were still open'],
 }
 
 /** Why a run that has not gone in waits; empty when nothing says. */

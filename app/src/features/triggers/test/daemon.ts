@@ -6,7 +6,7 @@ import { DAEMON_URL, server } from '@/test/server'
 export const TRIGGER: Trigger = {
   id: 'deals', name: 'deals', enabled: true, action: { kind: 'deliver', to: 'buyer@acme/deals' },
   filter: [{ field: 'deal.price', op: 'regex', value: '^[0-9]\\.' }], dedupe: { days: 7, field: null }, rate_per_hour: 3,
-  content: 'c-deals', origin: { kind: 'owner', session_id: null }, approval: { state: 'approved', by: 'phone', at: '2026-11-01T00:00:00Z' },
+  content: 'c-deals', origin: { kind: 'owner', session_id: null, concierge: false }, approval: { state: 'approved', by: 'phone', at: '2026-11-01T00:00:00Z' },
   created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-02T00:00:00Z',
   last_fired_at: new Date(Date.now() - 12 * 60_000).toISOString(), last_outcome: 'failed',
 } // prettier-ignore
@@ -15,7 +15,7 @@ export const TRIGGER: Trigger = {
 export const PENDING: Trigger = {
   ...TRIGGER, id: 'acme-web', name: 'acme-web-releases', action: { kind: 'deliver', to: 'buyer1' }, content: 'c-acme-web',
   instruction: 'Read the acme/web release notes and say what breaks for us.',
-  origin: { kind: 'agent', session_id: 'buyer1' }, approval: { state: 'pending', by: null, at: null },
+  origin: { kind: 'agent', session_id: 'buyer1', concierge: false }, approval: { state: 'pending', by: null, at: null },
   last_fired_at: null, last_outcome: null,
 } // prettier-ignore
 

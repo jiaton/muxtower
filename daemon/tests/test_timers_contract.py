@@ -219,6 +219,6 @@ def test_a_node_of_an_older_hub_says_there_are_no_timers(node: FastAPI, monkeypa
     monkeypatch.setattr(node.state.hub, "ask", older)
     _, token = node.state.tokens.create("phone")
     answer = TestClient(node).get("/v1/triggers/timers", headers={"Authorization": f"Bearer {token}"})
-    assert answer.json() == {"available": False, "zone": None}
+    assert answer.json() == {"available": False, "zone": None, "level": 1}
     runs = TestClient(node).get("/v1/triggers/runs?session_id=abc", headers={"Authorization": f"Bearer {token}"})
     assert (runs.status_code, runs.json()) == (200, [])

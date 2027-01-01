@@ -179,6 +179,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/concierge/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart Concierge
+         * @description A new concierge in place of the one that runs. Once it runs, the one before is archived, its conversation kept;
+         *     its triggers, and the sessions it watches, go on with the new one. A hub from before answers 404.
+         */
+        post: operations["restart_concierge_v1_concierge_restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/confirmations": {
         parameters: {
             query?: never;
@@ -3376,6 +3397,14 @@ export interface components {
              */
             what: string;
         };
+        /** ConciergeRestarted */
+        ConciergeRestarted: {
+            /**
+             * Session Id
+             * @description the concierge that runs now
+             */
+            session_id: string;
+        };
         /**
          * Condition
          * @description One test of the event's payload (JSON); a trigger's conditions all hold, or it is filtered out.
@@ -4059,6 +4088,13 @@ export interface components {
              */
             typed: string;
         };
+        /**
+         * Fresh
+         * @description Whether its session starts fresh before each run (an empty conversation, then its handover). Only an agent that
+         *     can (`Capabilities.fresh_start`): for another, or where the clear fails, the run still goes in, and says so.
+         * @enum {string}
+         */
+        Fresh: "off" | "quiet" | "always";
         /**
          * FreshStartMessage
          * @description What a fresh start tells the session once its conversation is empty, as it will be sent.
@@ -5005,6 +5041,8 @@ export interface components {
              */
             browser_zone?: string | null;
             ends?: components["schemas"]["Ends"];
+            /** @description a fresh start first, into a session that exists. null or left out: as it is, off for a new one. Refused (409) by a hub whose `Timers.level` is below 2 */
+            fresh?: components["schemas"]["Fresh"] | null;
             /** @default always */
             tell: components["schemas"]["Tell"];
             /** When */
@@ -5033,7 +5071,7 @@ export interface components {
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
              */
             name: string;
-            /** @description set: a timer, which goes off by the clock instead of by events from outside. For now into a session that exists (a deliver action), with an instruction and without filter or dedupe */
+            /** @description set: a timer, which goes off by the clock instead of by events from outside, with an instruction and without filter or dedupe. On a hub whose `Timers.level` is below 2 only into a session that exists (a deliver action) */
             plan?: components["schemas"]["NewPlan"] | null;
             /**
              * Rate Per Hour
@@ -5249,6 +5287,12 @@ export interface components {
          */
         Origin: {
             /**
+             * Concierge
+             * @description a timer the concierge set for another session, as the owner asked it to. Its own, for itself, is `kind` agent with this false and its `session_id` both here and as the trigger's. Said by this alone: the session that made it may be archived since. Changed by the owner, it is theirs, and this false
+             * @default false
+             */
+            concierge: boolean;
+            /**
              * Kind
              * @default owner
              * @enum {string}
@@ -5430,7 +5474,7 @@ export interface components {
          * PausedBy
          * @enum {string}
          */
-        PausedBy: "owner" | "agent" | "failures" | "archived";
+        PausedBy: "owner" | "agent" | "failures" | "archived" | "mode";
         /**
          * PendingAction
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
@@ -5563,6 +5607,11 @@ export interface components {
             /** @description it goes off no more; sent a plan again, it starts anew */
             ended?: components["schemas"]["Ended"] | null;
             ends: components["schemas"]["Ends"];
+            /**
+             * @description its session starts fresh before each run
+             * @default off
+             */
+            fresh: components["schemas"]["Fresh"];
             /**
              * Next At
              * @description when it goes off next; null: paused, ended, or its one time has come
@@ -5873,6 +5922,14 @@ export interface components {
             /** Rows */
             rows: number;
         };
+        /** RestartConcierge */
+        RestartConcierge: {
+            /**
+             * Session Id
+             * @description the concierge's session as the owner saw it. Another one runs by now: it was started again meanwhile, and nothing more is done
+             */
+            session_id: string;
+        };
         /** RestoreContinued */
         RestoreContinued: {
             /**
@@ -5951,11 +6008,17 @@ export interface components {
          */
         RunBy: "plan" | "now";
         /**
+         * RunFresh
+         * @description What became of the fresh start before a run.
+         * @enum {string}
+         */
+        RunFresh: "cleared" | "failed";
+        /**
          * RunReason
          * @description Why a run waits, ran late, was skipped or failed.
          * @enum {string}
          */
-        RunReason: "previous" | "busy" | "prompt" | "draft" | "limit" | "offline" | "hub_off" | "paused" | "ended" | "no_session";
+        RunReason: "previous" | "busy" | "prompt" | "draft" | "limit" | "offline" | "hub_off" | "paused" | "ended" | "no_session" | "not_quiet" | "sessions";
         /**
          * RunResult
          * @enum {string}
@@ -6557,6 +6620,11 @@ export interface components {
              * @description when the agent last said or did something (a reply, a tool call, the end of a turn), where its source tells; unread is about output after the owner last looked, not about other events (updated_at moves with those too: a reconnect, a restart)
              */
             output_at?: string | null;
+            /**
+             * Owner Wrote At
+             * @description when the owner last wrote to its agent, in muxtower, its terminal or elsewhere, by its machine's clock: a prompt that no head of muxtower's opens counts as theirs. Kept from when its muxtower began to (its last activity then); null: not kept there, so its last activity counts
+             */
+            owner_wrote_at?: string | null;
             pending: components["schemas"]["PendingAction"] | null;
             /**
              * Permission Mode
@@ -7242,6 +7310,11 @@ export interface components {
             machine?: string | null;
             /** Message */
             message: string;
+            /**
+             * Permission Mode
+             * @description a timer's alone: the mode its sessions run in, kept when the defaults change later. null: what `triggers.start_mode` says as the timer is made or changed, which is then written here: a timer with new sessions always tells its mode. Refused (409) for a trigger from outside: it goes by that setting each time
+             */
+            permission_mode?: string | null;
             /** Project */
             project?: string | null;
             /** Role */
@@ -7276,6 +7349,43 @@ export interface components {
             mode: string;
             /** Runtime */
             runtime: string;
+        };
+        /**
+         * Started
+         * @description What its new sessions run in, as the owner sees it before they approve it.
+         */
+        Started: {
+            /**
+             * Above Default
+             * @description it may do more than a session the owner starts by default
+             */
+            above_default: boolean;
+            /**
+             * Folder
+             * @description null: that machine's default folder, which is not known now
+             */
+            folder?: string | null;
+            /**
+             * Machine
+             * @description the daemon it starts on
+             */
+            machine: string;
+            /**
+             * Mode
+             * @description the permission mode's id, or "agent": the agent's own settings
+             */
+            mode: string;
+            /**
+             * Mode Label
+             * @description as the agent names it
+             */
+            mode_label: string;
+            /**
+             * Mode There
+             * @description false: its agent has no such mode (any more)
+             * @default true
+             */
+            mode_there: boolean;
         };
         /**
          * StateSource
@@ -7628,6 +7738,12 @@ export interface components {
              */
             available: boolean;
             /**
+             * Level
+             * @description what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)
+             * @default 1
+             */
+            level: number;
+            /**
              * Zone
              * @description the owner's zone by name (IANA); null: none known, a new plan takes `browser_zone`
              */
@@ -7650,7 +7766,7 @@ export interface components {
             approval: components["schemas"]["Approval"];
             /**
              * Content
-             * @description a hash of its name, instruction and action: what an approval binds to (`approve` sends it)
+             * @description a hash of what an approval binds to (`approve` sends it): its name, instruction and action, and of a timer that needs one also its `when`, `ends` and `fresh`
              * @default
              */
             content: string;
@@ -7688,9 +7804,9 @@ export interface components {
             name: string;
             /**
              * Needs Owner
-             * @description it needs the owner: it waits for approval, or paused itself after failed runs
+             * @description it needs the owner: it waits for approval, or paused itself, after failed runs or because the mode of its new sessions is gone
              */
-            needs_owner?: ("approval" | "failures") | null;
+            needs_owner?: ("approval" | "failures" | "mode") | null;
             /**
              * No Session
              * @description why its target means no session now: nobody has the role, several do, the session is gone, or archived
@@ -7715,6 +7831,8 @@ export interface components {
              */
             session_id?: string | null;
             source?: components["schemas"]["Source"];
+            /** @description of a start action; null: none, or a hub whose `Timers.level` is below 2 */
+            started?: components["schemas"]["Started"] | null;
             /**
              * Updated At
              * Format: date-time
@@ -7771,7 +7889,7 @@ export interface components {
             instruction?: string | null;
             /** Name */
             name?: string | null;
-            /** @description a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or an action that starts a session or only pushes */
+            /** @description a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer a filter, dedupe, or, where `Timers.level` is below 2, an action that starts a session or only pushes */
             plan?: components["schemas"]["NewPlan"] | null;
             /** Rate Per Hour */
             rate_per_hour?: number | null;
@@ -7789,6 +7907,8 @@ export interface components {
             detail?: string | null;
             /** Ended At */
             ended_at?: string | null;
+            /** @description its fresh start, once tried; null: none, or not yet */
+            fresh?: components["schemas"]["RunFresh"] | null;
             /**
              * Handed At
              * @description when it was handed over to its session, before it was typed: its message in the conversation is never older. null: not handed over (yet)
@@ -7827,7 +7947,7 @@ export interface components {
             result?: components["schemas"]["RunResult"] | null;
             /**
              * Session Id
-             * @description the session it went to, or waits for
+             * @description the session it went to, or waits for; of a timer with new sessions: the one it started
              */
             session_id?: string | null;
             state: components["schemas"]["muxtower__triggers__plans__RunState"];
@@ -8723,6 +8843,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoginStart"];
+                };
+            };
+        };
+    };
+    restart_concierge_v1_concierge_restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestartConcierge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConciergeRestarted"];
+                };
+            };
+            /** @description it is off, none runs, or the new one did not start: the one before runs on */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

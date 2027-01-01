@@ -99,13 +99,13 @@ def test_a_trigger_from_before_is_the_owners_and_approved(tmp_path: Path) -> Non
 def test_the_owners_trigger_is_approved_as_made_and_an_agents_waits(rig: Rig, tmp_path: Path) -> None:
     tid, _ = rig.make(name="deal-watch", instruction="Compare it with last week's", action={"kind": "notify"})
     made = rig.client.get(f"/v1/triggers/{tid}", headers=rig.auth).json()
-    assert made["origin"] == {"kind": "owner", "session_id": None}
+    assert made["origin"] == {"kind": "owner", "session_id": None, "concierge": False}
     assert made["approval"]["state"] == "approved" and made["approval"]["by"] == "phone"
     assert made["instruction"] == "Compare it with last week's"
     session = rig.session("release-watch", tmp_path)
     agents = _agents(rig.app.state.triggers, "acme-web-releases", session.id)
     listed = {t["id"]: t for t in rig.client.get("/v1/triggers", headers=rig.auth).json()}
-    assert listed[agents]["origin"] == {"kind": "agent", "session_id": session.id}
+    assert listed[agents]["origin"] == {"kind": "agent", "session_id": session.id, "concierge": False}
     assert listed[agents]["approval"] == {"state": "pending", "by": None, "at": None}
 
 

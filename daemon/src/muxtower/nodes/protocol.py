@@ -73,8 +73,13 @@ METHOD_SINCE = {
 TIMERS_SINCE = 15
 TIMER_ARGS = frozenset({"at", "every", "daily", "until", "fresh"})
 TIMER_ACTIONS = frozenset({"nothing_new", "done"})
-PROTOCOL = 15
-assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE)
+# What a node's agent gives `create_trigger` for a timer that does not simply go into its own session: a hub from before
+# drops them unsaid and would make a plain one of it. It also reads none of the words such timers are told with
+# (`triggers/routes.py` leaves them out for an older node).
+PLACES_SINCE = 16
+PLACE_ARGS = frozenset({"new_session", "only_push"})  # `fresh` and `to` it refuses itself
+PROTOCOL = 16
+assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE)
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying

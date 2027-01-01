@@ -23,7 +23,7 @@ afterEach(() => {
 const ASK = 'Ask an agent in its session: "Check CI every 10 minutes until it is green."'
 const CI = timer('check-ci', { plan: plan({ ends: { when_done: true } }) })
 const DEPLOY = timer('look-at-deploy', {
-  origin: { kind: 'agent' },
+  origin: { kind: 'agent', concierge: false },
   plan: plan({ when: { kind: 'once', at: at(16, 20).toISOString() }, next_at: at(16, 20).toISOString() }),
 })
 const REVIEWS = outside('watch-reviews', { approval: { state: 'pending' }, needs_owner: 'approval' })

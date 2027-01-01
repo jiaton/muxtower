@@ -29,7 +29,7 @@ const FAILING = timer('nightly', { enabled: false, paused_by: 'failures', needs_
 const WAITING = outside('watch-reviews', {
   approval: { state: 'pending' },
   needs_owner: 'approval',
-  origin: { kind: 'agent', session_id: 'maker' },
+  origin: { kind: 'agent', session_id: 'maker', concierge: false },
 })
 const asking = session('maker', { needs_you: true, trigger_approvals: [{ id: WAITING.id, name: WAITING.name, instruction: null }] })
 

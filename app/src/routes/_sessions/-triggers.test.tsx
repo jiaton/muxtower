@@ -66,7 +66,7 @@ const BACKUP = timer('nightly-backup-check', {
   plan: plan({ when: { kind: 'daily', time: '02:00', days: [] }, next_at: null }),
 }) // prettier-ignore
 const REVIEWS = outside('watch-reviews', {
-  approval: { state: 'pending' }, needs_owner: 'approval', origin: { kind: 'agent', session_id: 'builder' }, instruction: 'Read the review.',
+  approval: { state: 'pending' }, needs_owner: 'approval', origin: { kind: 'agent', session_id: 'builder', concierge: false }, instruction: 'Read the review.',
 }) // prettier-ignore
 
 const row = async (name: string) => (await screen.findByText(name)).closest('li')!

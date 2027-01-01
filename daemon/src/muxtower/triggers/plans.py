@@ -71,6 +71,15 @@ class Tell(StrEnum):
     NEEDS = "needs"  # only one that failed or needs the owner
 
 
+class Fresh(StrEnum):
+    """Whether its session starts fresh before each run (an empty conversation, then its handover). Only an agent that
+    can (`Capabilities.fresh_start`): for another, or where the clear fails, the run still goes in, and says so."""
+
+    OFF = "off"
+    QUIET = "quiet"  # once the owner has written nothing there for an hour
+    ALWAYS = "always"  # as soon as it is idle
+
+
 class NewPlan(BaseModel):
     """The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next
     time and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,
@@ -79,6 +88,11 @@ class NewPlan(BaseModel):
     when: When
     ends: Ends = Field(default_factory=Ends)
     tell: Tell = Tell.ALWAYS
+    fresh: Fresh | None = Field(
+        default=None,
+        description="a fresh start first, into a session that exists. null or left out: as it is, off for a new one. "
+        "Refused (409) by a hub whose `Timers.level` is below 2",
+    )
     browser_zone: str | None = Field(
         default=None,
         description="the zone of the browser it is made in (IANA): used only where the hub knows no name for the "
@@ -117,6 +131,7 @@ class Plan(BaseModel):
     zone: str = Field(description="the zone its times are in, by name (IANA); kept when the owner's setting changes")
     ends: Ends
     tell: Tell
+    fresh: Fresh = Field(default=Fresh.OFF, description="its session starts fresh before each run")
     next_at: AwareDatetime | None = Field(
         default=None, description="when it goes off next; null: paused, ended, or its one time has come"
     )
@@ -131,6 +146,7 @@ class PausedBy(StrEnum):
     AGENT = "agent"  # the one that made it
     FAILURES = "failures"  # by itself, after three failed runs in a row
     ARCHIVED = "archived"  # its session was archived
+    MODE = "mode"  # by itself: the permission mode of its new sessions is not there any more
 
 
 class RunBy(StrEnum):
@@ -167,6 +183,19 @@ class RunReason(StrEnum):
     PAUSED = "paused"  # the trigger was paused while it waited
     ENDED = "ended"  # the trigger ended while it waited
     NO_SESSION = "no_session"  # its target meant no session
+    NOT_QUIET = "not_quiet"  # a fresh start waits: the owner wrote in its session within the hour
+    SESSIONS = "sessions"  # three sessions it started are at work or wait for the owner
+
+
+# What a muxtower from before a fresh start first and new sessions cannot read (`nodes/protocol.py` PLACES_SINCE).
+NEW_REASONS = frozenset({RunReason.NOT_QUIET, RunReason.SESSIONS})
+
+
+class RunFresh(StrEnum):
+    """What became of the fresh start before a run."""
+
+    CLEARED = "cleared"
+    FAILED = "failed"  # not cleared, or it cannot be told: the run went in all the same, and its message says so
 
 
 class TriggerRun(BaseModel):
@@ -182,7 +211,10 @@ class TriggerRun(BaseModel):
     )
     by: RunBy
     planned_at: AwareDatetime = Field(description="the time it was for; Run now: when it was pressed")
-    session_id: str | None = Field(default=None, description="the session it went to, or waits for")
+    session_id: str | None = Field(
+        default=None,
+        description="the session it went to, or waits for; of a timer with new sessions: the one it started",
+    )
     state: RunState
     result: RunResult | None = Field(default=None, description="once ended")
     handed_at: AwareDatetime | None = Field(
@@ -195,6 +227,7 @@ class TriggerRun(BaseModel):
     reason: RunReason | None = Field(default=None, description="why it waits, ran late, was skipped or failed")
     times: int = Field(default=1, ge=1, description="skipped: how many planned times in a row this one stands for")
     detail: str | None = Field(default=None, description="more in words: how it failed")
+    fresh: RunFresh | None = Field(default=None, description="its fresh start, once tried; null: none, or not yet")
 
 
 class Timers(BaseModel):
@@ -203,4 +236,9 @@ class Timers(BaseModel):
     available: bool = Field(description="false: this daemon is a node of a hub from before timers")
     zone: str | None = Field(
         default=None, description="the owner's zone by name (IANA); null: none known, a new plan takes `browser_zone`"
+    )
+    level: int = Field(
+        default=1,
+        description="what its timers can do. 1: into a session that exists. 2: also a fresh start first "
+        "(`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)",
     )

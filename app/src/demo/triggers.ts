@@ -22,7 +22,7 @@ const contentOf = (t: Pick<Trigger, 'name' | 'instruction' | 'action'>) =>
 
 const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): Trigger => withContent({
   id: idOf(name), name, action, enabled: true, filter: [], dedupe: null, rate_per_hour: null, source: { kind: 'webhook' },
-  instruction: null, origin: { kind: 'owner', session_id: null }, approval: { state: 'approved', by: 'Pixel', at: ago(9 * 1440) },
+  instruction: null, origin: { kind: 'owner', session_id: null, concierge: false }, approval: { state: 'approved', by: 'Pixel', at: ago(9 * 1440) },
   created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, content: '', ...more,
 }) // prettier-ignore
 
@@ -51,7 +51,7 @@ function store(world: object): Store {
   const now = Date.now()
   const builder = { kind: 'deliver', to: `${NODE}~shop-api-ui` } as const
   const plan = (when: TriggerPlan['when'], next: number | null, more: Partial<TriggerPlan> = {}): TriggerPlan => ({
-    when, zone: ZONE, ends: { when_done: false }, tell: 'always', next_at: next === null ? null : new Date(next).toISOString(), runs: 0, ...more,
+    when, zone: ZONE, ends: { when_done: false }, tell: 'always', fresh: 'off', next_at: next === null ? null : new Date(next).toISOString(), runs: 0, ...more,
   }) // prettier-ignore
   const minutes = (n: number) => now + n * 60_000
   const nightly = { kind: 'daily', time: '02:00', days: [] } satisfies TriggerPlan['when']
@@ -78,7 +78,7 @@ function store(world: object): Store {
       // One an agent made when the owner asked it to watch something: waiting for the owner's approval.
       trigger('watch-reviews', { kind: 'deliver', to: 'release-notes' }, {
         instruction: 'A review came in on the release notes. Read it, answer what is a question, fix what is a fault.',
-        origin: { kind: 'agent', session_id: 'release-notes' }, approval: { state: 'pending', by: null, at: null }, needs_owner: 'approval',
+        origin: { kind: 'agent', session_id: 'release-notes', concierge: false }, approval: { state: 'pending', by: null, at: null }, needs_owner: 'approval',
         dedupe: { field: 'id', days: 7 }, rate_per_hour: 6, created_at: ago(8), updated_at: ago(8),
       }), // prettier-ignore
       backup,
@@ -86,7 +86,7 @@ function store(world: object): Store {
       // An agent's own timer needs no approval.
       trigger('look-at-deploy', builder, {
         instruction: 'Look whether the deploy of the checkout page went through, and say what changed on the page.',
-        origin: { kind: 'agent', session_id: builder.to }, approval: { state: 'not_needed', by: null, at: null },
+        origin: { kind: 'agent', session_id: builder.to, concierge: false }, approval: { state: 'not_needed', by: null, at: null },
         plan: plan({ kind: 'once', at: deploy }, Date.parse(deploy)), rate_per_hour: null, created_at: ago(6), updated_at: ago(6),
       }), // prettier-ignore
       trigger('price-alert', { kind: 'deliver', to: 'docs@acme/shop-api' }, {

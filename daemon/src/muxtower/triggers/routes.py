@@ -15,7 +15,7 @@ from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import parse_session_token
-from muxtower.nodes.protocol import TIMERS_SINCE
+from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TaskService
@@ -35,7 +35,7 @@ from muxtower.triggers.models import (
     TriggerSecret,
 )  # fmt: skip
 from muxtower.triggers.modes import StartMode
-from muxtower.triggers.plans import MAX_RUNS_PAGE, SHOWN_RUNS, Timers, TriggerRun
+from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.tools import may_fire
@@ -83,7 +83,7 @@ def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName
 
 def answer(
     store: TriggerStore, service: TriggerService, audit: AuditLog, params: dict[str, Any], node: str,
-    teams: TeamService | None = None, tasks: TaskService | None = None, version: int = TIMERS_SINCE,
+    teams: TeamService | None = None, tasks: TaskService | None = None, version: int = PLACES_SINCE,
 ) -> Any:  # fmt: skip
     """A node's request (`nodes/asked.py`), as JSON: its list, or `muxtower trigger` run there. `version`:
     the protocol its link speaks."""
@@ -93,7 +93,7 @@ def answer(
         if version < TIMERS_SINCE:  # it reads no `not_needed`, and its whole list would fail on one
             kept = [t for t in kept if t.plan is None]
         found = kept if tasks is None else aimed(kept, tasks)
-        return [_to_node(t, node).model_dump(mode="json") for t in found]
+        return [_to_node(t, node, version).model_dump(mode="json") for t in found]
     if op == "timers":
         return service.timers().model_dump(mode="json")
     if op == "runs":
@@ -102,7 +102,8 @@ def answer(
         runs = service.runs_in(
             f"{node}{SEPARATOR}{params.get('session')}", size, before if isinstance(before, int) else None
         )
-        return [r.model_copy(update={"session_id": params.get("session")}).model_dump(mode="json") for r in runs]
+        own = {"session_id": params.get("session")}
+        return [_readable(r, version).model_copy(update=own).model_dump(mode="json") for r in runs]
     if op == "start_modes":
         return [m.model_dump(mode="json") for m in _modes(service)]
     if op == "fire":
@@ -117,14 +118,28 @@ def answer(
     raise Invalid(f"unknown triggers request {op}")
 
 
-def _to_node(trigger: Trigger, node: str) -> Trigger:
+def _readable(run: TriggerRun, version: int) -> TriggerRun:
+    """Without a word a node of that protocol does not know: it would fail on the whole answer."""
+    if version >= PLACES_SINCE or run.reason not in NEW_REASONS:
+        return run
+    return run.model_copy(update={"reason": None})
+
+
+def _to_node(trigger: Trigger, node: str, version: int) -> Trigger:
     """Its sessions (the one it is aimed at, its runs') that are the node's own by the ids the node knows them by."""
 
     def own(session_id: str | None) -> dict[str, str | None]:
         return {"session_id": session_id.removeprefix(f"{node}{SEPARATOR}") if session_id else None}
 
     runs = {"run": trigger.run, "last_run": trigger.last_run}
-    told = {name: run.model_copy(update=own(run.session_id)) for name, run in runs.items() if run}
+    told: dict[str, object] = {
+        name: _readable(run, version).model_copy(update=own(run.session_id)) for name, run in runs.items() if run
+    }
+    if version < PLACES_SINCE:
+        if trigger.paused_by is PausedBy.MODE:
+            told["paused_by"] = None
+        if trigger.needs_owner == "mode":
+            told["needs_owner"] = None
     return trigger.model_copy(update={**own(trigger.session_id), **told})
 
 
@@ -190,7 +205,7 @@ def create_trigger(body: NewTrigger, request: Request, device: CurrentDevice, au
             raise Conflict("timers are kept on the hub: make it there")
         trigger = _service(request).planner.create(body, body.plan, device.name)
     else:
-        trigger, secret = _store(request).create(body, approved_by=device.name)
+        trigger, secret = _service(request).planner.from_outside(body, device.name)
     audit.record(device.name, "trigger_create", trigger.id, trigger.name)
     return TriggerCreated(trigger=_shown(request, trigger), secret=secret)
 

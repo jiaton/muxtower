@@ -1,0 +1,151 @@
+"""What the API says of step 2's timers (a fresh start first, a new session each time, only a push, the concierge's for
+others) before they are built, and what peers from before them are spared. Made-up data only."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+
+from muxtower.errors import Invalid, NotSent
+from muxtower.nodes import protocol
+from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
+from muxtower.nodes.store import Joined
+from muxtower.triggers import routes
+from muxtower.triggers.models import Origin, StartAction, Trigger, TriggerSpec
+from muxtower.triggers.plans import Fresh, NewPlan, PausedBy, RunBy, RunFresh, RunReason, RunState, Timers, TriggerRun
+from muxtower.triggers.store import _content_of
+from tests.fakes import FakeTmux
+from tests.test_triggers_pipeline import Rig
+
+EVERY = {"when": {"kind": "every", "seconds": 600}}
+
+
+@pytest.fixture
+def rig(app: FastAPI, tmux: FakeTmux) -> Rig:
+    return Rig(app, tmux)
+
+
+@pytest.fixture
+def joined(make_app: Callable[..., FastAPI], tmp_path: Path) -> FastAPI:
+    app = make_app(state_dir=tmp_path / "node")
+    hub = app.state.hub
+    hub.store.save(Joined(url="https://hub.example", name="build-box", token="t"))
+    hub.connected, hub._loop, hub.hub_protocol = True, object(), protocol.PROTOCOL
+    return app
+
+
+def test_the_hub_says_which_timers_it_has(rig: Rig) -> None:
+    told = rig.client.get("/v1/triggers/timers", headers=rig.auth).json()
+    assert told["level"] == 1  # 2 once they are all there
+
+
+def asked(rig: Rig, **more: Any) -> tuple[int, str]:
+    body = {"name": "check", "instruction": "look", "action": {"kind": "notify"}, **more}
+    answer = rig.client.post("/v1/triggers", headers=rig.auth, json=body)
+    return answer.status_code, str(answer.json().get("detail"))
+
+
+def test_what_is_not_there_yet_is_refused_and_never_made_as_something_else(rig: Rig, tmp_path: Path) -> None:
+    session = rig.session("first", tmp_path)
+    deliver = {"kind": "deliver", "to": session.id}
+    start = {"kind": "start", "message": "look", "permission_mode": "plan"}
+    for fresh in ("quiet", "always"):
+        status, why = asked(rig, action=deliver, plan={**EVERY, "fresh": fresh})
+        assert status == 409 and "fresh start" in why
+    assert asked(rig, action=start, plan=EVERY)[0] == asked(rig, plan=EVERY)[0] == 409
+    assert rig.client.get("/v1/triggers", headers=rig.auth).json() == []
+
+    assert asked(rig, action=deliver, plan={**EVERY, "fresh": "off"})[0] == 201
+    made = rig.client.get("/v1/triggers", headers=rig.auth).json()[0]
+    assert made["plan"]["fresh"] == "off" and made["origin"]["concierge"] is False
+    change = {"plan": {**EVERY, "fresh": "always"}}
+    assert rig.client.patch(f"/v1/triggers/{made['id']}", headers=rig.auth, json=change).status_code == 409
+    assert rig.client.get(f"/v1/triggers/{made['id']}", headers=rig.auth).json()["plan"]["fresh"] == "off"
+
+
+def test_a_trigger_from_outside_takes_no_mode_of_its_own(rig: Rig) -> None:
+    start = {"kind": "start", "message": "look"}
+    status, why = asked(rig, action={**start, "permission_mode": "plan"})
+    assert status == 409 and "triggers.start_mode" in why
+    assert asked(rig, action=start)[0] == 201
+    made = rig.client.get("/v1/triggers", headers=rig.auth).json()[0]
+    change = {"action": {**start, "permission_mode": "plan"}}
+    assert rig.client.patch(f"/v1/triggers/{made['id']}", headers=rig.auth, json=change).status_code == 409
+
+
+def test_a_mode_counts_for_an_approval_only_where_there_is_one() -> None:
+    def content(mode: str | None) -> str:
+        return _content_of(TriggerSpec(name="check", action=StartAction(message="look", permission_mode=mode)))
+
+    assert len({content(None), content("plan"), content("auto")}) == 3
+
+
+def test_a_plan_that_leaves_the_fresh_start_out_says_nothing_of_it() -> None:
+    assert NewPlan.model_validate(EVERY).fresh is None
+    assert NewPlan.model_validate({**EVERY, "fresh": "quiet"}).fresh is Fresh.QUIET
+
+
+def test_the_concierge_is_not_restarted_yet(rig: Rig) -> None:
+    answer = rig.client.post("/v1/concierge/restart", headers=rig.auth, json={"session_id": "abc"})
+    assert answer.status_code == 409
+    assert rig.client.post("/v1/concierge/restart", json={"session_id": "abc"}).status_code == 401
+
+
+# --- peers from before ------------------------------------------------------------------------------------
+
+
+def test_an_older_node_is_told_no_word_it_cannot_read(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One would cost it the whole list."""
+    rig.make(name="push", action={"kind": "notify"})
+    state = rig.app.state
+    run = TriggerRun(id=1, trigger_id="t", name="push", by=RunBy.PLAN, planned_at=datetime(2027, 1, 4, tzinfo=UTC),
+                     state=RunState.WAITING, session_id="build-box~abc", reason=RunReason.NOT_QUIET,
+                     fresh=RunFresh.FAILED)  # fmt: skip
+    found = state.triggers.all()[0].model_copy(update={
+        "run": run, "last_run": run.model_copy(update={"reason": RunReason.SESSIONS}), "paused_by": PausedBy.MODE,
+        "needs_owner": "mode", "origin": Origin(kind="agent", session_id="build-box~abc", concierge=True),
+    })  # fmt: skip
+    monkeypatch.setattr(routes, "aimed", lambda triggers, tasks: [found])
+    monkeypatch.setattr(
+        state.trigger_service, "runs_in", lambda *a: [run, run.model_copy(update={"reason": RunReason.BUSY})]
+    )
+
+    def told(op: str, version: int) -> Any:
+        return routes.answer(state.triggers, state.trigger_service, state.audit, {"op": op, "session": "abc"},
+                             "build-box", state.teams, state.team_tasks, version)  # fmt: skip
+
+    old, new = told("list", TIMERS_SINCE)[0], told("list", PLACES_SINCE)[0]
+    assert (old["run"]["reason"], old["last_run"]["reason"], old["paused_by"], old["needs_owner"]) == (None,) * 4
+    assert (new["run"]["reason"], new["last_run"]["reason"]) == ("not_quiet", "sessions")
+    assert (new["paused_by"], new["needs_owner"]) == ("mode", "mode")
+    assert Trigger.model_validate(new) and old["run"]["session_id"] == new["run"]["session_id"] == "abc"
+    assert [r["reason"] for r in told("runs", TIMERS_SINCE)] == [None, "busy"]
+    assert [r["reason"] for r in told("runs", PLACES_SINCE)] == ["not_quiet", "busy"]
+
+
+@pytest.mark.parametrize("field", sorted(protocol.PLACE_ARGS))
+def test_a_node_refuses_what_its_hub_would_make_a_plain_timer_of(joined: FastAPI, field: str) -> None:
+    hub, sent = joined.state.hub, []
+
+    def call(method: str, params: dict[str, Any], timeout: float) -> Any:
+        sent.append(params)
+        raise Invalid("sent")
+
+    hub._session = SimpleNamespace(hub_protocol=PLACES_SINCE - 1, asks=SimpleNamespace(call=call))
+    given = {"name": "check-ci", "instruction": "look", "every": 10}
+    with pytest.raises(NotSent, match=f"must be updated.*{field}.*nothing was made"):
+        hub.team_tool("create_trigger", {**given, field: True}, "worker")
+    assert sent == []
+    with pytest.raises(Invalid, match="sent"):  # a plain timer still goes
+        hub.team_tool("create_trigger", {**given, field: None}, "worker")
+    hub._session.hub_protocol = PLACES_SINCE
+    with pytest.raises(Invalid, match="sent"):
+        hub.team_tool("create_trigger", {**given, field: True}, "worker")
+
+
+def test_an_older_hub_has_the_first_timers_alone() -> None:
+    assert Timers.model_validate({"available": True, "zone": None}).level == 1

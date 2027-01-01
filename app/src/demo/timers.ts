@@ -56,6 +56,7 @@ export function planned(plan: NewPlan, old?: TriggerPlan | null): TriggerPlan {
     zone: old?.zone ?? ZONE,
     ends: plan.ends ?? { when_done: false },
     tell: plan.tell,
+    fresh: plan.fresh ?? old?.fresh ?? 'off',
     next_at: typeof next === 'number' ? new Date(next).toISOString() : (next ?? null),
     runs: same ? old.runs : 0,
     ended: null,

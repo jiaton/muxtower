@@ -70,6 +70,14 @@ def _timer(params: dict[str, Any]) -> bool:
     return params.get("tool") == "change_trigger" and given.get("action") in protocol.TIMER_ACTIONS
 
 
+def _places(params: dict[str, Any]) -> list[str]:
+    """What is asked of the hub for a timer that a hub before `PLACES_SINCE` would drop unsaid."""
+    given = params.get("arguments") or {}
+    if params.get("tool") != "create_trigger":
+        return []
+    return sorted(name for name in protocol.PLACE_ARGS if given.get(name) is not None)
+
+
 class HubClient:
     def __init__(
         self, store: HubStore, headers: dict[str, str], api: NodeApi, monitor: Monitor, bus: EventBus,
@@ -469,6 +477,8 @@ class HubClient:
                 "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
                 "your CLI has for it"
             )
+        if method == "team_tool" and (session.hub_protocol or 1) < protocol.PLACES_SINCE and (new := _places(params)):
+            raise NotSent(f"the hub must be updated before a trigger can take {', '.join(new)}: nothing was made")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:
             return asked.result(timeout + 5)

@@ -102,7 +102,7 @@ def test_the_zone_told_is_the_zone_kept(
     planner = hub.service.planner
     planner.setting, planner.system = lambda: setting, lambda: system
     timers = hub.client.get("/v1/triggers/timers", headers=hub.auth).json()
-    assert timers == {"available": True, "zone": told}
+    assert timers == {"available": True, "zone": told, "level": 1}
     plan = {"when": DAILY, "browser_zone": browser}
     if kept is None:
         assert "which time zone" in refused(hub, 400, plan=plan)
@@ -188,7 +188,7 @@ def test_an_agents_timer_the_owner_changes_is_the_owners(hub: Hub, body: dict[st
     agent = hub.agent()
     tid = hub.own_timer(agent, runs=50)
     told = hub.patch(tid, **body)
-    assert told["origin"] == {"kind": "owner" if owners else "agent", "session_id": agent}
+    assert told["origin"] == {"kind": "owner" if owners else "agent", "session_id": agent, "concierge": False}
     assert told["approval"]["state"] == ("approved" if owners else "not_needed")
     with hub.store.db.connect() as conn:
         kept = conn.execute("SELECT approval FROM triggers WHERE id = ?", (tid,)).fetchone()["approval"]

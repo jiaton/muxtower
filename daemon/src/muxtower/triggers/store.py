@@ -50,7 +50,10 @@ def _content_of(spec: TriggerSpec) -> str:
     """Of the parsed spec, never the stored JSON: a field a later version adds to an action changes nothing.
     A field added here must leave the hash of a spec without it as it was (`tests/test_timers_kept.py`): every
     approved trigger would ask again."""
-    return content_hash(spec.name, spec.instruction, spec.action.model_dump(mode="json"))
+    action = spec.action.model_dump(mode="json")
+    if action.get("permission_mode") is None:
+        action.pop("permission_mode", None)
+    return content_hash(spec.name, spec.instruction, action)
 
 
 def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:

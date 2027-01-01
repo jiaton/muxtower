@@ -8,9 +8,30 @@ from zoneinfo import ZoneInfo
 
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.triggers import clock
-from muxtower.triggers.models import DeliverAction, NewTrigger, Origin, Trigger, TriggerPatch, TriggerSpec
+from muxtower.triggers.models import (
+    Action,
+    DeliverAction,
+    NewTrigger,
+    Origin,
+    StartAction,
+    Trigger,
+    TriggerPatch,
+    TriggerSpec,
+)
 from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import Ends, Every, NewPlan, Once, PausedBy, RunBy, RunReason, Tell, TriggerRun, When
+from muxtower.triggers.plans import (
+    Ends,
+    Every,
+    Fresh,
+    NewPlan,
+    Once,
+    PausedBy,
+    RunBy,
+    RunReason,
+    Tell,
+    TriggerRun,
+    When,
+)
 from muxtower.triggers.run_store import Taken
 from muxtower.triggers.store import TriggerStore
 
@@ -21,6 +42,7 @@ OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
 NOT_YET = "a timer goes into a session that exists, for now: give its id or role@project"
+NOT_FRESH_YET = "a fresh start before each run is not there yet: leave `fresh` out"
 
 
 def following(plan: PlanRow, after: datetime) -> datetime | None:
@@ -43,6 +65,14 @@ def _owners_no(timer: Trigger) -> str | None:
     if timer.approval.state == "rejected":
         return "rejected"
     return "paused" if timer.paused_by is PausedBy.OWNER else None
+
+
+def _no_mode(action: Action | None) -> None:
+    """A trigger from outside has no plan, which alone keeps a daemon from before from starting it in another mode."""
+    if isinstance(action, StartAction) and action.permission_mode is not None:
+        raise Conflict(
+            "a trigger for events from outside starts in the mode of triggers.start_mode: it has none of its own"
+        )
 
 
 def _in_range(when: When, ends: Ends) -> None:
@@ -86,6 +116,7 @@ class Planner:
     def create(self, spec: NewTrigger, new: NewPlan, device: str) -> Trigger:
         """The owner's new timer."""
         self._fits(spec)
+        self._not_fresh(new)
         row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
@@ -93,6 +124,16 @@ class Planner:
         made = spec.model_copy(update={"rate_per_hour": None})
         trigger, _ = self.store.create(made, approved_by=device, plan=row)
         return trigger
+
+    def from_outside(self, spec: NewTrigger, device: str) -> tuple[Trigger, str]:
+        """The owner's new trigger for events from outside, and its secret."""
+        _no_mode(spec.action)
+        return self.store.create(spec, approved_by=device)
+
+    @staticmethod
+    def _not_fresh(new: NewPlan) -> None:
+        if new.fresh not in (None, Fresh.OFF):
+            raise Conflict(NOT_FRESH_YET)
 
     @staticmethod
     def _fits(spec: TriggerSpec) -> None:
@@ -191,6 +232,7 @@ class Planner:
                 if patch.plan is not None:
                     self.store.get(trigger_id)  # 404 before 409
                     raise Conflict("this trigger is for events from outside: make a new one for a timer")
+                _no_mode(patch.action)
                 return self.store.update(trigger_id, patch, owner=True)
             if (run := self.store.runs.open_of(trigger_id)) is not None and self.store.runs.give_back(run.id):
                 # Not typed yet: it goes in with what the timer says now, where it aims now, if at all.
@@ -206,6 +248,7 @@ class Planner:
             raise Conflict(NOT_YET)
         plan, owned = row, False
         if patch.plan is not None:
+            self._not_fresh(patch.plan)
             plan, owned = self._replanned(row, patch.plan, was.enabled)
             if (row.ended is not None or row.when is None) and patch.enabled is None:
                 patch = patch.model_copy(update={"enabled": True})  # it starts anew

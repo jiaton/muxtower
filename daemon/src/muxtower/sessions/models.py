@@ -504,6 +504,12 @@ class Session(BaseModel):
         "its source tells; unread is about output after the owner last looked, not about other events "
         "(updated_at moves with those too: a reconnect, a restart)",
     )
+    owner_wrote_at: datetime | None = Field(
+        default=None,
+        description="when the owner last wrote to its agent, in muxtower, its terminal or elsewhere, by its machine's "
+        "clock: a prompt that no head of muxtower's opens counts as theirs. Kept from when its muxtower began to (its "
+        "last activity then); null: not kept there, so its last activity counts",
+    )
     hidden: bool = Field(default=False, description="the owner hid it: kept out of the lists and done notifications")
     pinned: bool = Field(default=False, description="the owner pinned it: listed above the others")
     notify: NotifyLevel = Field(default=NotifyLevel.ALL, description="which push notifications it sends")

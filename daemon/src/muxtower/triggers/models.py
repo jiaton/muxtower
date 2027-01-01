@@ -28,7 +28,7 @@ Outcome = Literal[
 Via = Literal["webhook", "cli", "test"]
 ApprovalState = Literal["pending", "approved", "rejected"]
 ShownApproval = Literal["pending", "approved", "rejected", "not_needed"]  # not_needed: an agent's timer for itself
-NeedsOwner = Literal["approval", "failures"]
+NeedsOwner = Literal["approval", "failures", "mode"]
 NoSession = Literal["nobody", "several", "gone", "archived"]
 
 
@@ -73,6 +73,13 @@ class StartAction(BaseModel):
     role: str | None = Field(default=None, max_length=200)
     project: str | None = Field(default=None, max_length=200)
     runtime: str = DEFAULT_RUNTIME
+    permission_mode: str | None = Field(
+        default=None,
+        max_length=100,
+        description="a timer's alone: the mode its sessions run in, kept when the defaults change later. null: what "
+        "`triggers.start_mode` says as the timer is made or changed, which is then written here: a timer with new "
+        "sessions always tells its mode. Refused (409) for a trigger from outside: it goes by that setting each time",
+    )
     message: str = Field(min_length=1, max_length=4000)
 
 
@@ -93,6 +100,12 @@ class Origin(BaseModel):
     kind: Literal["owner", "agent"] = "owner"
     session_id: str | None = Field(
         default=None, description="the session that created it, when an agent did (also once it is the owner's)"
+    )
+    concierge: bool = Field(
+        default=False,
+        description="a timer the concierge set for another session, as the owner asked it to. Its own, for itself, is "
+        "`kind` agent with this false and its `session_id` both here and as the trigger's. Said by this alone: the "
+        "session that made it may be archived since. Changed by the owner, it is theirs, and this false",
     )
 
 
@@ -128,8 +141,9 @@ class TriggerSpec(BaseModel):
 class NewTrigger(TriggerSpec):
     plan: NewPlan | None = Field(
         default=None,
-        description="set: a timer, which goes off by the clock instead of by events from outside. For now into a "
-        "session that exists (a deliver action), with an instruction and without filter or dedupe",
+        description="set: a timer, which goes off by the clock instead of by events from outside, with an instruction "
+        "and without filter or dedupe. On a hub whose `Timers.level` is below 2 only into a session that exists (a "
+        "deliver action)",
     )
 
 
@@ -146,8 +160,19 @@ class TriggerPatch(BaseModel):
     plan: NewPlan | None = Field(
         default=None,
         description="a timer's, whole (`NewPlan`). Refused (409): a plan for a trigger from outside, and for a timer "
-        "a filter, dedupe, or an action that starts a session or only pushes",
+        "a filter, dedupe, or, where `Timers.level` is below 2, an action that starts a session or only pushes",
     )
+
+
+class Started(BaseModel):
+    """What its new sessions run in, as the owner sees it before they approve it."""
+
+    machine: str = Field(description="the daemon it starts on")
+    folder: str | None = Field(default=None, description="null: that machine's default folder, which is not known now")
+    mode: str = Field(description="the permission mode's id, or \"agent\": the agent's own settings")
+    mode_label: str = Field(description="as the agent names it")
+    above_default: bool = Field(description="it may do more than a session the owner starts by default")
+    mode_there: bool = Field(default=True, description="false: its agent has no such mode (any more)")
 
 
 class Trigger(TriggerSpec):
@@ -156,7 +181,8 @@ class Trigger(TriggerSpec):
     approval: Approval
     content: str = Field(
         default="",
-        description="a hash of its name, instruction and action: what an approval binds to (`approve` sends it)",
+        description="a hash of what an approval binds to (`approve` sends it): its name, instruction and action, and "
+        "of a timer that needs one also its `when`, `ends` and `fresh`",
     )
     created_at: datetime
     updated_at: datetime
@@ -173,8 +199,13 @@ class Trigger(TriggerSpec):
         description="why its target means no session now: nobody has the role, several do, the session is gone, "
         "or archived",
     )
+    started: Started | None = Field(
+        default=None, description="of a start action; null: none, or a hub whose `Timers.level` is below 2"
+    )
     needs_owner: NeedsOwner | None = Field(
-        default=None, description="it needs the owner: it waits for approval, or paused itself after failed runs"
+        default=None,
+        description="it needs the owner: it waits for approval, or paused itself, after failed runs or because the "
+        "mode of its new sessions is gone",
     )
     paused_by: PausedBy | None = Field(
         default=None, description="who paused a timer; null: it is not paused (`enabled`), or one from outside"
