@@ -6,6 +6,7 @@ Every daemon is built with it; one that no node has joined behaves exactly as `S
 import logging
 import threading
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from typing import Any, TypeVar
 
 from muxtower.attachments.ports import Upload
@@ -25,6 +26,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.sessions.directory import SessionDirectory, Shown, at_prompt
 from muxtower.sessions.images import ImageFile
+from muxtower.sessions.limit_resume import Resumed
 from muxtower.sessions.linked_files import BUSY, LinkAsk, LinkedFile
 from muxtower.sessions.media import MediaInfo
 from muxtower.sessions.media_reading import MediaAsk
@@ -180,6 +182,11 @@ class HubDirectory(SessionDirectory):
             return False
         self.send_input(session_id, body, sender=Sender.TEAM)
         return True
+
+    def resume_after_limit(self, session_id: str, since: datetime, *, check_only: bool) -> Resumed:
+        if self._on_node(session_id):
+            return self.nodes.resume_after_limit(session_id, since, check_only=check_only)
+        return super().resume_after_limit(session_id, since, check_only=check_only)
 
     def resolve_held(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool = False) -> None:
         if self._on_node(session_id):

@@ -28,6 +28,7 @@ from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile, typed
 from muxtower.sessions.launch_prefs import remember_pick
+from muxtower.sessions.limit_resume import RESUME_SECONDS, Resumed
 from muxtower.sessions.models import (
     Capabilities,
     Conversation,
@@ -146,6 +147,11 @@ class NodeSource(PaneInputSource):
             node.link is None or not supports(node.link.protocol_version, "linked_file")
         ):
             caps = view.capabilities.model_copy(update={"linked_files": False})
+            view = view.model_copy(update={"capabilities": caps})
+        if view.capabilities.resumes_limit and (
+            node.link is None or not supports(node.link.protocol_version, "resume_after_limit")
+        ):
+            caps = view.capabilities.model_copy(update={"resumes_limit": False})
             view = view.model_copy(update={"capabilities": caps})
         if view.capabilities.side_chat and (node.link is None or not supports(node.link.protocol_version, "side_chat")):
             return view.model_copy(update={"capabilities": view.capabilities.model_copy(update=NO_SIDE_CHAT)})
@@ -364,6 +370,12 @@ class NodeSource(PaneInputSource):
             params["box_unseen_ok"] = True
         said = self._call(session_id, "fresh_start", params)
         return FreshStartMessage.model_validate(said).message
+
+    def resume_after_limit(self, session_id: str, since: datetime, *, check_only: bool) -> Resumed:
+        """Looked at, or typed, by its node (protocol 17); an older one is asked nothing: 409."""
+        params = {"since": since.isoformat(), "check_only": check_only}
+        timeout = CALL_SECONDS if check_only else RESUME_SECONDS
+        return Resumed.read(self._call(session_id, "resume_after_limit", params, timeout), check_only)
 
     def session_usage(self, session_id: str, zone: str | None) -> SessionUsage:
         """Its token usage, read on its node (protocol 7); a node older than that reads none (404)."""

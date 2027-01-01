@@ -68,6 +68,7 @@ METHOD_SINCE = {
     "restricted_approve": 13, "restricted_input": 13,
     "linked_file": 14,
     "owner_wrote": 16,
+    "resume_after_limit": 17,
 }  # fmt: skip
 # What a node's agent gives `create_trigger` and `change_trigger` for a timer: a hub from before drops the fields
 # unsaid and would make a trigger for outside events, so the node refuses them itself (`nodes/client.py`).
@@ -79,7 +80,7 @@ TIMER_ACTIONS = frozenset({"nothing_new", "done"})
 # (`triggers/routes.py` leaves them out for an older node).
 PLACES_SINCE = 16
 PLACE_ARGS = frozenset({"new_session", "only_push"})  # `fresh` and `to` it refuses itself
-PROTOCOL = 16
+PROTOCOL = 17
 assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE)
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -96,7 +97,7 @@ METHODS = frozenset({
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
     "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat", "send_held_input",
     "box_state", "list_folders", "thinking", "restricted_approve", "restricted_input",
-    "linked_file", "owner_wrote",
+    "linked_file", "owner_wrote", "resume_after_limit",
 })  # fmt: skip
 
 
@@ -117,6 +118,9 @@ def supports(version: int, method: str) -> bool:
 # of at most 700 KB; read only. An older node's sessions have no `Capabilities.linked_files`.
 # owner_wrote: the owner just handed a Todo item to one of its sessions: their words (`sessions/owner_words.py`), by the
 # node's own clock. An older node is not told: it keeps no such time.
+# resume_after_limit: whether one of its sessions can be resumed after its usage limit (`check_only`), or that it be.
+# The node looks, and types its own line, no word of which comes from the hub (`sessions/limit_resume.py`). An older
+# node's sessions have no `Capabilities.resumes_limit`.
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 

@@ -4,6 +4,7 @@ the same as a device does through the API, on this daemon's own sessions. Blocki
 import base64
 import os
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -38,6 +39,17 @@ from muxtower.usage.models import MachineUsage
 
 def _json(value: Any) -> Any:
     return value.model_dump(mode="json") if isinstance(value, BaseModel) else value
+
+
+def _moment(said: Any) -> datetime:
+    """A time the hub names, as this computer said it: with its zone."""
+    try:
+        at = datetime.fromisoformat(said)
+    except (TypeError, ValueError):
+        at = None
+    if at is None or at.tzinfo is None:
+        raise Invalid("since is the time of its failure")
+    return at
 
 
 def _sender(params: dict[str, Any]) -> Sender:
@@ -154,6 +166,11 @@ class NodeApi:
                 d.send_input(sid, body, sender=_sender(params), restricted=restricted)
             case "owner_wrote":  # protocol 16
                 d.owner_wrote(sid)
+            case "resume_after_limit":  # protocol 17
+                since, check_only = _moment(params.get("since")), params.get("check_only") is not False
+                if not check_only:  # only looking, which it is often asked, changes nothing
+                    self.audit.record("hub", method, sid or None)
+                return _json(d.resume_after_limit(sid, since, check_only=check_only))
             case "owner_input" | "send_if_no_dialog":
                 try:
                     body = SendInput.model_validate(params.get("body"))

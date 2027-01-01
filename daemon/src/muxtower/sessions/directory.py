@@ -52,6 +52,7 @@ from muxtower.sessions.held_pictures import HeldPictures, PictureMissing, Pictur
 from muxtower.sessions.held_rows import sent_as
 from muxtower.sessions.images import ImageFile, read_shown
 from muxtower.sessions.left_running import STILL_RUNS
+from muxtower.sessions.limit_resume import LimitResuming
 from muxtower.sessions.linked_reading import LinkedReading
 from muxtower.sessions.linking import Linker, NoConversation
 from muxtower.sessions.live import ScreenState
@@ -184,7 +185,7 @@ def at_prompt(session: Session) -> bool:
     return session.state in PROMPT_STATES or bool(session.pending and session.pending.kind == PANEL)
 
 
-class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
+class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitResuming):
     def __init__(
         self,
         local: SessionService,
@@ -803,9 +804,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         else:
             self._send_input(session_id, body, fresh_start, sender, into_dialog, restricted)
 
+    def type_line(self, session_id: str, body: SendInput) -> None:
+        """Under its input lock: a line of muxtower's own (`limit_resume.py`), which never answers a dialog."""
+        self._send_input(session_id, body, False, Sender.TEAM, False, False, answers=False)
+
     def _send_input(
-        self, session_id: str, body: SendInput, fresh_start: bool, sender: Sender, into_dialog: bool, restricted: bool
-    ) -> None:
+        self, session_id: str, body: SendInput, fresh_start: bool, sender: Sender, into_dialog: bool, restricted: bool,
+        *, answers: bool = True,
+    ) -> None:  # fmt: skip
         if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
             raise Conflict(UNDER_WAY)
         session = self.get(session_id)
@@ -821,6 +827,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
         # Theirs, and no fresh start, nor what one of their devices sends through MCP (a script's may look the same).
         owners = sender in (Sender.OWNER, Sender.HELD) and not fresh_start and not restricted
+        if not answers and session.state in PROMPT_STATES:
+            raise Conflict(SHOWS_DIALOG)
         into_dialog = into_dialog or (session.state in PROMPT_STATES and (sender is Sender.OWNER or _is_told(session)))
         source = self.source_of(session_id)
         if body.images and not session.capabilities.images:

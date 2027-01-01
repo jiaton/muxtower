@@ -37,6 +37,7 @@ READERS: dict[str, int] = {
     "sessions/directory.py:SessionDirectory.send_if_no_dialog": 1,
     "sessions/finished.py:Turns.news": 1,
     "sessions/fresh_start.py:FreshStarts._step": 2,
+    "sessions/limit_resume.py:in_the_way": 1,  # a failed turn is what it resumes; any other prompt is in its way
     "sessions/live.py:_hook_knows_better": 1,
     "sessions/live.py:_linked": 1,
     "sessions/live.py:_with_panel": 1,
