@@ -14,7 +14,7 @@ from muxtower.auth.ports import DeviceToken
 Key = tuple[int, datetime]
 
 
-def _key(token: DeviceToken) -> Key:
+def key_of(token: DeviceToken) -> Key:
     return token.id, token.created_at
 
 
@@ -44,11 +44,11 @@ class OpenConnections:
     def add(self, token: DeviceToken) -> OpenConnection:
         connection = OpenConnection(token)
         with self._lock:
-            self._open[_key(token)].add(connection)
+            self._open[key_of(token)].add(connection)
         return connection
 
     def remove(self, connection: OpenConnection) -> None:
-        key = _key(connection.token)
+        key = key_of(connection.token)
         with self._lock:
             self._open[key].discard(connection)
             if not self._open[key]:
@@ -57,7 +57,7 @@ class OpenConnections:
     def end(self, token: DeviceToken) -> None:
         """Once the token is gone for good (its transaction committed): every stream opened with it."""
         with self._lock:
-            found = list(self._open.get(_key(token), ()))
+            found = list(self._open.get(key_of(token), ()))
         for connection in found:
             connection.end()
 

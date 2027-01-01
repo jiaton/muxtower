@@ -99,9 +99,9 @@ def test_an_address_is_let_go_when_it_was_told(app: FastAPI) -> None:
 
 def test_generated_tokens_work_from_a_limited_address_after_a_restart_too(make_app: MakeApp) -> None:
     before = make_app(**SETTINGS)
-    _, device = before.state.tokens.create("phone")
+    phone, device = before.state.tokens.create("phone")
     _, node = before.state.nodes.claim("build-box")
-    cookie = before.state.stream_cookies.issue("phone")
+    cookie = before.state.stream_cookies.issue("phone", before.state.tokens.identity(phone))
     app = make_app(**SETTINGS)  # the same state, an empty limiter, and the guesser is there first
     client = at(app)
     assert guess(client, 21)[-1] == 429

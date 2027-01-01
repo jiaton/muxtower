@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Iterable
 from datetime import UTC, datetime
 
-from muxtower.auth.connections import OpenConnections
+from muxtower.auth.connections import OpenConnections, key_of
 from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken, TokenRepository
 
 TOUCH_EVERY_SECONDS = 60
@@ -60,6 +60,11 @@ class TokenService:
         if name in self.extra:
             return DeviceToken(id=0, name=name, created_at=datetime.now(UTC), last_used_at=None)
         return next((t for t in self.repo.list() if t.name == name), None)
+
+    def identity(self, token: DeviceToken) -> str:
+        """What tells this very token from any other, also from a later one of its name. Not for anybody to see: a
+        shared token's is its value, as it has no row."""
+        return self.extra.get(token.name) or " ".join(str(part) for part in key_of(token))
 
     def still(self, token: DeviceToken) -> bool:
         """Whether this very token is there yet, not another of its name."""

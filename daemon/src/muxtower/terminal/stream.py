@@ -5,7 +5,7 @@ bearer.<token>`, then `?access_token=` for proxies that pass nothing else. Delib
 gates in front (e.g. a password/token gate) treat an unknown `token` parameter as a guessing attempt.
 
 A connection ends with its pairing: when the token it was opened with goes, it is sent nothing more and closed with 4401
-(`auth/connections.py`). One opened by the cookie, which holds only a name, goes by the token of that name then."""
+(`auth/connections.py`). The cookie opens one for the very token it was issued to only."""
 
 import asyncio
 import contextlib
@@ -184,7 +184,8 @@ def stream_schema() -> StreamSchema:
 @router.post("/stream/cookie", status_code=204)
 def stream_cookie(request: Request, device: CurrentDevice) -> Response:
     """Sets an HttpOnly cookie that authenticates /v1/stream for a same-origin page."""
-    value = request.app.state.stream_cookies.issue(device.name)
+    tokens: TokenService = request.app.state.tokens
+    value = request.app.state.stream_cookies.issue(device.name, tokens.identity(device))
     secure = request.url.scheme == "https" or (request.app.state.settings.public_url or "").startswith("https")
     response = Response(status_code=204)
     response.set_cookie(
@@ -195,7 +196,7 @@ def stream_cookie(request: Request, device: CurrentDevice) -> Response:
 
 
 def _refusal(ws: WebSocket) -> Mark:
-    """What a refused socket presented: nothing, only a cookie this daemon made (expired, or its device revoked:
+    """What a refused socket presented: nothing, only a cookie this daemon made (expired, or its token gone:
     the owner's), or a token that is wrong."""
     if socket_token(ws).strip():
         return FailureKind.DEVICE_TOKEN
@@ -215,7 +216,7 @@ def _authenticate(ws: WebSocket) -> tuple[DeviceToken | None, bool]:
     if cookie and state.origins.same_origin(origin, host):
         name = state.stream_cookies.verify(cookie)
         named = state.tokens.named(name) if name and name != CLI_TOKEN_NAME else None  # the command has no stream
-        if named is not None:
+        if named is not None and state.stream_cookies.fits(cookie, state.tokens.identity(named)):
             return named, WS_SUBPROTOCOL in offered
 
     return verified(ws, state.tokens, socket_token(ws)), WS_SUBPROTOCOL in offered

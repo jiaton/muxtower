@@ -3,6 +3,7 @@
 replaced by a new one of the same name is gone too. Made-up names and addresses only."""
 
 import asyncio
+import hashlib
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -151,15 +152,97 @@ def test_the_new_key_of_the_same_device_connects(app: FastAPI, client: TestClien
             pass
 
 
-def test_a_connection_by_cookie_ends_with_the_token_of_its_name(app: FastAPI, client: TestClient) -> None:
-    _, token = app.state.tokens.create("phone")
-    client.post("/v1/stream/cookie", headers=bearer(token))
-    cookie = {"cookie": f"{COOKIE_NAME}={client.cookies.get(COOKIE_NAME)}", "origin": "http://testserver"}
+def cookie_of(client: TestClient, token: str) -> dict[str, str]:
+    """As the bundled app asks for it, and as its browser sends it."""
+    assert client.post("/v1/stream/cookie", headers=bearer(token)).status_code == 204
+    value = client.cookies.get(COOKIE_NAME)
     client.cookies.clear()
-    with client.websocket_connect("/v1/stream", headers=cookie) as ws:
+    return {"cookie": f"{COOKIE_NAME}={value}", "origin": "http://testserver"}
+
+
+def refused(client: TestClient, headers: dict[str, str], **kwargs: Any) -> int:
+    with pytest.raises(WebSocketDisconnect) as end, client.websocket_connect("/v1/stream", headers=headers, **kwargs):
+        pass
+    return end.value.code
+
+
+def test_a_connection_by_cookie_ends_with_its_token(app: FastAPI, client: TestClient) -> None:
+    _, token = app.state.tokens.create("phone")
+    with client.websocket_connect("/v1/stream", headers=cookie_of(client, token)) as ws:
         alive(ws)
         app.state.tokens.revoke("phone")
         assert closed(ws) == 4401
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["removed", "removed, and another has its name"])
+def test_a_cookie_is_for_the_token_it_was_issued_to(
+    app: FastAPI,
+    client: TestClient,
+    kinds: list[FailureKind],  # noqa: F811
+    again: bool,
+) -> None:
+    _, token = app.state.tokens.create("phone")
+    cookie = cookie_of(client, token)
+    app.state.tokens.revoke("phone")
+    if again:  # in the same row, as the last one removed
+        _, token = app.state.tokens.create("phone")
+    assert refused(client, cookie) == 4401
+    assert kinds == []  # one of our own, for something that has ended
+    if again:
+        with client.websocket_connect("/v1/stream", headers=cookie_of(client, token)) as ws:
+            alive(ws)
+        # An old cookie that the browser sends along stands in nobody's way.
+        offered = ["muxtower", f"bearer.{token}"]
+        with client.websocket_connect("/v1/stream", headers=cookie, subprotocols=offered) as ws:
+            alive(ws)
+
+
+def test_a_cookie_from_before_there_was_a_mark_leads_to_a_new_one(
+    app: FastAPI,
+    client: TestClient,
+    kinds: list[FailureKind],  # noqa: F811
+) -> None:
+    _, token = app.state.tokens.create("phone")
+    payload = f"cGhvbmU.{int(time.time()) + 3600}"  # name and time only, signed by this daemon
+    old = f"{COOKIE_NAME}={payload}.{app.state.stream_cookies._sig(payload)}"
+    assert refused(client, {"cookie": old, "origin": "http://testserver"}) == 4401
+    assert kinds == []
+    with client.websocket_connect("/v1/stream", headers=cookie_of(client, token)) as ws:
+        alive(ws)
+
+
+def test_a_cookie_past_its_time_or_not_signed_here_is_refused(
+    app: FastAPI,
+    client: TestClient,
+    kinds: list[FailureKind],  # noqa: F811
+) -> None:
+    """Each with the right name and the right mark."""
+    _, token = app.state.tokens.create("phone")
+    cookie = cookie_of(client, token)
+    name, mark, expires, signature = cookie["cookie"].removeprefix(f"{COOKIE_NAME}=").split(".")
+
+    def sent(*parts: str) -> dict[str, str]:
+        return {**cookie, "cookie": f"{COOKIE_NAME}={'.'.join(parts)}"}
+
+    past = f"{name}.{mark}.{int(time.time()) - 1}"
+    assert refused(client, sent(past, app.state.stream_cookies._sig(past))) == 4401
+    assert kinds == []  # one of our own
+    assert refused(client, sent(name, mark, str(int(expires) + 1), signature)) == 4401
+    assert refused(client, sent(name, mark, expires, signature[::-1])) == 4401
+    assert kinds == [FailureKind.DEVICE_TOKEN] * 2
+
+
+def test_a_cookie_by_the_shared_token_goes_by_its_value(make_app: Callable[..., FastAPI]) -> None:
+    shared = {"shared_token": "made-up-shared-token"}
+    cookie = cookie_of(TestClient(make_app(pairing=shared)), shared["shared_token"])
+    with TestClient(make_app(pairing=shared)).websocket_connect("/v1/stream", headers=cookie) as ws:
+        alive(ws)  # after a restart
+    changed = make_app(pairing={"shared_token": "another-made-up-token"})
+    assert refused(TestClient(changed), cookie) == 4401
+    assert refused(TestClient(make_app()), cookie) == 4401  # no shared token any more
+    # Nor does it give away what was in it: nothing in the cookie is a plain digest of the value.
+    plain = hashlib.sha256(shared["shared_token"].encode()).hexdigest()
+    assert all(part not in plain for part in cookie["cookie"].split(".")[1:2])
 
 
 def test_the_shared_tokens_connection_stays(make_app: Callable[..., FastAPI]) -> None:

@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 from starlette.websockets import WebSocketDisconnect
 
+from muxtower.auth.command import command_caller
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.stream_cookie import COOKIE_NAME
 from muxtower.cli.client import DaemonError, LocalDaemon
@@ -98,7 +99,9 @@ def test_a_message_is_typed_over_the_commands_own_channel(
 
 def test_the_stream_is_a_devices(port: TestClient) -> None:
     for name, taken in (("phone", True), (CLI_TOKEN_NAME, False)):
-        cookie = port.app.state.stream_cookies.issue(name)  # type: ignore[attr-defined]
+        state = port.app.state  # type: ignore[attr-defined]
+        token = state.tokens.named(name) or command_caller()
+        cookie = state.stream_cookies.issue(name, state.tokens.identity(token))
         headers = {"origin": "http://testserver", "cookie": f"{COOKIE_NAME}={cookie}"}
         try:
             with port.websocket_connect("/v1/stream", headers=headers):
