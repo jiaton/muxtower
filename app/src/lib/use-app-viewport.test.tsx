@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react'
+import { useRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readViewportMetrics, useAppViewport } from './use-app-viewport'
 
@@ -15,9 +16,11 @@ class FakeVisualViewport extends EventTarget {
 }
 
 function Harness() {
-  useAppViewport()
-  return null
+  const ref = useRef<HTMLDivElement>(null)
+  useAppViewport(ref)
+  return <div ref={ref} data-testid="shell" />
 }
+const shell = () => document.querySelector<HTMLElement>('[data-testid="shell"]')!
 
 describe('readViewportMetrics', () => {
   it('returns null when visualViewport is unavailable or non-positive', () => {
@@ -45,15 +48,13 @@ describe('useAppViewport', () => {
 
   afterEach(() => {
     vi.useRealTimers()
-    document.documentElement.style.removeProperty('--app-height')
-    document.documentElement.style.removeProperty('--app-top')
     if (originalVV) Object.defineProperty(window, 'visualViewport', originalVV)
     else delete (window as unknown as Record<string, unknown>).visualViewport
     window.scrollTo = originalScrollTo
     if (originalScrollY) Object.defineProperty(window, 'scrollY', originalScrollY)
   })
 
-  it('pins --app-height and --app-top to visualViewport across keyboard open, dismiss, and scroll drift', () => {
+  it('pins the shell to visualViewport across keyboard open, dismiss, and scroll drift', () => {
     vi.useFakeTimers()
     const vv = new FakeVisualViewport(844, 0, 1)
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })
@@ -63,21 +64,21 @@ describe('useAppViewport', () => {
     Object.defineProperty(window, 'scrollY', { get: () => scrollY, configurable: true })
 
     const { unmount } = render(<Harness />)
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px')
-    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px')
+    expect(shell().style.height).toBe('844px')
+    expect(shell().style.top).toBe('0px')
 
     // iOS keyboard opens and pans the visual viewport down.
     vv.height = 510
     vv.offsetTop = 334
     vv.dispatchEvent(new Event('resize'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('510px')
-    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('334px')
+    expect(shell().style.height).toBe('510px')
+    expect(shell().style.top).toBe('334px')
 
     // Pinch-zoom should not overwrite the unzoomed layout height.
     vv.scale = 1.8
     vv.height = 300
     vv.dispatchEvent(new Event('resize'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('510px')
+    expect(shell().style.height).toBe('510px')
 
     // Keyboard dismisses after focusout with stray document scrollY left behind by iOS WebKit.
     vv.scale = 1
@@ -86,13 +87,26 @@ describe('useAppViewport', () => {
     scrollY = 120
     document.dispatchEvent(new FocusEvent('focusout'))
     vi.advanceTimersByTime(150)
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px')
-    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px')
+    expect(shell().style.height).toBe('844px')
+    expect(shell().style.top).toBe('0px')
     expect(scrollTo).toHaveBeenCalledWith(0, 0)
 
     unmount()
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('')
-    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('')
+  })
+
+  // What the root is given, every element of the page inherits: each is worked out again at each new size.
+  it('gives a new size to the shell alone, and nothing to the root', () => {
+    const vv = new FakeVisualViewport(838, 0, 1)
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true })
+    window.scrollTo = vi.fn()
+    const { unmount } = render(<Harness />)
+    const root = document.documentElement.style.cssText
+    vv.height = 914
+    vv.dispatchEvent(new Event('resize'))
+    expect(shell().style.height).toBe('914px')
+    expect(document.documentElement.style.cssText).toBe(root)
+    expect(root).not.toContain('px')
+    unmount()
   })
 
   it('a phone turned while zoomed in has its new size once zoomed out', () => {
@@ -102,11 +116,11 @@ describe('useAppViewport', () => {
     const { unmount } = render(<Harness />)
     Object.assign(vv, { scale: 2, height: 195, offsetTop: 40 })
     window.dispatchEvent(new Event('orientationchange'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px')
+    expect(shell().style.height).toBe('844px')
     Object.assign(vv, { scale: 1, height: 390, offsetTop: 0 })
     vv.dispatchEvent(new Event('resize'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('390px')
-    expect(document.documentElement.style.getPropertyValue('--app-top')).toBe('0px')
+    expect(shell().style.height).toBe('390px')
+    expect(shell().style.top).toBe('0px')
     unmount()
   })
 
@@ -119,11 +133,11 @@ describe('useAppViewport', () => {
     vv.height = 852
     vv.offsetTop = 0
     window.dispatchEvent(new Event('pageshow'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('852px')
+    expect(shell().style.height).toBe('852px')
 
     vv.height = 844
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(document.documentElement.style.getPropertyValue('--app-height')).toBe('844px')
+    expect(shell().style.height).toBe('844px')
     unmount()
   })
 })

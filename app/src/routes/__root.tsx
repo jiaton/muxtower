@@ -103,7 +103,8 @@ const NO_PROJECTS: InboxProject[] = []
  */
 function RootLayout() {
   useColorScheme()
-  useAppViewport()
+  const shell = useRef<HTMLDivElement>(null)
+  useAppViewport(shell)
   useConfiguredDaemons()
   useDaemonStreams()
   useHubFallback()
@@ -142,7 +143,7 @@ function RootLayout() {
   }, [kind, setOpen])
 
   return (
-    <div className="fixed inset-x-0 top-[var(--app-top,0px)] flex h-[var(--app-height,100dvh)] max-h-dvh overflow-hidden pt-[env(safe-area-inset-top)]">
+    <div ref={shell} className="fixed inset-x-0 top-0 flex h-dvh max-h-dvh overflow-hidden pt-[env(safe-area-inset-top)]">
       <NewSessionHost />
       <PaletteHost />
       <QuickAdd />

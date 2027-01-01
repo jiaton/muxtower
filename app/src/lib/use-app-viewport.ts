@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, type RefObject } from 'react'
 
 export interface ViewportMetrics {
   height: number
@@ -21,15 +21,17 @@ export function readViewportMetrics(win: Window): ViewportMetrics | 'zoomed' | n
 }
 
 /**
- * Pins the app shell (`--app-height`, `--app-top`) to the live `visualViewport` so iOS Safari and
+ * Pins the app shell (its `height` and `top`) to the live `visualViewport` so iOS Safari and
  * standalone PWAs cannot leave `100dvh` taller than the screen or offset after keyboard transitions,
  * horizontal swipes, or resuming from background (which clips the bottom composer and makes the bottom
- * of the conversation unreachable).
+ * of the conversation unreachable). On the shell itself, not as variables of the root: those every element inherits, and
+ * a foldable folded with a long list had the style of all of them worked out once more.
  */
-export function useAppViewport(): void {
+export function useAppViewport(shell: RefObject<HTMLElement | null>): void {
   // Before the first paint, or the shell would be drawn at 100dvh and jump.
   useLayoutEffect(() => {
-    const root = document.documentElement
+    const el = shell.current
+    if (!el) return
     const timers: ReturnType<typeof setTimeout>[] = []
 
     const clearTimers = () => {
@@ -39,8 +41,8 @@ export function useAppViewport(): void {
     const sync = () => {
       const metrics = readViewportMetrics(window)
       if (!metrics || metrics === 'zoomed') return
-      root.style.setProperty('--app-height', `${metrics.height}px`)
-      root.style.setProperty('--app-top', `${metrics.top}px`)
+      el.style.height = `${metrics.height}px`
+      el.style.top = `${metrics.top}px`
       if (metrics.top === 0 && (window.scrollY !== 0 || window.scrollX !== 0)) {
         try {
           window.scrollTo(0, 0)
@@ -79,8 +81,7 @@ export function useAppViewport(): void {
       window.removeEventListener('pageshow', syncSettled)
       document.removeEventListener('visibilitychange', onVisibility)
       document.removeEventListener('focusout', syncSettled)
-      root.style.removeProperty('--app-height')
-      root.style.removeProperty('--app-top')
+      el.style.height = el.style.top = ''
     }
-  }, [])
+  }, [shell])
 }
