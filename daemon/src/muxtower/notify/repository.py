@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from muxtower.infra.db import Database
@@ -10,8 +11,10 @@ class SqliteSubscriptionRepository:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def upsert(self, sub_id: str, body: Subscribe, device: str) -> None:
-        with self.db.connect() as conn:
+    def upsert(self, sub_id: str, body: Subscribe, device: str, still: Callable[[], bool]) -> bool:
+        with self.db.transaction() as conn:
+            if not still():
+                return False
             conn.execute(
                 """INSERT INTO push_subscriptions
                        (id, endpoint, p256dh, auth, client_ref, states, done, muted, device, created_at)
@@ -25,6 +28,7 @@ class SqliteSubscriptionRepository:
                     device, datetime.now(UTC).isoformat(),
                 ),
             )  # fmt: skip
+            return True
 
     def list(self) -> list[StoredSubscription]:
         with self.db.connect() as conn:
@@ -47,6 +51,12 @@ class SqliteSubscriptionRepository:
     def delete(self, sub_id: str) -> bool:
         with self.db.connect() as conn:
             return conn.execute("DELETE FROM push_subscriptions WHERE id = ?", (sub_id,)).rowcount > 0
+
+    def keep_only(self, paired: Callable[[str], bool]) -> int:
+        with self.db.transaction() as conn:
+            devices = [r["device"] for r in conn.execute("SELECT DISTINCT device FROM push_subscriptions")]
+            gone = [(d,) for d in devices if d is None or not paired(d)]
+            return sum(conn.execute("DELETE FROM push_subscriptions WHERE device IS ?", d).rowcount for d in gone)
 
 
 class SqliteShownStore:

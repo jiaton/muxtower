@@ -40,6 +40,8 @@ class SqliteTokenRepository:
             if row is None:
                 return None  # none in the table (the command's, the shared one): its codes stay
             conn.execute("DELETE FROM device_tokens WHERE id = ?", (row["id"],))
-            # The one place every way to revoke ends, so the codes go in the same transaction as the token.
+            # The one place every way to revoke ends, so its codes and its push subscriptions go in the same
+            # transaction as the token: a stop in between leaves all of them, or none.
             conn.execute("DELETE FROM pair_codes WHERE created_by = ? AND used_at IS NULL", (name,))
+            conn.execute("DELETE FROM push_subscriptions WHERE device = ?", (name,))
             return _row(row)

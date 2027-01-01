@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 
-from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.deps import CurrentDevice, get_token_service
+from muxtower.auth.service import TokenService
 from muxtower.errors import NotFound
 from muxtower.notify.models import Subscribe, Subscription, VapidKey
 from muxtower.notify.service import PushService
@@ -16,6 +17,7 @@ def _push(request: Request) -> PushService:
 
 
 Push = Annotated[PushService, Depends(_push)]
+Tokens = Annotated[TokenService, Depends(get_token_service)]
 
 
 @router.get("/key")
@@ -24,8 +26,8 @@ def vapid_key(_: CurrentDevice, push: Push) -> VapidKey:
 
 
 @router.post("/subscriptions")
-def subscribe(body: Subscribe, device: CurrentDevice, push: Push) -> Subscription:
-    return push.subscribe(body, device.name)
+def subscribe(body: Subscribe, device: CurrentDevice, push: Push, tokens: Tokens) -> Subscription:
+    return push.subscribe(body, device.name, lambda: tokens.still(device))
 
 
 @router.delete("/subscriptions/{subscription_id}", status_code=204)

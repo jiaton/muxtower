@@ -9,11 +9,13 @@ from datetime import UTC, datetime
 from itertools import count
 from typing import Any, Literal, cast, get_args
 
+from muxtower.errors import Unauthorized
 from muxtower.infra.bus import OF_RUN, EventBus
 from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
 from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
+from muxtower.security.models import FailureKind
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import episode
 from muxtower.sessions.fresh_failures import Failed
@@ -103,9 +105,11 @@ class PushService:
         self._parked: set[str] = set()
         self._failed: dict[str, str] = {}  # the failure last told of a session, until a turn ends well (`episode`)
 
-    def subscribe(self, body: Subscribe, device: str) -> Subscription:
+    def subscribe(self, body: Subscribe, device: str, still: Callable[[], bool]) -> Subscription:
+        """`still`: whether the token that asks is there yet. Unauthorized once it is not, as its token is told."""
         sub_id = hashlib.sha256(body.endpoint.encode()).hexdigest()[:24]
-        self.repo.upsert(sub_id, body, device)
+        if not self.repo.upsert(sub_id, body, device, still):
+            raise Unauthorized("missing or invalid bearer token", FailureKind.DEVICE_TOKEN)
         return Subscription(id=sub_id, client_ref=body.client_ref, states=body.states, done=body.done, muted=body.muted)
 
     def unsubscribe(self, sub_id: str) -> bool:

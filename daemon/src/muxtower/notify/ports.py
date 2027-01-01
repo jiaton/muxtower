@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Literal, Protocol
 
 from muxtower.notify.models import Subscribe, Subscription
@@ -11,9 +12,15 @@ class StoredSubscription(Subscription):
 
 
 class SubscriptionRepository(Protocol):
-    def upsert(self, sub_id: str, body: Subscribe, device: str) -> None: ...
+    def upsert(self, sub_id: str, body: Subscribe, device: str, still: Callable[[], bool]) -> bool:
+        """Written only while `still` (the device's token is there), asked in the same transaction. Whether it was."""
+        ...
+
     def list(self) -> list[StoredSubscription]: ...
     def delete(self, sub_id: str) -> bool: ...
+    def keep_only(self, paired: Callable[[str], bool]) -> int:
+        """Drops those of a device that is not `paired`, and of none. How many."""
+        ...
 
 
 SendResult = Literal["sent", "gone", "refused"]
