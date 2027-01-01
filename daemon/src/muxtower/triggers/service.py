@@ -48,6 +48,7 @@ class TriggerService:
         self._pushed: dict[tuple[str, str], datetime] = {}  # (trigger id, kind) → when last pushed
         self._lock = threading.Lock()
         self.planner = Planner(store, lambda: self.now())  # timers: made, changed, paused, run now
+        self.planner.modes = lambda: self.modes
         self.keeps_timers: Callable[[], bool] = lambda: True  # set by the app: this daemon is the hub
 
     def timers(self) -> Timers:

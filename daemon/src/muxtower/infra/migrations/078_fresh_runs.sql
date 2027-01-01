@@ -11,3 +11,6 @@ ALTER TABLE trigger_runs ADD COLUMN fresh_at TEXT;
 ALTER TABLE trigger_runs ADD COLUMN waits TEXT;
 -- Run now: when the owner had last written in its session, as they saw it before they confirmed.
 ALTER TABLE trigger_runs ADD COLUMN seen_wrote_at TEXT;
+-- 1: this run started its session (`triggers/new_runs.py`), which muxtower archives one day. Never for a session that was
+-- there before. `seen_wrote_at` of such a run: what its machine told of the owner's words as it was started.
+ALTER TABLE trigger_runs ADD COLUMN made INTEGER NOT NULL DEFAULT 0;

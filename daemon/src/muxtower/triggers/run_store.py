@@ -117,8 +117,9 @@ class RunStore:
             return run
 
     def skip(
-        self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason, times: int = 1
-    ) -> None:
+        self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason, times: int = 1,
+        detail: str | None = None,
+    ) -> None:  # fmt: skip
         """Planned times that never went in, from `planned_at` on. Right after others skipped for the same reason,
         they are counted on that row."""
         with self.db.transaction() as conn:
@@ -132,19 +133,19 @@ class RunStore:
                 RunResult.SKIPPED,
                 reason,
             ):
-                conn.execute("UPDATE trigger_runs SET times = times + ?, ended_at = ? WHERE id = ?",
-                             (times, stamp(at), last["id"]))  # fmt: skip
+                conn.execute("UPDATE trigger_runs SET times = times + ?, ended_at = ?, detail = ? WHERE id = ?",
+                             (times, stamp(at), detail, last["id"]))  # fmt: skip
                 return
             why = _why(reason)
             conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, result, ended_at, reason,"
-                " waits, times, chain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " waits, times, chain, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (trigger_id, name, RunBy.PLAN, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at),
-                 why["reason"], why["waits"], times, json.dumps([trigger_id])),
+                 why["reason"], why["waits"], times, json.dumps([trigger_id]), detail),
             )  # fmt: skip
             self._trim(conn, trigger_id)
 
-    def drop(self, run_id: int, at: datetime, reason: RunReason) -> bool:
+    def drop(self, run_id: int, at: datetime, reason: RunReason, detail: str | None = None) -> bool:
         """A run that waits, or stands among the tasks and is not typed yet, will not go in: skipped, counted as
         `skip` does (Run now: in its own row). Whether it was not typed yet."""
         with self.db.transaction() as conn:
@@ -154,9 +155,9 @@ class RunStore:
                 return False
             if run.by is RunBy.NOW:
                 return self.set(run_id, [RunState.WAITING], state=RunState.ENDED, result=RunResult.SKIPPED,
-                                ended_at=at, reason=reason)  # fmt: skip
+                                ended_at=at, reason=reason, detail=detail)  # fmt: skip
             conn.execute("DELETE FROM trigger_runs WHERE id = ?", (run_id,))
-            self.skip(run.trigger_id, run.name, run.planned_at, at, reason)
+            self.skip(run.trigger_id, run.name, run.planned_at, at, reason, detail=detail)
             return True
 
     def give_back(self, run_id: int) -> bool:
@@ -176,6 +177,48 @@ class RunStore:
                 conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
             return self.set(run_id, [RunState.QUEUED], state=RunState.WAITING, number=None, handed_at=None, late=0,
                             reason=None)  # fmt: skip
+
+    def not_started(self, run_id: int, reason: RunReason | None = None) -> bool:
+        """Its new session was not started, for certain: it waits again, as if it had never been given a number."""
+        with self.db.transaction() as conn:
+            run = self.get(run_id)
+            if run is None or run.state is not RunState.TYPING or run.session_id is not None:
+                return False
+            if run.by is RunBy.PLAN:
+                conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
+            return self.set(run_id, [RunState.TYPING], state=RunState.WAITING, number=None, handed_at=None, late=0,
+                            reason=reason)  # fmt: skip
+
+    def skipped_for_sessions(self, trigger_id: str) -> bool:
+        """Whether one was, for its sessions at work, since a run last went."""
+        last = self.last(trigger_id)
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM trigger_runs WHERE trigger_id = ? AND id > ? AND state = 'ended' AND waits = ? LIMIT 1",
+                (trigger_id, last.id if last else 0, RunReason.SESSIONS),
+            ).fetchone()
+        return row is not None
+
+    def made(self, trigger_id: str) -> list[TriggerRun]:
+        """Those that started their session, newest first."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM trigger_runs WHERE trigger_id = ? AND made = 1 AND session_id IS NOT NULL"
+                " ORDER BY id DESC",
+                (trigger_id,),
+            ).fetchall()
+        return self._read(rows)
+
+    def taken_along(self, old: str, new: str) -> bool:
+        """The owner goes on with a session a run started, as another: that one is theirs, never archived here. The run
+        goes on there if it is not over."""
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                "UPDATE trigger_runs SET session_id = ?, made = 0 WHERE session_id = ? AND made = 1"
+                " AND state != 'ended'",
+                (new, old),
+            )
+            return cur.rowcount > 0
 
     def has_task(self, run_id: int, task_id: int, to_id: str) -> bool:
         """Whether this is the run's newest task, still held, for that receiver."""
@@ -243,7 +286,7 @@ class RunStore:
         columns = ", ".join(f"{name} = ?" for name in texts)  # names from this code alone, checked below
         assert texts.keys() <= {"number", "name", "session_id", "state", "result", "handed_at", "ended_at", "late",
                                 "reason", "waits", "detail", "said", "unread", "held_push", "fresh",
-                                "fresh_at", "seen_wrote_at"}  # fmt: skip
+                                "fresh_at", "seen_wrote_at", "made"}  # fmt: skip
         with self.db.connect() as conn:
             cur = conn.execute(
                 f"UPDATE trigger_runs SET {columns} WHERE id = ? AND state IN ({','.join('?' * len(states))})",  # noqa: S608
@@ -337,7 +380,8 @@ class RunStore:
         return known, moment(self._kept(run_id, "fresh_at"))
 
     def seen_wrote(self, run_id: int) -> datetime | None:
-        """What the owner last wrote in its session, as they saw it when they pressed Run now: cleared all the same."""
+        """When the owner last wrote in its session, as they saw it when they pressed Run now: cleared all the same. Of
+        a session the run started: as it was told then, so that any other time is their word since."""
         return moment(self._kept(run_id, "seen_wrote_at"))
 
     def clears(self) -> dict[int, tuple[str, Clear, datetime]]:

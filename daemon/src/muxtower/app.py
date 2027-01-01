@@ -66,7 +66,7 @@ from muxtower.continuing.ports import Place
 from muxtower.continuing.repository import SqliteJobStore
 from muxtower.continuing.service import Continuer
 from muxtower.diagnostics.service import DiagnosticsService
-from muxtower.errors import Conflict, Unavailable
+from muxtower.errors import Conflict, Invalid, Unavailable
 from muxtower.hooks.file_events import HOOK_NOTES
 from muxtower.inbox.firing import InboxWork
 from muxtower.inbox.models import NewInboxItem
@@ -146,7 +146,7 @@ from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
-from muxtower.sessions.service import SessionConfig, SessionService
+from muxtower.sessions.service import SessionConfig, SessionService, brings_mcp
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.titles import Titles
 from muxtower.sessions.transcripts import Transcripts
@@ -180,7 +180,7 @@ from muxtower.terminal.session_frames import SessionFrames
 from muxtower.terminal.typed_repository import SqliteTypedInputs
 from muxtower.tokens.wiring import LocalTokens
 from muxtower.triggers.engine import TimerEngine
-from muxtower.triggers.models import Trigger
+from muxtower.triggers.models import StartAction, Trigger
 from muxtower.triggers.modes import StartModes, shipped_start_modes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
@@ -868,6 +868,28 @@ def create_app(
         return link is not None and link.protocol_version >= TIMERS_SINCE and session.source == SessionSource.LAUNCHED
 
     timer_engine.has_tools = has_tools
+
+    def new_has_tools(action: StartAction) -> bool:
+        """The same of a session that a run is about to start."""
+        node = mcp.session_tools.machine_node(action.machine)
+        if node is not None:
+            link = nodes.node(node).link
+            return link is not None and link.protocol_version >= TIMERS_SINCE
+        runtime = sessions.resolve_runtime(action.runtime)
+        wired = bool(runtime.config.hooks or runtime.config.mcp_env)
+        return wired and not brings_mcp(sessions.launch_defaults(runtime.name)[1])
+
+    def is_online(machine: str | None) -> bool:
+        try:
+            node = mcp.session_tools.machine_node(machine)
+        except Invalid:
+            return True  # there is none of that name: its start says so
+        return node is None or node_sessions.online(node)
+
+    timer_engine.new.start, timer_engine.new.has_tools = mcp.session_tools.start_approved, new_has_tools
+    timer_engine.new.online, timer_engine.new.lacks_mode = is_online, mcp.session_tools.lacks_mode
+    timer_engine.new.archive = lambda sid, still: archiver.archive(sid, by_agent=True, still=still)
+    timer_engine.new.box = directory.box_state
     timer_engine.fresh.clear = lambda sid: directory.fresh_start(sid, check_only=False)
     push.runs_fresh_failed = timer_engine.fresh.failed
     team_tasks.runs = timer_engine.metre

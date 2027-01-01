@@ -20,3 +20,4 @@ daemon/src/muxtower/sessions/failures.py	FailedTurn.pending	none: no text: the d
 daemon/src/muxtower/sessions/service.py	SessionService.refresh	none: no text: the digest of the prompt whose turn failed
 daemon/src/muxtower/teams/tasks.py	TaskService._send	head: head_label (a task's PREFIX head; a trigger's delivery opens with trigger_head, framing.delivered)
 daemon/src/muxtower/triggers/service.py	TriggerService._start	head: framing (framing.instruction opens it with trigger_head)
+daemon/src/muxtower/triggers/new_runs.py	NewRuns._start	none: headed already, by the engine as it marks the run (triggers/messages.py run_message opens with trigger_head)

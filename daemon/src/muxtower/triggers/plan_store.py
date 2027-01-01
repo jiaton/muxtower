@@ -9,27 +9,47 @@ import logging
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from muxtower.infra.db import Database
 from muxtower.triggers.clock import known_zone
+from muxtower.triggers.models import Action, DeliverAction, StartAction
 from muxtower.triggers.plans import Ended, EndReason, Ends, Fresh, PausedBy, Plan, Tell, When
 
 logger = logging.getLogger("muxtower.triggers")
+
+
+class Place(StrEnum):
+    """Where its runs go, as its action says. In the plan too: a daemon from before new sessions is not to run one."""
+
+    SESSION = "session"  # one that exists
+    NEW = "new"  # a new session each time
+    PUSH = "push"  # none: only a push
+
+
+def place_of(action: Action) -> Place:
+    if isinstance(action, DeliverAction):
+        return Place.SESSION
+    return Place.NEW if isinstance(action, StartAction) else Place.PUSH
 
 
 class _Spec(BaseModel):
     when: When
     ends: Ends
     tell: Tell
-    # Kept only where it is not "off": a daemon from before runs no plan with a key it does not know, and is to run the
-    # plain ones.
+    # Each kept only where it is not the plain one: a daemon from before runs no plan with a key it does not know, and
+    # is to run the plain ones.
     fresh: Fresh = Fresh.OFF
+    place: Place = Place.SESSION
 
     def kept(self) -> str:
-        return self.model_dump_json(exclude={"fresh"} if self.fresh is Fresh.OFF else None)
+        return self.model_dump_json(exclude={k for k in ("fresh", "place") if getattr(self, k) == _PLAIN[k]})
+
+
+_PLAIN = {"fresh": Fresh.OFF, "place": Place.SESSION}
 
 
 def _all_read(kept: Any, read: Any) -> bool:
@@ -54,6 +74,7 @@ class PlanRow:
     ended: Ended | None = None
     failures: int = 0  # failed runs in a row
     fresh: Fresh = Fresh.OFF
+    place: Place = Place.SESSION
 
     def shown(self) -> Plan:
         return Plan(
@@ -84,7 +105,7 @@ def _row(r: sqlite3.Row) -> PlanRow:
         start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
         paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
-        failures=r["failures"], fresh=spec.fresh,
+        failures=r["failures"], fresh=spec.fresh, place=spec.place,
     )  # fmt: skip
 
 
@@ -116,7 +137,7 @@ class PlanStore:
     def save(self, trigger_id: str, plan: PlanRow) -> None:
         """The whole row: only inside the transaction `plan` was read in, or for a new one."""
         assert plan.when is not None, "a plan that cannot be read is never written back"
-        spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell, fresh=plan.fresh).kept()
+        spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell, fresh=plan.fresh, place=plan.place).kept()
         with self.db.connect() as conn:
             conn.execute(
                 # never REPLACE: it would empty a column a later version adds

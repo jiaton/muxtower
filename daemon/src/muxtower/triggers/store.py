@@ -24,8 +24,8 @@ from muxtower.triggers.models import (
     TriggerPatch,
     TriggerSpec,
 )
-from muxtower.triggers.plan_store import PlanRow, PlanStore
-from muxtower.triggers.plans import PausedBy, TriggerRun
+from muxtower.triggers.plan_store import Place, PlanRow, PlanStore
+from muxtower.triggers.plans import PausedBy, RunState, TriggerRun
 from muxtower.triggers.run_store import RunStore
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
@@ -125,6 +125,8 @@ class TriggerStore:
         needs: NeedsOwner | None = "approval" if approval.state == "pending" else None
         if plan is not None and not enabled and plan.paused_by is PausedBy.FAILURES:
             needs = "failures"
+        if plan is not None and not enabled and plan.paused_by is PausedBy.MODE:
+            needs = "mode"
         return Trigger(
             needs_owner=needs,
             plan=plan.shown() if plan else None,
@@ -288,6 +290,24 @@ class TriggerStore:
         self.touched()
         return self.get(trigger_id)
 
+    def approved_mode(self, trigger_id: str, run_id: int, content: str) -> str | None:
+        """The one place that says in which permission mode a timer's run may start its session, whatever an agent may
+        ask for (`SessionTools.start_approved`): read right before the start, once the run is claimed. None: not now. It
+        is paused, over, not approved, or not what it was (`content`) as the run was claimed."""
+        with self.db.transaction():
+            try:
+                trigger = self.get(trigger_id)
+            except NotFound:
+                return None
+            plan, run = self.plans.get(trigger_id), self.runs.get(run_id)
+            if not trigger.enabled or trigger.approval.state != "approved" or trigger.content != content:
+                return None
+            if plan is None or plan.when is None or plan.ended is not None or plan.place is not Place.NEW:
+                return None
+            if run is None or run.trigger_id != trigger_id or run.state is not RunState.TYPING or run.session_id:
+                return None
+            return trigger.action.permission_mode if isinstance(trigger.action, StartAction) else None
+
     def take_over(self, trigger_id: str, device: str) -> None:
         """An agent's timer the owner changed is the owner's from now on, approved as it is; which session made it
         stays known."""
@@ -383,7 +403,8 @@ class TriggerStore:
                 )
                 self.runs.carry(row["id"], old, new, typed)
                 moved.append(row["id"])
-        if moved:
+            along = self.runs.taken_along(old, new)
+        if moved or along:
             self.touched()
         return [self.get(trigger_id) for trigger_id in moved]
 

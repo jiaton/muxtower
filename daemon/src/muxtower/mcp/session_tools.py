@@ -25,7 +25,7 @@ from muxtower.sessions.archiving import Archiver
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.endable import where_it_runs
 from muxtower.sessions.inherit import DEFAULT_LOGIN, Asked, Taken
-from muxtower.sessions.launch import trimmed
+from muxtower.sessions.launch import AGENTS_OWN, trimmed
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.name_rules import SessionName
@@ -234,11 +234,38 @@ class SessionTools:
     def start_as(self, args: StartArgs, actor: str) -> str:
         """Starts a session for someone not calling a tool (a trigger), the same way, never resuming one and
         never asking for another permission mode than given; its id. Audited as that actor."""
+        return self._start_for(args, actor, None)
+
+    def start_approved(self, args: StartArgs, actor: str, approved: str) -> str:
+        """`start_as`, in the permission mode the owner approved for it (`TriggerStore.approved_mode`, nothing else says
+        so) whatever an agent may ask for: that very mode, and no other. Every other check of a start stays."""
+        return self._start_for(args.model_copy(update={"permission_mode": approved}), actor, approved)
+
+    def machine_node(self, machine: str | None) -> str | None:
+        """The node `machine` means; None: this one. Invalid: there is none of that name."""
+        return self._node(machine)
+
+    def lacks_mode(self, machine: str | None, runtime_name: str, mode: str | None) -> bool:
+        """Whether that machine's agent is known not to have this permission mode. A name nobody knows: its start says
+        so."""
+        try:
+            node, runtime = self._node(machine), self.directory.local.resolve_runtime(runtime_name)
+        except Invalid:
+            return False
+        if mode is None or mode == AGENTS_OWN:
+            return mode is None
+        if node is None:
+            return all(m.id != mode for m in runtime.config.permission_modes)
+        told = next((r for r in self.reported(node) if r.get("name") == runtime.name), None)
+        modes = {m["id"] for m in (told or {}).get("permission_modes") or ()}
+        return bool(modes) and mode not in modes
+
+    def _start_for(self, args: StartArgs, actor: str, approved: str | None) -> str:
         args = args.model_copy(update={"resume": None})
         self._refuse_shell(args, args.runtime or DEFAULT_RUNTIME)  # a trigger's prompt carries its event's data
         outcome, session_id = "error", None
         try:
-            _, session_id = self._start(args)
+            _, session_id = self._start(args, approved=approved)
             outcome = "started"
             return session_id
         finally:
@@ -279,11 +306,12 @@ class SessionTools:
 
     def _start(
         self, args: StartArgs, starter: str | None = None, written: str | None = None,
-        used: dict[str, str] | None = None, from_agent: bool = False,
+        used: dict[str, str] | None = None, from_agent: bool = False, approved: str | None = None,
     ) -> tuple[str, str]:  # fmt: skip
         """`starter`: the session asking (None: the owner, a device, a trigger). `written`: its prompt as given,
         before its head (an archived session resumed gets it as a task). `used`: filled with what it was really
-        started with, for the audit. `from_agent`: its prompt is not the owner's."""
+        started with, for the audit. `from_agent`: its prompt is not the owner's. `approved`: the mode the
+        owner approved for this start."""
         used = {} if used is None else used
         if args.resume and self.resume_archived and self._archived(args.resume):
             if from_agent:
@@ -295,7 +323,7 @@ class SessionTools:
         runtime = args.runtime or taken.runtime  # the one, for all that follows
         if from_agent:
             self._refuse_shell(args, runtime)
-        check_asked(self.directory, runtime, args.permission_mode, self.may_escalate(), taken.its_own)
+        check_asked(self.directory, runtime, args.permission_mode, self.may_escalate(), approved or taken.its_own)
         # A conversation resumed keeps the account it is known on, which "no account" means there: not the word's.
         account_id = taken.account_id if args.account_id is None else args.account_id
         if account_id == DEFAULT_LOGIN and not args.resume:

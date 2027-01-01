@@ -226,7 +226,9 @@ class TriggerRun(BaseModel):
     late: bool = Field(default=False, description="it went in well after its time (`reason`: why)")
     reason: RunReason | None = Field(default=None, description="why it waits, ran late, was skipped or failed")
     times: int = Field(default=1, ge=1, description="skipped: how many planned times in a row this one stands for")
-    detail: str | None = Field(default=None, description="more in words: how it failed")
+    detail: str | None = Field(
+        default=None, description="more in words: how it failed; skipped for `sessions`: their names"
+    )
     fresh: RunFresh | None = Field(default=None, description="its fresh start, once tried; null: none, or not yet")
 
 

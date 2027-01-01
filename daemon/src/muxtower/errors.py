@@ -22,6 +22,7 @@ class ConflictCode(StrEnum):
     DIRECTORY_MISSING = "directory_missing"
     TERMINAL_SERVER_MISSING = "terminal_server_missing"
     OWNER_WROTE = "owner_wrote"  # within the hour, in a session about to start fresh: asked first
+    MODE_GONE = "mode_gone"  # the permission mode asked for: the agent installed there no longer has it
     FILES_ELSEWHERE = "files_elsewhere"  # on the disk of another machine than this one
 
 

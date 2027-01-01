@@ -43,6 +43,7 @@ def test_a_start_in_it_is_refused_with_the_reason(
     asked = says(app, "codex-cli 0.172.0\n")
     refused = start(client, auth, tmp_path, permission_mode="untrusted")
     assert refused.status_code == 409 and SAID in refused.json()["detail"]
+    assert refused.json()["code"] == "mode_gone"
     assert "Pick another mode (Ask for approval, " in refused.json()["detail"]
     assert "Full access" not in refused.json()["detail"]
     assert asked == [["/usr/bin/codex", "--version"]]  # the one tmux would run

@@ -18,6 +18,7 @@ from muxtower.terminal.ports import TERMINAL_SERVER
 
 logger = logging.getLogger(__name__)
 
+IN_USE = "it is in use: not archived"
 ARCHIVED_ITEMS = 400  # of a conversation that has no transcript, kept when it is archived
 
 
@@ -45,14 +46,16 @@ class Archiver:
         self.archive_store = archive
         self.archived: Callable[[str], object] | None = None  # set by the app: told each session archived here
 
-    def archive(self, session_id: str, by_agent: bool = False) -> bool:
+    def archive(self, session_id: str, by_agent: bool = False, still: Callable[[], bool] | None = None) -> bool:
         """On Remote Control archived there first (if that fails, nothing has changed), then ended where
         it runs (its tmux pane closed, here or on its node), its conversation kept: the transcript it
         was read from, else the items it had. True; False for a session muxtower cannot end (Claude's
         desktop app's, `endable.py`), which is only hidden here, and not archived on Remote Control.
         The Remote Control session of a session archived already: see `_bridge`.
         `by_agent`: an agent asks. One whose agent outlived its terminal is refused then (Conflict, nothing changed):
-        stopping an agent at work so is the owner's call."""
+        stopping an agent at work so is the owner's call.
+        `still`: asked right before anything changes, and again under its input lock where its pane is here, whether it
+        is to be archived at all; else Conflict."""
         directory = self.directory
         session = directory.get(session_id)
         if session.archived_at and session.id != session_id:
@@ -66,6 +69,8 @@ class Archiver:
         if by_agent and (session.terminal_closed or (own is None and directory.local.still_runs(session.id))):
             raise Conflict(OWNER_ARCHIVES)
         transcript, items = self._history(session, here=own is None)
+        if still is not None and not still():
+            raise Conflict(IN_USE)
         # Remote Control first; then where it runs: a source's own session (a node's, Codex's), or tmux here.
         # A node's session that also runs Remote Control is archived there too: its node has no Remote
         # Control to do it.
@@ -100,7 +105,7 @@ class Archiver:
         if own is not None:
             self.archive_store.keep(session, transcript, items, relaunch, not_sent)
         else:
-            self._keep_and_close(session, transcript, items, relaunch, by_agent)
+            self._keep_and_close(session, transcript, items, relaunch, by_agent, still)
         if self.archived is not None:
             try:
                 self.archived(session.id)
@@ -134,13 +139,15 @@ class Archiver:
 
     def _keep_and_close(
         self, session: Session, transcript: str | None, items: list[ConversationItem] | None, relaunch: str | None,
-        by_agent: bool,
+        by_agent: bool, still: Callable[[], bool] | None = None,
     ) -> None:  # fmt: skip
         """A pane here, kept and closed under its input lock: no message is held between the two, so each one held
         is counted in its archived view (`held_not_sent`), as it is then; one sent after waits, then finds it
         archived (409)."""
         directory = self.directory
         with directory.input_lock(session.id):
+            if still is not None and not still():
+                raise Conflict(IN_USE)
             session = session.model_copy(update={"held_inputs": directory.held_views(session.id)})
             self.archive_store.keep(session, transcript, items, relaunch)
             try:

@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from muxtower.errors import Conflict, Invalid, NotFound, OwnerWrote
+from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.sessions.models import Session
 from muxtower.triggers import clock
 from muxtower.triggers.fresh_runs import recent, seen
@@ -20,7 +21,8 @@ from muxtower.triggers.models import (
     TriggerPatch,
     TriggerSpec,
 )
-from muxtower.triggers.plan_store import PlanRow
+from muxtower.triggers.modes import StartModes
+from muxtower.triggers.plan_store import Place, PlanRow, place_of
 from muxtower.triggers.plans import (
     Ends,
     Every,
@@ -44,7 +46,7 @@ OWN_ACTIVE = 10  # per session, paused ones too
 OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
-NOT_YET = "a timer goes into a session that exists, for now: give its id or role@project"
+NOT_YET = "a timer cannot be only a push, for now: give a session, or start a new one each time"
 
 
 def following(plan: PlanRow, after: datetime) -> datetime | None:
@@ -83,6 +85,14 @@ def _one_text(action: Action) -> None:
         raise Invalid("a timer's text is its instruction, for a new session too: leave the action's message out")
 
 
+def _placed(action: Action, new: NewPlan | None) -> Place:
+    """What its plan says of where it goes (`plan_store.py`)."""
+    place = place_of(action)
+    if place is not Place.SESSION and new is not None and new.fresh not in (None, Fresh.OFF):
+        raise Invalid("only a session that exists can start fresh first: a new one is empty")
+    return place
+
+
 def _mode_kept(was: Action, new: Action) -> Action:
     """The owner's change of a timer names no mode: it stays as it is, and is never today's default: an app page from
     before sends the whole action without it. With another runtime, or no sessions before, there is none to keep."""
@@ -105,6 +115,7 @@ class Planner:
         self.now = now
         self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
         self.system: Callable[[], str | None] = clock.system_zone
+        self.modes: Callable[[], StartModes | None] = lambda: None  # what a new session's mode is, where none is named
         self.session: Callable[[str], Session | None] = lambda _to: None  # whom a delivery reaches now; set by the app
 
     def owners_zone(self) -> str | None:
@@ -133,8 +144,9 @@ class Planner:
     def create(self, spec: NewTrigger, new: NewPlan, device: str) -> Trigger:
         """The owner's new timer."""
         _one_text(spec.action)
+        spec = spec.model_copy(update={"action": self._with_mode(spec.action)})
         self._fits(spec)
-        row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None)
+        row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None, place=_placed(spec.action, new))
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
             row = replace(row, next_at=None, paused_by=PausedBy.OWNER)
@@ -147,9 +159,22 @@ class Planner:
         _no_mode(spec.action)
         return self.store.create(spec, approved_by=device)
 
+    def _with_mode(self, action: Action, kept: bool = False) -> Action:
+        """A timer's new sessions run in a mode that is written down, never in the default of the day. `kept`: it is the
+        one it had, gone or not."""
+        if not isinstance(action, StartAction):
+            return action
+        modes = self.modes()
+        if action.permission_mode is None:
+            mode = modes.of(action.runtime).mode if modes is not None else AGENTS_OWN
+            return action.model_copy(update={"permission_mode": mode})
+        if not kept and modes is not None and not modes.has(action.runtime, action.permission_mode):
+            raise Invalid(f"{action.runtime} has no permission mode {action.permission_mode}")
+        return action
+
     @staticmethod
     def _fits(spec: TriggerSpec) -> None:
-        if not isinstance(spec.action, DeliverAction):
+        if not isinstance(spec.action, DeliverAction | StartAction):
             raise Conflict(NOT_YET)
         if spec.filter or spec.dedupe is not None:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
@@ -264,9 +289,11 @@ class Planner:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
         if patch.action is not None:
             _one_text(patch.action)
-            patch = patch.model_copy(update={"action": _mode_kept(was.action, patch.action)})
-            if not isinstance(patch.action, DeliverAction):
-                raise Conflict(NOT_YET)
+            action = _mode_kept(was.action, patch.action)
+            patch = patch.model_copy(update={"action": self._with_mode(action, kept=action is not patch.action)})
+        elif isinstance(was.action, StartAction) and was.action.permission_mode is None:  # an older daemon set it
+            action = was.action.model_copy(update={"message": None})
+            patch = patch.model_copy(update={"action": self._with_mode(action)})
         plan, owned = row, False
         if patch.plan is not None:
             plan, owned = self._replanned(row, patch.plan, was.enabled)
@@ -280,6 +307,9 @@ class Planner:
             raise Conflict(f"{was.name} was made by a newer muxtower: give it a new time, or update muxtower")
         changed = self.store.update(was.id, patch, owner=True)
         self._fits(changed)
+        if plan.when is not None:
+            place = _placed(changed.action, patch.plan)
+            plan = replace(plan, place=place, fresh=plan.fresh if place is Place.SESSION else Fresh.OFF)
         on = bool(patch.enabled) if patch.enabled is not None else was.enabled
         if plan.when is not None and plan.ended is None:
             plan = self._switched(was, plan, on, PausedBy.OWNER, now)

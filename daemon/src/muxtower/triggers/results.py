@@ -348,13 +348,12 @@ class Results:
             if last is not None and now - last < HOUR:
                 times.append(last + HOUR)
                 continue
-            session_id = held[-1].session_id or ""
-            seen = self.seen_at(session_id)
-            fresh = [r for r in held if r.ended_at and (seen is None or r.ended_at > seen)]
+            seen = {r.session_id: self.seen_at(r.session_id or "") for r in held}  # each may have a session of its own
+            fresh = [r for r in held if r.ended_at and ((at := seen[r.session_id]) is None or r.ended_at > at)]
             if fresh and plan is not None and plan.tell is Tell.ALWAYS:
                 at = (fresh[-1].ended_at or now).astimezone(ZoneInfo(plan.zone))
                 runs = "1 run finished," if len(fresh) == 1 else f"{len(fresh)} runs finished, last"
-                self.push_held(session_id, f"{self.store.get(trigger_id).name}: {runs} {at:%H:%M}")
+                self.push_held(fresh[-1].session_id or "", f"{self.store.get(trigger_id).name}: {runs} {at:%H:%M}")
                 self._pushed(trigger_id, [r.id for r in held], now)
             self.runs.pushed([r.id for r in held])  # those the owner has seen, or wants no push of
         return min(times, default=None)

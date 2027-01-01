@@ -1085,6 +1085,7 @@
           "directory_missing",
           "terminal_server_missing",
           "owner_wrote",
+          "mode_gone",
           "files_elsewhere"
         ],
         "title": "ConflictCode",
@@ -10869,7 +10870,7 @@
                 "type": "null"
               }
             ],
-            "description": "more in words: how it failed",
+            "description": "more in words: how it failed; skipped for `sessions`: their names",
             "title": "Detail"
           },
           "ended_at": {
