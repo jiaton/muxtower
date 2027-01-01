@@ -1,13 +1,13 @@
-import { Pause, Pencil, Play, RotateCcw, type LucideIcon } from 'lucide-react'
+import { Gauge, Pause, Pencil, Play, RotateCcw, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { NewPlan } from '@/lib/api/types'
-import { useRunNow, useUpdateTrigger, wroteThere, type WroteThere } from '../api/use-triggers'
+import { useFullPace, useRunNow, useUpdateTrigger, wroteThere, type WroteThere } from '../api/use-triggers'
 import { planAgain } from '../model/form'
 import { isEnded, isRejected, type TriggerEntry } from '../model/order'
-import { isUnreadable, waitsForDevice, waitsForQuiet } from '../model/timing'
+import { heldBack, isUnreadable, waitsForDevice, waitsForQuiet } from '../model/timing'
 
 export interface TriggerAction {
-  id: 'run' | 'pause' | 'resume' | 'again' | 'edit'
+  id: 'run' | 'pace' | 'pause' | 'resume' | 'again' | 'edit'
   label: string
   icon: LucideIcon
   /** the key that picks it in the menu */
@@ -23,6 +23,7 @@ export interface TriggerAction {
 export function useTriggerActions({ daemon, trigger: t }: TriggerEntry, onEdit?: () => void) {
   const update = useUpdateTrigger(daemon.id)
   const run = useRunNow(daemon.id)
+  const pace = useFullPace(daemon.id)
   const patch = (fields: { enabled?: boolean; plan?: NewPlan }) =>
     update.mutate({ id: t.id, patch: { ...fields, clear_dedupe: false, clear_rate: false } })
   const [wrote, setWrote] = useState<WroteThere | null>(null)
@@ -44,8 +45,9 @@ export function useTriggerActions({ daemon, trigger: t }: TriggerEntry, onEdit?:
   } else if (!isRejected(t) && !isUnreadable(t)) {
     if (t.plan && t.enabled && t.approval.state !== 'pending' && (!t.run || waitsForQuiet(t) || waitsForDevice(t.run)))
       actions.push({ id: 'run', label: 'Run now', icon: Play, key: 'r', act: () => runNow() })
+    if (t.enabled && t.slowed) actions.push({ id: 'pace', label: 'Full pace', icon: Gauge, key: 'f', act: () => pace.mutate(t.id) })
     if (t.enabled) actions.push({ id: 'pause', label: 'Pause', icon: Pause, key: 'p', act: () => patch({ enabled: false }) })
-    else actions.push({ id: 'resume', label: 'Resume', icon: Play, key: 'p', act: () => patch({ enabled: true }) })
+    else actions.push({ id: 'resume', label: heldBack(t) ? 'Go on' : 'Resume', icon: Play, key: 'p', act: () => patch({ enabled: true }) })
   }
   if (onEdit) actions.push({ id: 'edit', label: isUnreadable(t) ? 'Set a time' : 'Edit', icon: Pencil, key: 'e', act: onEdit })
   const question = wrote && {
@@ -57,5 +59,10 @@ export function useTriggerActions({ daemon, trigger: t }: TriggerEntry, onEdit?:
       run.reset()
     },
   }
-  return { actions, busy: update.isPending || run.isPending, error: update.error ?? (wrote ? null : failed), question }
+  return {
+    actions,
+    busy: update.isPending || run.isPending || pace.isPending,
+    error: update.error ?? pace.error ?? (wrote ? null : failed),
+    question,
+  }
 }

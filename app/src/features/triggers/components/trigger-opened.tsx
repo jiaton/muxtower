@@ -9,15 +9,17 @@ import { cn } from '@/lib/cn'
 import { useNow } from '@/lib/use-now'
 import { useLayer } from '../hooks/use-layer'
 import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
+import { circleText, paceText, slowedSaid } from '../model/events'
 import { makerText } from '../model/maker'
 import type { TriggerEntry } from '../model/order'
-import { nextSaid, pausedItself, planText, runsADay, waitsFor, waitsForDevice } from '../model/timing'
+import { heldBack, nextSaid, pausedItself, planText, runsADay, waitsFor, waitsForDevice } from '../model/timing'
 import { whereText } from '../model/where'
 import { TriggerApprovalCard } from './approval-card'
 import { FiringLog } from './firing-log'
 import { FreshNow } from './fresh-now'
 import { RunHistory } from './run-history'
 import { TriggerMenu } from './trigger-menu'
+import { WatchedNow } from './watched-now'
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
@@ -44,13 +46,18 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
   const { actions, busy, error, question } = useTriggerActions(entry, onEdit)
   const asks = t.approval.state === 'pending'
   const maker = makerText(t, (id) => sessions.find((s) => s.id === id))
-  const next = headline(
+  const slowed = t.enabled && !t.plan?.ended && t.slowed ? slowedSaid(t.slowed, now) : null
+  const pace = t.enabled && !t.plan?.ended && !slowed ? paceText(t.runs_24h) : ''
+  const said = headline(
     entry,
     now,
     sessions.find((s) => s.id === t.session_id),
   )
+  const next = said ? said + (heldBack(t) ? '.' : '') : slowed ? capital(slowed.why) : ''
+  const events = t.plan?.events
+  const circle = circleText(t.round_with)
   const often = t.plan?.when ? runsADay(t.plan.when) : 0
-  const resume = actions.find((a) => a.id === 'resume') // beside the word that it is paused
+  const resume = actions.find((a) => a.id === 'resume' || a.id === 'pace') // beside the word that it is paused, or slowed
   const button = (a: TriggerAction) => (
     <Button
       key={a.id}
@@ -79,12 +86,21 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
                   {resume ? button(resume) : null}
                 </div>
               ) : null}
+              {slowed ? <p className={ink.meta}>{capital([slowed.next, slowed.pace].filter(Boolean).join(' · '))}</p> : null}
               <MetaLine className="flex-wrap whitespace-normal">
                 <span>{planText(t, now)}</span>
                 <span className="truncate">{whereText(t, (id) => sessions.find((s) => s.id === id)?.name)}</span>
                 {often > 1 ? <span className="shrink-0">{often} runs a day</span> : null}
+                {pace ? <span className="shrink-0">{pace}</span> : null}
                 {maker ? <span className="shrink-0">{maker}</span> : null}
               </MetaLine>
+              {events && (events.project || (t.watched?.count ?? 0) > 3) ? (
+                <p className={ink.meta}>
+                  Now: <WatchedNow daemonId={daemon.id} trigger={t} />
+                </p>
+              ) : null}
+              {circle ? <p className={ink.meta}>{circle}</p> : null}
+              {events && t.plan?.hold_back === false ? <p className={ink.meta}>Not held back when it runs a lot without you.</p> : null}
             </div>
             <div className="flex flex-wrap gap-2">{actions.filter((a) => a !== resume).map(button)}</div>
             {question ? <FreshNow trigger={t.name} daemonId={daemon.id} {...question} /> : null}
@@ -97,6 +113,7 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
                   triggerId={t.id}
                   now={now}
                   started={t.action.kind === 'start' ? sessions : undefined}
+                  any={!!events?.project}
                   onLeave={onClose}
                 />
               ) : (

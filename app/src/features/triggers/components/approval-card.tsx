@@ -12,9 +12,11 @@ import { folderLabelForPath } from '@/lib/folder-paths'
 import { useNow } from '@/lib/use-now'
 import { stillWaits, useDecideTrigger, useTriggers } from '../api/use-triggers'
 import { fireCommand, limitsSummary } from '../model/summary'
+import { doingText } from '../model/events'
 import { scheduleText, wholeEnd } from '../model/timing'
 import { sessionsFor } from '../model/targets'
 import { EditTrigger } from './edit-trigger'
+import { WatchedNow } from './watched-now'
 
 /** A session said for the owner: its name, then role@project when it has them. */
 function said(session: Session | undefined, fallback: string): string {
@@ -100,7 +102,19 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
           <p className={`${look.panel} ${ink.body} p-2 break-words whitespace-pre-wrap`}>{trigger.instruction}</p>
         ) : null}
         <DetailList>
-          {plan ? <DetailItem label="When">{scheduleText(trigger, now)}</DetailItem> : null}
+          {plan?.events ? (
+            <>
+              <DetailItem label="When">
+                {doingText(plan.events, trigger.watched)}
+                {plan.events.project ? ', new ones too' : ''}
+              </DetailItem>
+              <DetailItem label={plan.events.project ? 'Now' : 'Sessions'}>
+                <WatchedNow daemonId={daemonId} trigger={trigger} />
+              </DetailItem>
+            </>
+          ) : plan ? (
+            <DetailItem label="When">{scheduleText(trigger, now)}</DetailItem>
+          ) : null}
           <DetailItem label={starts ? 'Starts' : 'Reaches'}>{starts ? `A new session in ${folder}` : target}</DetailItem>
           {starts && started ? <DetailItem label="Machine">{started.machine}</DetailItem> : null}
           {starts ? (

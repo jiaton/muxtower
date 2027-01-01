@@ -43,7 +43,8 @@ export const isRejected = (t: Trigger) => t.approval.state === 'rejected'
  *  (`pausedItself`). */
 export const needsOwner = (t: Trigger) => !isEnded(t) && !isRejected(t) && (!!t.needs_owner || t.approval.state === 'pending')
 
-const isActiveTimer = (t: Trigger) => !!t.plan && t.enabled && !isEnded(t) && !isRejected(t)
+/** By the clock: one that goes by what sessions do has no next time to show. */
+const isActiveTimer = (t: Trigger) => !!t.plan && !t.plan.events && t.enabled && !isEnded(t) && !isRejected(t)
 
 /** A group of the page, in its order. */
 function groupOf(t: Trigger): number {

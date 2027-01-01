@@ -16,17 +16,20 @@ export function RunHistory({
   triggerId,
   now,
   started,
+  any,
   onLeave,
 }: {
   daemonId: string
   triggerId: string
   now: number
   started?: Session[]
+  /** it goes by any session of a project */
+  any?: boolean
   onLeave?: () => void
 }) {
   const runs = useRuns(daemonId, triggerId)
   if (!runs.data) return runs.error ? <Banner tone="error">{runs.error.message}</Banner> : <Loading label="Loading its history…" />
-  const lines = historyLines(runs.data.pages.flat(), now)
+  const lines = historyLines(runs.data.pages.flat(), now, any)
   if (!lines.length) return <p className={ink.hint}>Not run yet.</p>
   return (
     <>
@@ -35,7 +38,7 @@ export function RunHistory({
           const session = line.sessionId ? started?.find((s) => s.id === line.sessionId) : undefined
           return (
             <li key={line.key} className="flex items-baseline gap-2 py-2">
-              <ResultMark result={line.result} className="size-4 self-center" />
+              <ResultMark result={line.result} stopped={line.stopped} className="size-4 self-center" />
               <span className={cn(ink.body, 'shrink-0')}>{line.words}</span>
               {line.note ? <span className={cn(ink.meta, 'min-w-0 break-words')}>{line.note}</span> : null}
               {session ? (

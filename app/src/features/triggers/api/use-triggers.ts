@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { ApiError, check, createDaemonClient, unwrap, type DaemonClient } from '@/lib/api/client'
-import type { Timers, Trigger, TriggerPatch, TriggerSpec } from '@/lib/api/types'
+import type { Timers, Trigger, TriggerCheck, TriggerPatch, TriggerSpec } from '@/lib/api/types'
 import { useOwnDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
@@ -247,6 +247,43 @@ export function useUpdateTrigger(daemonId: string) {
   })
 }
 
+/** Back to its full pace; the hub answers with the trigger. */
+export function useFullPace(daemonId: string) {
+  const client = useDaemonClient(daemonId)
+  const queryClient = useQueryClient()
+  const refresh = useRefresh(daemonId)
+  return useMutation({
+    mutationFn: async (id: string) =>
+      unwrap(await client!.POST('/v1/triggers/{trigger_id}/full-pace', { params: { path: { trigger_id: id } } })),
+    onSuccess: (trigger) =>
+      queryClient.setQueryData<Trigger[]>(triggersKey(daemonId), (list) => list?.map((t) => (t.id === trigger.id ? trigger : t))),
+    onSettled: refresh,
+  })
+}
+
+/** Every session it goes by now; asked for only once the few the trigger came with are not enough (`open`). */
+export function useWatched(daemonId: string, triggerId: string, open: boolean) {
+  const client = useDaemonClient(daemonId)
+  return useQuery({
+    queryKey: [...triggersKey(daemonId), triggerId, 'watched'],
+    enabled: client !== null && open,
+    retry: false,
+    queryFn: async () => unwrap(await client!.GET('/v1/triggers/{trigger_id}/watched', { params: { path: { trigger_id: triggerId } } })),
+  })
+}
+
+/** Whom a trigger in its form would go round with. Null: not asked yet, something is missing, or the hub cannot say. */
+export function useCheck(daemonId: string, asked: TriggerCheck | null) {
+  const client = useDaemonClient(daemonId)
+  const { data } = useQuery({
+    queryKey: daemonKey(daemonId, 'trigger-check', JSON.stringify(asked)),
+    enabled: client !== null && asked !== null,
+    retry: false,
+    queryFn: async () => unwrap(await client!.POST('/v1/triggers/check', { body: asked! })),
+  })
+  return asked ? (data ?? null) : null
+}
+
 /** The hub did not take the approval (409), in its words: it changed since the owner saw it, or its time passed while it
  *  waited. It waits on, and the list is read again to show it as it is. */
 export const stillWaits = (error: unknown) => error instanceof ApiError && error.status === 409
@@ -261,7 +298,7 @@ export function useDecideTrigger(daemonId: string) {
     mutationFn: async ({ trigger, decision }: { trigger: Trigger; decision: 'approve' | 'reject' }) => {
       const path = { params: { path: { trigger_id: trigger.id } } }
       if (decision === 'reject') return unwrap(await client!.POST('/v1/triggers/{trigger_id}/reject', path))
-      const body = { content: trigger.content ?? '', events_shown: false } // the card cannot show `plan.events` yet
+      const body = { content: trigger.content ?? '', events_shown: !!trigger.plan?.events } // its card shows them, and whom they mean now
       return unwrap(await client!.POST('/v1/triggers/{trigger_id}/approve', { ...path, body }))
     },
     onSuccess: (trigger) =>

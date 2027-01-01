@@ -7,6 +7,7 @@ import { isAssistant } from '@/features/sessions/model/facets'
 import type { Session } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
+import { paceText, slowedSaid } from '../model/events'
 import { makerText } from '../model/maker'
 import { isEnded, type TriggerEntry } from '../model/order'
 import { hasTwoClocks, lastSaid, nextSaid, scheduleText } from '../model/timing'
@@ -50,6 +51,8 @@ export function TriggerLine({ entry, now, sessionOf, hub, onOpen, onEdit }: Trig
   const goesTo = t.session_id ? sessionOf(t.session_id) : undefined
   const next = nextSaid(t, now, goesTo)
   const last = lastSaid(t, now)
+  const slowed = t.enabled && !ended && t.slowed ? slowedSaid(t.slowed, now) : null
+  const pace = t.enabled && !ended && !slowed ? paceText(t.runs_24h) : ''
   // The Concierge's own, for itself: where it goes says it already.
   const maker = goesTo && isAssistant(goesTo) && t.origin?.session_id === goesTo.id ? null : makerText(t, sessionOf)
   const twoClocks = !!t.plan && hasTwoClocks(t.plan, now)
@@ -65,7 +68,9 @@ export function TriggerLine({ entry, now, sessionOf, hub, onOpen, onEdit }: Trig
             <span className="flex min-w-0 items-baseline justify-between gap-3">
               <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
               <span className={cn(next.asks ? ink.asking : ended ? ink.hint : ink.body, ink.count, 'shrink-0')}>{next.words}</span>
+              {!next.words && pace ? <span className={cn(ink.meta, ink.count, 'shrink-0')}>{pace}</span> : null}
             </span>
+            {slowed ? <span className={ink.meta}>{[slowed.why, slowed.next].filter(Boolean).join(' · ')}</span> : null}
             {twoClocks ? <span className={ink.meta}>{scheduleText(t, now)}</span> : null}
             <span className="flex min-w-0 items-center justify-between gap-3">
               <MetaLine>

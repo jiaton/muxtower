@@ -2,6 +2,7 @@
  *  place that names them (the page, a session's sheet, the conversation) says them from here. */
 import type { FiringOutcome, Session, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 import { clock } from '@/lib/time'
+import { eventsText, HELD_BACK, toldText } from './events'
 import { cityOf, dayAfter, here, isKnown, momentAt, sameClock, wallClock, zoneNote } from './zone'
 
 type When = NonNullable<TriggerPlan['when']>
@@ -121,26 +122,28 @@ export function whenText(when: When, zone: string, now: number, next?: string | 
   return `${daysText(when.days)} ${when.time}${isKnown(zone) ? '' : ` ${cityOf(zone)}`}`
 }
 
-/** When a trigger goes off, as its line says it: a timer's schedule, or that it waits for events from outside. A
- *  schedule the hub cannot read (a newer muxtower wrote it, or its zone is unknown there) is said as that. */
-export function scheduleText({ plan }: Pick<Trigger, 'plan'>, now: number): string {
+/** When a trigger goes off, as its line says it: a timer's schedule, whose doing it goes by, or that it waits for events
+ *  from outside. A schedule the hub cannot read (a newer muxtower wrote it, or its zone is unknown there) is said as that. */
+export function scheduleText({ plan, watched }: Pick<Trigger, 'plan' | 'watched'>, now: number): string {
   if (!plan) return 'from outside'
+  if (plan.events) return eventsText(plan.events, watched)
   return plan.when ? whenText(plan.when, plan.zone, now, plan.next_at) : UNREADABLE
 }
 /** A schedule and its end: "every 10 min, until done". */
-export function planText(t: Pick<Trigger, 'plan'>, now: number): string {
+export function planText(t: Pick<Trigger, 'plan' | 'watched'>, now: number): string {
   const { plan } = t
-  return [scheduleText(t, now), plan?.when ? endsText(plan.ends, zoneNote(plan.zone, now)) : ''].filter(Boolean).join(', ')
+  return [scheduleText(t, now), plan && !isUnreadable(t) ? endsText(plan.ends, zoneNote(plan.zone, now)) : ''].filter(Boolean).join(', ')
 }
 /** Its end apart from its schedule, for who decides on it: "never" too; empty for one that runs once. */
 export function wholeEnd({ plan }: Pick<Trigger, 'plan'>, now: number): string {
-  if (!plan?.when || !runsADay(plan.when)) return ''
+  if (!plan || !(plan.events || (plan.when && runsADay(plan.when)))) return ''
   return endsText(plan.ends, zoneNote(plan.zone, now)) || 'never'
 }
 const UNREADABLE = "This muxtower can't read its schedule"
 
-/** A timer whose schedule the hub cannot read: it does not run until it is given another. */
-export const isUnreadable = (t: Pick<Trigger, 'plan'>) => !!t.plan && !t.plan.when
+/** A timer whose schedule the hub cannot read: it does not run until it is given another. One that goes by what sessions
+ *  do has no `when` either, and can be read. */
+export const isUnreadable = ({ plan }: Pick<Trigger, 'plan'>) => !!plan && !plan.when && !plan.events
 
 /** How often it goes off in a day; 0 for one that does so once. */
 export function runsADay(when: When): number {
@@ -160,15 +163,16 @@ export function endsText(ends: Ends, city: string | null = null): string {
   return parts.join(', ')
 }
 
-function endedText(plan: TriggerPlan): string {
-  const { at, why } = plan.ended!
+function endedText({ plan, watched }: Trigger): string {
+  const { at, why } = plan!.ended!
   switch (why) {
     case 'runs':
-      return `ended, ${runs(plan.runs)}`
+      return `ended, ${runs(plan!.runs)}`
     case 'date':
       return `ended ${DATE.format(Date.parse(at))}`
     case 'archived':
-      return 'ended, session archived'
+      // all it waited for are gone; else the one that made it is
+      return watched?.first.length && watched.first.every((s) => s.gone) ? 'ended, no session left' : 'ended, session archived'
     case 'once':
     case 'done':
       return 'done'
@@ -212,11 +216,11 @@ const TRIES_MS = 3_600_000
  *  it goes into. */
 export function nextSaid(t: Trigger, now: number, session?: Written): { words: string; asks: boolean } {
   const quiet = (words: string) => ({ words, asks: false })
-  if (t.plan?.ended) return quiet(endedText(t.plan))
+  if (t.plan?.ended) return quiet(endedText(t))
   if (t.approval.state === 'pending') return { words: 'waits for your approval', asks: true }
   if (t.approval.state === 'rejected') return quiet('rejected')
   if (isUnreadable(t)) return quiet('') // its line says so, and nothing about a time
-  if (!t.enabled) return { words: 'paused', asks: !!pausedItself(t) }
+  if (!t.enabled) return { words: heldBack(t)?.short ?? 'paused', asks: !!pausedItself(t) }
   if (waitsForDevice(t.run)) return quiet('no device yet')
   if (t.run) return quiet(isGoing(t.run) ? 'running' : (onceQuiet(t.run, now, session) ?? 'waiting'))
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
@@ -229,7 +233,10 @@ const PAUSED_ITSELF = {
 
 /** Why it paused itself and waits for the owner; null: it did not. */
 export const pausedItself = ({ needs_owner: why }: Pick<Trigger, 'needs_owner'>): string | null =>
-  why === 'failures' || why === 'mode' ? PAUSED_ITSELF[why] : null
+  why === 'failures' || why === 'mode' ? PAUSED_ITSELF[why] : (heldBack({ needs_owner: why })?.whole ?? null)
+
+/** It ran a lot without the owner, or they were away long, and it stopped for that. */
+export const heldBack = ({ needs_owner: why }: Pick<Trigger, 'needs_owner'>) => (why === 'rounds' || why === 'away' ? HELD_BACK[why] : null)
 
 /** The clock in a session's header. */
 export interface ClockSaid {
@@ -344,6 +351,8 @@ export function waitsFor(run: TriggerRun, now: number): string {
 export interface HistoryLine {
   key: number
   result: Result | null
+  /** it did not go off, as it would go round again */
+  stopped: boolean
   words: string
   note: string
   time: string
@@ -351,10 +360,13 @@ export interface HistoryLine {
   sessionId: string | null
 }
 
-function noteOf(run: TriggerRun, now: number): string {
+function noteOf(run: TriggerRun, now: number, any: boolean): string {
   if (run.state !== 'ended') return waitsFor(run, now)
   const parts: string[] = []
   if (run.by === 'now') parts.push('Run now')
+  if (run.stopped) parts.push('would go round again')
+  if (run.round) parts.push(`round ${run.round}`)
+  if (run.told && (any || run.told.count > 1)) parts.push(toldText(run.told))
   if (run.late) parts.push(`ran late, planned ${dayTime(run.planned_at, now)}`)
   else if (run.reason === 'sessions' && run.detail)
     parts.push(`${REASONS.sessions[1]}: ${run.detail}`) // their names
@@ -365,12 +377,13 @@ function noteOf(run: TriggerRun, now: number): string {
 }
 
 /** Its runs (newest first) as lines: equal ones in a row that had nothing to say (nothing new, skipped for the same
- *  reason, in one session) fold into one with their number; every finding and every failure keeps its own. */
-export function historyLines(newestFirst: readonly TriggerRun[], now: number): HistoryLine[] {
+ *  reason, in one session) fold into one with their number; every finding and every failure keeps its own. `any`: it goes
+ *  by any session of a project, so each run says whose doing it was; else only one that tells of several does. */
+export function historyLines(newestFirst: readonly TriggerRun[], now: number, any = false): HistoryLine[] {
   const lines: (HistoryLine & { fold: string | null; count: number; newest: string; oldest: string })[] = []
   for (const run of newestFirst) {
     const { from, to } = spanOf(run)
-    const note = noteOf(run, now)
+    const note = noteOf(run, now, any)
     const fold = run.result === 'nothing_new' || run.result === 'skipped' ? `${run.result} ${note} ${run.session_id ?? ''}` : null
     const last = lines.at(-1)
     if (fold && last?.fold === fold) {
@@ -378,10 +391,11 @@ export function historyLines(newestFirst: readonly TriggerRun[], now: number): H
       last.oldest = from
       continue
     }
-    const words = run.result ? RESULT_WORDS[run.result] : isGoing(run) ? 'running' : 'waiting'
+    const words = run.stopped ? 'stopped' : run.result ? RESULT_WORDS[run.result] : isGoing(run) ? 'running' : 'waiting'
     lines.push({
       key: run.id,
       result: run.result ?? null,
+      stopped: !!run.stopped,
       words,
       note,
       time: '',
@@ -392,8 +406,16 @@ export function historyLines(newestFirst: readonly TriggerRun[], now: number): H
       oldest: from,
     })
   }
-  return lines.map(({ key, result, words, note, sessionId, count, newest, oldest }) => {
+  return lines.map(({ key, result, stopped, words, note, sessionId, count, newest, oldest }) => {
     const [from, to] = [dayTime(oldest, now), dayTime(newest, now)]
-    return { key, result, note, sessionId, words: count > 1 ? `${words} ×${count}` : words, time: from === to ? to : `${from}–${to}` }
+    return {
+      key,
+      result,
+      stopped,
+      note,
+      sessionId,
+      words: count > 1 ? `${words} ×${count}` : words,
+      time: from === to ? to : `${from}–${to}`,
+    }
   })
 }

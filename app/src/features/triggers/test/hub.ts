@@ -26,6 +26,7 @@ export function fakeHub(
     triggers = [],
     sessions = [session('builder')],
     runs = [],
+    circle = [],
     timers = true,
     level = 1,
     modes = [],
@@ -34,6 +35,8 @@ export function fakeHub(
     down = false,
   }: Partial<Pick<FakeHub, 'triggers' | 'sessions'>> & {
     runs?: TriggerRun[]
+    /** whom any trigger in the form would go round with */
+    circle?: string[]
     timers?: boolean
     level?: number
     modes?: StartMode[]
@@ -74,6 +77,15 @@ export function fakeHub(
       hub.triggers = [...hub.triggers, made]
       return HttpResponse.json({ trigger: made, secret: spec.plan ? null : 'made-up-secret-1' }, { status: 201 })
     }),
+    http.post(`${url}/v1/triggers/check`, () => HttpResponse.json({ round_with: circle, itself: false })),
+    http.post(`${url}/v1/triggers/:id/full-pace`, async ({ request, params }) => {
+      await note(request)
+      hub.triggers = hub.triggers.map((t) => (t.id === params.id ? { ...t, slowed: null } : t))
+      return HttpResponse.json(hub.triggers.find((t) => t.id === params.id))
+    }),
+    http.get(`${url}/v1/triggers/:id/watched`, () =>
+      HttpResponse.json(hub.sessions.map((s) => ({ session_id: s.id, name: s.name, machine: name }))),
+    ),
     http.post(`${url}/v1/triggers/:id/run`, async ({ request }) => {
       await note(request)
       return HttpResponse.json({ detail: 'a run is already waiting' }, { status: 409 })

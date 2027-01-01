@@ -56,3 +56,13 @@ export const run = (number: number, planned: Date, more: Partial<TriggerRun> = {
   times: 1,
   ...more,
 })
+
+/** A made-up one that goes by what `writer` does. */
+export const byEvents = (name: string, more: Partial<Trigger> = {}, planned: Partial<Plan> = {}): Trigger =>
+  timer(name, {
+    plan: plan({ when: null, next_at: null, events: { sessions: ['writer'], project: null, on: ['finished'] }, ...planned }),
+    watched: { count: 1, first: [{ session_id: 'writer', name: 'writer', gone: false }] },
+    runs_24h: 3,
+    round_with: [],
+    ...more,
+  })
