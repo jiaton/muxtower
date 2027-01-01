@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException, webpush
 from requests import Session
-from requests.exceptions import ConnectionError, ConnectTimeout, SSLError
+from requests.exceptions import ConnectionError, ConnectTimeout, RequestException, SSLError
 from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from muxtower.notify.ports import SendResult, StoredSubscription
@@ -100,7 +100,9 @@ class WebPushSender:
                 return "gone"
             certain = status is not None or not calls.called or _nothing_sent(exc)
             how = "failed" if certain else "may have failed"
-            logger.warning("push to subscription %s %s: %s", sub.id, how, status or type(exc).__name__)
+            # Any other is a fault of ours. Not of those two: their words can hold the device's address.
+            ours = not isinstance(exc, WebPushException | RequestException)
+            logger.warning("push to subscription %s %s: %s", sub.id, how, status or type(exc).__name__, exc_info=ours)
             return "refused" if certain else "unknown"
         finally:
             calls.close()

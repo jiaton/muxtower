@@ -188,6 +188,30 @@ def test_paused_and_given_a_new_time_it_is_one_run_and_one_push(hub: Reminder) -
     assert [r[1:3] for r in hub.runs(hub.tid)] == [("ended", "skipped"), ("ended", "finished")]
 
 
+NEW_TIME = {"when": {"kind": "once", "at": "2027-01-04T12:40:00+00:00"}}
+
+
+@pytest.mark.parametrize("tries", [1, 2])
+@pytest.mark.parametrize(
+    ("change", "goes_on"), [({"plan": NEW_TIME}, [30.0]), ({"enabled": False}, [])], ids=["new time", "paused"]
+)
+def test_changed_while_a_try_is_out(hub: Reminder, tries: int, change: dict[str, Any], goes_on: list[float]) -> None:
+    def remind(name: str, body: str, due: str | None) -> Reached:
+        said = hub._remind(name, body, due)
+        if len(hub.tries) == tries:
+            hub.patch(hub.tid, **change)
+        return said
+
+    hub.service.remind = remind
+    before = [0.0, 1.0][:tries]
+    for minute in before:
+        hub.late(minute)
+    hub.next = TOOK
+    for minute in (2, 5, 10, 20, 29, 30, 31, 60, 70):
+        hub.late(minute)
+    assert hub.tries == before + goes_on and hub.pushes == []
+
+
 def test_the_next_try_has_the_text_as_it_is_then(hub: Reminder) -> None:
     hub.late(0)
     hub.patch(hub.tid, instruction="Water the herbs")

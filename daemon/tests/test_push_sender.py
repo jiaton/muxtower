@@ -140,9 +140,27 @@ def test_a_certificate_that_is_not_valid_sends_nothing_and_a_broken_handshake_sa
     assert sender.send(device(serves(takes_it_and_closes).replace("http:", "https:")), "{}") == "unknown"
 
 
-def test_what_fails_before_the_call_sent_nothing(tmp_path: Path) -> None:
+def test_what_fails_before_the_call_sent_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     broken = device("http://127.0.0.1:1/").model_copy(update={"p256dh": "AAAA"})
     assert WebPushSender(tmp_path).send(broken, "{}") == "refused"
+    assert "Traceback" not in caplog.text
+
+
+def test_a_fault_of_ours_is_logged_whole(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def breaks(**_: object) -> None:
+        raise TypeError("made up")
+
+    monkeypatch.setattr(webpush_sender, "webpush", breaks)
+    assert WebPushSender(tmp_path).send(device("http://127.0.0.1:1/"), "{}") == "refused"
+    assert "Traceback" in caplog.text
+
+
+def test_what_the_network_says_is_not_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    assert WebPushSender(tmp_path).send(device("http://127.0.0.1:1/marked-address"), "{}") == "refused"
+    assert "ConnectionError" in caplog.text
+    assert "Traceback" not in caplog.text and "marked-address" not in caplog.text
 
 
 def test_a_push_service_that_never_answers_is_not_waited_for_long(

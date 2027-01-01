@@ -13,7 +13,7 @@ from muxtower.notify.ports import Reached
 from muxtower.triggers.messages import clock_time
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import RunResult, RunState, TriggerRun
+from muxtower.triggers.plans import RunReason, RunResult, RunState, TriggerRun
 from muxtower.triggers.run_store import waits_again
 from muxtower.triggers.service import TriggerService
 
@@ -68,9 +68,18 @@ class Reminders:
         elif (at := self._after(first or now, now)) is None:
             self._over(run, "no device took the push")
         else:
-            self._tried[run.id] = now
-            self.runs.set(run.id, [RunState.TYPING], state=RunState.WAITING)
-            self.again.append(at)
+            with self.runs.db.transaction():
+                self.runs.set(run.id, [RunState.TYPING], state=RunState.WAITING)
+                is_now = self.service.store.plans.get(trigger.id)
+                # Given a new time while it was out: that change left alone what was being pushed.
+                other = is_now is not None and (is_now.start, is_now.when) != (plan.start, plan.when)
+                if other:
+                    self.runs.drop(run.id, now, RunReason.ENDED)
+            if other:
+                self._tried.pop(run.id, None)
+            else:
+                self._tried[run.id] = now
+                self.again.append(at)
             self.service.store.touched()
 
     @staticmethod
