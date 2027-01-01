@@ -36,6 +36,9 @@ interface Layer {
   id: number
   href: string
   close: () => void
+  /** Opened while an entry was being taken back: its own is pushed once that Back has landed (`arm`). Pushed before, it is
+   *  what the Back leaves, as if the reader had pressed it: a menu opened at once after another shut again by itself. */
+  waits?: boolean
 }
 
 const open: Layer[] = [] // ascending ids: the top-most last
@@ -48,12 +51,13 @@ let linked = -Infinity // when a link inside an overlay was last followed
 let timer: ReturnType<typeof setTimeout> | undefined
 let installed = false
 
-const topId = () => open[open.length - 1]?.id ?? 0
+/** Of those with an entry. */
+const topId = () => open.filter((l) => !l.waits).at(-1)?.id ?? 0
 function markOf(state: unknown): number {
   const id = state && typeof state === 'object' ? (state as Record<string, unknown>)[LAYER_MARK] : undefined
   return typeof id === 'number' ? id : 0
 }
-const marked = (id: number) => ({ ...(history.state as object | null), [LAYER_MARK]: id, [DEPTH_MARK]: open.length + 1 })
+const marked = (id: number, depth = open.length + 1) => ({ ...(history.state as object | null), [LAYER_MARK]: id, [DEPTH_MARK]: depth })
 
 function onPop(e: PopStateEvent) {
   const at = markOf(e.state) // the entry Back landed on (history.state, as the event has it)
@@ -61,7 +65,7 @@ function onPop(e: PopStateEvent) {
     ours--
     // Ours only ever lands at or above every open layer (it takes back entries over them all). Landing under one,
     // the reader's own Back went with it (the two traversals merged into one popstate): handled as theirs.
-    if (topId() <= at) return
+    if (topId() <= at) return arm()
   }
   released.clear()
   const closing: Layer[] = []
@@ -76,6 +80,17 @@ function onPop(e: PopStateEvent) {
   if (at && !open.some((l) => l.id === at)) history.back()
 }
 
+/** The entries of the layers that waited for one of ours to land. */
+function arm() {
+  if (ours) return
+  open.forEach((layer, i) => {
+    if (!layer.waits) return
+    layer.waits = false
+    layer.href = location.href
+    history.pushState(marked(layer.id, i + 1), '', location.href)
+  })
+}
+
 /** Layers Back closed whose overlay is still open (it refused: busy with its action): a fresh entry each, in
  *  their order, so the next Back asks again rather than leaving the page under them. */
 function rearm() {
@@ -84,6 +99,7 @@ function rearm() {
   for (const layer of still) {
     layer.id = nextId++
     layer.href = location.href
+    layer.waits = false
     history.pushState(marked(layer.id), '', location.href)
     open.push(layer)
   }
@@ -116,7 +132,11 @@ function takeBack() {
   if (performance.now() - linked < LINK_MS) return
   ours++
   clearTimeout(oursTimer)
-  oursTimer = setTimeout(() => (ours = 0), OURS_MS) // one that never came (merged into another) is not waited for
+  // One that never came (merged into another) is not waited for.
+  oursTimer = setTimeout(() => {
+    ours = 0
+    arm()
+  }, OURS_MS)
   if (ids.length === 1) history.back()
   else history.go(-ids.length)
 }
@@ -128,7 +148,8 @@ export function openLayer(close: () => void): () => void {
   install()
   const layer: Layer = { id: nextId++, href: location.href, close }
   const at = markOf(history.state)
-  if (released.get(at) === location.href && at > topId()) {
+  if (ours) layer.waits = true
+  else if (released.get(at) === location.href && at > topId()) {
     released.clear() // any below it are under this one now: stale, stepped over when reached
     history.replaceState(marked(layer.id), '', location.href)
   } else {
@@ -144,6 +165,7 @@ function release(layer: Layer) {
   const i = open.indexOf(layer)
   if (i < 0) return // Back closed it
   open.splice(i, 1)
+  if (layer.waits) return // no entry yet
   released.set(layer.id, layer.href)
   timer ??= setTimeout(takeBack, TAKE_BACK_MS)
 }

@@ -157,3 +157,42 @@ test('a menu shown as a sheet: Back closes it, the session stays; an item openin
   await page.goBack()
   await expect(page).toHaveURL(LIST)
 })
+
+test('a menu opened again while its last entry is still being taken back stays open; Back closes it, and the next one leaves', async ({
+  page,
+}) => {
+  // The browser's own Back lands a moment after it is asked for, on a busy machine a long one: here as long as the test wants.
+  await page.addInitScript(() => {
+    const back = history.back.bind(history)
+    const w = window as unknown as { asked: boolean; land?: () => void }
+    w.asked = false
+    history.back = () => {
+      history.back = back
+      w.asked = true
+      w.land = back
+    }
+  })
+  await openDemo(page, '#/')
+  const button = page.getByRole('button', { name: 'List options' })
+  const menu = page.getByRole('menu')
+  await button.tap()
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => (window as unknown as { asked: boolean }).asked)
+  await button.tap()
+  await expect(menu).toBeVisible()
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        addEventListener('popstate', () => setTimeout(done, 100), { once: true })
+        ;(window as unknown as { land: () => void }).land()
+      }),
+  )
+  await expect(menu).toBeVisible()
+  await expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerLayers ?? 0)).toBe(1)
+
+  await page.goBack()
+  await expect(menu).toHaveCount(0)
+  await expect(page).toHaveURL(LIST)
+  expect(await page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerLayer ?? 0)).toBe(0)
+})

@@ -233,6 +233,72 @@ describe('the back stack', () => {
     expect(openLayers()).toBe(0)
   })
 
+  /** What is opened in the moment between the stack's own Back and its popstate (a busy page: any time up to then). */
+  const openedMeanwhile = async () => {
+    const first = overlay()
+    const { length } = history
+    const back = history.back.bind(history)
+    let second: ReturnType<typeof overlay> | undefined
+    const asked = vi.spyOn(history, 'back').mockImplementationOnce(() => {
+      back()
+      second = overlay()
+    })
+    const landed = nextPop()
+    first.release()
+    await landed
+    await pastRearm()
+    asked.mockRestore()
+    return { ...second!, length }
+  }
+
+  it('one opened while the entry of the one before is still being taken back stays open, and is closed by the next Back', async () => {
+    const { closed, length } = await openedMeanwhile()
+    expect(closed).not.toHaveBeenCalled()
+    expect(openLayers()).toBe(1)
+    expect(history.length).toBe(length) // in the place of the first one's entry
+    expect(mark()).toBeGreaterThan(0)
+    await pressBack()
+    expect(closed).toHaveBeenCalledOnce()
+    expect(openLayers()).toBe(0)
+    expect(mark()).toBe(0)
+  })
+
+  it('such a one closed by the page: its entry is taken back as any other’s', async () => {
+    const { release } = await openedMeanwhile()
+    const popped = nextPop()
+    release()
+    await popped
+    expect(mark()).toBe(0)
+    expect(openLayers()).toBe(0)
+  })
+
+  it('such a one closed again before that Back has landed: it leaves no entry', async () => {
+    const first = overlay()
+    const back = history.back.bind(history)
+    vi.spyOn(history, 'back').mockImplementationOnce(() => {
+      back()
+      overlay().release()
+    })
+    const landed = nextPop()
+    first.release()
+    await landed
+    await settle()
+    expect(mark()).toBe(0)
+    expect(openLayers()).toBe(0)
+  })
+
+  it('that Back never lands: its entry is pushed all the same', async () => {
+    const first = overlay()
+    const second: ReturnType<typeof overlay>[] = []
+    vi.spyOn(history, 'back').mockImplementationOnce(() => void second.push(overlay()))
+    first.release()
+    await vi.waitFor(() => expect(second).toHaveLength(1))
+    const was = mark()
+    await vi.waitFor(() => expect(mark()).toBeGreaterThan(was as number), { timeout: 2000 })
+    await pressBack()
+    expect(second[0]!.closed).toHaveBeenCalledOnce()
+  })
+
   it('our own take-back merged with the reader’s Back into one popstate: handled as theirs, nothing ignored later', async () => {
     const outer = overlay()
     const inner = openLayer(() => {})
