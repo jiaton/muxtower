@@ -1,12 +1,15 @@
 /** Zones and their clocks: a timer's times are by the clock of its plan's zone, which need not be this device's. */
 
-/** A moment as `zone`'s calendar and clock say it: "2027-01-04" and "16:20". */
+/** A moment as `zone`'s calendar and clock say it: "2027-01-04" and "16:20". The day is one `Date` reads in any year: a date
+ *  field gives "0002-01-04" on the way to 2027, and takes years up to 9999, whose last evening is in the next elsewhere. */
 export function wallClock(at: number, zone: string): { day: string; time: string } {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(at) // prettier-ignore
   const of = (type: string) => parts.find((p) => p.type === type)!.value
-  return { day: `${of('year')}-${of('month')}-${of('day')}`, time: `${of('hour')}:${of('minute')}` }
+  const year = of('year')
+  const whole = year.length > 4 ? `+${year.padStart(6, '0')}` : year.padStart(4, '0')
+  return { day: `${whole}-${of('month')}-${of('day')}`, time: `${of('hour')}:${of('minute')}` }
 }
 
 /** The day after "2027-01-04" by the calendar. */

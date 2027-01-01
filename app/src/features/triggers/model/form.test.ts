@@ -165,6 +165,15 @@ describe('the time here, beside a time by the hub’s clock', () => {
   ] as [string, Partial<FormDraft>, string | null, string][])('%s: %o, %s read in %s', (words, more, zone, reader) => {
     expect(timeHere(form(more), zone, noon, reader)).toBe(words)
   })
+
+  it.each(['0002-01-05', '0020-01-05', '0202-01-05'])('a year half typed says nothing: %s', (day) => {
+    expect(timeHere(form(once(day, '23:45')), LA, noon, NY)).toBe('')
+    expect(timeHere(form(once(day, '01:00')), NY, noon, LA)).toBe('')
+  })
+
+  it('the last day a date field takes is in the next year here', () => {
+    expect(timeHere(form(once('9999-12-31', '23:45')), LA, noon, NY)).toBe('(1 Jan 02:45 here)')
+  })
 })
 
 describe('what is wrong', () => {

@@ -67,6 +67,27 @@ test('once: day and time are by the hub’s clock, and it goes off at that momen
   await expect(ended).toContainText('finished 08:00')
 })
 
+test('a date typed key by key: the form stays through a year half typed, and says the time here at its end', async ({ browser }) => {
+  const page = await open(browser, 'America/Los_Angeles')
+  const form = await newTimer(page, 'Water the plants')
+  await time(form).fill('23:45')
+  await form.getByRole('combobox', { name: 'Day' }).selectOption('other')
+  const date = form.getByLabel('Date', { exact: true })
+  await date.focus()
+  await page.keyboard.type('0108')
+  for (const [key, typed] of [
+    ['2', '0002-01-08'],
+    ['0', '0020-01-08'],
+    ['2', '0202-01-08'],
+    ['7', '2027-01-08'],
+  ] as const) {
+    await page.keyboard.press(key)
+    await expect(date).toHaveValue(typed)
+  }
+  await expect(form.getByText('Los Angeles time (Sat 02:45 here)')).toBeVisible()
+  await expect(form.getByRole('textbox', { name: 'What' })).toHaveValue('Water the plants')
+})
+
 test('on days: the schedule says the hub’s time and the time here; the next time and the history are this device’s', async ({
   browser,
 }) => {

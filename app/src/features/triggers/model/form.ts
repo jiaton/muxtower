@@ -93,11 +93,11 @@ export function whenOf(d: FormDraft, zone?: string | null): When | null {
 }
 
 /** The time here of what is filled in, where the hub's clock is not the reader's, as its line will say it: "(08:00 here)",
- *  "(Tue-Sat 02:45 here)"; '' where there is none to say. */
+ *  "(Tue-Sat 02:45 here)"; '' where there is none to say, as for a day that is past: a year half typed is one. */
 export function timeHere(d: FormDraft, zone: string | null | undefined, now: number, reader = here()): string {
   if (!zone || d.when === 'outside' || (d.when === 'repeats' && !d.days.length)) return ''
   const at = momentAt(d.day, d.time, zone)
-  if (d.when === 'once' && at === null) return ''
+  if (d.when === 'once' && (at === null || d.day < wallClock(now, zone).day)) return ''
   const when = d.when === 'once' ? { kind: 'once' as const, at: new Date(at!).toISOString() } : whenOf(d)!
   return /\(.+ here\)$/.exec(whenText(when, zone, now, null, reader))?.[0] ?? ''
 }
