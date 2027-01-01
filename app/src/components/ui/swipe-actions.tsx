@@ -4,6 +4,7 @@ import { axisOf, holdScroll, LAND_EASE, landing, landMs, Speed, START_PX } from 
 
 const OVERDRAG_PX = 24
 const TAP_PX = 24 // on an action a finger may drift this far and still tap it: farther, it is a swipe or a scroll
+const HOLD_MS = 500 // an action held this long is not tapped: the finger may have thought better of it
 const CLICK_MS = 500 // a click the browser makes of a swipe comes within this of its last move, even on a busy phone
 
 type Gesture = {
@@ -12,6 +13,8 @@ type Gesture = {
   dx: number
   from: number
   on: HTMLElement
+  /** When it pressed, by the event itself: on a busy phone its handler runs late. */
+  at: number
   /** The action pressed: a tap on it until the finger goes TAP_PX (`axis`). */
   action?: HTMLElement | null
   /** Sideways so far, if not yet far enough for a swipe of an action. */
@@ -26,7 +29,7 @@ const startOf = (g: Gesture) => (g.action ? TAP_PX : START_PX)
  *  go, it opens or closes by how far and how fast it went (a short flick is enough). A tap on the row
  *  while it is open closes it instead of opening the row; pressing anywhere else closes it too. A swipe on
  *  the actions shown is the row's as well (they cover most of a narrow one), and runs none of them; until the
- *  finger has gone TAP_PX there it is a tap, the row stays still, and it runs the action it pressed if it lifts on it. An open
+ *  finger has gone TAP_PX there it is a tap, the row stays still, and it runs the action it pressed if it lifts on it, not held (HOLD_MS). An open
  *  row says so (`data-swipe-open`); every one says it is a swiping row (`data-swipe-row`), for a swipe
  *  starting on it to be the row's alone (not a drawer's around it closing as the row opens). Mice and
  *  keyboards do not swipe: give them another way to the same actions (a menu). A swipe right on a closed
@@ -38,7 +41,7 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
   const gesture = useRef<Gesture | null>(null)
   /** The last swipe: the part it began on (the row, or its actions) and when it last moved. */
   const swiped = useRef<{ on: HTMLElement; at: number } | null>(null)
-  /** The action a finger just tapped (`null`: it lifted off it), until the touch's own end, which comes next. */
+  /** The action a finger just tapped (`null`: it lifted off it, or held it), until the touch's own end, which comes next. */
   const tapped = useRef<{ action: HTMLElement | null } | null>(null)
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
@@ -58,7 +61,7 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
     const lift = (e: TouchEvent) => {
       const tap = tapped.current
       tapped.current = null
-      if (!tap || !e.cancelable) return
+      if (!tap || !e.cancelable) return // not ours to stop: the browser's own click, if any, is the tap, never a second one
       e.preventDefault()
       tap.action?.click()
     }
@@ -97,13 +100,15 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
       } else if (!axis && g.action) {
         const box = g.action.getBoundingClientRect() // where it lifted: the event's own target is what was pressed
         const within = e.clientX >= box.left && e.clientX < box.right && e.clientY >= box.top && e.clientY < box.bottom
-        tapped.current = { action: within ? g.action : null }
+        const held = e.timeStamp - g.at >= HOLD_MS // by the events: a quick tap handled late is a tap
+        tapped.current = { action: within && !held ? g.action : null }
       }
     }
     if (g.axis !== 'x') return
     swiped.current = { on: g.on, at: performance.now() }
     setDragging(false)
     const speed = g.speed.get()
+    // By the finger's whole way, also where the row is shown TAP_PX behind it (`follow`): a short flick stays one.
     const at = Math.min(0, g.from + dx)
     const to = landing(at, speed, dx) < -width() / 2 ? -width() : 0
     setSlide(landMs(to - at, speed))
@@ -124,7 +129,7 @@ export function SwipeActions({ actions, children }: { actions: ReactNode; childr
         setTouched(true)
         const on = row.current!.contains(e.target as Node) ? row.current! : tray.current!
         const action = on === tray.current ? (e.target as Element).closest('button') : null
-        gesture.current = { x: e.clientX, y: e.clientY, dx: 0, from: offset, on, action, speed: new Speed() }
+        gesture.current = { x: e.clientX, y: e.clientY, dx: 0, from: offset, on, at: e.timeStamp, action, speed: new Speed() }
         gesture.current.speed.add(e.clientX) // from the first touch: a short flick has few moves
       }}
       onPointerMove={(e) => {

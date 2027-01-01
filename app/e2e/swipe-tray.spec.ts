@@ -95,6 +95,21 @@ test('the row stays where it is under a finger that only drifts on its actions',
   await expect(asked(page)).toBeVisible()
 })
 
+test('an action held, then let go, is not run, and the actions stay open', async ({ page }) => {
+  const cdp = await shown(page, 'page')
+  for (const name of ['Archive', 'Hide']) {
+    const at = await middle(page, name)
+    await touch(cdp, 'touchStart', [at])
+    await wait(700)
+    await touch(cdp, 'touchEnd', [])
+    await wait(400)
+    await expect(asked(page)).toHaveCount(0)
+    await expect(row(page)).toHaveAttribute('data-swipe-open', 'true')
+  }
+  await drag(cdp, await middle(page, 'Archive'), 0, 0, { steps: 1 }) // and a tap after it counts
+  await expect(asked(page)).toBeVisible()
+})
+
 test('a finger that leaves the action it pressed runs neither it nor the one beside it', async ({ page }) => {
   const cdp = await shown(page, 'page')
   const hide = (await action(page, 'Hide').boundingBox())!

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { Badge } from './badge'
@@ -437,13 +437,16 @@ describe('SwipeActions', () => {
     }
     /** On the action from 0 to 64, or the one after it, pressed at `from`, lifted `dx` on; whether the browser is left
      *  to make a click of it. */
-    const press = (name: string, from: number, dx: number) => {
+    const press = (name: string, from: number, dx: number, { held = 80, late = 0 } = {}) => {
       const pressed = screen.getByRole('button', { name })
       const was = row.style.transform
-      fireEvent.pointerDown(pressed, at(from))
+      const sent = (event: Event, timeStamp: number) => fireEvent(pressed, Object.defineProperty(event, 'timeStamp', { value: timeStamp }))
+      sent(createEvent.pointerDown(pressed, at(from)), 1000)
       fireEvent.pointerMove(pressed, at(from + dx))
       if (Math.abs(dx) < 24) expect(row.style.transform).toBe(was)
-      fireEvent.pointerUp(pressed, at(from + dx))
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + held + late)
+      sent(createEvent.pointerUp(pressed, at(from + dx)), 1000 + held)
+      clock.mockRestore()
       return fireEvent.touchEnd(pressed)
     }
     const boxes = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
@@ -457,7 +460,15 @@ describe('SwipeActions', () => {
         expect(tray).toHaveAttribute('aria-hidden', 'true')
         archive.mockClear()
       }
+      for (const time of [{ held: 499 }, { held: 80, late: 700 }]) {
+        open()
+        press('Archive', 96, 0, time) // the second: a quick tap, its lift handled late by a busy phone
+        expect(archive).toHaveBeenCalledOnce()
+        archive.mockClear()
+      }
       open()
+      expect(press('Archive', 96, 0, { held: 500 })).toBe(false) // held: thought better of
+      expect(tray).toHaveAttribute('aria-hidden', 'false')
       expect(press('Archive', 70, -12)).toBe(false) // nor a click of the browser's own, on either
       expect(tray).toHaveAttribute('aria-hidden', 'false')
       press('Archive', 70, 80)
