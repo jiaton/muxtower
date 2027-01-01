@@ -229,6 +229,12 @@ class Results:
                    detail=failure_said(session) + (f": {said}" if said else ""))  # fmt: skip
         return True
 
+    def left_behind(self, run: TriggerRun) -> None:
+        """Its session is over, and the one in its place does not hold its message: its agent's own word, else not
+        known."""
+        said = self.runs.said(run.id) is not None
+        self._over(run, None, RunResult.FINISHED if said else RunResult.NOT_KNOWN, tell=False)
+
     # --- told ----------------------------------------------------------------------------------------
 
     def _over(

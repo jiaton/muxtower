@@ -335,11 +335,13 @@ class TriggerStore:
             self.touched()
         return changed
 
-    def reaim(self, old: str, new: str) -> list[Trigger]:
-        """A session that goes on as another (continued in a terminal, `continuing/carry.py`): the triggers its
+    def reaim(self, old: str, new: str, *, typed: bool = True) -> list[Trigger]:
+        """A session that goes on as another (continued in a terminal, `continuing/carry.py`; the concierge
+        started again, `concierge/lifecycle.py`): the triggers its
         agent made are the new one's, and deliver to it where they delivered to the old. So does every timer aimed
         at it, whoever made it, with its open run. What was approved stays approved (a system carry, as
-        `rename_project`), what waits still waits. The triggers changed."""
+        `rename_project`), what waits still waits. `typed` False: a run already typed stays with
+        the old one, whose conversation the new one does not hold. The triggers changed."""
         moved: list[str] = []
         with self.db.transaction() as conn:
             timers = {r["trigger_id"] for r in conn.execute("SELECT trigger_id FROM trigger_plans")}
@@ -365,7 +367,7 @@ class TriggerStore:
                     "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), new if made_it else row["origin_session"], kept, _now().isoformat(), row["id"]),
                 )
-                self.runs.carry(row["id"], old, new)
+                self.runs.carry(row["id"], old, new, typed)
                 moved.append(row["id"])
         if moved:
             self.touched()

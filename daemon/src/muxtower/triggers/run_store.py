@@ -176,16 +176,18 @@ class RunStore:
             ).fetchone()
         return (str(row["status"]), row["typed_id"] is not None) if row else (None, False)
 
-    def carry(self, trigger_id: str, old: str, new: str) -> None:
-        """Its session goes on as another: so does its open run, and the run's task where it is not typed yet."""
+    def carry(self, trigger_id: str, old: str, new: str, typed: bool = True) -> None:
+        """Its session goes on as another: so does its open run, and the run's task where it is not typed yet. `typed`
+        False: only a run that is not."""
+        which = "state != 'ended'" if typed else "state IN ('waiting', 'queued')"
         with self.db.transaction() as conn:
             conn.execute(
-                "UPDATE team_tasks SET to_id = ? WHERE to_id = ? AND status = 'held' AND run_id IN"
-                " (SELECT id FROM trigger_runs WHERE trigger_id = ? AND state != 'ended')",
+                "UPDATE team_tasks SET to_id = ? WHERE to_id = ? AND status = 'held' AND run_id IN"  # noqa: S608
+                f" (SELECT id FROM trigger_runs WHERE trigger_id = ? AND {which})",
                 (new, old, trigger_id),
             )
             conn.execute(
-                "UPDATE trigger_runs SET session_id = ? WHERE trigger_id = ? AND session_id = ? AND state != 'ended'",
+                f"UPDATE trigger_runs SET session_id = ? WHERE trigger_id = ? AND session_id = ? AND {which}",  # noqa: S608
                 (new, trigger_id, old),
             )
 

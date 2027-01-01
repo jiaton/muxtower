@@ -310,6 +310,8 @@ class TimerEngine:
         try:
             session = self.tasks.receiver(to, None).session
         except (NotFound, Conflict) as exc:
+            if self.continuing(to):
+                return None, None
             since = self._missing.setdefault(run.id, self.clock())
             if self.clock() - since < MISSING_SECONDS:
                 return None, None
@@ -350,8 +352,19 @@ class TimerEngine:
     def _look_for(self, run: TriggerRun) -> None:
         """One that may have gone in (`last_metre.py`). Not known in the end: a single time is said once, as it will
         not come again; a repeating one takes its next time."""
-        if self.metre.look(run.id) is not False:
-            return
+        if self.metre.look(run.id) is False:
+            self._not_known(run)
+
+    def left_behind(self, session_id: str) -> None:
+        """Another session takes its place, which does not hold its conversation: a run typed there cannot be followed
+        any more. Safe to do twice."""
+        for run in self.runs.open():
+            if run.session_id == session_id and run.state is RunState.TYPING:
+                self._not_known(run)
+            elif run.session_id == session_id and run.state is RunState.GOING:
+                self.results.left_behind(run)
+
+    def _not_known(self, run: TriggerRun) -> None:
         _, told = self.runs.task_of(run.id)
         if not self.end(run, RunResult.NOT_KNOWN, was=[RunState.TYPING]) or told:
             return

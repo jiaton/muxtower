@@ -29,6 +29,8 @@ class ConciergeState:
     # The name it was started with (its Remote Control title, given only at launch). None: started before this was
     # kept, under the then default unless the owner had set one (`lifecycle.launched_name`).
     name: str | None = None
+    # Those before it whose triggers are still to go on with it, and which are then archived (`lifecycle.hand_on`).
+    handing: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,10 @@ class ConciergeStore(Protocol):
     def save(self, state: ConciergeState) -> None: ...
     def write_private(self, name: str, content: str) -> Path:
         """A file only the owner can read (mode 0600), for the session's instructions."""
+        ...
+
+    def read_private(self, name: str) -> str | None:
+        """What is in that file; None: there is none."""
         ...
 
     def remove_private(self, name: str) -> None:

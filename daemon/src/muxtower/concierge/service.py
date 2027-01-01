@@ -94,6 +94,12 @@ class ConciergeService:
     def session_id(self) -> str | None:
         return self.state.session_id
 
+    def goes_on(self, session_id: str) -> bool:
+        """Whether that session, archived or gone, is the concierge that another takes the place of, or has and its
+        triggers are still to go on with it: they wait, and do not end. Not once the owner turned it off."""
+        ours = session_id == self.state.session_id or session_id in self.state.handing
+        return ours and self.wanted() is not False
+
     # --- the session --------------------------------------------------------------------------
 
     def ensure(self) -> bool:
@@ -107,6 +113,7 @@ class ConciergeService:
             running = self.state.session_id
             if running and self.sessions.repo.get(running):
                 self.directory.concierge_id = running  # one running stays, and stays the concierge
+                self.starts.hand_on()
             elif self._unwanted != "off":
                 self._unwanted = "off"
                 logger.info("concierge not started: off by default here (no signed-in agent can host it, or a node)")

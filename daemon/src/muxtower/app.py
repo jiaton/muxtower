@@ -835,7 +835,21 @@ def create_app(
     trigger_service.keeps_timers = lambda: hub_store.load() is None
     trigger_service.planner.setting = lambda: settings.inbox.timezone
     timer_engine = TimerEngine(trigger_service, team_tasks)
-    timer_engine.continuing = continuer.continuing
+
+    def goes_on(session_id: str) -> bool:
+        """Archived or gone, but another session takes its place: its triggers go on there."""
+        return continuer.continuing(session_id) or (concierge is not None and concierge.goes_on(session_id))
+
+    timer_engine.continuing = goes_on
+
+    def hand_on(old: str, new: str) -> None:
+        """Another concierge in its place, with a new conversation: what is typed into the old one stays there."""
+        for t in triggers.reaim(old, new, typed=False):
+            audit.record("concierge", "trigger_reaim", t.id, f"{t.name} {old} → {new}")
+        timer_engine.left_behind(old)
+
+    if concierge is not None:
+        concierge.starts.carry = hand_on
 
     def has_tools(session: Session) -> bool:
         """Whether its agent can call muxtower's tools, timers' words among them. On a node, which alone knows the
@@ -868,7 +882,10 @@ def create_app(
 
     def settle_triggers(session_id: str) -> None:
         """A session archived: the triggers its agent made that still wait are rejected, which settles their
-        notices too. Its approved ones stay: a firing then fails to deliver, logged."""
+        notices too. Its approved ones stay: a firing then fails to deliver, logged. Not those of a concierge that
+        another takes the place of: they go on with it."""
+        if goes_on(session_id):
+            return
         for t in triggers.settle_archived(session_id):
             audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
         timer_loop.wake()  # a timer aimed at it ends, or pauses
@@ -884,7 +901,7 @@ def create_app(
         if told_of_list is not None:
             told_of_list(found)
         for s in found:
-            if s.archived_at is not None and triggers.asks(s.id) and not continuer.continuing(s.id):
+            if s.archived_at is not None and triggers.asks(s.id) and not goes_on(s.id):
                 settle_triggers(s.id)
 
     directory.listed = listed

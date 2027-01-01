@@ -36,6 +36,7 @@ LAUNCH = 3
 # held it: revoked and removed once (`retire_token`).
 OLD_TOKEN = "concierge"  # noqa: S105
 OLD_MCP_FILE = "mcp.json"
+INSTRUCTIONS_FILE = "instructions.md"  # its prompt, for a runtime that takes one from a file
 # The default name before 0.1.331: a concierge started under it while the owner had set none is renamed by a start.
 OLD_DEFAULT_NAME = "Assistant"
 RELAUNCH_KEYS = frozenset({"concierge.runtime", "concierge.model", "concierge.name", "concierge.remote_control"})
@@ -81,6 +82,8 @@ class ConciergeStarts:
         # Whether the owner set `concierge.name` (the config file, or the app): one set is never replaced by a default.
         self.name_given: Callable[[], bool] = lambda: True
         self._name_noted = False
+        # The triggers of one before go on with the one started in its place (the app); safe to do twice.
+        self.carry: Callable[[str, str], object] = lambda _old, _new: None
         self.pending = PendingStart(sessions, archive)
 
     def ensure(self) -> bool:
@@ -94,6 +97,7 @@ class ConciergeStarts:
         record = self.sessions.repo.get(running) if running else None
         if running and record:
             self.directory.concierge_id = running
+            self.hand_on()
             runtime = self.sessions.runtimes.get(record.runtime)
             current = self._stamp(runtime)
             if self.state.launch == LAUNCH and self.state.stamp != current:
@@ -104,6 +108,7 @@ class ConciergeStarts:
             if self.launched_name() != self.settings.name:  # its title is given at launch only: a new one has it
                 return self.relaunch(f"its new name, {self.settings.name}")
             self.keep_guard(running, runtime)
+            self.keep_instructions(runtime)
             return False
         self._start(None)
         return True
@@ -137,6 +142,19 @@ class ConciergeStarts:
                 ", ".join(added) or "nothing new",
                 ", ".join(removed) or "nothing dropped",
             )
+
+    def keep_instructions(self, runtime: Runtime | None) -> None:
+        """The file the concierge's prompt was given in holds today's: read when an interrupted one is resumed, not by
+        one that runs on. One whose runtime takes no such file was told in its first message, and keeps that."""
+        host = runtime.for_concierge().config.concierge if runtime is not None else None
+        if host is None or not host.instructions_args:
+            return
+        try:
+            if self.store.read_private(INSTRUCTIONS_FILE) != INSTRUCTIONS:
+                self.store.write_private(INSTRUCTIONS_FILE, INSTRUCTIONS)
+                logger.info("the concierge's instructions are today's: it reads them when it is started or resumed")
+        except OSError as exc:
+            logger.warning("could not update the concierge's instructions; they stay as they were: %s", exc)
 
     def _adopt_legacy(self, session_id: str, runtime: Runtime | None, current: str) -> None:
         """A concierge started by a release whose stamp held its tools expanded (`stamp.legacy_stamp`), under the
@@ -178,6 +196,13 @@ class ConciergeStarts:
                 logger.warning("could not archive the concierge %s, turned off: %s", running, exc)
                 return False
             logger.info("concierge %s archived: turned off", running)
+        for old in self.state.handing:  # one before it that was still to go
+            if self.sessions.repo.get(old):
+                try:
+                    self.archive(old)
+                except FAILED as exc:
+                    logger.warning("could not archive the concierge %s, turned off: %s", old, exc)
+        self.state.handing.clear()
         self.state.session_id = None
         watching = (self.state.watched, self.state.names, self.state.seen, self.state.cursors, self.state.told)
         for kept in watching:
@@ -188,21 +213,34 @@ class ConciergeStarts:
         return True
 
     def relaunch(self, why: str) -> bool:
-        """Blocking. Starts a new concierge, telling it `why` so that it tells the owner; only once it runs is the
-        one before archived and everything pointed at the new one. One that does not start leaves the running
-        one as it is, logged. True when it started."""
-        before = self.state.session_id
+        """Blocking. Starts a new concierge, telling it `why` so that it tells the owner; only once it runs is
+        everything pointed at the new one and the one before archived (`hand_on`). One that does not start leaves the
+        running one as it is, logged. True when it started."""
         try:
-            session = self._start(restarted(why))
+            self._start(restarted(why))
         except FAILED as exc:
             logger.warning("could not start the concierge again for %s; the one running stays: %s", why, exc)
             return False
-        if before and before != session.id:
-            try:
-                self.archive(before)
-            except FAILED as exc:
-                logger.warning("could not archive the concierge before %s: %s", session.id, exc)
         return True
+
+    def hand_on(self) -> None:
+        """What each one before had set goes on with the one there is (`carry`), and only then is it archived, if it is
+        still there. What fails, or a stop of muxtower cut short, is done at the next `ensure`."""
+        new = self.state.session_id
+        for old in list(self.state.handing) if new else []:
+            try:
+                self.carry(old, new or "")
+            except Exception:  # not archived before it has worked: its timers would end with it
+                logger.exception("the triggers of the concierge before %s did not go on with it yet", new)
+                continue
+            if self.sessions.repo.get(old):
+                try:
+                    self.archive(old)
+                except FAILED as exc:
+                    logger.warning("could not archive the concierge before %s: %s", new, exc)
+                    continue
+            self.state.handing.remove(old)
+            self.store.save(self.state)
 
     def _start(self, message: str | None) -> Session:
         cfg = self.settings
@@ -211,7 +249,7 @@ class ConciergeStarts:
         if host is None:  # `choose` picks only a runtime that has one
             raise Conflict(f"{runtime.name} cannot host the concierge")
         self._check_version(runtime.config.binary, host)
-        file = self.store.write_private("instructions.md", INSTRUCTIONS) if host.instructions_args else None
+        file = self.store.write_private(INSTRUCTIONS_FILE, INSTRUCTIONS) if host.instructions_args else None
         args = command(
             host, model=cfg.model, instructions=file, name=cfg.name, reachable=cfg.remote_control, extra=cfg.args
         )
@@ -222,11 +260,19 @@ class ConciergeStarts:
         with self.pending.starting() as candidate:
             session = self.sessions.start_concierge(candidate, runtime.name, str(cwd), cfg.name, args, prompt=prompt)
             # Keep the previous identity until both startup and persistence succeed.
-            self.store.save(replace(self.state, session_id=session.id, launch=LAUNCH, stamp=stamp, name=cfg.name))
+            before = self.state.session_id
+            handing = [*self.state.handing, *([before] if before else [])]  # kept until it is done (`hand_on`)
+            self.store.save(
+                replace(
+                    self.state, session_id=session.id, launch=LAUNCH, stamp=stamp, name=cfg.name, handing=handing
+                )
+            )  # fmt: skip
+            self.state.handing = handing
             self.state.stamp, self.state.name = stamp, cfg.name
             self.state.launch, self.state.session_id = LAUNCH, session.id
             self.directory.concierge_id = session.id
         logger.info("concierge started as session %s", session.id)
+        self.hand_on()
         retire_token(self.tokens, self.store, self.state)
         return session
 

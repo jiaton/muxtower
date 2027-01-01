@@ -26,6 +26,13 @@ class FileConciergeStore:
         """0600 from its first moment; one already there, however loose, is replaced (`hooks/relay.py`)."""
         return write_private(self.files_dir / name, content)
 
+    def read_private(self, name: str) -> str | None:
+        """None: there is none. One that is no text counts as other text."""
+        try:
+            return (self.files_dir / name).read_text(errors="replace")
+        except FileNotFoundError:
+            return None
+
     def remove_private(self, name: str) -> None:
         (self.files_dir / name).unlink(missing_ok=True)
 
@@ -44,6 +51,7 @@ class FileConciergeStore:
                 token_retired=bool(data.get("token_retired")),
                 version_noticed=data.get("version_noticed") or None,
                 name=data.get("name") if isinstance(data.get("name"), str) else None,
+                handing=[str(s) for s in data.get("handing") or []],
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()
