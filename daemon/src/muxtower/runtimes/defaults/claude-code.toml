@@ -794,6 +794,15 @@ resets_formats = [
   "%b %d, %I:%M%p", "%b %d, %I%p", "%b %d at %I:%M%p", "%b %d at %I%p", "%I:%M%p", "%I%p", "%I:%M %p", "%I %p",
 ]
 
+# Since 2.1.234 it may wait for the reset and go on by itself. It says so under its input box, in the words of
+# code.claude.com/docs/en/interactive-mode ("Wait for a usage limit to reset"); not seen on a real limit yet.
+[errors.goes_on]
+pattern = '(?:^|·)[ \t]*Continuing\s+(?:automatically|shortly)\b'
+at = '\bContinuing\s+automatically\s+at\s+(?P<at>(?:[A-Z][a-z]{2}\s+\d{1,2}(?:,|\s+at)\s+)?\d{1,2}(?::\d\d)?\s*[ap]m)'
+at_formats = [
+  "%b %d, %I:%M%p", "%b %d, %I%p", "%b %d at %I:%M%p", "%b %d at %I%p", "%I:%M%p", "%I%p", "%I:%M %p", "%I %p",
+]
+
 [[errors.text]]
 name = "signed-out"
 kind = "login_required"

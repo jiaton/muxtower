@@ -25,6 +25,7 @@ from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
+from muxtower.sessions import limit_waits
 from muxtower.sessions.failures import after_event
 from muxtower.sessions.live import ScreenState, fuller, is_live, stays_up, still_up
 from muxtower.sessions.names import AGENT, SET_IN_AGENT
@@ -143,6 +144,8 @@ class Monitor(Reconciler):
         whole seconds, so output in that same second is read), nobody watches it, and it was read lately."""
         captured = self._captured.get(session_id)
         if captured is None or pane is None or not pane.activity or session_id in self._viewers:
+            return False
+        if (live := self.service.live.get(session_id)) is not None and limit_waits.unsettled(live.failure):
             return False
         wall, at = captured
         return pane.activity < int(wall) and now - at < REREAD_SECONDS
@@ -397,6 +400,11 @@ class Monitor(Reconciler):
                 )
                 live.screen.dialog = None if live.shared else fullest
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)
+                if runtime is not None and runtime.reads_goes_on and not live.shared and not live.linked:
+                    failed_at = live.failure.since if live.failure else datetime.now(UTC)
+                    said = runtime.goes_on(text, failed_at, width)
+                    working = classification.state == AgentState.BUSY
+                    live.failure = limit_waits.looked(live.failure, said, live.hook, working)
                 entered = svc.refresh(record, live, before.state)
                 if not live.shared:
                     svc.limits.looked(record.id, record.runtime, classification.rule, text)

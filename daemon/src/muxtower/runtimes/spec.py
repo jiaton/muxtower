@@ -37,6 +37,7 @@ from muxtower.runtimes.concierge_config import (
 from muxtower.runtimes.errors import Errors, ErrorsConfig
 from muxtower.runtimes.faint import is_faint
 from muxtower.runtimes.ghost import GhostConfig, faint_at, ghost_only
+from muxtower.runtimes.goes_on import GoesOnSaid, Lines
 from muxtower.runtimes.icons import Icon, read_icon, read_marks
 from muxtower.runtimes.interaction import Interaction, InteractionConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_ORDERED_KEYED, MERGE_SET, MERGE_TABLE
@@ -1104,7 +1105,9 @@ class Runtime:
         self.layout = Layout(config.name, config.layout) if config.layout else None
         self.layout_patterns = self.layout.patterns() if self.layout else []  # for what walks the patterns
         self.errors = Errors(config.name, config.errors)
-        self.error_patterns = [*self.errors.patterns.values(), *self.errors.resets.values()]
+        lines = self.errors.goes_on
+        waits = [p for p in (lines.pattern, lines.at) if p is not None] if lines else []
+        self.error_patterns = [*self.errors.patterns.values(), *self.errors.resets.values(), *waits]
         self.interaction = Interaction(config.name, config.interaction)
         # Kept here too, so whatever walks a runtime's patterns (their timing test) finds them.
         self.interaction_patterns = [*self.interaction.hints, *self.interaction.not_footer, *self.interaction.chrome]
@@ -1167,6 +1170,19 @@ class Runtime:
         the chat is drawn. Every reader of a whole screen starts with it."""
         edge = self.config.side_pane_edge
         return without_side_pane(screen, edge, width) if edge else (screen, width)
+
+    @property
+    def reads_goes_on(self) -> bool:
+        """Whether its agent says on its screen that it waits for its usage limit and goes on by itself."""
+        return self.errors.goes_on is not None
+
+    def goes_on(self, screen: str, since: datetime, width: int | None = None) -> GoesOnSaid:
+        """What a plain capture says of that, under the input box. `since` (aware): when its turn failed."""
+        lines = self.chat_of(screen, width)[0].rstrip().splitlines()
+        span = self._box_span(lines) if self.errors.goes_on else None
+        if self.errors.goes_on is None or not isinstance(span, tuple):
+            return GoesOnSaid(Lines.UNKNOWN)
+        return self.errors.goes_on.read(lines[span[1] + 1 :], since)
 
     def _plain_box(self, lines: list[str]) -> list[str]:
         """For the patterns that know the input box as it is mostly drawn (`Layout.plain`)."""

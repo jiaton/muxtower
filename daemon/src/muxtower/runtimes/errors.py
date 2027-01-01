@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from muxtower.matching import TIMED_OUT
+from muxtower.runtimes.goes_on import GoesOn, GoesOnConfig
 from muxtower.runtimes.kinds import ATOMIC, MERGE_KEYED, MERGE_TABLE
 from muxtower.runtimes.patterns import MULTILINE, ScreenPattern
 from muxtower.runtimes.resets import reset_time, usable_formats
@@ -64,6 +65,8 @@ class ErrorText(BaseModel):
 class ErrorsConfig(BaseModel):
     codes: Annotated[dict[str, list[str]], MERGE_TABLE] = Field(default_factory=dict)  # kind → the agent's codes
     text: Annotated[list[ErrorText], MERGE_KEYED("name")] = Field(default_factory=list)
+    # The lines it draws while it waits for its usage limit to reset and goes on by itself (`goes_on.py`).
+    goes_on: Annotated[GoesOnConfig | None, MERGE_TABLE] = None
 
     @field_validator("codes")
     @classmethod
@@ -88,6 +91,16 @@ class ErrorsConfig(BaseModel):
                 logger.error("ignoring an errors.text entry (%s): %s", name or "no name", exc.errors()[0]["msg"])
         return kept
 
+    @field_validator("goes_on", mode="before")
+    @classmethod
+    def _usable_lines(cls, config: Any) -> Any:
+        """A bad one goes alone, logged, as an entry of `text` does."""
+        try:
+            return None if config is None else GoesOnConfig.model_validate(config)
+        except ValidationError as exc:
+            logger.error("ignoring errors.goes_on: %s", exc.errors()[0]["msg"])
+            return None
+
 
 @dataclass(frozen=True)
 class ErrorSaid:
@@ -105,6 +118,7 @@ class Errors:
             return ScreenPattern(f"{runtime}: errors.text {entry.name} {field}", pattern, MULTILINE)
 
         self.patterns = {t.name: one(t, "pattern", t.pattern) for t in config.text}
+        self.goes_on = GoesOn(runtime, config.goes_on) if config.goes_on else None
         self.resets = {t.name: one(t, "resets", t.resets) for t in config.text if t.resets and t.resets_formats}
 
     def read(self, code: str | None, text: str | None, now: datetime | None = None) -> ErrorSaid:

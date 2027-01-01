@@ -42,7 +42,7 @@ from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
 from muxtower.runtimes.spec import PlanPick, Runtime, RuntimeConfig, StopConfig
 from muxtower.runtimes.version import Run, run_version, version_of
 from muxtower.security.models import FailureKind, NotAGuess
-from muxtower.sessions import pane_threads
+from muxtower.sessions import limit_waits, pane_threads
 from muxtower.sessions.failures import FailedTurn, TurnMark, after_event, after_linked, after_mark, after_screen
 from muxtower.sessions.interrupted import stored_options
 from muxtower.sessions.launch import check_mode, launch_args, normalize_effort, normalize_model
@@ -1136,10 +1136,14 @@ class SessionService:
         if live.failure is not None and live.failure.prompt is None and live.prompt is not None:
             live.failure = replace(live.failure, prompt=live.prompt)  # a prompt since would have ended it
             live.effective = effective = self._merge(record, live)
+        runtime = self.runtime_of(record)
+        if runtime is not None and runtime.reads_goes_on and not live.linked and not live.shared:
+            if (begun := limit_waits.begins(live.failure)) is not live.failure:
+                live.failure = begun
+                live.effective = effective = self._merge(record, live)
         if live.failure != live.kept_failure:
             self.repo.save_failed_turn(record.id, live.failure.dump() if live.failure else None)
             live.kept_failure = live.failure
-        runtime = self.runtime_of(record)
         self.limits.failure(record.id, record.runtime, live.failure, runtime.errors if runtime else None)
         after = effective.state
         return news(live, effective, after != before and after in ATTENTION_STATES)

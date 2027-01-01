@@ -90,6 +90,16 @@ class TurnError(BaseModel):
         """A newer node's word reads as not told."""
         return wait if wait in get_args(LimitWait) else None
 
+    @model_validator(mode="after")
+    def _has_a_time(self) -> "TurnError":
+        """A wait without a time would never be over, and one without a zone cannot be told from now."""
+        until = self.wait_until
+        if self.wait not in ("waits", "stale"):
+            self.wait_until = None
+        elif until is None or until.tzinfo is None:
+            self.wait = self.wait_until = None
+        return self
+
 
 class Continues(BaseModel):
     """A turn that failed on a usage limit and goes on by itself: the hub's word, never a node's."""
