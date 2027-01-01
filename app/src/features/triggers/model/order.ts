@@ -36,16 +36,18 @@ export function entriesOf(hubs: readonly HubTriggers[]): TriggerEntry[] {
 
 export const isEnded = (t: Trigger) => !!t.plan?.ended
 
+export const isRejected = (t: Trigger) => t.approval.state === 'rejected'
+
 /** It waits for the owner: for their approval (all a hub from before timers can say), or paused itself after failed
  *  runs. */
-export const needsOwner = (t: Trigger) => !isEnded(t) && (!!t.needs_owner || t.approval.state === 'pending')
+export const needsOwner = (t: Trigger) => !isEnded(t) && !isRejected(t) && (!!t.needs_owner || t.approval.state === 'pending')
 
-const isActiveTimer = (t: Trigger) => !!t.plan && t.enabled && !isEnded(t)
+const isActiveTimer = (t: Trigger) => !!t.plan && t.enabled && !isEnded(t) && !isRejected(t)
 
 /** A group of the page, in its order. */
 function groupOf(t: Trigger): number {
   if (needsOwner(t)) return t.approval.state === 'pending' ? 0 : 1
-  if (!t.enabled || t.approval.state === 'rejected') return 4
+  if (!t.enabled || isRejected(t)) return 4
   return t.plan ? 2 : 3
 }
 
@@ -88,8 +90,9 @@ export function bySession(entries: readonly TriggerEntry[]): ReadonlyMap<string,
   return index
 }
 
-/** How many of a session's triggers the menu says: all but the ended. */
-export const countOf = (entries: readonly TriggerEntry[] | undefined) => entries?.filter((e) => !isEnded(e.trigger)).length ?? 0
+/** How many of a session's triggers the menu says: all but the ended and the rejected, of which nothing comes. */
+export const countOf = (entries: readonly TriggerEntry[] | undefined) =>
+  entries?.filter((e) => !isEnded(e.trigger) && !isRejected(e.trigger)).length ?? 0
 
 /** A session's row has the clock: it has a timer that will go off. */
 export const hasActiveTimer = (entries: readonly TriggerEntry[] | undefined) => !!entries?.some((e) => isActiveTimer(e.trigger))

@@ -49,6 +49,7 @@ describe('what needs the owner', () => {
     expect(needsOwner(timer('a', { needs_owner: 'failures', enabled: false }))).toBe(true)
     expect(needsOwner(timer('a', { approval: { state: 'not_needed' } }))).toBe(false)
     expect(needsOwner(outside('a', { approval: { state: 'rejected' } }))).toBe(false)
+    expect(needsOwner(timer('a', { approval: { state: 'rejected' }, needs_owner: 'failures' }))).toBe(false)
     expect(needsOwner(timer('a', { enabled: false, paused_by: 'owner' }))).toBe(false)
     expect(needsOwner(timer('a', { needs_owner: 'failures', plan: ended('done', 9) }))).toBe(false)
   })
@@ -71,5 +72,11 @@ describe('the triggers aimed at a session', () => {
     expect(hasActiveTimer(entries(timer('a')))).toBe(true)
     expect(hasActiveTimer(entries(outside('a'), timer('b', { enabled: false }), timer('c', { plan: ended('done', 9) })))).toBe(false)
     expect(hasActiveTimer(undefined)).toBe(false)
+    // A rejected timer (an older hub's card can do that) never goes off: no clock, and not in the menu's number.
+    const rejected = entries(timer('a', { approval: { state: 'rejected' } }))
+    expect([hasActiveTimer(rejected), countOf(rejected)]).toEqual([false, 0])
+    // One whose schedule the hub cannot read counts as a paused one.
+    const unread = entries(timer('a', { enabled: false, plan: plan({ when: null, next_at: null }) }))
+    expect([hasActiveTimer(unread), countOf(unread), needsOwner(unread[0]!.trigger)]).toEqual([false, 1, false])
   })
 })

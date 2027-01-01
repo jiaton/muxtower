@@ -1,7 +1,8 @@
-import { Link, useMatch, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { Archive, CircleAlert, CircleCheck, EyeOff, Layers, LoaderCircle, Monitor, RotateCcw, UserRound } from 'lucide-react'
 import { createContext, useContext, useState, type MouseEvent, type ReactNode } from 'react'
 import { NavCount, NavSection, navItemClass, navItemRoom, navSubItemClass } from '@/components/ui/nav'
+import { usePageBesideList } from '@/lib/use-page-beside-list'
 import { cn } from '@/lib/cn'
 import { shortFolderNames } from '../model/facets'
 import type { MachineUsage } from '@/lib/api/types'
@@ -77,9 +78,7 @@ function ScopeLink({
   const openSole = useContext(SoleOpener)
   const replace = useContext(Replace)
   const target = scopeSearch(search, scope)
-  // Todo is what is open. A boolean (`select`), not the whole match: every link would draw again at each
-  // navigation otherwise (0.1.218's switch speed).
-  const elsewhere = useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }) === true
+  const elsewhere = usePageBesideList() // Todo or Triggers is what is open
   return (
     <Link
       to="/"

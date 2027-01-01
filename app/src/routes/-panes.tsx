@@ -1,12 +1,14 @@
 import { Link } from '@tanstack/react-router'
 import { ListChecks, Settings } from 'lucide-react'
-import { useEffect, useRef, type ComponentProps } from 'react'
+import { useEffect, useMemo, useRef, type ComponentProps } from 'react'
 import type { ControlSize } from '@/components/ui/button'
 import { HeaderLink } from '@/components/ui/header-link'
 import { LayoutSwitch, ShowPanesButton } from '@/components/ui/layout-switch'
 import { useDaemonsNeedALook } from '@/features/daemons/hooks/use-daemons-need-a-look'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
-import { facetsOf } from '@/features/sessions/model/counts'
+import { needingYouWith } from '@/features/sessions/model/counts'
+import { useAllTriggers } from '@/features/triggers/api/use-triggers'
+import { needsOwner } from '@/features/triggers/model/order'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { LAYOUT_LABEL, layoutsFor, useLayoutPrefs, usePanes, type Layout } from '@/lib/layout-prefs'
 import { useControlSize } from '@/lib/use-control-size'
@@ -15,7 +17,8 @@ const PANES: Record<Layout, 1 | 2 | 3> = { full: 3, list: 2, session: 1 }
 
 /** The panel-left at the top-left of the leftmost pane showing, while the layout hides some: opens the
  *  one drawer. "Show sessions" when the list is hidden too (with the sidebar, from `md`), else "Show the
- *  sidebar". It carries how many sessions need the owner, and a dot when a daemon wants a look. Its size is
+ *  sidebar". It carries how many things need the owner (sessions and
+ *  triggers, each once: `needingYouWith`), and a dot when a daemon wants a look. Its size is
  *  the pointer's (`useControlSize`), as the header's other icon buttons; in the session header's lead zone always
  *  touch-sized (`size="md"`), and on a phone a back chevron (`variant="back"`): the list is one level up. `daemons: false` where the Settings link beside it has the dot (`HeaderLinks`): one signal, once. */
 export function ShowPanes({
@@ -30,7 +33,15 @@ export function ShowPanes({
   daemons?: boolean
 }) {
   const { entries } = useSessionEntries()
-  const needs = facetsOf(entries).views.needs
+  const triggers = useAllTriggers().entries
+  const needs = useMemo(
+    () =>
+      needingYouWith(
+        entries,
+        triggers.filter((t) => needsOwner(t.trigger)),
+      ),
+    [entries, triggers],
+  )
   const daemonsLook = useDaemonsNeedALook()
   const look = daemons ? daemonsLook : null
   const open = useLayoutDrawer((s) => s.open)

@@ -580,7 +580,7 @@ export async function respond(world: World, request: Request): Promise<Response>
     } catch {
       return refuse(422, 'not JSON')
     }
-    const answer = triggers(world, method, pathname, body)
+    const answer = triggers(world, method, pathname, body, new URL(request.url).searchParams)
     if (answer) return answer
   }
   // Team trust: on, as it ships; the demo keeps a project the owner turned off until it reloads.

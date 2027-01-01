@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NOW, at, outside, plan, run, timer } from '../test/timers'
-import { dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, timeUntil, whenText } from './timing'
+import { dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, scheduleText, timeUntil, whenText } from './timing'
 
 const now = NOW.getTime()
 const here = plan().zone
@@ -93,8 +93,16 @@ describe('the next time', () => {
       'done',
       false,
     ],
+    ['a schedule the hub cannot read', timer('a', { enabled: false, plan: plan({ when: null, next_at: null }) }), '', false],
     ['no time known', timer('a', { plan: plan({ next_at: null }) }), '', false],
   ] as const)('%s', (_, trigger, words, asks) => expect(nextSaid(trigger as never, now)).toEqual({ words, asks }))
+})
+
+it('says that a schedule cannot be read, and nothing about a time', () => {
+  const t = timer('a', { enabled: false, plan: plan({ when: null, next_at: null }), last_run: run(6, at(14, 14)) })
+  expect(scheduleText(t, now)).toBe("This muxtower can't read its schedule")
+  expect(lastSaid(t, now)).toBeNull()
+  expect(scheduleText(outside('a'), now)).toBe('from outside')
 })
 
 describe('the last run', () => {
@@ -104,13 +112,15 @@ describe('the last run', () => {
     expect(lastSaid(timer('a', { last_run: run(6, at(2), { result: 'failed' }) }), now)).toEqual({ result: 'failed', words: 'failed 2:00' })
     expect(lastSaid(outside('a', { last_fired_at: at(18, 5, 29).toISOString(), last_outcome: 'delivered' }), now)).toEqual({
       result: 'finished',
-      words: 'delivered yesterday 18:05',
+      words: 'delivered yesterday',
     })
     expect(lastSaid(outside('a', { last_fired_at: at(9).toISOString(), last_outcome: 'rate_limited' }), now)).toEqual({
       result: 'skipped',
       words: 'rate limited 9:00',
     })
     expect(lastSaid(outside('a'), now)).toBeNull()
+    const waits = { approval: { state: 'pending' }, last_fired_at: at(9).toISOString(), last_outcome: 'not_approved' } as const
+    expect(lastSaid(outside('a', waits), now)).toBeNull() // said at its name already
   })
 
   it('names the day as far as it must', () => {

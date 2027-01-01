@@ -14,6 +14,7 @@ import { ExpiredLogins } from '@/features/daemons/components/expired-logins'
 import { ListChips } from '@/features/sessions/components/list-chips'
 import { ListMenu, ScopeChip, SearchField } from '@/features/sessions/components/list-controls'
 import { useSidebarPull } from '@/features/sessions/hooks/use-sidebar-pull'
+import { usePageBesideList } from '@/lib/use-page-beside-list'
 import { useLayoutDrawer } from '@/lib/layout-drawer'
 import { NewSessionButton } from '@/features/sessions/components/new-session-button'
 import { SessionList } from '@/features/sessions/components/session-list'
@@ -130,10 +131,10 @@ function SessionsLayout() {
   const setSidebarSlot = useLayoutDrawer((s) => s.setSidebarSlot)
   const withSidebar = asDrawer && panes.split // the sidebar beside the list in the drawer, as they dock
   useScrollMemory(listRef, listKey, !asDrawer || drawerOpen, !loading)
-  // Todo's address says nothing of the list. Beside it the list shows All sessions, and that counts; with one pane at a time
-  // Todo is a page of its own, and what the list showed before it does.
-  const todo = useMatch({ from: '/_sessions/inbox', shouldThrow: false, select: () => true }) === true
-  const listLeft = todo && !panes.split
+  // Todo's address, and Triggers', says nothing of the list. Beside it the list shows All sessions, and that counts; with
+  // one pane at a time it is a page of its own, and what the list showed before it does.
+  const pageOpen = usePageBesideList()
+  const listLeft = pageOpen && !panes.split
   useEffect(() => {
     if (!listLeft) useListMemory.setState({ lastSearch: search })
   }, [search, listLeft])

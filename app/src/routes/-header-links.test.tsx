@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
 }))
 vi.mock('@/features/daemons/hooks/use-daemons-need-a-look', () => ({ useDaemonsNeedALook: () => state.look }))
 vi.mock('@/features/sessions/hooks/use-session-entries', () => ({ useSessionEntries: () => ({ entries: [] }) }))
-vi.mock('@/features/sessions/model/counts', () => ({ facetsOf: () => ({ views: { needs: state.needs } }) }))
+vi.mock('@/features/sessions/model/counts', () => ({ needingYouWith: () => state.needs }))
+vi.mock('@/features/triggers/api/use-triggers', () => ({ useAllTriggers: () => ({ entries: [] }) }))
 vi.mock('@/lib/use-media-query', async (actual) => ({
   ...(await actual<typeof import('@/lib/use-media-query')>()),
   useMediaQuery: (query: string) => (query === '(pointer: coarse)' ? state.touch : false),

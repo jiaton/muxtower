@@ -1,0 +1,200 @@
+import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { fakeHub } from '@/features/triggers/test/hub'
+import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
+import { useDaemonsStore } from '@/lib/daemons/store'
+import { preloadRoute, wrapper } from '@/test/render'
+import { Route } from './triggers'
+
+const state = vi.hoisted(() => ({ split: true }))
+vi.mock('@/lib/use-media-query', async (actual) => {
+  const real = await actual<typeof import('@/lib/use-media-query')>()
+  return { ...real, useMediaQuery: (query: string) => (query === real.SPLIT_QUERY ? state.split : false) }
+})
+
+beforeAll(() => preloadRoute(Route), 60_000)
+beforeEach(() => {
+  // Radix's Switch measures itself; jsdom has no ResizeObserver.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) // prettier-ignore
+  state.split = true
+  useDaemonsStore.setState({ daemons: [] })
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+function openPage() {
+  const root = createRootRoute()
+  const layout = createRoute({ getParentRoute: () => root, id: '_sessions' })
+  const page = createRoute({ getParentRoute: () => layout, path: 'triggers', component: Route.options.component })
+  const home = createRoute({ getParentRoute: () => layout, path: '/', component: () => <p>the list</p> })
+  const settings = createRoute({ getParentRoute: () => root, path: '/settings/$category/$page', component: () => <p>its settings</p> })
+  const router = createRouter({
+    routeTree: root.addChildren([layout.addChildren([page, home]), settings]),
+    history: createMemoryHistory({ initialEntries: ['/triggers'] }),
+  })
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <RouterProvider router={router as never} />
+    </Wrapper>,
+  )
+}
+
+/** Opens a menu by its key. */
+const openMenu = (trigger: HTMLElement) => {
+  trigger.focus()
+  fireEvent.keyDown(trigger, { key: 'Enter' })
+}
+
+const ENDED = timer('old-build-check', {
+  plan: plan({ when: { kind: 'every', seconds: 1800 }, runs: 50, next_at: null, ends: { when_done: false, runs: 50 }, ended: { at: at(16, 30, 28).toISOString(), why: 'runs' } }),
+  last_run: run(50, at(16, 30, 28), { result: 'finished' }),
+}) // prettier-ignore
+const CI = timer('check-ci', { plan: plan({ ends: { when_done: true } }), last_run: run(6, at(14, 14)) })
+const BACKUP = timer('nightly-backup-check', {
+  enabled: false, paused_by: 'failures', needs_owner: 'failures', last_run: run(9, at(2), { result: 'failed' }),
+  plan: plan({ when: { kind: 'daily', time: '02:00', days: [] }, next_at: null }),
+}) // prettier-ignore
+const REVIEWS = outside('watch-reviews', {
+  approval: { state: 'pending' }, needs_owner: 'approval', origin: { kind: 'agent', session_id: 'builder' }, instruction: 'Read the review.',
+}) // prettier-ignore
+
+const row = async (name: string) => (await screen.findByText(name)).closest('li')!
+
+it('lists every trigger, what needs the owner first, the ended folded', async () => {
+  fakeHub('box', { triggers: [ENDED, CI, outside('price-alert', { action: { kind: 'deliver', to: 'buyer@deals' } }), BACKUP, REVIEWS] })
+  openPage()
+  const list = await screen.findByRole('list', { name: 'Triggers' }, { timeout: 10_000 })
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    'watch-reviewswaits for your approvalfrom outside·builder·by the agent',
+    'nightly-backup-checkpausedevery day 2:00·builderfailed 2:00',
+    'check-ciin 4 minevery 10 min·buildernothing new 14:14',
+    'price-alertfrom outside·buyer@deals',
+  ]) // prettier-ignore
+  expect(screen.queryByText('old-build-check')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Ended · 1' }))
+  expect((await row('old-build-check')).textContent).toBe('old-build-checkended, 50 runsevery 30 min·builderfinished Mon 16:30')
+})
+
+it('on a phone it is a sheet, New on its title’s line', async () => {
+  state.split = false
+  fakeHub('box', { triggers: [CI] })
+  openPage()
+  const sheet = await screen.findByRole('dialog', { name: 'Triggers' }, { timeout: 10_000 })
+  expect(within(sheet).getByRole('button', { name: 'New' })).toBeInTheDocument()
+  expect(await within(sheet).findByText('check-ci')).toBeInTheDocument()
+})
+
+it('with none, it says so and offers New alone', async () => {
+  fakeHub('box')
+  openPage()
+  expect(await screen.findByText('No triggers yet')).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New' })).toBeEnabled())
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+})
+
+it('a row’s menu, by keyboard: Run now, Pause, Delete; what the hub refuses is said in the row', async () => {
+  const hub = fakeHub('box', { triggers: [CI] })
+  openPage()
+  const more = within(await row('check-ci')).getByRole('button', { name: 'More for check-ci' })
+  openMenu(more)
+  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent?.replace(/[a-z]$/, ''))).toEqual([
+    expect.stringContaining('Run no'),
+    expect.stringContaining('Paus'),
+    expect.stringContaining('Delet'),
+  ])
+  fireEvent.click(screen.getByRole('menuitem', { name: /Run now/ }))
+  expect(await within(await row('check-ci')).findByText('a run is already waiting')).toBeInTheDocument()
+  openMenu(more)
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Pause/ }))
+  await waitFor(() => expect(hub.sent).toHaveLength(2))
+  expect(hub.sent).toEqual([
+    ['POST /v1/triggers/check-ci/run', null],
+    ['PATCH /v1/triggers/check-ci', { enabled: false, clear_dedupe: false, clear_rate: false }],
+  ])
+  openMenu(more)
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Delete/ }))
+  fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Delete check-ci?' })).getByRole('button', { name: /^Delete/ }))
+  expect(await screen.findByText('No triggers yet')).toBeInTheDocument()
+})
+
+it('offers no Run now to a paused one, and only what is left to a rejected one', async () => {
+  fakeHub('box', { triggers: [BACKUP, timer('no-thanks', { approval: { state: 'rejected' } })] })
+  openPage()
+  openMenu(within(await row('nightly-backup-check')).getByRole('button', { name: /^More/ }))
+  expect(await screen.findByRole('menuitem', { name: /Resume/ })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: /Run now/ })).toBeNull()
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+  const rejected = await row('no-thanks')
+  expect(rejected).toHaveTextContent('rejected')
+  openMenu(within(rejected).getByRole('button', { name: /^More/ }))
+  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([expect.stringContaining('Delete')])
+})
+
+it('a schedule the hub cannot read: said so, with no time, and neither Run now nor Resume', async () => {
+  fakeHub('box', { triggers: [timer('from-later', { enabled: false, plan: plan({ when: null, next_at: null }) })] })
+  openPage()
+  const line = await row('from-later')
+  expect(line.textContent).toBe("from-laterThis muxtower can't read its schedule·builder")
+  openMenu(within(line).getByRole('button', { name: /^More/ }))
+  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([expect.stringContaining('Delete')])
+})
+
+it('opened: the next time, what it is, and its history with the quiet runs in one line', async () => {
+  const quiet = [14, 4].map((m) => run(20 + m, at(14, m)))
+  fakeHub('box', { triggers: [CI], runs: [...quiet, run(3, at(13, 54), { result: 'finished' })] })
+  openPage()
+  fireEvent.click(within(await row('check-ci')).getByRole('button', { name: /^check-ci/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'check-ci' })
+  expect(within(dialog).getByText('Next: in 4 min')).toBeInTheDocument()
+  expect(dialog).toHaveTextContent('every 10 min, until done·builder·144 runs a day')
+  const lines = await within(dialog).findByRole('list', { name: 'Runs' })
+  expect(within(lines).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['nothing new ×214:04–14:14', 'finished13:54']) // prettier-ignore
+  expect(within(dialog).getByRole('button', { name: 'Run now' })).toBeEnabled()
+})
+
+it('one that waits for approval opens its card', async () => {
+  fakeHub('box', { triggers: [REVIEWS] })
+  openPage()
+  fireEvent.click(within(await row('watch-reviews')).getByRole('button', { name: /^watch-reviews/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'watch-reviews' })
+  expect(within(dialog).getByText('Approve trigger watch-reviews?')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+})
+
+it('Start again sends an ended one its own plan', async () => {
+  const hub = fakeHub('box', { triggers: [ENDED] })
+  openPage()
+  fireEvent.click(await screen.findByRole('button', { name: 'Ended · 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Start old-build-check again' }))
+  const { when, ends, tell } = ENDED.plan!
+  await waitFor(() =>
+    expect(hub.sent).toEqual([
+      ['PATCH /v1/triggers/old-build-check', { enabled: true, plan: { when, ends, tell }, clear_dedupe: false, clear_rate: false }],
+    ]),
+  )
+})
+
+it('no hub has timers: the page leads to its settings', async () => {
+  fakeHub('old', { triggers: [outside('deals')], timers: false })
+  openPage()
+  expect(await screen.findByText('its settings')).toBeInTheDocument()
+})
+
+it('a hub before timers beside a new one: its triggers are listed with what it knows, each line names its hub, and open as they did', async () => {
+  fakeHub('new', { triggers: [CI] })
+  const old = outside('deals', { action: { kind: 'notify' }, approval: { state: 'pending' } })
+  delete old.session_id
+  delete old.plan
+  fakeHub('old', { triggers: [old], timers: false })
+  openPage()
+  expect((await row('deals')).textContent).toBe('dealswaits for your approvalfrom outside·only a push·old')
+  expect(await row('check-ci')).toHaveTextContent('new')
+  fireEvent.click(within(await row('deals')).getByRole('button', { name: /^deals/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'deals' })
+  expect(within(dialog).getByLabelText('Show')).toHaveTextContent('SettingsTestLog')
+})

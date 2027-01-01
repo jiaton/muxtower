@@ -1,9 +1,10 @@
 /** The demo's triggers: made-up examples (never anyone's own), their firings, kept for the visit. */
-import type { Firing, Trigger, TriggerAsk, TriggerAction, TriggerCondition, TriggerPatch, TriggerSpec } from '@/lib/api/types'
-import { ago } from './scenes/session'
+import type { Firing, Trigger, TriggerAsk, TriggerAction, TriggerCondition, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
+import { NODE, ago } from './scenes/session'
+import { Runs, ZONE, nextTime, planned } from './timers'
 import type { World } from './world'
 
-type Store = { triggers: Trigger[]; firings: Firing[]; next: number }
+type Store = { triggers: Trigger[]; firings: Firing[]; next: number; runs: Runs }
 const STORES = new WeakMap<object, Store>()
 
 /** A made-up id in the hub's shape (trg_ and 12 hex digits), the same for a name each time. */
@@ -47,51 +48,75 @@ export const asksOf = (world: object, sessionId: string): TriggerAsk[] =>
 function store(world: object): Store {
   let found = STORES.get(world)
   if (found) return found
+  const now = Date.now()
+  const builder = { kind: 'deliver', to: `${NODE}~shop-api-ui` } as const
+  const plan = (when: TriggerPlan['when'], next: number | null, more: Partial<TriggerPlan> = {}): TriggerPlan => ({
+    when, zone: ZONE, ends: { when_done: false }, tell: 'always', next_at: next === null ? null : new Date(next).toISOString(), runs: 0, ...more,
+  }) // prettier-ignore
+  const minutes = (n: number) => now + n * 60_000
+  const nightly = { kind: 'daily', time: '02:00', days: [] } satisfies TriggerPlan['when']
+  const lastNight = nextTime(nightly, now - 86_400_000)!
+  const deploy = new Date(minutes(120)).toISOString()
+
+  const ci = trigger('check-ci', builder, {
+    instruction: 'Look at CI on the open pull request. If it failed, find out why and fix it. Done when it is green.',
+    plan: plan({ kind: 'every', seconds: 600 }, minutes(4), { ends: { when_done: true } }), rate_per_hour: null,
+  }) // prettier-ignore
+  const backup = trigger('nightly-backup-check', { kind: 'deliver', to: `${NODE}~infra` }, {
+    instruction: 'Check that last night\'s backup finished and can be read. Say so only if it did not.',
+    plan: plan(nightly, null), enabled: false, paused_by: 'failures', needs_owner: 'failures', rate_per_hour: null,
+  }) // prettier-ignore
+  const old = trigger('old-build-check', builder, {
+    instruction: 'Is the build of the old checkout still green? If not, say which commit broke it.',
+    plan: plan({ kind: 'every', seconds: 1800 }, null, { ends: { when_done: false, runs: 50 } }), rate_per_hour: null,
+  }) // prettier-ignore
   found = {
     next: 1,
     firings: [],
+    runs: new Runs(),
     triggers: [
-      trigger('deploy-failed', { kind: 'deliver', to: 'worker@acme/shop-api' }, {
-        filter: [{ field: 'status', op: 'equals', value: 'failure' }, { field: 'branch', op: 'equals', value: 'main' }],
-        dedupe: { field: 'run_id', days: 7 }, rate_per_hour: 10,
+      // One an agent made when the owner asked it to watch something: waiting for the owner's approval.
+      trigger('watch-reviews', { kind: 'deliver', to: 'release-notes' }, {
+        instruction: 'A review came in on the release notes. Read it, answer what is a question, fix what is a fault.',
+        origin: { kind: 'agent', session_id: 'release-notes' }, approval: { state: 'pending', by: null, at: null }, needs_owner: 'approval',
+        dedupe: { field: 'id', days: 7 }, rate_per_hour: 6, created_at: ago(8), updated_at: ago(8),
       }), // prettier-ignore
-      trigger('new-issue', { kind: 'start', cwd: '/home/dev/code/shop-api', machine: null, role: 'triage', project: 'acme/shop-api', runtime: 'claude-code',
-        message: 'A new issue was opened. Reproduce it and say what you find:\n\n{payload}' }, {
-        filter: [{ field: 'labels', op: 'contains', value: 'bug' }], dedupe: { field: null, days: 7 }, rate_per_hour: 3,
+      backup,
+      ci,
+      // An agent's own timer needs no approval.
+      trigger('look-at-deploy', builder, {
+        instruction: 'Look whether the deploy of the checkout page went through, and say what changed on the page.',
+        origin: { kind: 'agent', session_id: builder.to }, approval: { state: 'not_needed', by: null, at: null },
+        plan: plan({ kind: 'once', at: deploy }, Date.parse(deploy)), rate_per_hour: null, created_at: ago(6), updated_at: ago(6),
       }), // prettier-ignore
-      trigger('price-watch', { kind: 'deliver', to: 'research@acme/shop-api' }, {
+      trigger('price-alert', { kind: 'deliver', to: 'docs@acme/shop-api' }, {
+        instruction: 'An offer came in. Compare it with the last three prices and note it.',
         filter: [{ field: 'deal.price', op: 'regex', value: '^[0-9]{1,2}\\.' }], dedupe: { field: 'deal.id', days: 7 }, rate_per_hour: 6,
       }), // prettier-ignore
-      trigger('nightly-backup', { kind: 'notify' }, { enabled: false, filter: [{ field: 'status', op: 'equals', value: 'failed' }] }),
-      // One an agent made when the owner asked it to watch something: waiting for the owner's approval.
-      trigger('acme-web-releases', { kind: 'deliver', to: 'release-notes' }, {
-        instruction: 'A new acme/web release is out. Read its release notes and list what changes for the checkout page.',
-        origin: { kind: 'agent', session_id: 'release-notes' }, approval: { state: 'pending', by: null, at: null },
-        dedupe: { field: 'id', days: 7 }, rate_per_hour: 60, created_at: ago(8), updated_at: ago(8),
-      }), // prettier-ignore
+      old,
     ],
   }
-  seed(found, 'deploy-failed', [
-    [3000, 'delivered', 'webhook', 'shop-api', null],
-    [1500, 'filtered', 'webhook', null, 'status is "success", not "failure"'],
-    [700, 'deduped', 'webhook', null, 'run_id 4411 was seen 2h ago'],
-    [12, 'delivered', 'webhook', 'shop-api', null],
+  seed(found, 'price-alert', [
+    [1900, 'delivered', 'webhook', 'docs', null],
+    [1620, 'filtered', 'test', null, 'deal.price "120.00" does not match ^[0-9]{1,2}\\.'],
+    [1500, 'deduped', 'webhook', null, 'deal.id d-208 was seen 6h ago'],
+    [1440, 'delivered', 'webhook', 'docs', null],
   ])
-  seed(found, 'new-issue', [
-    [2900, 'started', 'cli', 'triage-1', null],
-    [600, 'rate_limited', 'webhook', null, 'more than 3 in an hour'],
-    [120, 'failed', 'webhook', null, 'not built yet'],
-  ])
-  seed(found, 'price-watch', [
-    [400, 'delivered', 'webhook', 'release-notes', null],
-    [90, 'filtered', 'test', null, 'deal.price "120.00" does not match ^[0-9]{1,2}\\.'],
-    [40, 'deduped', 'webhook', null, 'deal.id d-208 was seen 6h ago'],
-  ])
-  seed(found, 'acme-web-releases', [[3, 'not_approved', 'cli', null, 'waiting for approval']])
-  seed(found, 'nightly-backup', [
-    [1980, 'notified', 'cli', null, null],
-    [540, 'paused', 'cli', null, null],
-  ])
+  seed(found, 'watch-reviews', [[3, 'not_approved', 'cli', null, 'waiting for approval']])
+  const { runs } = found
+  for (const t of found.triggers) t.session_id = t.action.kind === 'deliver' && !t.action.to.includes('@') ? t.action.to : null
+  runs.startAt('old-build-check', 47)
+  for (const n of [60, 30, 0]) runs.add(old, minutes(-2 * 1440 - n), { result: 'finished' })
+  Object.assign(old.plan!, { runs: 50, ended: { at: new Date(minutes(-2 * 1440)).toISOString(), why: 'runs' } })
+  runs.startAt('check-ci', 30)
+  runs.add(ci, minutes(-136), {
+    result: 'finished', late: true, reason: 'offline', handed_at: new Date(minutes(-83)).toISOString(),
+  }) // prettier-ignore
+  runs.add(ci, minutes(-76), { result: 'skipped', reason: 'previous' })
+  runs.add(ci, minutes(-66), { result: 'finished' })
+  for (let n = 56; n >= 6; n -= 10) runs.add(ci, minutes(-n))
+  for (const night of [2, 1, 0])
+    runs.add(backup, lastNight - night * 86_400_000, { result: 'failed', detail: 'the turn failed: no connection' })
   for (const t of found.triggers) note(found, t.id)
   STORES.set(world, found)
   return found
@@ -196,16 +221,48 @@ function deliver(world: World, name: string, to: string, payload: unknown): [Fir
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
+/** Whom it is aimed at now, by the hub's rule: a session by its id, or the one session with that role. */
+function aim(world: World, t: Trigger) {
+  t.session_id = t.no_session = null
+  if (t.action.kind !== 'deliver') return
+  const { to } = t.action
+  if (!to.includes('@')) {
+    const found = world.session(to)
+    if (found && !found.archived_at) t.session_id = to
+    else t.no_session = found ? 'archived' : 'gone'
+    return
+  }
+  const [role, project] = [to.slice(0, to.lastIndexOf('@')).toLowerCase(), to.slice(to.lastIndexOf('@') + 1)]
+  const held = world.sessions().filter((x) => !x.archived_at && x.project === project && roleKey(x.team_role) === role)
+  if (held.length === 1) t.session_id = held[0]!.id
+  else t.no_session = held.length ? 'several' : 'nobody'
+}
+
 /** `/v1/triggers…` in the demo; null when the request is not one. */
-export function triggers(world: World, method: string, pathname: string, body: Record<string, unknown>): Response | null {
+export function triggers(
+  world: World,
+  method: string,
+  pathname: string,
+  body: Record<string, unknown>,
+  query = new URLSearchParams(),
+): Response | null {
   const s = store(world)
-  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test|approve|reject))?)?$/.exec(pathname)
+  for (const t of s.triggers) {
+    aim(world, t)
+    s.runs.catchUp(t)
+  }
+  const limit = Number(query.get('limit') ?? 50)
+  const before = query.has('before') ? Number(query.get('before')) : null
+  if (method === 'GET' && pathname === '/v1/triggers/timers') return json({ available: true, zone: ZONE })
+  if (method === 'GET' && pathname === '/v1/triggers/runs')
+    return json(s.runs.page((r) => r.session_id === query.get('session_id'), limit, before))
+  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test|approve|reject|runs|run))?)?$/.exec(pathname)
   if (!m) return null
   const id = m[1] && decodeURIComponent(m[1])
   if (!id) {
     if (method === 'GET') return json(s.triggers)
     if (method !== 'POST') return null
-    const { plan: _plan, ...spec } = body as unknown as TriggerSpec // the demo makes no timers yet
+    const { plan, ...spec } = body as unknown as TriggerSpec
     if (s.triggers.some((t) => t.name === spec.name)) return json({ detail: `a trigger named ${spec.name} exists` }, 409)
     const now = new Date().toISOString()
     const made: Trigger = withContent({
@@ -215,9 +272,11 @@ export function triggers(world: World, method: string, pathname: string, body: R
       approval: { state: 'approved', by: 'this device', at: now },
       created_at: now,
       updated_at: now,
+      plan: plan ? planned(plan) : null,
     })
+    aim(world, made)
     s.triggers.push(made)
-    return json({ trigger: made, secret: secret() }, 201)
+    return json({ trigger: made, secret: plan ? null : secret() }, 201)
   }
   // What a trigger's started session runs in, per agent (made up, as the demo's settings say).
   if (id === 'start-modes' && method === 'GET' && !m[2])
@@ -228,10 +287,16 @@ export function triggers(world: World, method: string, pathname: string, body: R
   const t = s.triggers.find((x) => x.id === id)
   if (!t) return json({ detail: 'no such trigger' }, 404)
   if (m[2] === 'firings' && method === 'GET') return json(s.firings.filter((f) => f.trigger_id === id).reverse())
+  if (m[2] === 'runs' && method === 'GET') return json(s.runs.page((r) => r.trigger_id === id, limit, before))
+  if (m[2] === 'run' && method === 'POST')
+    return t.plan && t.enabled && !t.plan.ended
+      ? json(s.runs.add(t, Date.now(), { by: 'now', result: 'finished' }), 201)
+      : json({ detail: `${t.name} is paused or has ended` }, 409)
   if (m[2] === 'secret' && method === 'POST') return json({ secret: secret() })
   if ((m[2] === 'approve' || m[2] === 'reject') && method === 'POST') {
     if (m[2] === 'approve' && body.content !== t.content) return json({ detail: `${t.name} changed since you saw it` }, 409)
     t.approval = { state: m[2] === 'approve' ? 'approved' : 'rejected', by: 'this device', at: new Date().toISOString() }
+    t.needs_owner = null
     world.sessionsChanged()
     return json(t)
   }
@@ -244,13 +309,22 @@ export function triggers(world: World, method: string, pathname: string, body: R
     return new Response(null, { status: 204 })
   }
   if (method !== 'PATCH') return null
-  const { clear_dedupe, clear_rate, instruction, ...patch } = body as unknown as TriggerPatch
+  const { clear_dedupe, clear_rate, instruction, plan, ...patch } = body as unknown as TriggerPatch
   for (const [k, v] of Object.entries(patch)) if (v !== null && v !== undefined) Object.assign(t, { [k]: v })
   if (instruction !== null && instruction !== undefined) t.instruction = instruction.trim() || null
   if (clear_dedupe) t.dedupe = null
   if (clear_rate) t.rate_per_hour = null
+  if (plan && t.plan) t.plan = planned(plan, t.plan)
+  if (t.plan && typeof patch.enabled === 'boolean') {
+    // Paused, it has no next time; what was missed meanwhile is not run on resume.
+    const next = patch.enabled && t.plan.when && !t.plan.ended ? nextTime(t.plan.when, Date.now()) : null
+    if (!patch.enabled || !t.plan.next_at) t.plan.next_at = next === null ? null : new Date(next).toISOString()
+    t.paused_by = patch.enabled ? null : 'owner'
+    t.needs_owner = null
+  }
   t.updated_at = new Date().toISOString()
   withContent(t)
+  aim(world, t)
   world.sessionsChanged()
   return json(t)
 }

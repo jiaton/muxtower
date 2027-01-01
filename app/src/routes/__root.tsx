@@ -16,6 +16,7 @@ import { useForgetRemovedScreens } from '@/features/terminal/screen-store'
 import { useProjectOrder } from '@/features/sessions/api/use-project-order'
 import { useAllSessions, useSessionsReceived } from '@/features/sessions/api/use-sessions'
 import { isSettled } from '@/features/sessions/model/facets'
+import { useFollowSessions } from '@/features/triggers/api/use-follow-sessions'
 import { useDaemonStreams, useRecheckRejected } from '@/lib/api/streams'
 import { useHubFallback } from '@/lib/daemons/use-hub-fallback'
 import { useConfiguredDaemons } from '@/lib/runtime-config'
@@ -57,6 +58,12 @@ function SettledNotifications() {
     const known = daemons.find((d) => d.daemon.id === daemonId)
     return settledIn(known && { updatedAt: received[daemonId] ?? 0, sessions: known.sessions }, sessionId, since, isSettled)
   }, Object.values(received).join())
+  return null
+}
+
+/** Reads the triggers again as the sessions they are aimed at change: on its own, so only it draws again for each. */
+function TriggersFollowSessions() {
+  useFollowSessions()
   return null
 }
 
@@ -139,6 +146,7 @@ function RootLayout() {
       <PaletteHost />
       <QuickAdd />
       <SettledNotifications />
+      <TriggersFollowSessions />
       <NotificationClicks />
       <ReadyMark />
       <ProjectOrderAhead />

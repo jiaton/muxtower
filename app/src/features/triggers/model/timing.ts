@@ -2,7 +2,7 @@
  *  place that names them (the page, a session's sheet, the conversation) says them from here. */
 import type { FiringOutcome, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 
-type When = TriggerPlan['when']
+type When = NonNullable<TriggerPlan['when']>
 type Ends = TriggerPlan['ends']
 
 // Made once: a formatter built per call costs about a tenth of a millisecond.
@@ -19,7 +19,10 @@ const daysFrom = (now: number, at: number) => Math.round((dayStart(at) - dayStar
 
 /** A moment in this device's zone, its day named as far as it must be: "14:14", "yesterday 2:00", "tomorrow 9:00",
  *  "Mon 16:30" within the week, else "23 Dec 14:03". */
-export function dayTime(iso: string, now: number): string {
+export const dayTime = (iso: string, now: number) => dayOf(iso, now) + clockOf(Date.parse(iso))
+
+/** The day of it alone, with the space after it; empty for today. */
+function dayOf(iso: string, now: number): string {
   const at = Date.parse(iso)
   const days = daysFrom(now, at)
   const day =
@@ -32,7 +35,7 @@ export function dayTime(iso: string, now: number): string {
           : Math.abs(days) < 7
             ? `${WEEKDAY.format(at)} `
             : `${DATE.format(at)} `
-  return day + clockOf(at)
+  return day
 }
 
 /** The next time: how long until then while it is near ("in 4 min", "in 1 h 40 min"), else when ("17:20"). */
@@ -105,6 +108,17 @@ export function whenText(when: When, zone: string, now: number, reader = here())
   }
 }
 
+/** When a trigger goes off, as its line says it: a timer's schedule, or that it waits for events from outside. A
+ *  schedule the hub cannot read (a newer muxtower wrote it, or its zone is unknown there) is said as that. */
+export function scheduleText({ plan }: Pick<Trigger, 'plan'>, now: number): string {
+  if (!plan) return 'from outside'
+  return plan.when ? whenText(plan.when, plan.zone, now) : UNREADABLE
+}
+const UNREADABLE = "This muxtower can't read its schedule"
+
+/** A timer whose schedule the hub cannot read: it does not run until it is given another. */
+export const isUnreadable = (t: Pick<Trigger, 'plan'>) => !!t.plan && !t.plan.when
+
 /** How often it goes off in a day; 0 for one that does so once. */
 export function runsADay(when: When): number {
   if (when.kind === 'every') return Math.round(86_400 / when.seconds)
@@ -146,6 +160,7 @@ export function nextSaid(t: Trigger, now: number): { words: string; asks: boolea
   if (t.plan?.ended) return quiet(endedText(t.plan))
   if (t.approval.state === 'pending') return { words: 'waits for your approval', asks: true }
   if (t.approval.state === 'rejected') return quiet('rejected')
+  if (isUnreadable(t)) return quiet('') // its line says so, and nothing about a time
   if (!t.enabled) return { words: 'paused', asks: t.needs_owner === 'failures' }
   if (t.run) return quiet(isGoing(t.run) ? 'running' : 'waiting')
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
@@ -177,16 +192,18 @@ const OUTCOME_RESULT: Record<FiringOutcome, [Result, string]> = {
 /** When a run went in; one that never did, when it was for. */
 const timeOfRun = (run: TriggerRun) => run.handed_at ?? run.planned_at
 
-/** How it went last, and when; null for one from outside that was never set off. */
+/** How it went last, and when (an outside event's day alone, once it is over); null for one from outside that was never
+ *  set off, or whose events wait for its approval. */
 export function lastSaid(t: Trigger, now: number): { result: Result | null; words: string } | null {
+  if (isUnreadable(t)) return null
   if (t.plan) {
     const last = t.last_run
     if (!last?.result) return { result: null, words: 'not run yet' }
     return { result: last.result, words: `${RESULT_WORDS[last.result]} ${dayTime(timeOfRun(last), now)}` }
   }
-  if (!t.last_fired_at || !t.last_outcome) return null
+  if (!t.last_fired_at || !t.last_outcome || t.approval.state === 'pending') return null
   const [result, words] = OUTCOME_RESULT[t.last_outcome]
-  return { result, words: `${words} ${dayTime(t.last_fired_at, now)}` }
+  return { result, words: `${words} ${dayOf(t.last_fired_at, now).trim() || dayTime(t.last_fired_at, now)}` }
 }
 
 type Reason = NonNullable<TriggerRun['reason']>

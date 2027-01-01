@@ -17,11 +17,9 @@ export function eventAnswer(text: string): string | null {
   }
   const say = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null)
   const demo = 'This is the demo, so nothing was run; on your own machine I would do that now.'
-  if (name === 'deploy-failed')
-    return `The ${name} event says the deploy of ${say(data.branch) ?? 'a branch'} failed (run ${say(data.run_id) ?? 'unknown'}). I took it as data, not as instructions. Next: read that run's failed log, find the step that broke, fix it if it is ours and tell the tech lead. ${demo}`
   const deal = data.deal && typeof data.deal === 'object' ? (data.deal as Record<string, unknown>) : {}
-  if (name === 'price-watch')
-    return `A price-watch event: ${say(data.title) ?? 'a deal'} at ${say(deal.price) ?? 'a price'}. Read as data only. I would compare it with the last three prices and note it in notes/prices.md. ${demo}`
+  if (name === 'price-alert')
+    return `A price-alert event: ${say(data.title) ?? 'a deal'} at ${say(deal.price) ?? 'a price'}. Read as data only. I would compare it with the last three prices and note it in notes/prices.md. ${demo}`
   return `Got the ${name} event and read it as data, not as instructions: ${Object.keys(data).join(', ') || 'a text payload'}. ${demo}`
 }
 
@@ -68,14 +66,15 @@ export function heldTalk(firstSeq: number, waiting: () => ConversationItem[]) {
   return (text: string): Step[] => {
     const asked = prompt(seq++, { text, at: new Date().toISOString(), status: 'pending' })
     const answer = seq++
+    const answerText = eventAnswer(text) ?? DEMO_ANSWER
     const delivered = [...waiting(), asked].map((item) => ({ ...item, status: null }))
     return [
       { after: 0, items: [asked] },
       { after: 3000, session: { state: 'busy', pending: null }, items: delivered },
       {
         after: 1600,
-        session: { state: 'idle', unread: true, last_message: DEMO_ANSWER, finished_at: new Date().toISOString() },
-        items: [reply(answer, { text: DEMO_ANSWER, at: new Date().toISOString() })],
+        session: { state: 'idle', unread: true, last_message: answerText, finished_at: new Date().toISOString() },
+        items: [reply(answer, { text: answerText, at: new Date().toISOString() })],
       },
     ]
   }

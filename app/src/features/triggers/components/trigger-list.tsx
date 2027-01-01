@@ -1,0 +1,101 @@
+import { AlarmClock, History } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { EmptyState } from '@/components/ui/empty-state'
+import { look } from '@/components/ui/intents'
+import { RowToggle } from '@/components/ui/row-toggle'
+import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { entryKey } from '@/features/sessions/model/facets'
+import { useNow } from '@/lib/use-now'
+import { ordered, type TriggerEntry } from '../model/order'
+import { TriggerDialog } from './trigger-dialog'
+import { TriggerLine } from './trigger-line'
+import { TriggerOpened } from './trigger-opened'
+
+/** What of a list is open: a trigger, or its form. Kept by whoever draws the list, above its sheet or pane, so that it
+ *  stays open when the page is folded or unfolded. */
+export interface OpenTrigger {
+  key: string
+  editing: boolean
+}
+
+/** Triggers as a list, in the page's order, the ended folded under it. */
+export function TriggerList({
+  entries,
+  hubs,
+  here = false,
+  onOpen,
+}: {
+  entries: readonly TriggerEntry[]
+  /** how many hubs there are: each line names its own where there are several */
+  hubs: number
+  here?: boolean
+  onOpen: (open: OpenTrigger) => void
+}) {
+  const now = useNow()
+  const [showEnded, setShowEnded] = useState(false)
+  const sessions = useSessionEntries().entries
+  const names = useMemo(() => new Map(sessions.map((e) => [e.key, e.session.name])), [sessions])
+  const { open, ended } = useMemo(() => ordered(entries), [entries])
+  const line = (entry: TriggerEntry) => (
+    <TriggerLine
+      key={entry.key}
+      entry={entry}
+      now={now}
+      nameOf={(daemonId, id) => names.get(entryKey(daemonId, id))}
+      hub={hubs > 1 ? entry.daemon.name : undefined}
+      here={here}
+      onOpen={() => onOpen({ key: entry.key, editing: false })}
+      onEdit={entry.trigger.plan ? undefined : () => onOpen({ key: entry.key, editing: true })}
+    />
+  )
+  if (!entries.length)
+    return (
+      <div className="p-4">
+        <EmptyState icon={<AlarmClock />} title="No triggers yet" />
+      </div>
+    )
+  return (
+    <>
+      <ul aria-label="Triggers" className="flex flex-col">
+        {open.map(line)}
+      </ul>
+      {ended.length ? (
+        <>
+          <div className="px-4 pt-4 pb-1 sm:px-6">
+            <RowToggle
+              icon={<History aria-hidden />}
+              label={`Ended · ${ended.length}`}
+              open={showEnded}
+              onToggle={() => setShowEnded(!showEnded)}
+            />
+          </div>
+          {showEnded ? (
+            <ul aria-label="Ended" className={`${look.rule.top} flex flex-col`}>
+              {ended.map(line)}
+            </ul>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  )
+}
+
+/** The trigger a list has open, over it: its history and what can be done with it, or its form. A hub from before timers
+ *  has today's dialog for it. Gone (deleted elsewhere), nothing is open. */
+export function OpenedTrigger({
+  entries,
+  open,
+  onChange,
+}: {
+  entries: readonly TriggerEntry[]
+  open: OpenTrigger | null
+  onChange: (open: OpenTrigger | null) => void
+}) {
+  const entry = open && entries.find((e) => e.key === open.key)
+  if (!entry) return null
+  const close = () => onChange(null)
+  if (open.editing || !entry.timers) return <TriggerDialog daemonId={entry.daemon.id} trigger={entry.trigger} onClose={close} />
+  return (
+    <TriggerOpened entry={entry} onClose={close} onEdit={entry.trigger.plan ? undefined : () => onChange({ ...open, editing: true })} />
+  )
+}

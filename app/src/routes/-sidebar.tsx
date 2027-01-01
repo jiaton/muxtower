@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import { ListChecks } from 'lucide-react'
+import { AlarmClock, ListChecks } from 'lucide-react'
 import { look, ink } from '@/components/ui/intents'
-import { navItemClass } from '@/components/ui/nav'
+import { NavCount, navItemClass } from '@/components/ui/nav'
 import { SettingsEntry } from '@/features/daemons/components/settings-entry'
 import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { SessionsNav } from '@/features/sessions/components/sessions-nav'
+import { useAllTriggers } from '@/features/triggers/api/use-triggers'
+import { needsOwner } from '@/features/triggers/model/order'
 import { PanesSwitch } from './-panes'
 
 /** What the sidebar holds, docked or in the drawer: the layout switch (from `md`), views, devices with
@@ -31,7 +33,10 @@ export function Sidebar({ inDrawer = false }: { inDrawer?: boolean }) {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-4">
-        <InboxEntry replace={inDrawer} />
+        <div className="flex flex-col gap-0.5">
+          <InboxEntry replace={inDrawer} />
+          <TriggersEntry replace={inDrawer} />
+        </div>
         <SessionsNav replace={inDrawer} />
       </div>
       <div className={`${look.rule.top} shrink-0 p-2`}>
@@ -49,6 +54,22 @@ function InboxEntry({ replace }: { replace: boolean }) {
     <Link to="/inbox" replace={replace} className={navItemClass}>
       <ListChecks aria-hidden />
       <span className="truncate">Todo</span>
+    </Link>
+  )
+}
+
+/** Triggers, under Todo: with how many of them need the owner (waiting for approval, paused after failed runs). Only
+ *  where a hub has timers; without one its triggers are in its settings. */
+function TriggersEntry({ replace }: { replace: boolean }) {
+  const { shown, entries } = useAllTriggers()
+  if (!shown) return null
+  const needs = entries.filter((e) => needsOwner(e.trigger)).length
+  const label = needs ? `Triggers (${needs} need${needs === 1 ? 's' : ''} you)` : undefined
+  return (
+    <Link to="/triggers" replace={replace} className={navItemClass} aria-label={label}>
+      <AlarmClock aria-hidden />
+      <span className="truncate">Triggers</span>
+      <NavCount count={needs} alert />
     </Link>
   )
 }
