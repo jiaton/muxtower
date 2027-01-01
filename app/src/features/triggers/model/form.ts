@@ -1,7 +1,8 @@
 /** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
-import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
+import type { NewPlan, SessionEvents, Trigger, TriggerCheck, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
 import { draftOf, EMPTY_DRAFT, lengthOf, MAX_PUSHED, patchOf, problems, specOf, timerAction, whole, type Draft } from './draft'
-import { daysText, everyText, whenText } from './timing'
+import { daysText, everyText, isUnreadable, whenText } from './timing'
+import { NOTHING_WATCHED, picked, watchProblems, type Watched } from './watched'
 import { here, isKnown, momentAt, readable, wallClock } from './zone'
 
 type When = NonNullable<NewPlan['when']>
@@ -11,7 +12,11 @@ export type Day = NonNullable<Extract<When, { kind: 'daily' }>['days']>[number]
 export const WEEK: readonly Day[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 
 export interface FormDraft extends Draft {
-  when: 'once' | 'repeats' | 'outside'
+  when: 'once' | 'repeats' | 'session' | 'outside'
+  /** a session: whose doing sets it off, and which */
+  watched: Watched
+  /** a session: it pauses and slows down where it runs a lot without the owner */
+  holdBack: boolean
   /** once: the day, "2027-01-04" */
   day: string
   /** once, and on days: "09:00" */
@@ -37,6 +42,8 @@ export function newForm(now: number, zone: string, to = ''): FormDraft {
     ...EMPTY_DRAFT,
     to,
     when: 'once',
+    watched: NOTHING_WATCHED,
+    holdBack: true,
     day,
     time: `${time.slice(0, 2)}:00`,
     every: '10',
@@ -73,6 +80,20 @@ function whenFields(when: When, zone: string): Partial<FormDraft> {
   return { when: 'repeats', unit, every: String(when.seconds / size) }
 }
 
+const watchedOf = ({ sessions, project, on }: SessionEvents): Watched => ({
+  sessions: project || !sessions?.length ? [''] : sessions,
+  project: project ?? null,
+  on,
+})
+
+/** What sets it off, as its hub takes it; null for one that goes by the clock, or from outside. */
+export const eventsOf = ({ when, watched: w }: FormDraft): SessionEvents | null =>
+  when !== 'session'
+    ? null
+    : w.project === null
+      ? { sessions: picked(w), project: null, on: w.on }
+      : { sessions: [], project: w.project, on: w.on }
+
 /** A trigger's form as it stands. A schedule the hub cannot read begins as a new one's. */
 export function formOf(t: Trigger, now: number): FormDraft {
   const zone = readable(t.plan?.zone)
@@ -83,7 +104,8 @@ export function formOf(t: Trigger, now: number): FormDraft {
     tell: t.plan.tell,
     fresh: t.plan.fresh ?? null,
     ...endsFields(t.plan.ends),
-    ...(t.plan.when ? whenFields(t.plan.when, zone) : {}),
+    holdBack: t.plan.hold_back ?? true,
+    ...(t.plan.when ? whenFields(t.plan.when, zone) : t.plan.events ? { when: 'session', watched: watchedOf(t.plan.events) } : {}),
   }
 }
 
@@ -106,10 +128,10 @@ export function fitted(
 
 const SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
 
-/** Its schedule; null for one from outside. Once: that wall-clock time in the plan's zone, for the hub to read by it; but
+/** Its schedule; null for one without: from outside, or by what sessions do. Once: that wall-clock time in the plan's zone, for the hub to read by it; but
  *  where this browser has no clock for that `zone`, the form showed this device's, and the moment itself is sent. */
 export function whenOf(d: FormDraft, zone?: string | null): When | null {
-  if (d.when === 'outside') return null
+  if (d.when === 'outside' || d.when === 'session') return null
   if (d.when === 'once') {
     const shown = zone && !isKnown(zone) ? momentAt(d.day, d.time, readable(zone)) : null
     return { kind: 'once', at: shown === null ? `${d.day}T${d.time}:00` : new Date(shown).toISOString() }
@@ -121,7 +143,7 @@ export function whenOf(d: FormDraft, zone?: string | null): When | null {
 /** The time here of what is filled in, where the hub's clock is not the reader's, as its line will say it: "(08:00 here)",
  *  "(Tue-Sat 02:45 here)"; '' where there is none to say, as for a day that is past: a year half typed is one. */
 export function timeHere(d: FormDraft, zone: string | null | undefined, now: number, reader = here()): string {
-  if (!zone || d.when === 'outside' || (d.when === 'repeats' && !d.days.length)) return ''
+  if (!zone || d.when === 'outside' || d.when === 'session' || (d.when === 'repeats' && !d.days.length)) return ''
   const at = momentAt(d.day, d.time, zone)
   if (d.when === 'once' && (at === null || d.day < wallClock(now, zone).day)) return ''
   const when = d.when === 'once' ? { kind: 'once' as const, at: new Date(at!).toISOString() } : whenOf(d)!
@@ -152,26 +174,35 @@ function endsOf(d: FormDraft, was?: Opened): Ends {
 
 /** Every plan goes out through here, with this browser's zone: where the hub knows none of the owner's, "weekdays
  *  09:00" would else be read by its computer's clock. */
-export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell' | 'fresh'>, browserZone: string | undefined = here()): NewPlan => ({
-  when: plan.when,
+export const sentPlan = (
+  plan: Pick<NewPlan, 'when' | 'events' | 'ends' | 'tell' | 'fresh' | 'hold_back'>,
+  browserZone: string | undefined = here(),
+): NewPlan => ({
+  when: plan.when ?? null,
+  events: plan.events ?? null, // always said: left out, the hub takes this for a page that cannot show them
   ends: plan.ends,
   tell: plan.tell,
   ...(plan.fresh ? { fresh: plan.fresh } : {}), // left out, it stays as it is
+  ...(plan.hold_back == null ? {} : { hold_back: plan.hold_back }),
   browser_zone: browserZone ?? null,
 })
 
 /** An ended timer's plan, sent again as it is, starts anew; null where that time is over (once, or its last day is
- *  past): the owner picks another. */
+ *  past), or where a session it needs is gone: the owner picks another. */
 export function planAgain({ plan }: Trigger, now: number): NewPlan | null {
-  if (!plan?.when || plan.when.kind === 'once') return null
+  if (!plan || (!plan.when && !plan.events) || plan.when?.kind === 'once') return null
+  if (plan.events && plan.ended?.why === 'archived') return null
   if (plan.ends.on && plan.ends.on < wallClock(now, readable(plan.zone)).day) return null // a day where its clock is
-  return sentPlan({ when: plan.when, ends: plan.ends, tell: plan.tell })
+  return sentPlan({ when: plan.when, events: plan.events, ends: plan.ends, tell: plan.tell })
 }
 
 const planOf = (d: FormDraft, browserZone: string | undefined, zone: string | null | undefined, was?: Opened): NewPlan =>
   sentPlan(
     {
-      when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d, zone)!,
+      when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d, zone),
+      events: eventsOf(d),
+      // only what was switched: an agent's trigger is refused any word of it but on
+      hold_back: d.when === 'session' && d.holdBack !== (was?.form.holdBack ?? true) ? d.holdBack : null,
       ends: endsOf(d, was),
       tell: d.tell,
       fresh: d.fresh,
@@ -194,6 +225,13 @@ export function newTrigger(d: FormDraft, browserZone: string | undefined, zone?:
   }
 }
 
+/** What the hub is asked of a trigger by what sessions do before it is saved; null while something is missing. */
+export function checkOf(d: FormDraft, id?: string): TriggerCheck | null {
+  const events = eventsOf(d)
+  if (!events || Object.keys(watchProblems(d.watched)).length || (d.kind === 'deliver' && !d.to.trim())) return null
+  return { id: id ?? null, action: timerAction(d), events }
+}
+
 /** A changed trigger. One that had ended, or whose schedule could not be read, runs again with what it is given. */
 export function changed(d: FormDraft, was: Opened, browserZone: string | undefined): TriggerPatch {
   if (d.when === 'outside') return patchOf(d)
@@ -201,11 +239,11 @@ export function changed(d: FormDraft, was: Opened, browserZone: string | undefin
   const { plan } = was.trigger
   return {
     name, action: timerAction(d), instruction: d.instruction.trim(), plan: planOf(d, browserZone, plan?.zone, was), clear_dedupe: false, clear_rate: false,
-    ...(plan?.ended || !plan?.when ? { enabled: true } : {}),
+    ...(plan?.ended || isUnreadable(was.trigger) ? { enabled: true } : {}),
   } // prettier-ignore
 }
 
-export type FormProblems = ReturnType<typeof problems> & Partial<Record<'when' | 'days' | 'count' | 'lastDay', string>>
+export type FormProblems = ReturnType<typeof problems> & Partial<Record<'when' | 'days' | 'count' | 'lastDay' | 'watched' | 'on', string>>
 
 const YEAR = 366 * 86_400
 
@@ -224,7 +262,11 @@ export function formProblems(d: FormDraft, now: number, zone: string, was?: Open
       if (!d.day || !d.time) out.when = 'Pick a day and a time.'
       else if (!keeps && `${d.day} ${d.time}` <= `${today.day} ${today.time}`) out.when = 'This time is past.'
     } else {
-      if (d.unit === 'days') {
+      if (d.when === 'session') {
+        Object.assign(out, watchProblems(d.watched))
+        if (d.kind === 'deliver' && d.watched.project === null && picked(d.watched).includes(d.to.trim()))
+          out.watched = 'It cannot wait for the session it goes to.'
+      } else if (d.unit === 'days') {
         if (!d.time) out.when = 'Pick a time.'
         if (!d.days.length) out.days = 'Pick a day.'
       } else {
@@ -248,6 +290,7 @@ const wordsOf = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f
  *  not filled in yet is left out. */
 function scheduleWords(d: FormDraft): string {
   if (d.when === 'outside') return 'from outside'
+  if (d.when === 'session') return 'when a session is done'
   const time = d.time.replace(':', '')
   if (d.when === 'once') return `once ${time}`
   if (d.unit === 'days') return `${d.days.length === WEEK.length ? 'daily' : d.days.length ? daysText(d.days) : 'days'} ${time}`

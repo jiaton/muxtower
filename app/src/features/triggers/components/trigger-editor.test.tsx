@@ -78,7 +78,7 @@ it('a new timer: three questions, its name from the text, and it is made', async
         instruction: 'Look at CI on the open pull request.',
         filter: [],
         rate_per_hour: null,
-        plan: { when: { kind: 'every', seconds: 600 }, ends: { when_done: false }, tell: 'always', browser_zone: here() },
+        plan: { when: { kind: 'every', seconds: 600 }, events: null, ends: { when_done: false }, tell: 'always', browser_zone: here() },
       },
     ],
   ])

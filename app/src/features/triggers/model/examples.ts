@@ -1,7 +1,8 @@
 /** Ready-made triggers: each fills in the form, for the owner to change and to make. */
 import type { Timers } from '@/lib/api/types'
 import { WEEK, type FormDraft } from './form'
-import { hasPlaces } from './places'
+import { hasEvents, hasPlaces } from './places'
+import { NOTHING_WATCHED } from './watched'
 
 export interface Example {
   id: string
@@ -13,6 +14,20 @@ export interface Example {
 
 const at9 = (days: FormDraft['days']) => ({ when: 'repeats', unit: 'days', time: '09:00', days }) as const
 
+const EVENTS: Example[] = [
+  {
+    id: 'tell-me',
+    label: 'Tell me when it is done',
+    note: 'one session, a push',
+    fills: { when: 'session', watched: NOTHING_WATCHED, kind: 'notify', instruction: 'It is done.' },
+  },
+  {
+    id: 'review',
+    label: 'When the worker is done, wake the reviewer',
+    note: 'a session wakes another',
+    fills: { when: 'session', watched: NOTHING_WATCHED, kind: 'deliver', instruction: 'Review what it changed. Say what must be mended.' },
+  },
+]
 const PLACES: Example[] = [
   {
     id: 'morning',
@@ -45,7 +60,7 @@ const ANY: Example[] = [
 
 /** Those a hub's timers can do; none on a hub without them. */
 export const examplesFor = (timers: Pick<Timers, 'level'> | null | undefined): Example[] =>
-  timers ? [...(hasPlaces(timers) ? PLACES : []), ...ANY] : []
+  timers ? [...(hasEvents(timers) ? EVENTS : []), ...(hasPlaces(timers) ? PLACES : []), ...ANY] : []
 
 /** What was typed, as it stays over an example picked now: all but what the example fills in. A text typed stays too. */
 export function withExample(typed: Partial<FormDraft>, { fills }: Example): Partial<FormDraft> {

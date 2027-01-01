@@ -4,6 +4,7 @@ import { ink } from '@/components/ui/intents'
 import { Label } from '@/components/ui/label'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import type { FormDraft, FormProblems } from '../model/form'
 import { Wrong } from './question'
 
@@ -26,7 +27,8 @@ export function moreText(d: FormDraft, name: string, mixed: string): string {
   const timer = d.when !== 'outside'
   return [
     name,
-    d.when === 'repeats' ? ends[d.ends] : null,
+    d.when === 'repeats' || d.when === 'session' ? ends[d.ends] : null,
+    d.when === 'session' && !d.holdBack ? 'not held back' : null,
     timer && d.kind === 'deliver' && d.fresh === 'quiet' ? 'after an hour of quiet' : null,
     timer && d.kind !== 'notify' && d.tell === 'needs' ? 'tells on failure or need' : null,
   ]
@@ -43,6 +45,7 @@ export function MoreFields({
   errors,
   mixed,
   today,
+  mayLetGo,
   children,
 }: {
   draft: FormDraft
@@ -51,6 +54,8 @@ export function MoreFields({
   errors: FormProblems
   mixed: string
   today: string
+  /** the owner made it: they can let it run as much as it does */
+  mayLetGo: boolean
   children?: ReactNode
 }) {
   return (
@@ -66,7 +71,7 @@ export function MoreFields({
         />
         <Wrong>{errors.name}</Wrong>
       </Label>
-      {d.when === 'repeats' ? (
+      {d.when === 'repeats' || d.when === 'session' ? (
         <div className="flex flex-col gap-2">
           <Label>
             Ends
@@ -136,6 +141,19 @@ export function MoreFields({
           />
         </div>
       )}
+      {d.when === 'session' && mayLetGo ? (
+        <label className={`${ink.label} flex items-center justify-between gap-3`}>
+          <span className="flex flex-col">
+            Hold back when it runs a lot without you
+            <span className={ink.aside}>Pauses after 10 rounds in an hour, slows down after 50 runs in a day.</span>
+          </span>
+          <Switch
+            checked={d.holdBack}
+            onCheckedChange={(holdBack) => set({ holdBack })}
+            aria-label="Hold back when it runs a lot without you"
+          />
+        </label>
+      ) : null}
       {children}
     </div>
   )

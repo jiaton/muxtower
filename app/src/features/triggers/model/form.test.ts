@@ -46,7 +46,7 @@ describe('a timer opened and saved unchanged is the same', () => {
       name: 'check-ci',
       action: t.action,
       instruction: 'Look at CI.',
-      plan: { when, ends, tell, fresh, browser_zone: zone },
+      plan: { when, events: null, ends, tell, fresh, browser_zone: zone },
       clear_dedupe: false,
       clear_rate: false,
     })
@@ -80,7 +80,7 @@ describe('what is sent', () => {
     const d = fitted(form({ kind: 'notify', fresh: 'quiet', day: '2026-12-31', time: '16:20', dedupe: true, filter: [{ field: 'a', op: 'equals', value: 'b' }] }), { places: false, fresh: true, mode: 'auto' }) // prettier-ignore
     expect(newTrigger(d, 'Europe/Berlin')).toEqual({
       name: 'check-ci', enabled: true, action: { kind: 'deliver', to: 'builder' }, instruction: 'Look at CI.', filter: [], rate_per_hour: null,
-      plan: { when: { kind: 'once', at: '2026-12-31T16:20:00' }, ends: { when_done: false }, tell: 'always', browser_zone: 'Europe/Berlin' },
+      plan: { when: { kind: 'once', at: '2026-12-31T16:20:00' }, events: null, ends: { when_done: false }, tell: 'always', browser_zone: 'Europe/Berlin' },
     }) // prettier-ignore
   })
 
@@ -107,7 +107,7 @@ describe('what is sent', () => {
     const daily = { kind: 'daily', time: '09:00', days: [] } as const
     const ended = { at: at(9).toISOString(), why: 'done' } as const
     const t = timer('a', { plan: plan({ when: { ...daily, days: [] }, ended }) })
-    expect(planAgain(t, now)).toEqual({ when: daily, ends: { when_done: false }, tell: 'always', browser_zone: zone })
+    expect(planAgain(t, now)).toEqual({ when: daily, events: null, ends: { when_done: false }, tell: 'always', browser_zone: zone })
     expect(planAgain(timer('a', { plan: plan({ when: { kind: 'once', at: at(9).toISOString() }, ended }) }), now)).toBeNull()
     expect(planAgain(timer('a', { plan: plan({ ends: { when_done: false, on: '2026-12-29' }, ended }) }), now)).toBeNull()
   })

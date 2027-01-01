@@ -17,14 +17,28 @@ import { useNodeNames, useNodes } from '@/lib/daemons/use-nodes'
 import { useNow } from '@/lib/use-now'
 import { useRuntimes } from '@/features/sessions/api/use-session-mutations'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
-import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
+import { useCheck, useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
 import { useLayer } from '../hooks/use-layer'
 import { lengthOf, MAX_PUSHED } from '../model/draft'
+import { circleText } from '../model/events'
 import { examplesFor, withExample, type Example } from '../model/examples'
-import { changed, fitted, formOf, formProblems, nameFrom, newForm, newTrigger, timeHere, type FormDraft, type Opened } from '../model/form'
-import { canStartFresh, hasPlaces } from '../model/places'
+import {
+  changed,
+  checkOf,
+  fitted,
+  formOf,
+  formProblems,
+  nameFrom,
+  newForm,
+  newTrigger,
+  timeHere,
+  type FormDraft,
+  type Opened,
+} from '../model/form'
+import { canStartFresh, hasEvents, hasPlaces } from '../model/places'
 import { sessionsFor } from '../model/targets'
-import { endsText } from '../model/timing'
+import { endsText, isUnreadable } from '../model/timing'
+import { NOTHING_WATCHED } from '../model/watched'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { AskAgent } from './ask-agent'
 import { ExampleRow } from './examples'
@@ -96,9 +110,17 @@ export function TriggerEditor({
 
   // A timer stays one; so does one from outside. A hub from before timers makes only those.
   const plan = was?.trigger.plan
-  const kinds = was ? (plan ? (['once', 'repeats'] as const) : (['outside'] as const)) : timers === null ? (['outside'] as const) : (['once', 'repeats', 'outside'] as const) // prettier-ignore
+  const events = hasEvents(timers) || !!plan?.events ? (['session'] as const) : []
+  const kinds: FormDraft['when'][] =
+    was && !plan
+      ? ['outside']
+      : was
+        ? ['once', 'repeats', ...events]
+        : timers === null
+          ? ['outside']
+          : ['once', 'repeats', ...events, 'outside']
   const taken = useMemo(() => (others ?? []).map((t) => t.name), [others])
-  const asked = { ...draft, when: (kinds as readonly string[]).includes(draft.when) ? draft.when : kinds[0] }
+  const asked = { ...draft, when: kinds.includes(draft.when) ? draft.when : kinds[0]! }
   // One that has such a place keeps it, also while the hub has not said yet what its timers can do.
   const places = hasPlaces(timers) || (!!plan && was?.trigger.action.kind !== 'deliver')
   const into = sessionsFor(asked.to, sessions)
@@ -121,7 +143,8 @@ export function TriggerEditor({
   // Neither the hub nor this browser could name a zone: the owner does.
   const noZone = !outside && !timers?.zone && error instanceof ApiError && error.status === 400
   const mixed = was?.form.ends === 'mixed' ? endsText(plan!.ends, zoneNote(plan!.zone, now)) : ''
-  const starts = !!plan?.ended || (!!plan && !plan.when)
+  const starts = !!plan?.ended || (!!was && isUnreadable(was.trigger))
+  const circle = circleText(useCheck(daemonId, checkOf(d, was?.trigger.id))?.round_with)
 
   const save = () => {
     setTried(true)
@@ -173,6 +196,7 @@ export function TriggerEditor({
               set={set}
               errors={errors}
               kinds={kinds}
+              sessions={sessions}
               today={wallClock(now, zone).day}
               city={clockNote(hubZone, d.when === 'once' ? 'moment' : 'days', now)}
               mine={timeHere(d, hubZone, now)}
@@ -189,7 +213,7 @@ export function TriggerEditor({
               hub={daemonId}
               onHub={(id) => {
                 setDaemonId(id)
-                set({ to: '', machine: '' }) // another hub's sessions and computers
+                set({ to: '', machine: '', watched: { ...d.watched, sessions: NOTHING_WATCHED.sessions, project: null } }) // another hub's sessions and computers
               }}
             />
             {outside && d.kind === 'notify' ? null : (
@@ -218,7 +242,15 @@ export function TriggerEditor({
               onOpenChange={setMore}
               aside={more ? null : <span className={cn(ink.meta, 'min-w-0 truncate')}>{moreText(d, d.name, mixed)}</span>}
             >
-              <MoreFields draft={d} name={d.name} set={set} errors={errors} mixed={mixed} today={wallClock(now, zone).day}>
+              <MoreFields
+                draft={d}
+                name={d.name}
+                set={set}
+                errors={errors}
+                mixed={mixed}
+                today={wallClock(now, zone).day}
+                mayLetGo={!was?.trigger.origin?.session_id}
+              >
                 {d.kind === 'start' ? (
                   <StartFields
                     draft={d}
@@ -265,6 +297,7 @@ export function TriggerEditor({
               </Label>
             ) : null}
             {error ? <Banner tone="error">{error.message}</Banner> : null}
+            {circle ? <p className={ink.hint}>{circle}</p> : null}
             <Button type="submit" className="self-end" disabled={isPending}>
               {was ? (starts ? 'Save and start' : 'Save') : 'Create'}
             </Button>

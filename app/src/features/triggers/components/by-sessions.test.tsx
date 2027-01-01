@@ -1,0 +1,137 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Trigger } from '@/lib/api/types'
+import { useDaemonsStore } from '@/lib/daemons/store'
+import { wrapper } from '@/test/render'
+import { fakeHub, session, type FakeHub } from '../test/hub'
+import { at, byEvents, NOW } from '../test/timers'
+import { TriggerApprovalCard } from './approval-card'
+import { TriggerEditor } from './trigger-editor'
+import { TriggerLine } from './trigger-line'
+import { TriggerOpened } from './trigger-opened'
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) // prettier-ignore
+  useDaemonsStore.setState({ daemons: [] })
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const SESSIONS = [session('builder'), session('writer'), session('keeper')]
+const daemonOf = (hub: FakeHub) => useDaemonsStore.getState().daemons.find((d) => d.id === hub.id)!
+const entryOf = (hub: FakeHub, trigger: Trigger) => ({ key: trigger.id, daemon: daemonOf(hub), trigger, timers: true })
+function show(node: React.ReactNode) {
+  const Wrapper = wrapper()
+  return render(<Wrapper>{node}</Wrapper>)
+}
+const form = (hub: FakeHub, trigger?: Trigger) => show(<TriggerEditor hubs={[daemonOf(hub)]} trigger={trigger} onClose={vi.fn()} />)
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+const sent = (hub: FakeHub) => hub.sent[0]![1] as Trigger
+const HOLD = { name: 'Hold back when it runs a lot without you' }
+
+it('a hub that has no such triggers does not offer them', async () => {
+  form(fakeHub('box', { level: 2, sessions: SESSIONS }))
+  await screen.findByRole('group', { name: 'Examples' })
+  expect(screen.queryByRole('radio', { name: 'A session…' })).toBeNull()
+})
+
+it('a new one: whose doing, which, and whom it goes round with is said before it is made', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS, circle: ['review-it'] })
+  form(hub)
+  fireEvent.click(await screen.findByRole('radio', { name: 'A session…' }))
+  press('Create')
+  expect(screen.getAllByText('Pick a session.')).toHaveLength(2) // whose doing, and where it goes
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  pick('Watched session', 'writer')
+  pick('Session', 'writer')
+  expect(screen.getByText('It cannot wait for the session it goes to.')).toBeInTheDocument()
+  pick('Session', 'builder')
+  press('Failed')
+  fireEvent.change(screen.getByRole('textbox', { name: 'What' }), { target: { value: 'Mend what the review found.' } })
+  expect(await screen.findByText('Goes round with review-it: one round, then it stops.')).toBeInTheDocument()
+  press('Create')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub).plan).toMatchObject({ when: null, events: { sessions: ['writer'], project: null, on: ['finished', 'failed'] } })
+  expect(sent(hub).plan).not.toHaveProperty('hold_back')
+})
+
+it('renamed, it still goes by the same: its events are sent as they were, and nothing else is switched', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS, triggers: [byEvents('tell-me')] })
+  form(hub, hub.triggers[0])
+  expect(await screen.findByRole('radio', { name: 'A session…' })).toBeChecked()
+  press(/^More/)
+  fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'tell-us' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'What' }), { target: { value: 'Have a look.' } })
+  press('Save')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub)).toMatchObject({
+    name: 'tell-us',
+    plan: { when: null, events: { sessions: ['writer'], project: null, on: ['finished'] } },
+  })
+  expect(sent(hub)).not.toHaveProperty('enabled')
+  expect(sent(hub).plan).not.toHaveProperty('hold_back')
+})
+
+it('the switch: on at first, sent once it is off; never there for one an agent made, also once it is the owner’s', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  const mine = form(hub, byEvents('tell-me', { instruction: 'Look.' }))
+  press(/^More/)
+  expect(screen.getByRole('switch', HOLD)).toBeChecked()
+  fireEvent.click(screen.getByRole('switch', HOLD))
+  press('Save')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub).plan).toMatchObject({ hold_back: false })
+  mine.unmount()
+  form(hub, byEvents('theirs', { origin: { kind: 'owner', concierge: false, session_id: 'builder' } }))
+  press(/^More/)
+  expect(screen.queryByRole('switch', HOLD)).toBeNull()
+})
+
+it('slowed down: said in the list on a line of its own, and Full pace lifts it', async () => {
+  const slowed = { gap: 600, runs: 50, next_from: at(14, 26).toISOString() } as const
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS, triggers: [byEvents('next-piece', { slowed, runs_24h: 96 })] })
+  const entry = entryOf(hub, hub.triggers[0]!)
+  const line = show(<ul><TriggerLine entry={entry} now={NOW.getTime()} sessionOf={() => undefined} onOpen={vi.fn()} /></ul>) // prettier-ignore
+  expect(screen.getByText('slowed down: 50 runs without you · next from 14:26')).toBeInTheDocument()
+  expect(screen.queryByText('96 runs in 24 hours')).toBeNull() // never both
+  line.unmount()
+  show(<TriggerOpened entry={entry} onClose={vi.fn()} />)
+  expect(screen.getByText('Slowed down: 50 runs without you')).toBeInTheDocument()
+  expect(screen.getByText('Next from 14:26 · at most one in 10 minutes')).toBeInTheDocument()
+  press('Full pace')
+  await waitFor(() => expect(hub.sent).toEqual([['POST /v1/triggers/next-piece/full-pace', null]]))
+})
+
+it('paused after ten rounds: Go on; and one not held back says so', () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  const paused = byEvents(
+    'tell-planner',
+    { enabled: false, paused_by: 'rounds', needs_owner: 'rounds', runs_24h: 40 },
+    { hold_back: false },
+  )
+  show(<TriggerOpened entry={entryOf(hub, paused)} onClose={vi.fn()} />)
+  expect(screen.getByText('Paused: 10 rounds in an hour without you.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Go on' })).toBeInTheDocument()
+  expect(screen.queryByText(/runs in 24 hours/)).toBeNull()
+  expect(screen.getByText('Not held back when it runs a lot without you.')).toBeInTheDocument()
+})
+
+it('the approval card: what it goes by, whom that means now, and all of them by a tap', async () => {
+  const first = ['a', 'b', 'c'].map((name) => ({ session_id: name, name, gone: false }))
+  const asks = byEvents(
+    'next-piece',
+    { approval: { state: 'pending' }, needs_owner: 'approval', watched: { count: 10, first } },
+    { events: { sessions: [], project: 'acme/shop', on: ['finished', 'failed'] } },
+  )
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  show(<ul><TriggerApprovalCard daemonId={hub.id} trigger={asks} sessions={SESSIONS} /></ul>) // prettier-ignore
+  const card = screen.getByRole('listitem')
+  expect(card).toHaveTextContent('any session of shop finishes or fails, new ones too')
+  expect(card).toHaveTextContent('a, b, c and 7 more')
+  fireEvent.click(within(card).getByRole('button', { name: 'and 7 more' }))
+  await waitFor(() => expect(card).toHaveTextContent('builder, writer, keeper'))
+})

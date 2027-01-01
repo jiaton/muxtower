@@ -7,6 +7,7 @@ const labels = (level: number) => examplesFor({ level }).map((e) => e.label)
 it('only those its hub can do', () => {
   expect(examplesFor(null)).toEqual([]) // from before timers
   expect(labels(1)).toEqual(['Check the CI until it is green'])
+  expect(labels(3)).toEqual(['Tell me when it is done', 'When the worker is done, wake the reviewer', ...labels(2)])
   expect(labels(2)).toEqual(['Every morning at 9 in a new session', 'Every Monday, fresh start first', 'Check the CI until it is green'])
 })
 

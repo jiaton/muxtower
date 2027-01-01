@@ -9,11 +9,14 @@ import { cn } from '@/lib/cn'
 import { WEEK, type FormDraft, type FormProblems } from '../model/form'
 import { DAY_NAMES } from '../model/timing'
 import { dayAfter } from '../model/zone'
+import type { Session } from '@/lib/api/types'
 import { Question, Wrong } from './question'
+import { WatchFields } from './watch-fields'
 
 const KINDS: { value: FormDraft['when']; label: string }[] = [
   { value: 'once', label: 'Once' },
   { value: 'repeats', label: 'Repeats' },
+  { value: 'session', label: 'A session…' },
   { value: 'outside', label: 'From outside' },
 ]
 
@@ -25,6 +28,7 @@ export function WhenFields({
   set,
   errors,
   kinds,
+  sessions,
   today,
   city,
   mine,
@@ -33,6 +37,7 @@ export function WhenFields({
   set: (patch: Partial<FormDraft>) => void
   errors: FormProblems
   kinds: readonly FormDraft['when'][]
+  sessions: readonly Session[]
   today: string
   city: string | null
   mine: string
@@ -123,10 +128,12 @@ export function WhenFields({
             </div>
           ) : null}
         </>
+      ) : d.when === 'session' ? (
+        <WatchFields value={d.watched} set={(watched) => set({ watched })} errors={errors} sessions={sessions} />
       ) : (
         <p className={ink.hint}>A webhook, or a script.{kinds.length > 1 ? ' Its address and secret show once it is created.' : ''}</p>
       )}
-      {d.when !== 'outside' && city && (d.when === 'once' || d.unit === 'days') ? (
+      {city && (d.when === 'once' || (d.when === 'repeats' && d.unit === 'days')) ? (
         <p className={ink.meta}>{`${city} time ${mine}`.trim()}</p>
       ) : null}
       <Wrong>{errors.when}</Wrong>

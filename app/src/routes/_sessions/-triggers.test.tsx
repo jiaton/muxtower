@@ -285,7 +285,7 @@ it('Start again sends an ended one its own plan', async () => {
     expect(hub.sent).toEqual([
       [
         'PATCH /v1/triggers/old-build-check',
-        { enabled: true, plan: { when, ends, tell, browser_zone: here() }, clear_dedupe: false, clear_rate: false },
+        { enabled: true, plan: { when, events: null, ends, tell, browser_zone: here() }, clear_dedupe: false, clear_rate: false },
       ],
     ]),
   )

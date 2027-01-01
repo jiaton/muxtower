@@ -4,6 +4,9 @@ import type { RuntimeInfo, Session, Timers } from '@/lib/api/types'
  *  and the concierge can set some for others. */
 export const hasPlaces = (timers: Pick<Timers, 'level'> | null | undefined) => (timers?.level ?? 1) >= 2
 
+/** Its triggers can go by what sessions do. */
+export const hasEvents = (timers: Pick<Timers, 'level'> | null | undefined) => (timers?.level ?? 1) >= 3
+
 /** Each session it goes into can start fresh. */
 export const canStartFresh = (found: readonly Session[]) => found.length > 0 && found.every((s) => s.capabilities.fresh_start)
 
