@@ -55,7 +55,8 @@ const offline = (was: Session['capabilities']): Partial<Session> => ({
 })
 
 /** `?limit=<session id>`: its turn failed on a usage limit its agent goes on from by itself, in 85 minutes; with `&over`, that
- *  was half an hour ago and it has not, and something waits to go in; with `&over=offline`, its computer is offline. */
+ *  was half an hour ago and it has not, and something waits to go in; with `&over=offline`, its computer is offline, and with
+ *  `&over=empty` nothing waits. */
 function limitKnob(query: URLSearchParams, { id, capabilities }: Session): Partial<Session> {
   if (query.get('limit') !== id) return {}
   const over = query.has('over')
@@ -64,7 +65,7 @@ function limitKnob(query: URLSearchParams, { id, capabilities }: Session): Parti
   const since = new Date(Date.now() - (over ? 120 : 5) * 60_000).toISOString()
   return {
     state: 'error', needs_attention: !unseen, unread: false, updated_at: since, ...(unseen ? offline(capabilities) : {}),
-    continues: { state: over ? 'over' : 'waits', by: 'agent', at, unseen, holds: over },
+    continues: { state: over ? 'over' : 'waits', by: 'agent', at, unseen, holds: over && query.get('over') !== 'empty' },
     pending: {
       state: 'error', tool_name: null, detail: 'You’ve hit your session limit', recommended: null, questions: [], options: [], resets_at: at,
       error: { kind: 'usage_limit', since },

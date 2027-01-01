@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, LoaderCircle } from 'lucide-react'
-import type { AgentState } from '@/lib/api/types'
+import type { MarkState } from '@/lib/agent-state'
 import { cn } from '@/lib/cn'
 import { stateTone, text } from './styles'
 
@@ -63,7 +63,7 @@ export function Dot({ tone, pulse = false, className }: { tone: keyof typeof DOT
 /** A session's state as a dot in its state's tone (`stateTone`), smaller than a `Dot`, where a word beside
  *  it names the state (a team's member row). Not `StatusIcon`: it has no shape of its own, so it never stands
  *  alone. Not `StatusDot`: that is a machine's. */
-export function StateDot({ state, className }: { state: AgentState; className?: string }) {
+export function StateDot({ state, className }: { state: MarkState; className?: string }) {
   return <Dot tone={stateTone[state]} className={cn('size-2', className)} />
 }
 

@@ -1,5 +1,5 @@
 import type { AgentState, Continues, PendingAction, Session } from '@/lib/api/types'
-import { stateLabel } from './agent-state'
+import { stateLabel, type MarkState } from './agent-state'
 import { needsYou } from './needs-you'
 import { clockAt } from './time'
 
@@ -12,9 +12,13 @@ export function continuesOf({ continues }: Limited): Continues | null {
   return continues && ['waits', 'over'].includes(continues.state) && continues.by === 'agent' ? continues : null
 }
 
-/** The state its marks show: one that waits for its limit to lift is at rest, though the hub says `error` still. */
-export const markState = (session: Limited & Pick<Session, 'state'>): AgentState =>
-  continuesOf(session)?.state === 'waits' ? 'idle' : session.state
+/** What its marks show. The hub says `error` still, but one that waits for its limit to lift is at rest, and one that has
+ *  not gone on since needs the owner: no error either. */
+export function markState(session: Limited & Pick<Session, 'state'>): MarkState {
+  const goesOn = continuesOf(session)?.state
+  if (goesOn === 'waits') return 'idle'
+  return goesOn === 'over' && session.state === 'error' ? 'attention' : session.state
+}
 
 /** A failed turn of which nothing more is known. */
 const FAILED: PendingAction = { state: 'error', tool_name: null, detail: null, recommended: null, questions: [], options: [] }

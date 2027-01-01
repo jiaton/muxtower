@@ -22,6 +22,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'r
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem, TabStripSkeleton } from '@/components/ui/tab-strip'
+import type { MarkState } from '@/lib/agent-state'
 import { markState } from '@/lib/continues'
 import { needsYou } from '@/lib/needs-you'
 import { usePinSession } from '../api/use-session-marks'
@@ -218,7 +219,7 @@ interface TabView {
   detail?: string
   emphasis: boolean
   dim: boolean
-  state: SessionEntry['session']['state']
+  state: MarkState
   unread: boolean
 }
 

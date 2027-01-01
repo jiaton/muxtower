@@ -12,6 +12,10 @@ export const STATE_LABEL: Record<AgentState, string> = {
   unknown: 'Unknown',
 }
 
+/** What a session's marks show: its state, or `attention`: no state of its agent's and no error, yet it needs the owner.
+ *  Amber as a prompt, with an error's "!". */
+export type MarkState = AgentState | 'attention'
+
 /** A dialog of the agent's that muxtower knows only as one (`pending.kind`: a tip, /config, "Resume this
  *  conversation?"): not a question of the agent's. Its `pending.detail` is the dialog's title. */
 export const DIALOG_KIND = 'dialog'

@@ -655,6 +655,7 @@ it('at a usage limit its agent goes on from by itself, one quiet line; once over
   await ask(failed, null, { continues: { ...continues, state: 'over' } })
   const card = await screen.findByRole('region', { name: 'Needs you' })
   expect(within(card).getByText('The limit is over')).toBeInTheDocument()
+  expect(card.querySelector('svg')).toHaveAttribute('aria-label', 'Needs you') // the amber "!", no error's
   expect(within(card).getByRole('button', { name: 'Try again' })).toBeEnabled()
   expect(screen.queryByText(/Continues by itself/)).toBeNull()
 })
@@ -670,5 +671,19 @@ it('over, and its computer offline: the card shows, as the hub sends such a sess
   const card = await screen.findByRole('region', { name: 'Needs you' })
   expect(within(card).getByText('Its computer is offline, so it may have continued or not.')).toBeInTheDocument()
   expect(within(card).queryByRole('button')).toBeNull()
+  expect(card.querySelector('svg')).toHaveAttribute('aria-label', 'Needs you')
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('over, with the terminal in front: the line over it has the same mark; a failed turn has an error’s', async () => {
+  const { ask } = open('limit terminal', { terminal: true })
+  const at = new Date(Date.now() - 60_000).toISOString()
+  const failed: PendingAction = { state: 'error', detail: 'Limit hit', error: { kind: 'usage_limit', since: at }, resets_at: at }
+  await screen.findByRole('heading', { name: 'Tidy the tests' })
+  await ask(failed, null, { continues: { state: 'over', by: 'agent', at, unseen: false, holds: false } })
+  await screen.findByText(/Needs you: The limit is over/)
+  expect(screen.getByRole('img', { name: 'Needs you', hidden: true })).toHaveClass('lucide-circle-alert')
+  await ask(failed)
+  await screen.findByText(/Needs you: Usage limit reached/)
+  expect(screen.getByRole('img', { name: 'Error', hidden: true })).toHaveClass('lucide-circle-alert')
 })

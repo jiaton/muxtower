@@ -8,32 +8,32 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react'
-import { STATE_LABEL } from '@/lib/agent-state'
-import type { AgentState } from '@/lib/api/types'
+import { STATE_LABEL, type MarkState } from '@/lib/agent-state'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { stateInk } from './intents'
 
-const ICONS: Record<AgentState, typeof CircleDot> = {
+const ICONS: Record<MarkState, typeof CircleDot> = {
   needs_permission: ShieldAlert,
   needs_trust: ShieldAlert,
   needs_answer: MessageCircleQuestion,
   plan_review: ClipboardList,
   error: CircleAlert,
+  attention: CircleAlert,
   busy: LoaderCircle,
   idle: CircleDot,
   unknown: CircleDot,
 }
 
-type Mark = 'unread' | 'assistant' | AgentState
+type Mark = 'unread' | 'assistant' | MarkState
 
 /** Which mark a state shows: a finished turn not yet looked at, the concierge at rest, else the state. */
-function markOf(state: AgentState, assistant?: boolean, unread?: boolean): Mark {
+function markOf(state: MarkState, assistant?: boolean, unread?: boolean): Mark {
   const resting = state === 'idle' || state === 'unknown'
   return resting && unread ? 'unread' : resting && assistant ? 'assistant' : state
 }
 
-const labelOf = (mark: Mark) => (mark === 'unread' ? 'Finished, unread' : mark === 'assistant' ? STATE_LABEL.idle : STATE_LABEL[mark])
+const LABEL: Record<Mark, string> = { ...STATE_LABEL, attention: 'Needs you', unread: 'Finished, unread', assistant: STATE_LABEL.idle }
 
 /** A session's state at a glance (with its name for screen readers). `assistant` marks the concierge;
  *  `unread`, a finished turn the owner has not looked at. */
@@ -43,24 +43,25 @@ export function StatusIcon({
   unread,
   className,
 }: {
-  state: AgentState
+  state: MarkState
   assistant?: boolean
   unread?: boolean
   className?: string
 }) {
   const mark = markOf(state, assistant, unread)
   const Icon = mark === 'unread' ? CircleCheck : mark === 'assistant' ? Sparkles : ICONS[mark]
-  return <Icon role="img" aria-label={labelOf(mark)} className={cn('size-4 shrink-0', stateInk[mark], className)} />
+  return <Icon role="img" aria-label={LABEL[mark]} className={cn('size-4 shrink-0', stateInk[mark], className)} />
 }
 
 /** The same states as a square of their colour (the session row's avatar corner); the colours and the
- *  labels are StatusIcon's (the permission square in its `-mark`, dark enough for a glyph on it). */
+ *  labels are StatusIcon's (the amber ones in `permission-mark`, dark enough for a glyph on it). */
 const SQUARE: Record<Mark, string> = {
   needs_permission: 'bg-state-permission-mark',
   needs_trust: 'bg-state-permission-mark',
   needs_answer: 'bg-state-question',
   plan_review: 'bg-state-question',
   error: 'bg-state-error',
+  attention: 'bg-state-permission-mark',
   busy: 'bg-state-busy motion-safe:animate-pulse motion-safe:[animation-duration:1.6s]',
   idle: 'bg-state-idle',
   unknown: 'bg-state-idle',
@@ -69,7 +70,8 @@ const SQUARE: Record<Mark, string> = {
 }
 
 /** A glyph in the square only where the state needs you, so a calm list stays calm: a lock for an approval
- *  (or a trust prompt), "?" for a question (or a plan to review), "!" for an error. Drawn on a 14-unit box, a
+ *  (or a trust prompt), "?" for a question (or a plan to review), "!" for an error, or for what needs you
+ *  and is none. Drawn on a 14-unit box, a
  *  2-unit stroke, in `--color-state-fg`. */
 const LOCK = (
   <>
@@ -95,14 +97,15 @@ const GLYPH: Partial<Record<Mark, ReactNode>> = {
   needs_answer: ASK,
   plan_review: ASK,
   error: ALERT,
+  attention: ALERT,
 }
 
 /** A session's state as a small square of its colour (14 px), named for screen readers (`StatusIcon`'s
  *  words), with a glyph where it needs you (`GLYPH`); busy pulses (still under reduced motion). For a
  *  corner of something else (`AvatarTile`): ringed in the ground it stands on (`--row-ground`). */
-export function StatusSquare({ state, assistant, unread }: { state: AgentState; assistant?: boolean; unread?: boolean }) {
+export function StatusSquare({ state, assistant, unread }: { state: MarkState; assistant?: boolean; unread?: boolean }) {
   const mark = markOf(state, assistant, unread)
-  const label = labelOf(mark)
+  const label = LABEL[mark]
   const glyph = GLYPH[mark]
   return (
     <span

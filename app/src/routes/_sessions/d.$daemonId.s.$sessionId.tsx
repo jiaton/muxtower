@@ -31,7 +31,7 @@ import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { LimitStrip } from '@/features/approval/components/limit-strip'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
-import { continuesOf, promptOf } from '@/lib/continues'
+import { continuesOf, markState, promptOf } from '@/lib/continues'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { runOf } from '@/features/conversation/model/team'
@@ -459,7 +459,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       {byKeys ? (
         // The terminal draws the prompt: answered there with the keys (the pad opens for it). A line says so.
         <HeaderStrip
-          icon={<StatusIcon state={session.state} />}
+          icon={<StatusIcon state={markState(session)} />}
           action={hasConversation ? 'Answer here' : undefined}
           onClick={hasConversation ? () => setView('conversation') : undefined}
         >

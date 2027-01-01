@@ -51,13 +51,14 @@ export const motion = cva('', {
   },
 })
 
-/** A session state's tone (StatusIcon, StateBadge, a state named in text). */
+/** The tone of a session's state, or of its mark (`MarkState`): StatusIcon, StateBadge, a state named in text. */
 export const stateTone = {
   needs_permission: 'warning',
   needs_answer: 'question',
   needs_trust: 'warning',
   plan_review: 'question',
   error: 'error',
+  attention: 'warning',
   busy: 'busy',
   idle: 'idle',
   unknown: 'muted',

@@ -161,6 +161,7 @@ export const stateInk = {
   needs_answer: text({ tone: 'question' }),
   plan_review: text({ tone: 'question' }),
   error: text({ tone: 'error' }),
+  attention: text({ tone: 'warning' }),
   busy: cn(text({ tone: 'busy' }), motion({ spin: 'slow' })),
   idle: text({ tone: 'idle' }),
   unknown: text({ tone: 'idle' }),

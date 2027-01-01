@@ -5,7 +5,7 @@ import { NeedsYouLine, PromptSheet, PromptSheetBody } from '@/components/ui/prom
 import { StatusIcon } from '@/components/ui/status-icon'
 import { DIALOG_KIND, dialogReason, errorWords, STATE_LABEL } from '@/lib/agent-state'
 import type { Continues, PendingAction, Session } from '@/lib/api/types'
-import { continuesOf, overWords } from '@/lib/continues'
+import { continuesOf, markState, overWords } from '@/lib/continues'
 import { useControlSize } from '@/lib/use-control-size'
 import { PROMPT_SHEET_ATTR } from '../hooks/use-pick-by-number'
 import { PendingActionCard } from './pending-action-card'
@@ -89,7 +89,7 @@ export function DockedPrompt({
     >
       <NeedsYouLine
         state={session.state}
-        icon={<StatusIcon state={session.state} />}
+        icon={<StatusIcon state={markState(session)} />}
         trail={
           onReply && !keepsComposer(pending) ? (
             <Button variant="ghost" size={size} onClick={onReply}>
@@ -135,7 +135,7 @@ export function AsideLine({
   return (
     <NeedsYouLine
       state={session.state}
-      icon={<StatusIcon state={session.state} />}
+      icon={<StatusIcon state={markState(session)} />}
       count={count}
       trail={
         <Button variant="ghost" size={size} onClick={onBack}>

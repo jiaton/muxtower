@@ -2,17 +2,19 @@ import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { StateDot } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
-import type { AgentState, Session } from '@/lib/api/types'
+import type { MarkState } from '@/lib/agent-state'
+import type { Session } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
 import { markState } from '@/lib/continues'
 import { machineShown, roleNameOf } from '../model/facets'
 
 /** A state in a word, as a teammate would ask "what is it doing?". */
-const STATE_WORD: Record<AgentState, string> = {
+const STATE_WORD: Record<MarkState, string> = {
   needs_permission: 'needs you',
   needs_trust: 'needs you',
   needs_answer: 'needs you',
   plan_review: 'needs you',
+  attention: 'needs you',
   error: 'error',
   busy: 'working',
   idle: 'idle',
