@@ -13,6 +13,7 @@ import { DEMO_DAEMON, NODE, demoSession } from './scenes/session'
 import { respond } from './server'
 import { DemoSocket } from './socket'
 import { LINKING, linking } from './linked-knob'
+import { isAway, limitFields, limitFooter, limitsKnob } from './limits-knob'
 import { pinsKnob } from './pins-knob'
 import { promptKnob } from './prompt-knob'
 import { allowWaiting } from './pairing'
@@ -73,6 +74,14 @@ function limitKnob(query: URLSearchParams, { id, capabilities }: Session): Parti
   } // prettier-ignore
 }
 
+/** `?limits=<session id>:<row>,…` (`limits-knob.ts`). */
+function limitsFields(query: URLSearchParams, { id, capabilities }: Session): Partial<Session> {
+  const row = limitsKnob(query).get(id)
+  if (!row) return {}
+  if (isAway(row)) return { ...offline(capabilities), ...limitFields(row) }
+  return { capabilities: { ...capabilities, resumes_limit: true }, ...limitFields(row) }
+}
+
 /** What was said in such a session: nothing runs in it any more, and all of it came before its turn failed. */
 const limitItems = (items: ConversationItem[], over: boolean) =>
   items.map((i) => ({
@@ -89,6 +98,7 @@ const knobFields = (query: URLSearchParams, session: Session): Partial<Session> 
     ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
     prompt?.id === id && !query.has('later') ? prompt.fields : {},
     limitKnob(query, session),
+    limitsFields(query, session),
   )
 }
 
@@ -119,11 +129,12 @@ export function installDemo() {
     ...s,
     items: links(s.session)
       ? linking(s.items)
-      : query.get('limit') === s.session.id
+      : query.get('limit') === s.session.id || limitsKnob(query).has(s.session.id)
         ? limitItems(s.items, query.has('over'))
         : thoughts && s.session.id === 'plan-launch'
           ? thoughtful(thoughts, s.items)
           : s.items,
+    footer: limitFooter(limitsKnob(query).get(s.session.id)) ?? s.footer,
     session: opensFiles(optionsLate(bare({ ...s.session, ...knobFields(query, s.session), ...pinsKnob(query, s.session.id) }))),
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length

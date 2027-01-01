@@ -1,0 +1,107 @@
+import { expect, it } from 'vitest'
+import type { Continues, Session } from '@/lib/api/types'
+import { cardOf, continuesOf, markState, promptOf, quietLine, rowLine, shownState, tapsOf } from './continues'
+
+// Each row of what the hub says of a resume after a usage limit, and what the app makes of it.
+const now = new Date(2027, 0, 6, 14, 20).getTime()
+const lifts = (day: number, hour: number, minute: number) => new Date(2027, 0, day, hour, minute).toISOString()
+const since = lifts(6, 14, 0)
+const ours: Continues = {
+  state: 'waits', by: 'muxtower', at: lifts(6, 15, 45), unseen: false, holds: false, why: null, taps: [], failed_since: since,
+} // prettier-ignore
+const failed = { state: 'error', error: { kind: 'usage_limit', since } }
+const session = (continues: object | null, more: object = {}) =>
+  ({ state: 'error', needs_attention: true, needs_you: true, pending: failed, continues, ...more }) as unknown as Session
+
+type Row = [name: string, of: Partial<Continues>, title: string, then: string, line: string, header: string]
+const LOUD: Row[] = [
+  ['offered, before the reset', { state: 'offered', taps: ['at'] }, 'Usage limit', 'Resets at 15:45.', 'Usage limit. Resets 15:45', 'Usage limit'],
+  ['offered, after it', { state: 'offered', taps: ['now'] }, 'Usage limit', 'It is over.', 'Usage limit. It is over', 'Usage limit'],
+  ['blocked by a draft', { state: 'blocked', why: 'draft', taps: ['cancel'] }, 'The limit is over', 'There is unsent text in the terminal: send or clear it, then it continues.', 'Limit over, unsent text in the terminal', 'Needs you'],
+  ['blocked by a menu', { state: 'blocked', why: 'menu', taps: ['cancel'] }, 'The limit is over', 'A menu is open in the terminal. Answer what it asks there, then it continues.', 'Limit over, a menu is open in the terminal', 'Needs you'],
+  ['blocked, the box not seen', { state: 'blocked', why: 'unseen', taps: ['cancel'] }, 'The limit is over', 'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.', 'Limit over, its input box is not showing', 'Needs you'],
+  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, 'The limit is over', 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.', 'Limit over, a message of yours waits to be sent', 'Needs you'],
+  ['not known', { state: 'not_known' }, 'Usage limit', 'It may have continued: look.', 'Usage limit. It may have continued: look', 'Needs you'],
+  ['over', { state: 'over', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Needs you'],
+  ['over, its computer offline, still set', { state: 'over', unseen: true, taps: ['cancel'] }, 'The limit is over', 'Its computer is offline, so it may have continued or not.', 'Limit over, its computer is offline', 'Needs you'],
+  ['late', { state: 'over', why: 'late', taps: ['now'] }, 'Usage limit', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Needs you'],
+  ['late, its computer offline', { state: 'over', why: 'late', unseen: true }, 'Usage limit', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Needs you'],
+  ['over, by its agent', { state: 'over', by: 'agent', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Needs you'],
+] // prettier-ignore
+
+it.each(LOUD)('needs the owner: %s', (_, of, title, then, line, header) => {
+  const c = { ...ours, ...of }
+  expect(cardOf(c, now)).toEqual({ title, then })
+  expect(rowLine(c, now)).toEqual({ whole: line, short: line })
+  expect(quietLine(c, now)).toBeNull()
+  expect(shownState(session(c))).toEqual({ label: header, tone: 'needs_permission' })
+  expect(markState(session(c))).toBe('attention')
+  expect(promptOf(session(c))).toBe(failed)
+  expect(tapsOf(c)).toEqual(of.taps ?? [])
+})
+
+it.each([
+  ['set', { state: 'waits', taps: ['now', 'cancel'] }, 'Usage limit. Continues at 15:45.', 'Continues 15:45', 'Limit · 15:45'],
+  ['its line on the way', { state: 'typing' }, 'Continuing…', 'Continuing…', 'Continuing…'],
+  [
+    'by its agent',
+    { state: 'waits', by: 'agent' },
+    'Usage limit. Continues by itself at 15:45.',
+    'Usage limit. Continues 15:45',
+    'Limit · 15:45',
+  ],
+] as [string, Partial<Continues>, string, string, string][])('nobody is needed: %s', (_, of, said, whole, short) => {
+  const c = { ...ours, ...of }
+  expect(cardOf(c, now)).toBeNull()
+  expect(quietLine(c, now)).toBe(said)
+  expect(rowLine(c, now)).toEqual({ whole, short })
+  expect(shownState(session(c, { needs_you: false }))).toEqual({ label: 'Usage limit', tone: 'idle' })
+  expect(markState(session(c))).toBe('idle')
+  expect(promptOf(session(c))).toBeNull()
+  expect(tapsOf(c)).toEqual(of.taps ?? [])
+})
+
+it('a state, or who makes it go on, that is not known here, or not of the two together: as none', () => {
+  const unknown = [
+    { state: 'asks' },
+    { by: 'cloud' },
+    { by: 'agent', state: 'offered' },
+    { by: 'agent', state: 'typing' },
+    { by: 'agent', state: 'blocked' },
+    { by: 'agent', state: 'not_known' },
+  ]
+  for (const of of unknown) {
+    const s = session({ ...ours, ...of })
+    expect(continuesOf(s)).toBeNull()
+    expect(markState(s)).toBe('error')
+    expect(shownState(s)).toEqual({ label: 'Error', tone: 'error' })
+    expect(promptOf(s)).toBe(failed)
+  }
+})
+
+it('a reason not known here: its state’s card without it', () => {
+  const newer = { ...ours, why: 'moon' } as unknown as Continues
+  expect(cardOf({ ...newer, state: 'over' }, now)).toEqual(cardOf({ ...ours, state: 'over' }, now))
+  expect(cardOf({ ...newer, state: 'blocked' }, now)).toEqual(cardOf({ ...ours, state: 'blocked', why: 'unseen' }, now))
+  expect(cardOf({ ...ours, state: 'blocked', why: null }, now)).toEqual(cardOf({ ...ours, state: 'blocked', why: 'unseen' }, now))
+})
+
+it('offers what the hub names and nothing else: no word not known here, and nothing without the failure it is for', () => {
+  const taps = ['cancel', 'later', 'now'] as unknown as Continues['taps']
+  expect(tapsOf({ ...ours, taps })).toEqual(['now', 'cancel']) // in the order they are drawn
+  expect(tapsOf({ ...ours, taps, failed_since: null })).toEqual([])
+  expect(tapsOf({ ...ours, taps: undefined })).toEqual([])
+})
+
+it('a day that is not today is said', () => {
+  const at = lifts(7, 9, 0)
+  expect(cardOf({ ...ours, at, state: 'offered', taps: ['at'] }, now)?.then).toBe('Resets at tomorrow 09:00.')
+  expect(rowLine({ ...ours, at }, now)).toEqual({ whole: 'Continues tomorrow 09:00', short: 'Limit · tomorrow 09:00' })
+})
+
+it('what needs the owner has its card where the hub says no `needs_attention`, its computer being offline; the offer goes by it', () => {
+  const offline = { needs_attention: false, pending: null }
+  for (const state of ['over', 'blocked', 'not_known'] as const)
+    expect(promptOf(session({ ...ours, state }, offline))).toMatchObject({ state: 'error', options: [] })
+  for (const state of ['offered', 'waits', 'typing'] as const) expect(promptOf(session({ ...ours, state }, offline))).toBeNull()
+})

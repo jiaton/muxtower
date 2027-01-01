@@ -18,6 +18,7 @@ import { sentSlash, slashRoute } from './slash-commands'
 import { planUsage } from './plan-usage'
 import { demoUsage } from './token-usage'
 import { mediaRoute } from './media'
+import { tapLimit } from './limits-knob'
 import { linkedRoute } from './linked-knob'
 import { keepPin } from './pins-knob'
 import { wholeThought } from './scenes/thinking'
@@ -28,7 +29,7 @@ import { RUNTIME_ICONS, runtimeIconSvg } from '@/fixtures/runtime-icons'
 import { marksRoute } from './vendor-marks'
 
 type Me = components['schemas']['Me']
-type Handler = (world: World, id: string, body: Record<string, unknown>) => Response
+type Handler = (world: World, id: string, body: Record<string, unknown>, url: URL) => Response
 
 /** Projects whose team trust the demo's owner turned off. */
 const teamTrustOff = new Set<string>()
@@ -36,6 +37,8 @@ const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
+const tapped = (done: ReturnType<typeof tapLimit>) =>
+  done ? json(done.continues) : json({ detail: 'its usage limit is not as it was', code: 'limit_changed' }, 409)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings(WITH_CONCIERGE)
 /** When this visit began: the security history's times are as of it, as the Todo item's incident. */
@@ -311,6 +314,8 @@ const SESSION_ROUTES: Record<string, Handler> = {
   // A message typed but not sent: Send presses Enter (it goes), × leaves it in the box.
   'POST unsent/send': (world, id) =>
     world.resolveUnsent(id, true) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
+  'POST resume-after-limit': (world, id, body) => tapped(tapLimit(world, id, body.when === 'reset' ? 'at' : 'now', body.failed_since)),
+  'DELETE resume-after-limit': (world, id, _, url) => tapped(tapLimit(world, id, 'cancel', url.searchParams.get('failed_since'))),
   'DELETE unsent': (world, id) =>
     world.resolveUnsent(id, false) ? empty() : refuse(404, 'that message is no longer waiting in the input box'),
   // A new session's first message with pictures, waiting for its agent: Send sends it now, Cancel lets go of it.
@@ -660,5 +665,5 @@ export async function respond(world: World, request: Request): Promise<Response>
   } catch {
     return refuse(422, 'not JSON')
   }
-  return fixed ? fixed(world, body, url) : handler!(world, decodeURIComponent(match![1]), body)
+  return fixed ? fixed(world, body, url) : handler!(world, decodeURIComponent(match![1]), body, url)
 }

@@ -31,7 +31,7 @@ import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { LimitStrip } from '@/features/approval/components/limit-strip'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
-import { continuesOf, markState, promptOf } from '@/lib/continues'
+import { continuesOf, markState, promptOf, tapsOf } from '@/lib/continues'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { runOf } from '@/features/conversation/model/team'
@@ -330,7 +330,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const promptId = prompt ? promptIdOf(prompt) : null
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
-  const barred = inTerminal && barAnswers(prompt)
+  const limit = prompt?.state === 'error' ? continuesOf(session) : null
+  const barred = inTerminal && (barAnswers(prompt) || (!!limit && tapsOf(limit).length > 0))
   const bar = useRef<HTMLElement>(null)
   // Options often come a moment after their prompt: the line and the pad, which the bar would take the place of, wait
   // that long for them, once for each prompt.
@@ -583,7 +584,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
       <ReadAloudDock key={`${daemonId}/${session.id}`} />
 
-      <LimitStrip session={session} />
+      <LimitStrip daemonId={daemonId} session={session} />
 
       {docked && !aside ? (
         <DockedPrompt
@@ -594,6 +595,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           agent={runtimeLabel(session)}
           folder={folderPath(session)}
           onReply={writable ? () => setAsideFor(promptId) : undefined}
+          onTerminal={screen ? () => setView('terminal') : undefined}
         />
       ) : null}
       {barred ? (

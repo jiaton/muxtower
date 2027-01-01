@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Continues, Session } from '@/lib/api/types'
-import { continuesOf, overWords, promptOf, shownState, waitsLine, waitsText } from './continues'
+import { cardOf, continuesOf, promptOf, quietLine, rowLine, shownState } from './continues'
 
 const now = new Date(2027, 0, 6, 14, 20).getTime()
 const lifts = (day: number, hour: number, minute: number) => new Date(2027, 0, day, hour, minute).toISOString()
@@ -16,14 +16,15 @@ it.each([
   ['today', lifts(6, 15, 45), 'at 15:45', 'Usage limit. Continues 15:45', 'Limit · 15:45'],
   ['tomorrow', lifts(7, 9, 0), 'at tomorrow 09:00', 'Usage limit. Continues tomorrow 09:00', 'Limit · tomorrow 09:00'],
 ])('waits for the limit to lift: %s', (_, at, when, whole, short) => {
-  expect(waitsText({ ...waits, at }, now)).toBe(`Usage limit. Continues by itself ${when}.`)
-  expect(waitsLine({ ...waits, at }, now)).toEqual({ whole, short })
+  expect(quietLine({ ...waits, at }, now)).toBe(`Usage limit. Continues by itself ${when}.`)
+  expect(rowLine({ ...waits, at }, now)).toEqual({ whole, short })
 })
 
 it('over, and not gone on; where its computer is offline, that it may have', () => {
   const over = { ...waits, state: 'over' } as const
-  expect(overWords(over)).toMatchObject({ then: 'It has not continued. Send a message to go on.', line: 'Limit over, not continued' })
-  expect(overWords({ ...over, unseen: true }).then).toBe('Its computer is offline, so it may have continued or not.')
+  expect(cardOf(over, now)?.then).toBe('It has not continued. Send a message to go on.')
+  expect(rowLine(over, now).whole).toBe('Limit over, not continued')
+  expect(cardOf({ ...over, unseen: true }, now)?.then).toBe('Its computer is offline, so it may have continued or not.')
 })
 
 it('the header goes by what the daemon says alone: a usage limit without it is an error as before', () => {
@@ -35,7 +36,7 @@ it('the header goes by what the daemon says alone: a usage limit without it is a
   expect(shownState(session({ continues: { ...waits, state: 'over' } }))).toEqual({ label: 'Needs you', tone: 'needs_permission' })
   const newer = [
     { ...waits, state: 'asks' },
-    { ...waits, by: 'muxtower' },
+    { ...waits, by: 'cloud' },
   ]
   for (const more of [{}, { continues: null }, { runtime: 'claude-code' }, ...newer.map((continues) => ({ continues }))]) {
     expect(continuesOf(session(more))).toBeNull()

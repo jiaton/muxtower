@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, errorWords, runtimeLabel } from '@/lib/agent-state'
-import { continuesOf, markState, overWords, promptOf, waitsLine } from '@/lib/continues'
+import { continuesOf, isQuiet, markState, promptOf, rowLine } from '@/lib/continues'
 import type { Belongings } from '../model/belongs'
 import { folderLeast, wholeName, type FolderSplit } from '../model/folder-split'
 import {
@@ -73,8 +73,6 @@ const placeFit = (folder: FolderSplit | null): readonly FitRank[] => [
 
 /** What the agent is asking, or else what it did last, in one line. */
 function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
-  const continues = continuesOf(session)
-  if (continues?.state === 'over') return { text: overWords(continues).line, asking: needsYou(session) }
   const pending = promptOf(session)
   if (pending?.kind === DIALOG_KIND) {
     const reason = dialogReason(runtimeLabel(session))
@@ -89,15 +87,15 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
   return said ? { text: plain(said), asking: false } : null
 }
 
-/** In place of that, at a usage limit it goes on from by itself: when it does, in fewer words where the row's line (its
- *  container) is narrow. */
-function Waits({ continues }: { continues: Continues }) {
-  const { whole, short } = waitsLine(continues, useNow(60_000))
+/** In place of that, at a usage limit it goes on from: when it does, in fewer words where the row's line (its container) is
+ *  narrow; or that it has not, and needs the owner (`asking`). */
+function LimitLine({ continues, asking }: { continues: Continues; asking: boolean }) {
+  const { whole, short } = rowLine(continues, useNow(60_000))
   return (
-    <span className={`${ink.hint} flex min-w-0 flex-1 items-baseline gap-1`}>
-      <Clock aria-hidden className="size-3.5 shrink-0 self-center" />
-      <span className="truncate @max-[19rem]:hidden">{whole}</span>
-      <span className="truncate @min-[19rem]:hidden">{short}</span>
+    <span className={cn(asking ? ink.asking : ink.hint, 'flex min-w-0 flex-1 items-baseline gap-1')}>
+      {isQuiet(continues) ? <Clock aria-hidden className="size-3.5 shrink-0 self-center" /> : null}
+      <span className={cn('truncate', short !== whole && '@max-[19rem]:hidden')}>{whole}</span>
+      {short === whole ? null : <span className="truncate @min-[19rem]:hidden">{short}</span>}
     </span>
   )
 }
@@ -120,9 +118,10 @@ export function SessionRow({
   const { daemon, session } = entry
   const folder = folderOf(session)
   const place = context.hideFolder || !folder ? null : (context.folders?.(entry) ?? wholeName(folderName(folder)))
-  const line = lineOf(entry)
   const continues = continuesOf(session)
-  const waits = continues?.state === 'waits' && !line?.asking ? continues : null // what it asks (a trigger's approval) comes first
+  const loud = !!continues && !isQuiet(continues)
+  const line = loud ? null : lineOf(entry)
+  const limit = line?.asking ? null : continues // what it asks (a trigger's approval) comes before when it goes on
   const role = session.team_role?.trim()
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
   // than the session.
@@ -218,9 +217,9 @@ export function SessionRow({
                   ]),
             ]}
           />
-          <div data-row-line="said" className={cn('flex h-5 items-baseline gap-2', waits && '@container')}>
-            {waits ? (
-              <Waits continues={waits} />
+          <div data-row-line="said" className={cn('flex h-5 items-baseline gap-2', limit && '@container')}>
+            {limit ? (
+              <LimitLine continues={limit} asking={loud && needsYou(session)} />
             ) : (
               <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
             )}

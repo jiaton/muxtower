@@ -74,7 +74,30 @@ describe('SessionRow', () => {
     expect(line('said')).toHaveTextContent('Trigger approval: watch-reviews')
     cleanup()
     await renderRow(row('over', true))
-    expect(within(line('said')).getByText('Limit over, not continued')).toHaveClass(...ink.asking.split(' '))
+    expect(within(line('said')).getByText('Limit over, not continued').parentElement).toHaveClass(...ink.asking.split(' '))
+  })
+
+  it.each([
+    ['offered', 'now', true, 'Usage limit. It is over'],
+    ['blocked', 'cancel', true, 'Limit over, its input box is not showing'],
+    ['not_known', null, true, 'Usage limit. It may have continued: look'],
+    ['waits', 'now', false, /^Continues .*Limit · /],
+    ['typing', null, false, 'Continuing…'],
+  ])('resumed by muxtower, %s: what it says, loud only where the owner is needed', async (state, tap, needs_you, says) => {
+    const at = new Date(Date.now() + 60_000).toISOString()
+    const continues = { state, by: 'muxtower', at, unseen: false, holds: false, why: null, taps: tap ? [tap] : [], failed_since: at }
+    await renderRow({
+      ...base,
+      state: 'error',
+      needs_you,
+      pending: { state: 'error', detail: 'Limit hit' },
+      continues,
+    } as unknown as Session)
+    const text = line('said').querySelector('.truncate')!.parentElement!
+    expect(text).toHaveTextContent(says)
+    expect(text.className.includes(ink.asking)).toBe(needs_you)
+    expect(text.querySelectorAll('svg')).toHaveLength(needs_you ? 0 : 1)
+    expect(screen.queryByText(/Limit hit/)).toBeNull()
   })
 
   it('line 1: the name, its marks, the device, the source last; line 2: the role as stored and the folder; line 3: what it asks and when', async () => {

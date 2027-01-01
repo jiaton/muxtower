@@ -1,0 +1,51 @@
+import { expect, it } from 'vitest'
+import { continuesOf, tapsOf } from '@/lib/continues'
+import { type LimitRow, limitFields, limitsKnob } from './limits-knob'
+import { demoSession } from './scenes/session'
+import { respond } from './server'
+import { DEMO_DAEMON } from './scenes/session'
+import { World } from './world'
+
+/** One session in that row, and the demo's hub. */
+function at(row: LimitRow) {
+  const runs: (() => void)[] = []
+  const scene = { session: demoSession({ id: 'a', name: 'writer', cwd: '/w', ...limitFields(row) }), history: [], footer: [], items: [] }
+  const world = new World([scene], (run) => void runs.push(run))
+  const call = (method: string, query = '', body?: object) =>
+    respond(
+      world,
+      new Request(`${DEMO_DAEMON.url}/v1/sessions/a/resume-after-limit${query}`, {
+        method,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+    )
+  return { world, call, now: () => world.session('a')!, run: () => runs.splice(0).forEach((r) => r()) }
+}
+
+it('each row as the hub lists it: whom it needs, and a failure to send back only where something can be tapped', () => {
+  const needs = (row: LimitRow) => [at(row).now().needs_attention, at(row).now().needs_you]
+  for (const row of ['offered', 'reset', 'draft', 'menu', 'unseen', 'held', 'not_known', 'over', 'late', 'agent_over'] as const)
+    expect(needs(row)).toEqual([true, true])
+  for (const row of ['set', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
+  for (const row of ['away', 'late_away'] as const) expect(needs(row)).toEqual([false, true])
+  expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['now', 'cancel'])
+  expect(at('typing').now().continues?.failed_since).toBeNull()
+  expect([...limitsKnob(new URLSearchParams('limits=a:set,b:nothing'))]).toEqual([['a', 'set']])
+})
+
+it('a tap as the hub takes it: set, taken back, gone on; not for another failure, nor one not offered', async () => {
+  const { call, now, run } = at('offered')
+  const failed_since = now().continues!.failed_since!
+  const changed = await call('POST', '', { when: 'reset', failed_since: '2020-01-01T00:00:00Z' })
+  expect([changed.status, ((await changed.json()) as { code: string }).code]).toEqual([409, 'limit_changed'])
+  expect((await call('POST', '', { when: 'now', failed_since })).status).toBe(409)
+  expect((await call('POST', '', { when: 'reset', failed_since })).status).toBe(200)
+  expect(now()).toMatchObject({ needs_you: false, continues: { state: 'waits', taps: ['now', 'cancel'] } })
+  expect((await call('DELETE', `?failed_since=${encodeURIComponent(failed_since)}`)).status).toBe(200)
+  expect(now()).toMatchObject({ needs_you: true, continues: { state: 'offered', taps: ['at'] } })
+  await call('POST', '', { when: 'reset', failed_since })
+  await call('POST', '', { when: 'now', failed_since })
+  expect(now()).toMatchObject({ needs_you: false, continues: { state: 'typing', taps: [] } })
+  run()
+  expect(now()).toMatchObject({ state: 'idle', continues: null, pending: null })
+})

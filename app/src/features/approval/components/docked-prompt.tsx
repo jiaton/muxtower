@@ -5,14 +5,15 @@ import { NeedsYouLine, PromptSheet, PromptSheetBody } from '@/components/ui/prom
 import { StatusIcon } from '@/components/ui/status-icon'
 import { DIALOG_KIND, dialogReason, errorWords, STATE_LABEL } from '@/lib/agent-state'
 import type { Continues, PendingAction, Session } from '@/lib/api/types'
-import { continuesOf, markState, overWords } from '@/lib/continues'
+import { cardOf, continuesOf, markState } from '@/lib/continues'
 import { useControlSize } from '@/lib/use-control-size'
 import { PROMPT_SHEET_ATTR } from '../hooks/use-pick-by-number'
 import { PendingActionCard } from './pending-action-card'
 
 /** What a prompt asks, in a few words, for its "Needs you" line (cut there, never wrapped). `continues`: its session's. */
 export function promptTitle(pending: PendingAction, agent?: string, continues?: Continues | null): string {
-  if (pending.state === 'error' && continues?.state === 'over') return overWords(continues).title
+  const card = pending.state === 'error' && continues ? cardOf(continues, 0) : null // its title names no time
+  if (card) return card.title
   if (pending.state === 'error') return errorWords(pending).title
   const questions = pending.questions ?? []
   if (questions.length > 1) return `${questions.length} questions`
@@ -43,8 +44,12 @@ export const optionsMayCome = (pending: PendingAction) => !pending.options?.leng
 const takesOption = (pending: PendingAction) => !pending.takes_text && !pending.questions?.length && pending.state !== 'error'
 
 /** The bar's line: the dialog's own title; a trust prompt's is its state's name, what it asks about under it. */
-const barTitle = (pending: PendingAction, agent?: string): string =>
-  pending.state === 'needs_trust' ? STATE_LABEL.needs_trust : asideWords(pending, agent).title
+const barTitle = (pending: PendingAction, agent?: string, continues?: Continues | null): string =>
+  pending.state === 'needs_trust'
+    ? STATE_LABEL.needs_trust
+    : pending.state === 'error'
+      ? promptTitle(pending, agent, continues)
+      : asideWords(pending, agent).title
 
 /** The message box stays under it: its text is the answer (a code to type), or how to go on after a failed turn. */
 export const keepsComposer = (pending: PendingAction) => !!pending.takes_text || pending.state === 'error'
@@ -56,7 +61,8 @@ export const keepsComposer = (pending: PendingAction) => !!pending.takes_text ||
  * put aside in one line (`AsideLine`); none where nothing can be written. A prompt that wants typed text
  * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply. `overTerminal`: a
  * bar under the terminal that draws the prompt: its options and way out only, the message box under it, and no digit
- * picking from the page (one typed there is the box's or the terminal's). `folder`: as `PendingActionCard`'s.
+ * picking from the page (one typed there is the box's or the terminal's). `folder`,
+ * `onTerminal`: as `PendingActionCard`'s.
  */
 export function DockedPrompt({
   daemonId,
@@ -64,6 +70,7 @@ export function DockedPrompt({
   pending,
   agent,
   onReply,
+  onTerminal,
   overTerminal = false,
   folder,
   ref,
@@ -73,6 +80,7 @@ export function DockedPrompt({
   pending: PendingAction
   agent?: string
   onReply?: () => void
+  onTerminal?: () => void
   overTerminal?: boolean
   folder?: string | null
   ref?: Ref<HTMLElement>
@@ -98,7 +106,7 @@ export function DockedPrompt({
           ) : null
         }
       >
-        {overTerminal ? barTitle(pending, agent) : promptTitle(pending, agent, continuesOf(session))}
+        {(overTerminal ? barTitle : promptTitle)(pending, agent, continuesOf(session))}
       </NeedsYouLine>
       <PromptSheetBody>
         <PendingActionCard
@@ -110,6 +118,7 @@ export function DockedPrompt({
           headed
           byNumber={!overTerminal}
           drawn={overTerminal}
+          onTerminal={onTerminal}
           folder={folder}
         />
       </PromptSheetBody>

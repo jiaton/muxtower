@@ -7,6 +7,7 @@ import { useAnswerState, useSkipQuestion } from '@/features/approval/api/use-app
 import { DIALOG_STATES } from '@/lib/agent-state'
 import { check, isBoxUnseen } from '@/lib/api/client'
 import type { HeldInput, Session } from '@/lib/api/types'
+import { continuesOf, waitsForHeld } from '@/lib/continues'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { useDismissedAlerts } from '@/lib/dismissed-alerts'
 import { daemonKey } from '@/lib/query'
@@ -70,6 +71,8 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
   const error = resolve.error ?? skip.error
   const held = session.held_inputs ?? []
   const dialog = dialogUp(session)
+  const limit = continuesOf(session)
+  const holdsUp = !!limit && waitsForHeld(limit) // the resume after a usage limit, whose own card has a Cancel
   const notice = `login-input:${daemonId}/${session.id}/${session.login_input_notice_id ?? ''}`
   const dismissed = useDismissedAlerts((s) => s.keys.includes(notice))
   const showNotice = session.login_input_notice_id && !dismissed
@@ -133,8 +136,14 @@ export function HeldInputControls({ daemonId, session }: { daemonId: string; ses
                 Skip question and send
               </Button>
             ) : null}
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ id, act: 'cancel' })}>
-              {first ? 'Cancel and delete its text and pictures' : 'Cancel'}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              aria-label={holdsUp && !first ? ['Drop the message', item.text].filter(Boolean).join(': ') : undefined}
+              onClick={() => act({ id, act: 'cancel' })}
+            >
+              {first ? 'Cancel and delete its text and pictures' : holdsUp ? 'Drop' : 'Cancel'}
             </Button>
           </div>
         )

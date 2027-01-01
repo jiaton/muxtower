@@ -687,3 +687,80 @@ it('over, with the terminal in front: the line over it has the same mark; a fail
   await screen.findByText(/Needs you: Usage limit reached/)
   expect(screen.getByRole('img', { name: 'Error', hidden: true })).toHaveClass('lucide-circle-alert')
 })
+
+describe('a usage limit muxtower resumes', () => {
+  const at = new Date(Date.now() - 60_000).toISOString()
+  const failed: PendingAction = { state: 'error', detail: 'Limit hit', error: { kind: 'usage_limit', since: at }, resets_at: at }
+  const ours = {
+    state: 'blocked',
+    by: 'muxtower',
+    at,
+    unseen: false,
+    holds: false,
+    why: 'draft',
+    taps: ['cancel'],
+    failed_since: at,
+  } as const
+  const card = () => screen.getByRole('region', { name: 'Needs you' })
+
+  it('held up by its terminal: the card opens it, and stays under it with what stands in the way and what can be tapped', async () => {
+    const { ask } = open('limit blocked', { terminal: true })
+    await screen.findByRole('heading', { name: 'Tidy the tests' })
+    fireEvent.click(screen.getByRole('radio', { name: /Conversation/ }))
+    await ask(failed, null, { continues: { ...ours, taps: [...ours.taps] } })
+    expect(card()).toHaveTextContent('The limit is over')
+    fireEvent.click(within(card()).getByRole('button', { name: 'Open terminal' }))
+    expect(screen.getByRole('radio', { name: /Terminal/ })).toBeChecked()
+    expect(card()).toHaveTextContent('There is unsent text in the terminal')
+    expect(within(card()).queryByRole('button', { name: 'Open terminal' })).toBeNull() // it is in front
+    expect(within(card()).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  })
+
+  it('with a terminal alone, the offer can be tapped there', async () => {
+    const { ask } = open('limit bare', { bare: true })
+    await screen.findByRole('heading', { name: 'Tidy the tests' })
+    await ask(failed, null, { continues: { ...ours, state: 'offered', why: null, taps: ['now'] } })
+    expect(within(card()).getByRole('button', { name: 'Resume now' })).toBeEnabled()
+  })
+
+  it.each([
+    ['the conversation', false],
+    ['the terminal', true],
+  ])(
+    'held up by a message of the owner’s: over %s, its own two buttons on the same page as the card that names them',
+    async (_, terminal) => {
+      const { ask } = open(`limit held ${terminal}`, { terminal })
+      await screen.findByRole('heading', { name: 'Tidy the tests' })
+      const held = { id: 'h1', kind: 'dialog', delivery: 'owner', late: false, box_unseen: false, text: 'Use the refund date' } as const
+      const why = 'held' as const
+      await ask(failed, null, { held_inputs: [held], continues: { ...ours, why, taps: [...ours.taps] } })
+      expect(card()).toHaveTextContent('Send it, or drop it and the session continues by itself.')
+      expect(
+        within(card())
+          .getAllByRole('button')
+          .map((b) => b.textContent),
+      ).toEqual(['Cancel']) // of the resume
+      expect(screen.getByText('Use the refund date')).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Send now' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Drop the message: Use the refund date' })).toHaveTextContent(/^Drop$/)
+      await ask(failed, null, { held_inputs: [held, { ...held, id: 'h2', text: null }], continues: { ...ours, why, taps: [] } })
+      expect(screen.getByRole('button', { name: 'Drop the message' })).toBeEnabled() // pictures alone: no words to say
+      await ask(failed, null, { held_inputs: [held], continues: null })
+      expect(screen.queryByText('Drop')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    },
+  )
+
+  it('a session without a terminal is not told to open one', async () => {
+    const { ask } = open('limit no terminal')
+    await screen.findByRole('heading', { name: 'Tidy the tests' })
+    const { capabilities } = wholeSession({ id: 'x', name: 'x', cwd: '/' })
+    const more = {
+      capabilities: { ...capabilities, screen: false },
+      continues: { ...ours, state: 'not_known' as const, why: null, taps: [] },
+    }
+    await ask(failed, null, more)
+    expect(card()).toHaveTextContent('It may have continued: look.')
+    expect(within(card()).queryByRole('button')).toBeNull()
+  })
+})

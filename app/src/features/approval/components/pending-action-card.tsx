@@ -1,4 +1,4 @@
-import { Check, RotateCw, Send, X } from 'lucide-react'
+import { Check, RotateCw, Send, SquareTerminal, X } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
@@ -7,11 +7,12 @@ import { cn } from '@/lib/cn'
 import { useControlSize } from '@/lib/use-control-size'
 import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
 import type { Continues, PendingAction } from '@/lib/api/types'
-import { canTryAgain, overWords } from '@/lib/continues'
+import { asksForTerminal, canTryAgain, cardOf } from '@/lib/continues'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { useAnswer, useAnswerState, useApprove, useDeny, useRetry } from '../api/use-approval'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
+import { LimitTaps } from './limit-taps'
 import { needsForm, QuestionForm } from './question-form'
 
 import { ink, look } from '@/components/ui/intents'
@@ -28,7 +29,8 @@ import { ink, look } from '@/components/ui/intents'
  *  its options from the page (it is the prompt in front). Each option is numbered either way. `drawn`: the terminal
  *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
  *  terminal is short with the choices up). `folder`: the session's, said for a trust prompt that names none, as what
- *  muxtower knows and not the prompt. `continues`: the session's, for a failed turn. */
+ *  muxtower knows and not the prompt. `continues`: the session's, for a failed turn; `onTerminal` shows its terminal, where
+ *  it has one and that is not in front. */
 export function PendingActionCard({
   daemonId,
   sessionId,
@@ -39,6 +41,7 @@ export function PendingActionCard({
   byNumber = false,
   drawn = false,
   folder,
+  onTerminal,
 }: {
   daemonId: string
   sessionId: string
@@ -49,6 +52,7 @@ export function PendingActionCard({
   byNumber?: boolean
   drawn?: boolean
   folder?: string | null
+  onTerminal?: () => void
 }) {
   const size = useControlSize()
   const approve = useApprove(daemonId, sessionId, pending)
@@ -61,7 +65,16 @@ export function PendingActionCard({
   usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
   if (pending.state === 'error')
-    return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} continues={continues} headed={headed} />
+    return (
+      <FailedTurn
+        daemonId={daemonId}
+        sessionId={sessionId}
+        pending={pending}
+        continues={continues}
+        headed={headed}
+        onTerminal={onTerminal}
+      />
+    )
   const dialog = pending.kind === DIALOG_KIND
   // A question read off the screen has choices only; its state says it is one.
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
@@ -181,36 +194,47 @@ function ResetsLine({ at }: { at?: string | null }) {
 }
 
 /** Its last turn failed: why, in the agent's words, and how it goes on. Nothing to choose or deny; Try again lets the
- *  next task held for it through (a daemon that says no `error` has none to ask). One whose usage limit is over, and that
- *  has not gone on, says that instead, with Try again only where a task waits. */
+ *  next task held for it through (a daemon that says no `error` has none to ask). One stopped at a
+ *  usage limit it can go on from says how that stands instead, with what the hub offers, and Try again only where a task waits. */
 function FailedTurn({
   daemonId,
   sessionId,
   pending,
   continues,
   headed,
+  onTerminal,
 }: {
   daemonId: string
   sessionId: string
   pending: PendingAction
   continues?: Continues | null
   headed: boolean
+  onTerminal?: () => void
 }) {
   const size = useControlSize()
   const retry = useRetry(daemonId, sessionId)
-  const over = continues?.state === 'over' ? continues : null
-  const { title, then } = over ? overWords(over) : errorWords(pending)
+  const now = useNow()
+  const card = continues ? cardOf(continues, now) : null
+  const { title, then } = card ?? errorWords(pending)
+  const again = card ? canTryAgain(continues!) : !!pending.error
   return (
     <div className="flex flex-col gap-3">
       {headed ? null : <p className={ink.eyebrow}>{title}</p>}
-      {pending.detail && !over ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
-      {over ? null : <ResetsLine at={pending.resets_at} />}
-      <p className={over ? ink.body : ink.hint}>{then}</p>
-      {(over ? canTryAgain(over) : pending.error) ? (
-        <Button variant="outline" size={size} className="self-start" disabled={retry.isPending} onClick={() => retry.mutate()}>
-          <RotateCw /> Try again
-        </Button>
-      ) : null}
+      {pending.detail && !card ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
+      {card ? null : <ResetsLine at={pending.resets_at} />}
+      <p className={card ? ink.body : ink.hint}>{then}</p>
+      <LimitTaps daemonId={daemonId} sessionId={sessionId} continues={card && continues ? continues : null}>
+        {card && asksForTerminal(continues!) && onTerminal ? (
+          <Button variant="outline" size={size} onClick={onTerminal}>
+            <SquareTerminal /> Open terminal
+          </Button>
+        ) : null}
+        {again ? (
+          <Button variant="outline" size={size} disabled={retry.isPending} onClick={() => retry.mutate()}>
+            <RotateCw /> Try again
+          </Button>
+        ) : null}
+      </LimitTaps>
       {retry.data ? (
         <p role="status" className={ink.hint}>
           {!retry.data.held
