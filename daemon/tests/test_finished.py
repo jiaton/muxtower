@@ -74,12 +74,12 @@ class World:
     def limit_read(self, _session: Any) -> bool:
         return not self.reading
 
-    def limited(self, state: Any = None, since: datetime = T0, unseen: bool = False) -> None:
+    def limited(self, state: Any = None, since: datetime = T0, unseen: bool = False, by: Any = "agent") -> None:
         """Its turn ran into a usage limit; `state`: what the hub makes of it."""
         self.state, self.attention = S.ERROR, True
         self.pending = PendingAction(state=S.ERROR, error=TurnError(kind="usage_limit", since=since))
         at = datetime.now().astimezone().replace(hour=15, minute=45)
-        self.continues = Continues(state=state, by="agent", at=at, unseen=unseen) if state else None
+        self.continues = Continues(state=state, by=by, at=at, unseen=unseen) if state else None
 
     def replied(self, _id: str) -> tuple[str, float] | None:
         return self.turn
@@ -349,6 +349,24 @@ def test_one_that_stopped_waiting_is_told_in_the_ordinary_words(caller: Caller) 
     caller.watch()
     [first, second] = heard(caller, "waits", None, None)
     assert GOES_ON in first and REACHED in second and "continues" not in second
+
+
+@pytest.mark.parametrize("ends", [("over", "blocked"), ("blocked", "over"), ("not_known", "over")])
+def test_what_the_owner_sets_and_cancels_is_no_news_and_what_comes_of_it_is(
+    caller: Caller, world: World, ends: tuple[str, str]
+) -> None:
+    caller.watch()
+    told = []
+    for state in (None, "offered", "waits", "offered", "waits", None, "typing"):
+        world.later()
+        world.limited(state, by="muxtower")
+        told += caller.look()
+    assert len(told) == 1 and REACHED in told[0]
+    for state in (ends[0], "waits", "typing", ends[1]):
+        world.later()
+        world.limited(state, by="muxtower")
+        told += caller.look()
+        assert len(told) == 2, state  # at the first of them, and never again
 
 
 def test_stopped_after_over_was_told_says_no_more(caller: Caller) -> None:

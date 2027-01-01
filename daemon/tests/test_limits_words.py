@@ -116,3 +116,32 @@ def test_a_sender_hears_of_any_other_limit_as_before(team: Team, auth: dict[str,
     team.tasks.deliver()
     [told] = lead_tasks(team, auth)
     assert "its turn failed: its usage limit is reached" in told and "send it again once that has passed" in told
+
+
+def resumed_now(app: FastAPI, at: datetime) -> None:
+    """muxtower is typing the line that resumes it: a few seconds."""
+    app.state.directory.goes_on = lambda _session: Continues(state="typing", by="muxtower", at=at)
+
+
+def test_one_being_resumed_reads_as_one_that_goes_on(
+    team: Team, auth: dict[str, str], soon: datetime, app: FastAPI
+) -> None:
+    words(team, "waits", soon)
+    resumed_now(app, soon)
+    team.sends("one")
+    team.tasks.deliver()
+    [held] = team.client.get(f"/v1/sessions/{team.worker.id}/tasks", headers=auth).json()
+    assert "continues by itself at" in held["held_note"] and "gets the task after that" in held["held_note"]
+
+
+def test_a_sender_is_not_told_to_send_it_again_while_it_is_resumed(
+    team: Team, auth: dict[str, str], soon: datetime, app: FastAPI
+) -> None:
+    team.sends("Add retries")
+    team.typed()
+    prompted(team, typed(team.pane)[0])
+    words(team, "waits", soon, ago=0)
+    resumed_now(app, soon)
+    team.tasks.deliver()
+    [told] = lead_tasks(team, auth)
+    assert "but its turn stopped: usage limit, continues by itself at" in told

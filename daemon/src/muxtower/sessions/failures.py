@@ -47,12 +47,17 @@ def episode(session: "Session") -> str | None:
     return f"{kind.value}:{hashlib.sha256(words.encode()).hexdigest()[:16]}"
 
 
+def goes_on_soon(session: "Session") -> bool:
+    """After a usage limit, by itself or resumed by muxtower: nothing is asked of anyone."""
+    return session.continues is not None and session.continues.state in ("waits", "typing")
+
+
 def limit_said(session: "Session") -> str | None:
     """Of a usage limit its agent waits out to go on by itself, or has not gone on after (`limits_over.py`)."""
     goes_on = session.continues
-    if goes_on is None:
+    if goes_on is None or goes_on.state == "offered":
         return None
-    if goes_on.state == "waits":
+    if goes_on_soon(session):
         at, now = goes_on.at.astimezone(), datetime.now().astimezone()
         return f"usage limit, continues by itself at {at:{'%H:%M %Z' if at.date() == now.date() else '%b %d %H:%M %Z'}}"
     return f"usage limit is over, {'its computer is offline' if goes_on.unseen else 'it has not continued'}"

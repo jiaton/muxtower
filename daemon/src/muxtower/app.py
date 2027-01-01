@@ -151,6 +151,8 @@ from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
+from muxtower.sessions.resumes import Resumes
+from muxtower.sessions.resumes_store import ResumesStore
 from muxtower.sessions.service import SessionConfig, SessionService, brings_mcp
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.titles import Titles
@@ -717,8 +719,15 @@ def create_app(
     )
     limits.attach(push, machine_labels.shown)
 
+    def plan_limit(session: Session) -> datetime | None:
+        plan = specs[session.runtime].plan if session.runtime in specs else None
+        return plan_book.limited_until(session.node or daemon_name, plan, session.account_id)
+
+    # Those the owner asked to resume after one: muxtower types a line there once it is over.
+    resumes = Resumes(ResumesStore(db), lambda: datetime.now(UTC), plan_limit, limits.joined)
+
     def goes_on_by_itself(session: Session) -> Continues | None:
-        said = limits.over.continues(session)
+        said = resumes.continues(session, limits.over.continues(session))
         held = said is not None and any(w(session.id) for w in (team_tasks.waits_for, *team_tasks.others))
         return said.model_copy(update={"holds": True}) if said is not None and held else said
 

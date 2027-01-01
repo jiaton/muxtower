@@ -122,6 +122,26 @@ class PlanBook:
             for a in self.accounts()
         )
 
+    def limited_until(self, machine: str, provider: str | None, account_id: str | None) -> datetime | None:
+        """Until when the account that a CLI of that machine is signed into is refused, whichever machine said so; None:
+        it is not, or is not known. `account_id`: the configured account, None for the Default login."""
+        with self._lock:
+            keys = {
+                report.account
+                for report in self._by_machine.get(machine, {}).values()
+                if report.provider == provider and report.account_id == account_id
+            }
+            # Antigravity names no account the same on two machines (`_accounts`): only this one's word counts there.
+            alone, now = provider == Provider.ANTIGRAVITY, self.clock()
+            limits = [
+                report.limited_until
+                for name, reports in self._by_machine.items()
+                for report in reports.values()
+                if report.provider == provider and report.account in keys and (name == machine or not alone)
+                if report.limited_until is not None and report.limited_until > now
+            ]
+        return max(limits, default=None)
+
     def _due(self) -> list[Limit]:
         """Under the lock: accounts limited now that were not already pushed for this limit."""
         now = self.clock()

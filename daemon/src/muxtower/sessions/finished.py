@@ -139,7 +139,10 @@ def _failure(session: Session) -> tuple[str | None, str | None]:
         return failed, failed
     own = f"{failed}@{error.since.isoformat()}"
     over = f"{own}:over"
-    return failed if goes_on is None else over if goes_on.state == "over" else own, over
+    if goes_on is not None and goes_on.state in ("over", "blocked", "not_known"):
+        return over, over
+    # That it is offered, set, cancelled or on its way is no news: the same failure as with nothing said.
+    return own if goes_on is not None and goes_on.by == "agent" else failed, over
 
 
 class Turns:

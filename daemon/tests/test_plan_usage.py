@@ -101,6 +101,31 @@ def test_exactly_one_push_per_limit_however_many_machines_say_it() -> None:
     assert len(pushed) == 2
 
 
+def test_until_when_an_account_is_refused_whoever_says_it() -> None:
+    now = clock()
+    book = PlanBook(clock=now)
+    hour = timedelta(hours=1)
+    work = {"account_id": "work"}
+    native = Provider.ANTIGRAVITY
+    book.take(
+        "laptop",
+        [
+            _report(Provider.CLAUDE, "a1", now.at),
+            _report(Provider.CLAUDE, "w1", now.at, now.at + 3 * hour).model_copy(update=work),
+            _report(native, "n1", now.at, now.at + hour),
+        ],
+    )
+    book.take("mac", [_report(Provider.CLAUDE, "a1", now.at, now.at + 2 * hour), _report(native, "n1", now.at)])
+    assert book.limited_until("laptop", "claude", None) == now.at + 2 * hour  # the mac's word, of the same account
+    assert book.limited_until("laptop", "claude", "work") == now.at + 3 * hour
+    assert book.limited_until("laptop", "antigravity", None) == now.at + hour
+    assert book.limited_until("mac", "antigravity", None) is None  # the same key there is another account
+    for unknown in (("mac", "claude", "work"), ("mac", "codex", None), ("phone", "claude", None), ("mac", None, None)):
+        assert book.limited_until(*unknown) is None
+    now.at += 2 * hour
+    assert book.limited_until("laptop", "claude", None) is None
+
+
 def test_the_book_lists_an_account_once_with_its_newest_report_and_every_machine() -> None:
     now = clock()
     book = PlanBook(clock=now)

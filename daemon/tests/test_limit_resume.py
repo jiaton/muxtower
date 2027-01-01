@@ -519,6 +519,17 @@ def test_a_headless_thread_takes_it_as_a_turn(tmp_path: Path) -> None:
     assert method == "turn/start" and params["input"] == [{"type": "text", "text": LINE}]
 
 
+def test_a_headless_thread_takes_what_is_held_also_after_a_turn_that_failed(tmp_path: Path) -> None:
+    """None is held for one today, as it shows no dialog. Were one, it would not be busy for ever."""
+    directory, app_server, since = headless(tmp_path)
+    holds(directory, THREAD, by_itself=True)
+    assert directory.resume_after_limit(THREAD, since, check_only=False) == not_now("busy") and app_server.calls == []
+    directory.deliver_held()
+    [(method, params)] = app_server.calls
+    assert method == "turn/start" and params["input"] == [{"type": "text", "text": "look here first"}]
+    assert directory.held(THREAD) == 0
+
+
 def test_a_server_that_does_not_answer_is_not_known(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory, app_server, since = headless(tmp_path)
 
