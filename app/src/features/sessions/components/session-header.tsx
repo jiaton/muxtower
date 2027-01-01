@@ -30,16 +30,23 @@ const FIT = {
  *  role's name, project (its hue's dot and ink) and machine (one it lacks left out), then an ⓘ that opens
  *  every other fact about it (`SessionDetails`); and the page's actions. On a phone the machine is left out
  *  (the ⓘ says it) and the state is the first word of the second line, in its colour, so the name has the
- *  first line to itself. */
+ *  first line to itself.
+ *
+ *  A `clock` stands before the ⓘ; on a phone at the end of the first line instead, where the name gives way to
+ *  it, so the role and the project keep their room. The bar is too low for two touch areas one over the other: there the ⓘ goes
+ *  to the second line's far end, and the clock ends before it. */
 export function SessionHeader({
   daemonId,
   session,
   zone,
+  clock,
   actions,
 }: {
   daemonId: string
   session: Session
   zone?: ReactNode
+  /** When its next trigger runs (`HeaderClock`). */
+  clock?: ReactNode
   actions?: ReactNode
 }) {
   const phone = useMediaQuery(PHONE_QUERY)
@@ -51,22 +58,33 @@ export function SessionHeader({
   const standing = standingOf(session)
   const other = standing && STANDING_LABEL[standing]
   const state = other ? <Badge>{other}</Badge> : <StateBadge state={session.state} kind={kind} />
+  const name = (
+    <>
+      {/* With a mouse, over the ⓘ's uppermost edge: its text is selected to the last px. */}
+      <h1 className="min-w-0 truncate pointer-fine:relative pointer-fine:z-1">{session.name}</h1>
+      {phone ? null : state}
+      <StreamMark daemonId={daemonId} />
+    </>
+  )
   return (
     <PaneHeader
       component="session header"
       size="compact"
       swipes
       zone={zone}
-      title={
-        <>
-          {/* With a mouse, over the ⓘ's uppermost edge: its text is selected to the last px. */}
-          <h1 className="min-w-0 truncate pointer-fine:relative pointer-fine:z-1">{session.name}</h1>
-          {phone ? null : state}
-          <StreamMark daemonId={daemonId} />
-        </>
-      }
+      title={phone && clock ? <NameAndClock clock={clock}>{name}</NameAndClock> : name}
       subtitle={
-        <MetaLine data-component="session meta" className="pt-0.5" trailing={<SessionDetails daemonId={daemonId} session={session} />}>
+        <MetaLine
+          data-component="session meta"
+          className="pt-0.5"
+          trailingAtEnd={phone && !!clock}
+          trailing={
+            <>
+              {phone || !clock ? null : <span className="mr-3 flex">{clock}</span>}
+              <SessionDetails daemonId={daemonId} session={session} />
+            </>
+          }
+        >
           {phone ? (
             <StateText key="state" state={other ? undefined : session.state}>
               {other ?? stateLabel(session.state, kind)}
@@ -87,5 +105,17 @@ export function SessionHeader({
       }
       actions={actions}
     />
+  )
+}
+
+/** A phone's first line with the clock: the name gives way to it, down to a few letters. Where not even those would
+ *  fit beside it (a narrow phone with large text), no clock: the session's menu has its triggers too. */
+function NameAndClock({ clock, children }: { clock: ReactNode; children: ReactNode }) {
+  return (
+    <div className="@container flex min-w-0 flex-1 items-center gap-2">
+      {children}
+      {/* The room after it is the ⓘ's touch area, which reaches up into this line. */}
+      <span className="flex shrink-0 pr-10 @max-[9rem]:hidden">{clock}</span>
+    </div>
   )
 }

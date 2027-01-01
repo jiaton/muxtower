@@ -1,10 +1,12 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import { http, HttpResponse } from 'msw'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
+import { HeaderClock } from './header-clock'
 import { SessionHeader } from './session-header'
 
 // Made-up session: every field the details list says.
@@ -42,8 +44,8 @@ function phone() {
   })) as unknown as typeof window.matchMedia // prettier-ignore
 }
 
-function renderHeader(session: Session, daemonId = 'd1') {
-  const root = createRootRoute({ component: () => <SessionHeader daemonId={daemonId} session={session} /> })
+function renderHeader(session: Session, daemonId = 'd1', clock?: ReactNode) {
+  const root = createRootRoute({ component: () => <SessionHeader daemonId={daemonId} session={session} clock={clock} /> })
   const router = createRouter({ routeTree: root, history: createMemoryHistory() })
   const Wrapper = wrapper()
   render(
@@ -114,6 +116,26 @@ describe('the session header', () => {
     // Which facts and in what order; how they give way at 390 px is geometry, left to the browser.
     expect(meta.textContent).toBe('Has a question·worker·acme/shop')
     expect([...meta.querySelectorAll('[data-tag]')].map((t) => t.getAttribute('data-tag'))).toEqual(['role', 'project'])
+  })
+
+  const clock = <HeaderClock label="Next run in 4 min, 2 triggers">4 min</HeaderClock>
+
+  it('on a phone, has the clock beside the name, so the role and the project keep their line', async () => {
+    phone()
+    renderHeader({ ...base, state: 'needs_permission', needs_attention: true } as Session, 'd1', clock)
+    const button = await screen.findByRole('button', { name: 'Next run in 4 min, 2 triggers' })
+    const meta = document.querySelector('[data-component="session meta"]')!
+    expect(meta).not.toContainElement(button)
+    expect(screen.getByRole('heading', { name: 'Plan the launch' }).parentElement).toContainElement(button)
+    expect(meta.textContent).toBe('Needs approval·worker·acme/shop')
+  })
+
+  it('on a wider screen, has the clock after the machine, before the ⓘ', async () => {
+    renderHeader(base, 'd1', clock)
+    const button = await screen.findByRole('button', { name: 'Next run in 4 min, 2 triggers' })
+    const meta = document.querySelector<HTMLElement>('[data-component="session meta"]')!
+    expect(within(meta).getAllByRole('button')).toEqual([button, screen.getByRole('button', { name: 'Session details' })])
+    expect(meta.textContent).toBe('worker·acme/shop·build-box4 min')
   })
 
   it('leaves out a tag it has nothing for, with no placeholder', async () => {

@@ -7,14 +7,15 @@ import { stateTone, text } from './styles'
  * A line of facts under a title, as plain text: small, in the muted ink, the items parted by "·" (never
  * pills, so its first letter starts on the title's edge). One line always: each item is cut with an ellipsis
  * as it needs (its own `className` says how it gives way: `shrink-0`, a `max-w-*`), and `trailing` (a
- * control such as ⓘ) stays whole after them.
+ * control such as ⓘ) stays whole after them, or at the line's far end (`trailingAtEnd`).
  */
 export function MetaLine({
   children,
   trailing,
+  trailingAtEnd = false,
   className,
   ...rest
-}: { children: ReactNode; trailing?: ReactNode } & HTMLAttributes<HTMLDivElement>) {
+}: { children: ReactNode; trailing?: ReactNode; trailingAtEnd?: boolean } & HTMLAttributes<HTMLDivElement>) {
   const items = Children.toArray(children).filter(Boolean)
   return (
     <div className={cn('flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-fg-muted', className)} {...rest}>
@@ -33,7 +34,7 @@ export function MetaLine({
         </span>
       ) : null}
       {/* No taller than the line for it. */}
-      {trailing ? <span className="-my-1 flex shrink-0">{trailing}</span> : null}
+      {trailing ? <span className={cn('-my-1 flex shrink-0', trailingAtEnd && 'ml-auto')}>{trailing}</span> : null}
     </div>
   )
 }
