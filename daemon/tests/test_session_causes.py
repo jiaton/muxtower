@@ -279,7 +279,7 @@ def test_where_nobody_says_when_a_later_turn_is_not_the_runs(hub: Hub) -> None:
     assert stands(hub, writer) == ([timer], True)  # its run still goes
     hub.over(timer)
     loop.finder.waits, look = True, loop.finder.look
-    loop.finder.look = lambda: False  # a finish there is not told yet
+    loop.finder.look = lambda _sessions: False  # a finish there is not told yet
     loop.look()
     assert stands(hub, writer) == ([timer], True)
     loop.finder.look = look

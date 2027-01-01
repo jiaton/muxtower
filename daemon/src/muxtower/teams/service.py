@@ -7,7 +7,7 @@ its origin remote, else its repository, else its folder. An agent or the owner c
 project for all its sessions. Kept on the hub, which sees every session."""
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from muxtower.errors import Invalid, NotFound
@@ -316,9 +316,11 @@ class TeamService:
         if before is None or (before.role, before.note, before.project) != (record.role, record.note, record.project):
             self.changed()
 
-    def members(self) -> list[Member]:
-        """Blocking. Every session that is not archived, as a team member."""
-        return [self.member(s) for s in self.directory.list() if not s.archived_at]
+    def members(self, sessions: Iterable[Session] | None = None) -> list[Member]:
+        """Blocking. Every session that is not archived, as a team member. `sessions`: as the caller has just listed
+        them."""
+        listed = self.directory.list() if sessions is None else sessions
+        return [self.member(s) for s in listed if not s.archived_at]
 
     def set_role(self, session_id: str, role: str | None, note: str | None) -> Member:
         session = self.directory.get(session_id)

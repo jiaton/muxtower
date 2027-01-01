@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from muxtower.errors import Conflict
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.models import Session
 from muxtower.triggers import event_loop, event_store
 from muxtower.triggers.event_loop import EventLoop
 from muxtower.triggers.event_store import KeptEvent
@@ -672,7 +673,7 @@ def test_hidden_archived_and_others_projects_are_not_of_the_project(hub: Hub, do
     hub.app.state.teams.set_project(other, "acme/else")
     hub.says(hidden, hidden=True)
     made(hub, pm, events(project="Acme/Deals"))
-    [watching] = do.finder._watching()
+    [watching] = do.finder._watching(hub.app.state.directory.list())
     assert watching.sessions == {writer}
 
 
@@ -684,7 +685,7 @@ def test_nor_are_the_concierge_and_the_sessions_it_started_itself(hub: Hub, do: 
     run = waiting(hub, tid)
     hub.store.runs.set(run.id, [RunState.WAITING], session_id=helper, made=1)
     assert do.finder.own(trigger) == {helper}
-    [watching] = do.finder._watching()
+    [watching] = do.finder._watching(hub.app.state.directory.list())
     assert watching.sessions == {writer, helper}  # of one that starts none, the helper is as any
 
 
@@ -940,6 +941,98 @@ def test_the_loop_looks_at_each_change_and_again_while_it_waits(
         task.cancel()
 
     asyncio.run(run())
+
+
+class Looks:
+    """The real looks of a running loop, counted."""
+
+    def __init__(self, do: Doings, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.count, self.bus, look = 0, EventBus(), do.loop.look
+
+        def counted() -> None:
+            look()
+            self.count += 1
+
+        monkeypatch.setattr(do.loop, "look", counted)
+
+    async def reach(self, count: int) -> None:
+        async with asyncio.timeout(5):
+            while self.count < count:
+                await asyncio.sleep(0.005)
+
+    async def changes(self, seconds: float) -> int:
+        """Sessions change all that time. How many looks came of it."""
+        before = self.count
+        for _ in range(int(seconds / 0.01)):
+            self.bus.publish("sessions", None)
+            await asyncio.sleep(0.01)
+        return self.count - before
+
+
+def test_with_no_trigger_that_goes_by_sessions_it_looks_rarely_and_a_new_one_ends_that_pause(
+    hub: Hub, do: Doings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (event_loop.SETTLE, event_loop.SETTLE_UNHEARD) == (1.0, 10.0)
+    monkeypatch.setattr(event_loop, "SETTLE", 0.02)
+    monkeypatch.setattr(event_loop, "SETTLE_UNHEARD", 60.0)
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    hub.timer(pm)  # goes by the clock
+    looks = Looks(do, monkeypatch)
+
+    async def run() -> None:
+        task = asyncio.create_task(do.loop.run_loop(looks.bus))
+        await looks.reach(1)
+        assert await looks.changes(0.3) == 0  # one look, then the long pause
+        tid = made(hub, pm, events(writer))  # in the middle of it
+        await looks.reach(2)
+        do.finishes(writer, "The chapter is done")
+        assert await looks.changes(0.3) > 2
+        assert do.kept(tid) == [("writer", "finished")]
+        before = looks.count
+        hub.patch(tid, enabled=False)
+        await looks.reach(before + 1)
+        await asyncio.sleep(0.1)  # a look that had begun before it
+        assert await looks.changes(0.3) == 0
+        before = looks.count
+        hub.patch(tid, enabled=True)
+        await looks.reach(before + 1)
+        assert await looks.changes(0.3) > 2
+        task.cancel()
+
+    asyncio.run(run())
+
+
+def test_paused_for_running_so_much_it_still_listens(hub: Hub, do: Doings, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(event_loop, "SETTLE", 0.02)
+    monkeypatch.setattr(event_loop, "SETTLE_UNHEARD", 60.0)
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    hub.engine._pause(hub.get(tid), row_of(hub, tid), PausedBy.ROUNDS, hub.clock)
+    looks = Looks(do, monkeypatch)
+
+    async def run() -> None:
+        task = asyncio.create_task(do.loop.run_loop(looks.bus))
+        await looks.reach(1)
+        assert await looks.changes(0.3) > 2
+        task.cancel()
+
+    asyncio.run(run())
+
+
+def test_sessions_are_listed_once_a_look(hub: Hub, do: Doings) -> None:
+    made(hub, hub.agent("pm"), events(hub.agent("writer")))
+    directory, listed = hub.app.state.directory, 0
+    sessions = directory.list
+
+    def counted() -> list[Session]:
+        nonlocal listed
+        listed += 1
+        found: list[Session] = sessions()
+        return found
+
+    directory.list = counted
+    do.look()
+    assert listed == 1
 
 
 def test_a_changed_trigger_is_looked_at_at_once(hub: Hub, do: Doings, monkeypatch: pytest.MonkeyPatch) -> None:

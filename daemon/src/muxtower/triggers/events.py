@@ -64,6 +64,7 @@ class Finder:
         self.here: Callable[[], Mapping[str, bool]] = dict
         self.goes_on: Callable[[str], bool] = lambda _sid: False
         self.waits = False  # for something that no change may tell of
+        self.hears = True  # whether any trigger goes by what sessions do, as last looked
         self._seen: dict[str, Seen] | None = None
         self._kept: dict[str, tuple[str, datetime]] = {}  # of those, as they are written down
         self._needed: dict[str, datetime] = {}  # since when a session was seen to need the owner, not told yet
@@ -81,12 +82,12 @@ class Finder:
         except (NotFound, Conflict):
             return {trigger.action.to}
 
-    def _watching(self) -> list[Watching]:
+    def _watching(self, sessions: list[Session]) -> list[Watching]:
         plans = self.store.plans.all()
         if not any(isinstance(p.when, SessionEvents) and p.ended is None for p in plans.values()):
             return []
         on = [(t, p) for t in self.store.all() if hears_at_all(t, p := plans.get(t.id)) and p is not None]
-        everyone = self.tasks.teams.members() if on else []
+        everyone = self.tasks.teams.members(sessions) if on else []
         found = []
         for trigger, plan in on:
             assert isinstance(plan.when, SessionEvents)
@@ -118,10 +119,12 @@ class Finder:
 
     # --- a look --------------------------------------------------------------------------------------
 
-    def look(self) -> bool:
-        """Blocking. Whether anything came of it that a run may tell, or that ends a trigger."""
+    def look(self, sessions: list[Session]) -> bool:
+        """Blocking. `sessions`: all of them, as just listed. Whether anything came of it that a run may tell, or that
+        ends a trigger."""
         self.waits = False
-        now, watching = self.now(), self._watching()
+        now, watching = self.now(), self._watching(sessions)
+        self.hears = bool(watching)
         if self._seen is None:
             self._seen = self.events.seen()
             self._kept = {sid: (dump(s.mark) if s.mark else "", s.at) for sid, s in self._seen.items()}
@@ -139,7 +142,7 @@ class Finder:
         self._needed = {sid: at for sid, at in self._needed.items() if sid in wanted}
         if not wanted:
             return False
-        listed = {s.id: s for s in self.directory.list()}
+        listed = {s.id: s for s in sessions}
         here, runs_in = self.here(), self.runs.going_in()
         self._name(watching, listed)
         came = False
