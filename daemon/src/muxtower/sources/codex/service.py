@@ -61,6 +61,11 @@ class CodexSource:
         with self._lock:
             return session_id in self.threads
 
+    def failed(self) -> bool:
+        """Whether the last turn of any failed, without making their list."""
+        with self._lock:
+            return any(thread.error is not None for thread in self.threads.values())
+
     def _thread(self, session_id: str) -> CodexThread:
         found = self.threads.get(session_id)
         if found is None:

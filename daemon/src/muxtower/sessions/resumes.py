@@ -5,19 +5,32 @@ told of it (`Session.continues`, by muxtower). One row a session, for one failur
 Where a row stands it decides what is shown; else the agent's own word does (`limits_over.py`); else a resume is
 offered, where the limit has a time and the session's computer can do it."""
 
+import logging
 import threading
 from collections.abc import Callable, Container, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.sessions.limits_over import GRACE
-from muxtower.sessions.models import Continues, ResumeTap, Session, TurnError
-from muxtower.sessions.resumes_store import Resume, ResumesStore
+from muxtower.sessions.models import Continues, ResumeTap, ResumeWhy, Session, TurnError
+from muxtower.sessions.resumes_store import Resume, ResumesStore, ResumeState
 from muxtower.teams.releases import AFTER_RESET
 
+logger = logging.getLogger("muxtower.sessions")
+
 TOLD_AGAIN = timedelta(seconds=60)  # the same failure, told by a second source with a time of its own
+LATE = timedelta(hours=12)  # after its time: nothing is typed any more, the owner decides
+
+
+@dataclass
+class _Aside:
+    """A row that made way for a message of the owner's while that is on its way in."""
+
+    row: Resume
+    passing: int = 1  # messages on their way
+    went: bool = False  # one of them went in, or may have
 
 
 def _limit(session: Session) -> TurnError | None:
@@ -44,6 +57,11 @@ class Resumes:
         self.store, self.clock, self.limited, self.joined = store, clock, limited, joined
         self._lock = threading.Lock()
         self._rows = {row.session_id: row for row in store.all()}
+        self._aside: dict[str, _Aside] = {}
+        self._count = 0  # of the rows set or put back, in order
+        self._set: dict[str, int] = {}  # by session: its number in that order
+        # What its box or its screen shows that keeps a row out, as the last look found it. Never kept: found anew.
+        self._blocked: dict[str, tuple[datetime, ResumeWhy]] = {}
 
     def rows(self) -> list[Resume]:
         with self._lock:
@@ -51,8 +69,18 @@ class Resumes:
 
     def put(self, row: Resume) -> None:
         with self._lock:
-            self.store.write([row], [])
-            self._rows[row.session_id] = row
+            self._put(row)
+
+    def _put(self, row: Resume) -> None:
+        self.store.write([row], [])
+        self._rows[row.session_id] = row
+        self._count += 1
+        self._set[row.session_id] = self._count
+
+    def count(self) -> int:
+        """Taken before a list is made: a row set after that is not judged by the list (`follow`)."""
+        with self._lock:
+            return self._count
 
     def _resets(self, session: Session, resets_at: datetime) -> datetime:
         """When its limit is over: what its agent said, or its plan, whichever is later."""
@@ -89,7 +117,10 @@ class Resumes:
         able = not session.offline and session.capabilities.resumes_limit
         now, at = self.clock(), row.due_at if row.at_once else row.due_at - AFTER_RESET
         taps: list[ResumeTap] = ["now"] if able else []
-        if row.state == "not_known":
+        known, why = self._blocked.get(session.id, (None, None))
+        if row.state == "set" and known == row.tapped_at and able:
+            said, taps = Continues(state="blocked", by="muxtower", at=at, why=why), ["cancel"]
+        elif row.state == "not_known":
             said, taps = Continues(state="not_known", by="muxtower", at=at), []
         elif row.state == "late":
             said = Continues(state="over", by="muxtower", at=at, unseen=session.offline, why="late")
@@ -98,7 +129,9 @@ class Resumes:
             if session.offline and row.state == "set":
                 taps = ["cancel"]
         elif row.state == "set":
-            said, taps = Continues(state="waits", by="muxtower", at=at), [*taps, "cancel"]
+            # Not before its limit's own time: that would hit it again. One sent off at once is on its way.
+            said = Continues(state="waits", by="muxtower", at=at)
+            taps = [*(taps if now >= at and not row.at_once else []), "cancel"]
         else:
             said, taps = Continues(state="typing", by="muxtower", at=at), []
         return said.model_copy(update={"taps": taps, "failed_since": row.failed_since if taps else None})
@@ -128,16 +161,20 @@ class Resumes:
         sessions: Sequence[Session],
         here: Mapping[str | None, bool],
         kept: Mapping[str | None, Container[str]],
+        count: int,
     ) -> None:
-        """Every session listed; `here` and `kept` as for `LimitsOver.look`. Rows go, or follow their session."""
+        """Every session listed; `here` and `kept` as for `LimitsOver.look`. Rows go, or follow their session. Not one
+        set since `count`: the list may be from before its failure, and would show it at work."""
         with self._lock:
             listed = {s.id: s for s in sessions}
             after: dict[str, Resume] = {}
             for sid, row in self._rows.items():
                 session = listed.get(sid)
-                if row.computer not in here:
+                if self._set.get(sid, 0) > count:
+                    after[sid] = row
+                elif row.computer not in here:
                     continue  # its computer was taken off this hub
-                if session is None:
+                elif session is None:
                     if not here[row.computer] and not (row.computer in kept and sid not in kept[row.computer]):
                         after[sid] = row  # not gone for certain
                 elif (stands := self._stands(session, row)) is not None:
@@ -147,9 +184,117 @@ class Resumes:
             if changed or gone:
                 self.store.write(changed, gone)  # not kept: as it was, and the next look does it again
                 self._rows = after
+                self._set = {sid: number for sid, number in self._set.items() if sid in after}
 
     def _timed(self, session: Session, row: Resume) -> Resume:
         """Its plan says later than before: it waits for that. Not one the owner sent off at once."""
         if row.state != "set" or row.at_once:
             return row
         return replace(row, due_at=max(row.due_at, self._resets(session, row.resets_at) + AFTER_RESET))
+
+    # --- one try (`resume_rounds.py`) ------------------------------------------------------------------------
+
+    def _same(self, row: Resume) -> Resume | None:
+        """Under the lock: the row as it is kept, if it is still that one: of the same tap, in the same state."""
+        known = self._rows.get(row.session_id)
+        return known if known and (known.tapped_at, known.state) == (row.tapped_at, row.state) else None
+
+    def mark(self, session: Session, row: Resume) -> Resume | None:
+        """Right before its line is typed: `typing`, by the session as it is now. None: nothing may be typed."""
+        with self._lock:
+            known = self._same(row)
+            if known is None or known.state != "set" or session.id in self._aside:
+                return None  # it went, was tapped anew, or a message of the owner's is on its way in
+            if session.state != AgentState.ERROR or session.offline or (now := self._stands(session, known)) is None:
+                return None
+            now = self._timed(session, now)
+            if not now.due_at <= self.clock() < now.due_at + LATE:
+                return None
+            marked = replace(now, state="typing", typed_at=self.clock())
+            self.store.write([marked], [])
+            self._rows[session.id] = marked
+            self._blocked.pop(session.id, None)
+            return marked
+
+    def becomes(self, row: Resume, state: ResumeState) -> bool:
+        """What came of it: only of the row as the try left it. One that went meanwhile is never put back by an answer
+        that comes late, nor is one tapped anew changed by it."""
+        with self._lock:
+            typed_at = None if state == "set" else row.typed_at
+            aside = self._aside.get(row.session_id)
+            if aside and (aside.row.tapped_at, aside.row.state) == (row.tapped_at, row.state):
+                aside.row = replace(aside.row, state=state, typed_at=typed_at)
+                return False
+            if (known := self._same(row)) is None:
+                return False
+            after = replace(known, state=state, typed_at=typed_at)
+            self.store.write([after], [])
+            self._rows[row.session_id] = after
+            return True
+
+    def drop(self, row: Resume) -> bool:
+        with self._lock:
+            if self._same(row) is None:
+                return False
+            self.store.write([], [row.session_id])
+            del self._rows[row.session_id]
+            return True
+
+    def block(self, row: Resume, why: ResumeWhy | None) -> None:
+        """What keeps it out, for the owner to clear away. None: nothing of that kind."""
+        with self._lock:
+            if why is None or self._same(row) is None:
+                self._blocked.pop(row.session_id, None)
+            else:
+                self._blocked[row.session_id] = (row.tapped_at, why)
+
+    # --- a message of the owner's goes first -----------------------------------------------------------------
+
+    def steps_aside(self, session_id: str) -> bool:
+        """Before a message of theirs is passed on, which is the going on: the row goes, so its line never follows it.
+        `back` has to be called after it where this says True."""
+        with self._lock:
+            if (aside := self._aside.get(session_id)) is not None:
+                aside.passing += 1
+                return True
+            if (row := self._rows.get(session_id)) is None:
+                return False
+            try:
+                self.store.write([], [session_id])
+            except Exception:  # noqa: BLE001 - their message goes in all the same
+                logger.exception("a resume that makes way for a message could not be taken out")
+            del self._rows[session_id]
+            self._aside[session_id] = _Aside(row)
+            return True
+
+    def back(self, session_id: str, refused: bool) -> None:
+        """`refused`: for certain, so the message did not go in: the row is as it was. Not where another one went, nor
+        where the owner tapped anew meanwhile."""
+        with self._lock:
+            aside = self._aside[session_id]
+            aside.passing, aside.went = aside.passing - 1, aside.went or not refused
+            if aside.passing:
+                return
+            del self._aside[session_id]
+            if not aside.went and session_id not in self._rows:
+                self._put(aside.row)
+
+    # --- what waits for it -----------------------------------------------------------------------------------
+
+    def holds(self, session: Session) -> bool:
+        """Whether nothing else may go in by itself (`teams/releases.py`): it goes first, for as long as it is given."""
+        row = self._rows.get(session.id)
+        if row is None or self.joined() or (row := self._stands(session, row)) is None:
+            return False
+        since = row.due_at if row.state == "set" else row.typed_at or row.due_at
+        return row.state in ("set", "typing", "typed") and self.clock() < since + GRACE
+
+    def keeps(self, session_id: str) -> bool:
+        """Whether its conversation may not be cleared by a timer: the line is for what stands in it."""
+        row = self._rows.get(session_id)
+        return row is not None and row.state in ("set", "typing") and not self.joined()
+
+    def times(self, row: Resume) -> list[datetime]:
+        """When the clock alone changes what is said of it."""
+        since = row.due_at if row.state == "set" else row.typed_at or row.due_at
+        return [row.due_at, since + GRACE, row.due_at + LATE]

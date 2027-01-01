@@ -1,5 +1,6 @@
 """Runs against a real tmux server on a throwaway socket. Skipped where tmux is not installed."""
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -170,6 +171,33 @@ def test_the_box_capture_says_where_the_cursor_is() -> None:
         # tmux leaves a line's closing reset off (it goes to the start of the next drawn cell)
         assert shown.split("\n")[2].startswith("> \x1b[2mtry this") and cursor == (2, 2)
         assert tmux.capture_box(PaneRef(socket, "%999")) is None
+    finally:
+        _drop(socket)
+
+
+def test_a_pane_scrolled_back_is_told_and_its_keys_go_to_the_scrolling() -> None:
+    from muxtower.infra.tmux import TmuxCli, TmuxError
+    from muxtower.terminal.ports import PaneRef
+
+    socket = f"mxt-test-{uuid.uuid4().hex[:8]}"
+    tmux = TmuxCli()
+    try:
+        subprocess.run(["tmux", "-L", socket, "-f", "/dev/null", "new-session", "-d", "-s", "s", "cat"], check=True)
+        pane = PaneRef(socket, tmux.list_panes(socket)[0].pane_id)
+        assert tmux.scrolled(pane) is False
+        subprocess.run(["tmux", "-L", socket, "copy-mode", "-t", pane.pane_id], check=True)
+        assert tmux.scrolled(pane) is True
+        with contextlib.suppress(TmuxError):  # some keys it has no use for are an error
+            tmux.send_text(pane, "lost")
+        subprocess.run(["tmux", "-L", socket, "send-keys", "-t", pane.pane_id, "-X", "cancel"], capture_output=True)
+        assert tmux.scrolled(pane) is False
+        tmux.send_text(pane, "there")
+        deadline = time.monotonic() + 5
+        while "there" not in (tmux.capture(pane) or ""):
+            assert time.monotonic() < deadline, "what was typed never showed up"
+            time.sleep(0.05)
+        assert "lost" not in (tmux.capture(pane) or "")
+        assert tmux.scrolled(PaneRef(socket, "%999")) is None
     finally:
         _drop(socket)
 

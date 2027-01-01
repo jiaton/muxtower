@@ -6,6 +6,7 @@ Every daemon is built with it; one that no node has joined behaves exactly as `S
 import logging
 import threading
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from typing import Any, TypeVar
 
@@ -52,6 +53,10 @@ class HubDirectory(SessionDirectory):
         self.node_processes = node_processes
         self.labels: MachineLabels | None = None  # the owner's machine labels, shown in place of names
         self.titles: Titles | None = None  # a rename on Claude's side too (`sessions/titles.py`)
+        # Set by the app (`sessions/resume_rounds.py`): around a message of the owner's that goes in, and around the
+        # drop of one that is held.
+        self.way_for: Callable[[str], AbstractContextManager[Callable[[], None]]] = lambda _: nullcontext(lambda: None)
+        self.dropping: Callable[[str, str], AbstractContextManager[None]] = lambda *_: nullcontext()
         self.sources = [nodes, *self.sources]  # asked first: it yields what it does not run (`owns`)
         nodes.elsewhere = lambda session_id: any(s is not nodes and s.owns(session_id) for s in self.sources)
 
@@ -148,6 +153,20 @@ class HubDirectory(SessionDirectory):
         return super()._source_denies(source, session_id, expected, by_owner)
 
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
+        if body.text is None or not self.get(session_id).capabilities.headless:
+            return self._send_or_hold(session_id, body)
+        # It holds nothing and keeps no time of their words: nothing else would say that this one goes in.
+        with self.way_for(self._own_id(session_id)) as was_held:
+            if held := self._send_or_hold(session_id, body):
+                was_held()
+            return held
+
+    def _own_id(self, session_id: str) -> str:
+        """A session answers to its remote id too: what the hub keeps of it is under its own."""
+        found = self.find(session_id)
+        return found.id if found is not None else session_id
+
+    def _send_or_hold(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
             return super().send_or_hold(session_id, body)
         result = self.nodes.owner_input(session_id, body)
@@ -189,6 +208,11 @@ class HubDirectory(SessionDirectory):
         return super().resume_after_limit(session_id, since, check_only=check_only)
 
     def resolve_held(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool = False) -> None:
+        own = self._own_id(session_id)
+        with self.way_for(own) if type_now else self.dropping(own, input_id):
+            self._resolve_held(session_id, input_id, type_now, box_unseen_ok)
+
+    def _resolve_held(self, session_id: str, input_id: str, type_now: bool, box_unseen_ok: bool) -> None:
         if self._on_node(session_id):
             self.nodes.resolve_held_input(session_id, input_id, type_now=type_now, box_unseen_ok=box_unseen_ok)
         else:
@@ -200,6 +224,10 @@ class HubDirectory(SessionDirectory):
     def send_held(
         self, session_id: str, input_id: str, *, box_unseen_ok: bool = False, skip_question: str | None = None
     ) -> None:
+        with self.way_for(self._own_id(session_id)):
+            self._send_held_input(session_id, input_id, box_unseen_ok, skip_question)
+
+    def _send_held_input(self, session_id: str, input_id: str, box_unseen_ok: bool, skip_question: str | None) -> None:
         if not self._on_node(session_id):
             super().send_held(session_id, input_id, box_unseen_ok=box_unseen_ok, skip_question=skip_question)
             return

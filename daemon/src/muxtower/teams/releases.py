@@ -2,7 +2,8 @@
 events it watches for (`sessions/watches.py`): one message, to find out whether it works again; the rest stay behind it.
 By time where the error passes by itself (when its limit resets, else after a while, longer each time), never by time
 where a person has to act: there, once its sign-in changed. Not while its agent waits to go on by itself
-(`sessions/limits_over.py`): a message would take the place of what it was at. Always once the owner presses Try again.
+(`sessions/limits_over.py`), nor before a resume the owner asked for (`sessions/resumes.py`): a message would take the
+place of what it was at. Always once the owner presses Try again.
 
 Kept by the hub, a row a session. A failure is known by when it happened (`TurnError.since`), as its machine says; one
 that does not say (an older node's) is never let through."""
@@ -92,18 +93,26 @@ class Releases:
         if row is None or session.id in self._taken:
             return False
         signed_in = _signed_in(session)
-        taking = row.released_at is not None and self.now() - row.released_at < TAKING
-        if row.asked and not taking:
+        if row.asked and not self._taking(row):
             return True
         if self.goes_on(session):
             return False
         by_time = row.due_at is not None and self.now() >= row.due_at
         return by_time or (signed_in is not None and signed_in != row.signed_in_at)
 
-    def through(self, session: Session, send: Callable[[], bool]) -> bool:
-        """`send`s the one message that is due to it, if one is: whether it went. One sender at a time."""
+    def _taking(self, row: Release) -> bool:
+        return row.released_at is not None and self.now() - row.released_at < TAKING
+
+    def _free(self, session: Session) -> bool:
+        """For a resume, which has a time of its own: nothing else is on its way in, or just went."""
+        row = self._row(session)
+        return row is not None and session.id not in self._taken and not self._taking(row)
+
+    def through(self, session: Session, send: Callable[[], bool], *, resumes: bool = False) -> bool:
+        """`send`s the one message that is due to it, if one is: whether it went. One sender at a time. `resumes`: the
+        line of a resume, due by its own row."""
         with self._lock:
-            if not self._due(session):
+            if not (self._free(session) if resumes else self._due(session)):
                 return False
             self._taken.add(session.id)
         went = False

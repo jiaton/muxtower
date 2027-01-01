@@ -37,6 +37,7 @@ from muxtower.infra.requirements import tmux_missing
 from muxtower.infra.secret_env import folder_refused
 from muxtower.infra.tmux import NoTerminalServer
 from muxtower.runtimes.concierge_config import MUXTOWER_TOOLS
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.mcp_env import mcp_env
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState, Queue
 from muxtower.runtimes.spec import PlanPick, Runtime, RuntimeConfig, StopConfig
@@ -1097,6 +1098,12 @@ class SessionService:
         """Whether a failure here says what `LimitRounds` looks at, without making a list."""
         return any(
             live.failure is not None and live.failure.wait in limit_waits.LOOKED_AT for live in list(self.live.values())
+        )
+
+    def says_limit(self) -> bool:
+        """Whether one here stands at a usage limit, likewise."""
+        return any(
+            live.failure is not None and live.failure.kind == ErrorKind.USAGE_LIMIT for live in list(self.live.values())
         )
 
     def look_at_sign_in(self, record: SessionRecord, live: LiveSession, login_closed: bool) -> bool:

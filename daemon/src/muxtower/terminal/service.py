@@ -82,9 +82,11 @@ class TerminalService:
         *,
         into_dialog: bool = False,
         restricted: bool = False,
+        kept_once_sent: bool = False,
     ) -> None:
         """`sender`: whose words they are, which decides what they may be typed at (`_check_box`). `into_dialog`: they
-        answer the dialog it shows, where no input box is."""
+        answer the dialog it shows, where no input box is. `kept_once_sent`: known across a restart only from its Enter
+        on, so that none is ever pressed for it by a daemon that did not type it."""
         record = self.sessions.record(session_id)
         self.sessions.require_pane(record)
         if record.login_terminal and (restricted or sender not in (Sender.OWNER, Sender.HELD)):
@@ -109,7 +111,7 @@ class TerminalService:
                     len(body.images),
                     files,
                     pasted,
-                    restricted=restricted,
+                    persist=not (restricted or kept_once_sent),
                 )
         answers = body.key is not None or into_dialog  # it may answer a dialog
         if answers:

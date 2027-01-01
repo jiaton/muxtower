@@ -63,7 +63,7 @@ class Kept:
         return self.resumes.continues(session, continues_of(session, self.now))
 
     def look(self, *sessions: Session) -> list[Resume]:
-        self.resumes.follow(sessions, self.here, self.kept)
+        self.resumes.follow(sessions, self.here, self.kept, self.resumes.count())
         after = self.resumes.rows()
         self.restart()
         assert self.resumes.rows() == after  # as it is kept
@@ -153,10 +153,10 @@ def test_a_computer_of_a_hub_offers_nothing_itself(hub: Kept) -> None:
 @pytest.mark.parametrize(
     ("row", "after", "here", "away"),
     [
-        ({}, 0, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
+        ({}, 59.9, ("waits", None, ["cancel"]), ("waits", None, ["cancel"])),
         ({}, 72.9, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
         ({}, 73, ("over", None, ["now"]), ("over", None, ["cancel"])),
-        ({"due_at": START, "at_once": True}, 9.9, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
+        ({"due_at": START, "at_once": True}, 9.9, ("waits", None, ["cancel"]), ("waits", None, ["cancel"])),
         ({"due_at": START, "at_once": True}, 10, ("over", None, ["now"]), ("over", None, ["cancel"])),
         ({"state": "typing", "typed_at": DUE}, 72.9, ("typing", None, []), ("typing", None, [])),
         ({"state": "typing", "typed_at": DUE}, 73, ("over", None, ["now"]), ("over", None, [])),
@@ -183,7 +183,7 @@ def test_it_decides_over_what_its_agent_says(hub: Kept) -> None:
     session = stuck(wait="waits", at=AT)
     hub.now = AT + 11 * MINUTE
     hub.resumes.put(asked(session, due_at=hub.now, tapped_at=hub.now, at_once=True))
-    assert word(hub.says(session)) == ("waits", "muxtower", None, False, ["now", "cancel"])
+    assert word(hub.says(session)) == ("waits", "muxtower", None, False, ["cancel"])
 
 
 def test_a_computer_that_cannot_any_more_offers_only_to_cancel(hub: Kept) -> None:
@@ -283,7 +283,7 @@ def test_the_same_failure_told_by_a_second_source(hub: Kept, seconds: int) -> No
     since = START + timedelta(seconds=seconds)
     again = stuck(since=since)
     said = hub.says(again)
-    assert word(said) == ("waits", "muxtower", None, False, ["now", "cancel"])
+    assert word(said) == ("waits", "muxtower", None, False, ["cancel"])
     assert said is not None and said.failed_since == since  # by what stands now, which a tap is held to
     [row] = hub.look(again)
     assert row == asked(stuck(), failed_since=since)
@@ -365,7 +365,7 @@ def test_what_could_not_be_kept_has_not_happened(hub: Kept, monkeypatch: pytest.
 
     monkeypatch.setattr(hub.resumes.store, "write", full)
     with pytest.raises(OSError, match="full"):
-        hub.resumes.follow([at_work(stuck())], hub.here, hub.kept)
+        hub.resumes.follow([at_work(stuck())], hub.here, hub.kept, 9)
     with pytest.raises(OSError, match="full"):
         hub.resumes.put(asked(stuck("b")))
     assert [row.session_id for row in hub.resumes.rows()] == ["a"]

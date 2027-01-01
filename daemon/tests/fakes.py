@@ -37,6 +37,7 @@ class FakePane:
     width: int | None = None  # how wide the pane is; None: as wide as the frames drawn in it
     cursor: tuple[int, int] | None = None  # tmux's cursor (x, y), when a test gives one
     cursor_shown: bool | None = None  # whether its program shows the text cursor; None: tmux does not say
+    scrolled: bool = False  # in a mode of tmux's own: its keys go there
     sent: list[tuple[str, str]] = field(default_factory=list)  # ("text"|"key", value)
     exits_with: str | None = None  # what it says as it exits at once (`FakeTmux.exits_with`)
 
@@ -156,6 +157,10 @@ class FakeTmux:
             return None
         found = self.pane(pane)
         return text, found.width or drawn_width(text), found.cursor_shown
+
+    def scrolled(self, pane: PaneRef) -> bool | None:
+        found = self.panes.get((pane.socket, pane.pane_id))
+        return found.scrolled if found else None
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         """A pane whose test drew nothing: its agent waits at its empty input box, so what is sent goes in."""

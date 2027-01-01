@@ -151,6 +151,7 @@ from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
 from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
+from muxtower.sessions.resume_rounds import ResumeRounds
 from muxtower.sessions.resumes import Resumes
 from muxtower.sessions.resumes_store import ResumesStore
 from muxtower.sessions.service import SessionConfig, SessionService, brings_mcp
@@ -166,6 +167,7 @@ from muxtower.side_chat.repository import SqliteSideChatStore
 from muxtower.side_chat.service import SideChatService
 from muxtower.slash.service import SlashMemory
 from muxtower.slash.store import SlashCommandStore
+from muxtower.sources.codex.service import CodexSource
 from muxtower.sources.remote_control.lineage_store import SqliteLineageStore, SqlitePlaceStore
 from muxtower.sources.remote_control.ports import RemoteLoginIdentity
 from muxtower.sources.remote_control.service import RemoteControlSource
@@ -537,6 +539,7 @@ def create_app(
                 "monitor": monitor.run_loop(bus, settings.tick_seconds),
                 "push": push.run_loop(bus),
                 "limits": limits.run_loop(bus),
+                "resumes": resume_rounds.run_loop(bus),
                 "turns": turn_watcher.run_loop(bus, directory.list),
                 "transcripts": transcripts.run_loop(bus, directory.transcript_paths),
                 "auto-approve": AutoApprover(approvals, audit).run_loop(bus),
@@ -733,7 +736,21 @@ def create_app(
 
     directory.goes_on = goes_on_by_itself
     directory.limit_read = lambda session: not limits.looking.still(session)
-    team_tasks.releases.goes_on = limits.goes_on
+    team_tasks.releases.goes_on = lambda session: limits.goes_on(session) or resumes.holds(session)
+    resume_rounds = ResumeRounds(
+        resumes,
+        directory.list,
+        directory.find,
+        limits.here,
+        limits.kept,
+        lambda sid, since, check_only: directory.resume_after_limit(sid, since, check_only=check_only),
+        team_tasks.releases,
+        limits.changed,
+        lambda: sessions.says_limit()
+        or nodes.says_limit()
+        or any(s.failed() for s in looped if isinstance(s, CodexSource)),
+    )
+    directory.way_for, directory.dropping = resume_rounds.way_for, resume_rounds.dropping
 
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.
     push.notices = {
@@ -943,6 +960,7 @@ def create_app(
 
     timer_engine.new.archive = archive_made
     timer_engine.new.box = directory.box_state
+    timer_engine.fresh.resumes = resumes.keeps
     timer_engine.fresh.clear = lambda sid: directory.fresh_start(sid, check_only=False)
     push.runs_fresh_failed = timer_engine.fresh.failed
     team_tasks.runs = timer_engine.metre
@@ -1040,6 +1058,7 @@ def create_app(
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push, limits=limits,
+        resume_rounds=resume_rounds,
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, command_notices=command_notices, cli_confirmations=cli_confirmations,
         tell_owner=tell_owner, lan=lan,

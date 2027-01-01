@@ -475,6 +475,15 @@ class TmuxCli:
         cursor = (int(x), int(y)) if x.isdigit() and y.isdigit() else None
         return screen.rstrip("\n"), cursor
 
+    def scrolled(self, pane: PaneRef) -> bool | None:
+        result = self._run(
+            pane.socket, "display-message", "-p", "-t", pane.pane_id, "#{pane_id} #{pane_in_mode}", check=False
+        )
+        named, _, modes = result.stdout.strip().partition(" ")
+        if result.returncode != 0 or named != pane.pane_id:
+            return None  # pane is gone
+        return modes != "0"
+
     def send_text(self, pane: PaneRef, text: str) -> None:
         self._run(pane.socket, "send-keys", "-t", pane.pane_id, "-l", "--", literal(text))
 

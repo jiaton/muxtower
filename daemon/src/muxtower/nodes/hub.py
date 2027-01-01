@@ -37,6 +37,7 @@ from muxtower.sessions.fresh_failures import WHY_CHARS, Failed
 from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.sessions.limit_rounds import says_wait
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
+from muxtower.sessions.resume_rounds import says_limit
 from muxtower.teams.tasks import waiting_text
 from muxtower.terminal.patches import ScreenFeed
 from muxtower.updates.versions import newer
@@ -248,6 +249,12 @@ class Nodes:
         with self._lock:
             lists = [node.sessions for node in self.nodes.values()]
         return any(says_wait(session) for sessions in lists for session in sessions.values())
+
+    def says_limit(self) -> bool:
+        """Whether a node has a session at a usage limit that can be resumed, likewise."""
+        with self._lock:
+            lists = [node.sessions for node in self.nodes.values()]
+        return any(says_limit(session) for sessions in lists for session in sessions.values())
 
     def remember(self, node: Node, session: Session) -> None:
         """A session the node just started (again), listed before its node's next report comes; and kept through that

@@ -55,6 +55,8 @@ class FreshRuns:
         self.clear: Callable[[str], object] = self._cannot
         self.find: Callable[[str], Session | None] = lambda _sid: None
         self.changed: Callable[[], object] = lambda: None
+        # Set by the app: whether the owner asked to resume what stands there (`sessions/resumes.py`).
+        self.resumes: Callable[[str], bool] = lambda _sid: False
         self.again: list[datetime] = []  # when to look again, of this round
         self._idle: dict[int, float] = {}  # by run: since when it has been idle after its clear
         self._refused: dict[int, float] = {}
@@ -85,6 +87,8 @@ class FreshRuns:
         if word is None:
             if plan.fresh is Fresh.OFF:
                 return True
+            if self.resumes(session.id):
+                return self._waits(run, session, RunReason.LIMIT)
             if plan.fresh is Fresh.QUIET and session.capabilities.fresh_start:
                 if (at := self._in_use(run, session, now)) is not None:
                     self._refused.pop(run.id, None)

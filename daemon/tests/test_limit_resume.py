@@ -311,6 +311,28 @@ def test_a_box_in_shell_mode(one: Resuming) -> None:
     one.refuses("shell")
 
 
+def test_a_pane_scrolled_back_takes_no_keys(one: Resuming) -> None:
+    """Its keys would go to the scrolling. What shows of it is the screen under that, box and all."""
+    one.pane.scrolled = True
+    one.refuses("unseen")
+    one.pane.scrolled = False
+    assert one.go() == SENT
+
+
+def test_it_is_muxtowers_to_send_again_only_from_its_enter_on(one: Resuming, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A daemon that stops between the text and the Enter leaves it in the box: the next one must not send it."""
+    submits, tmux, kept = one.app.state.terminal.submits, one.app.state.sessions.tmux, []
+    press = tmux.send_key
+
+    def pressed(pane: Any, key: str) -> None:
+        kept.append([row.session_id for row in submits.store.load()])
+        press(pane, key)
+
+    monkeypatch.setattr(tmux, "send_key", pressed)
+    assert one.go() == SENT
+    assert kept == [[]] and [row.session_id for row in submits.store.load()] == [one.sid]
+
+
 def test_a_screen_at_work_is_busy(one: Resuming) -> None:
     one.pane.screen = screens.BUSY
     one.refuses("busy")

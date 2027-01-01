@@ -58,7 +58,7 @@ class TypedMessages:
             self._typed[row.session_id] = Typed.read_back(row, record.pane, self.clock(), self.key())
 
     def expect(self, session_id: str, pane: PaneRef, runtime: Runtime | None, text: str, images: int,
-               files: list[Path], pasted: bool = False, *, restricted: bool = False) -> bool:  # fmt: skip
+               files: list[Path], pasted: bool = False, *, persist: bool = True) -> bool:  # fmt: skip
         """A message is about to be typed and its Enter pressed: known as muxtower's own from here, its proof looked
         for once `pressed`. False when nothing is checked. Any earlier one is let go."""
         config = runtime.config.submit if runtime else None
@@ -71,9 +71,7 @@ class TypedMessages:
             before = self._typed.pop(session_id, None)
             self._seq += 1
             if checked:
-                typed = Typed(
-                    pane, expected, images, math.inf, key, prefix=prefix, seq=self._seq, persist=not restricted
-                )
+                typed = Typed(pane, expected, images, math.inf, key, prefix=prefix, seq=self._seq, persist=persist)
                 if pasted:  # tmux pastes each new line as a carriage return, and the agent counts each of those
                     typed.lines, typed.chars = text.count("\n") + text.count("\r"), len(text)
                 self._typed[session_id] = typed

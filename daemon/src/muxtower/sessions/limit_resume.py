@@ -148,17 +148,22 @@ def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) 
         return "held"  # a linked session takes none of them by itself after a turn that failed
     # One that goes in by itself does so once nothing else is in the way: what is, is said first.
     until = error.wait_until or pending.resets_at
-    return _at_hand(directory, record, since, until) or ("busy" if waiting else None)
+    return _at_hand(directory, session_id, record, since, until) or ("busy" if waiting else None)
 
 
 def _at_hand(
-    directory: "SessionDirectory", record: SessionRecord | None, since: datetime, until: datetime | None
+    directory: "SessionDirectory",
+    session_id: str,
+    record: SessionRecord | None,
+    since: datetime,
+    until: datetime | None,
 ) -> Why | None:
-    if record is None:
-        return None  # its server takes the line whole, and keeps no time of the owner's words
-    wrote = record.owner_wrote_at
+    # One with no terminal keeps no time of the owner's words: when a message last went to its server, by muxtower.
+    wrote = record.owner_wrote_at if record is not None else directory.sent_to_server.get(session_id)
     if wrote is not None and timedelta(0) <= directory.local.owner_words.clock() - wrote < JUST_WROTE:
         return "just_wrote"
+    if record is None:
+        return None  # its server takes the line whole
     return _on_screen(directory, record, since, until)
 
 
@@ -195,6 +200,8 @@ def _on_screen(
 
 
 def _box(directory: "SessionDirectory", record: SessionRecord, runtime: Runtime) -> Why | None:
+    if directory.local.tmux.scrolled(record.pane):
+        return "unseen"  # its keys would go to the scrolling
     captured = directory.local.tmux.capture_box(record.pane)
     directory.terminal.note_cursor(record.id, runtime, captured)
     if captured is not None and runtime.composer_empty(*captured):

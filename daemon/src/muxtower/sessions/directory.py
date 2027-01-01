@@ -233,6 +233,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
+        # When a message last went to a session with no terminal, whose turn shows a moment later (`limit_resume.py`).
+        self.sent_to_server: dict[str, datetime] = {}
         self.quieting: Callable[[str], bool] = lambda _: False  # set by the app: a run with nothing new goes there
         self.goes_on: Callable[[Session], Continues | None] | None = None  # set by the app: `limits_over.py`
         # set by the app: whether what an agent shows of a usage limit just hit was read (`limit_rounds.py`)
@@ -843,7 +845,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
             # have switched session (/new, /sessions) without a word to the server.
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
+            self.terminal.send(
+                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+            )
             linker.typed_slash(session_id)
         elif (
             linker is not None
@@ -854,7 +858,9 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # and the TUI starts the session it shows (its link then hears of it). Not made over the API: that
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
             # So too after a slash command, until its server says which session works (`via_terminal`).
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
+            self.terminal.send(
+                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+            )
             linker.typed(session_id)
         elif linker is not None and body.text is not None:
             # A pane linked to its agent's own server: the message goes to the session it shows, whole.
@@ -870,8 +876,11 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # A session in tmux here: typed (or pasted) into its pane. A Claude Code one also on Remote Control
             # included: sent over Remote Control, Claude Code (2.1.3xx) takes a message for one from another
             # Claude session, asks the owner to approve it, and tells the agent it is not from its user.
-            self.terminal.send(session_id, body, sender, into_dialog=into_dialog, restricted=restricted)
+            self.terminal.send(
+                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+            )
         elif body.text is not None:
+            self.sent_to_server[session_id] = self.local.owner_words.clock()  # before: one without an answer may be in
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
