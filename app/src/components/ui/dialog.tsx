@@ -46,6 +46,7 @@ export function DialogContent({
   onEscapeKeyDown,
   onCloseAutoFocus,
   titleIcon,
+  actions,
   fill = false,
   back = true,
   ...props
@@ -60,6 +61,8 @@ export function DialogContent({
   description?: ReactNode
   /** Stands before the title (a project's colour dot). */
   titleIcon?: ReactNode
+  /** On the title's line, before the close button (a `Button`: New). */
+  actions?: ReactNode
 }) {
   const [returnTo] = useState(returnTarget)
   const closer = useRef<HTMLButtonElement>(null)
@@ -97,6 +100,8 @@ export function DialogContent({
               <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
             )}
           </div>
+          {/* As high as the close button, whatever their size, so the title stays where it is without them. */}
+          {actions ? <div className="flex h-7 shrink-0 items-center gap-2">{actions}</div> : null}
           <DialogPrimitive.Close
             ref={closer}
             className="rounded-md p-1 text-fg-muted hover:bg-surface-muted hover:text-fg"

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LAYER_MARK, openLayers } from './back-stack'
@@ -59,6 +59,21 @@ it('puts a title icon before the title, the dialog still named by the title alon
   const dialog = screen.getByRole('dialog', { name: 'Team · acme/billing' })
   expect(screen.getByRole('heading', { name: 'Team · acme/billing' }).firstElementChild).toBe(screen.getByTestId('dot'))
   expect(dialog).toHaveAccessibleDescription('billing lead')
+})
+
+it('has a button on the title line, before the close button, the dialog still named by the title alone', () => {
+  const add = vi.fn()
+  render(
+    <Dialog open>
+      <DialogContent title="Triggers" actions={<Button onClick={add}>New</Button>}>
+        <Button>In the body</Button>
+      </DialogContent>
+    </Dialog>,
+  )
+  const dialog = screen.getByRole('dialog', { name: 'Triggers' })
+  expect(within(dialog).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['New', 'Close', 'In the body']) // prettier-ignore
+  fireEvent.click(screen.getByRole('button', { name: 'New' }))
+  expect(add).toHaveBeenCalledOnce()
 })
 
 describe('Back closes the top-most overlay', () => {

@@ -18,12 +18,15 @@ import { HOLD_MS, HOVER_LEAVE_MS, TIP_HOVER_MS, useHold } from './press'
 export function Popover({
   trigger,
   title,
+  actions,
   children,
   hover = false,
   align = 'start',
 }: {
   trigger: ReactElement
   title: string
+  /** On the title's line, at its end (a `Button`: New). */
+  actions?: ReactNode
   children: ReactNode
   hover?: boolean
   align?: 'start' | 'end'
@@ -96,7 +99,9 @@ export function Popover({
         <DialogTrigger asChild {...(hover ? holdProps : {})}>
           {trigger}
         </DialogTrigger>
-        <DialogContent title={title}>{children}</DialogContent>
+        <DialogContent title={title} actions={actions}>
+          {children}
+        </DialogContent>
       </Dialog>
     )
   return (
@@ -118,7 +123,10 @@ export function Popover({
           onPointerLeave={hover ? leave : undefined}
           className="z-[90] flex max-h-[min(var(--radix-popover-content-available-height),36rem)] w-96 max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto rounded-md border border-border bg-surface p-3 shadow-card"
         >
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+            {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+          </div>
           {children}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
