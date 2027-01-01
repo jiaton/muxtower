@@ -2,17 +2,22 @@
 delivered to the agent itself as a task: its instruction, then the event's data; the owner may aim it elsewhere
 before approving it, and teammates hand work over with send_task, never a trigger), `list_triggers` and
 `change_trigger` (pause, resume, delete), each on the calling session's own triggers only, which it reaches by
-its own MCP identity. A trigger an agent makes fires nothing until the owner approves it on a device (never
+its own MCP identity. With a time, `create_trigger` makes a timer for the session itself, which needs no approval
+(`planning.py` has its bounds); `change_trigger`'s `nothing_new` and `done` are the word on a run that goes in this
+session, whoever made the timer. A trigger an agent makes fires nothing until the owner approves it on a device (never
 through MCP); no secret goes to the agent (its watcher fires it through `muxtower trigger`). On a node they are
 asked of the hub, which keeps the triggers (`nodes/asked.py`)."""
 
 import logging
 from collections.abc import Callable
+from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, GetJsonSchemaHandler, model_validator
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
-from muxtower.errors import Invalid, NotFound, Unavailable
+from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.team_tools import Forward
@@ -20,6 +25,7 @@ from muxtower.mcp.tool import Tool
 from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers.framing import preview
+from muxtower.triggers.messages import clock_time, how_often, its_end, next_time
 from muxtower.triggers.models import (
     MAX_INSTRUCTION,
     NAME,
@@ -29,13 +35,23 @@ from muxtower.triggers.models import (
     Origin,
     StartAction,
     Trigger,
-    TriggerPatch,
     TriggerSpec,
 )
+from muxtower.triggers.planning import Planner
+from muxtower.triggers.plans import CLOCK, Daily, Day, EndReason, Ends, Every, Once, PausedBy, Plan, When
+from muxtower.triggers.results import Results
 from muxtower.triggers.store import TriggerStore
 
 logger = logging.getLogger("muxtower.triggers")
 
+ENDED = {
+    EndReason.ONCE: "it went off", EndReason.DONE: "done", EndReason.RUNS: "its number of runs",
+    EndReason.DATE: "its last day is over", EndReason.ARCHIVED: "its session was archived",
+}  # fmt: skip
+PAUSED = {
+    PausedBy.OWNER: "the owner", PausedBy.AGENT: "you", PausedBy.FAILURES: "itself, after failed runs",
+    PausedBy.ARCHIVED: "itself, its session was archived",
+}  # fmt: skip
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
 MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 TEAMMATES = "to hand work to a teammate, use send_task"
@@ -95,11 +111,63 @@ def _aimed(me: Member, target: Member) -> None:
         raise Invalid(f"{target.session.name} is in {_project(target) or 'no project'}, not your project {mine}")
 
 
+TIMER_FIELDS = {
+    "at": {"type": "string", "description": "2027-01-04T16:20, the owner's time"},
+    "every": {"type": "number", "description": "minutes"},
+    "daily": {"type": "object", "description": '{"time": "09:00", "days": ["mon"]}'},
+    "until": {"type": "string", "description": "runs, last day or never; default 50 runs or 7 days"},
+}
+
+
+class DailyArg(BaseModel):
+    time: str = Field(pattern=CLOCK)
+    days: list[Day] = Field(default_factory=list)
+
+
 class CreateArgs(BaseModel):
     name: str = Field(pattern=NAME)
     instruction: str = Field(
         min_length=1, max_length=MAX_INSTRUCTION, description="what to do when it fires: the owner's words"
     )
+    at: datetime | None = None
+    every: float | None = Field(default=None, gt=0, le=366 * 1440)
+    daily: DailyArg | None = None
+    until: int | date | Literal["never"] | None = None
+    fresh: bool | None = None
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
+        """A timer's fields in few words: every agent carries them. Not `fresh`, which is refused for now."""
+        schema = handler.resolve_ref_schema(handler(core))
+        schema["properties"] = {k: v for k, v in schema["properties"].items() if k != "fresh"} | TIMER_FIELDS
+        return schema
+
+    def timer(self) -> tuple[When, Ends | None] | None:
+        """The plan it asks for, and its end (None: none named); None: a trigger for events from outside."""
+        given: list[When] = []
+        if self.at is not None:
+            given.append(Once(at=self.at))
+        if self.every is not None:
+            given.append(Every(seconds=max(1, round(self.every * 60))))
+        if self.daily is not None:
+            given.append(Daily(time=self.daily.time, days=self.daily.days))
+        if self.fresh:
+            raise Conflict("a fresh start before each run is not there yet: leave `fresh` out")
+        if not given and self.until is None:
+            return None
+        if len(given) != 1:
+            raise Invalid("a timer needs one of `at`, `every` and `daily`")
+        if self.until is None:
+            return given[0], None
+        if self.at is not None:
+            raise Invalid("a timer that goes off once ends with it: leave `until` out")
+        if self.until == "never":
+            return given[0], Ends()
+        if isinstance(self.until, date):
+            return given[0], Ends(on=self.until)
+        if not isinstance(self.until, int) or self.until < 1:
+            raise Invalid("`until` is a number of runs (1 or more), its last day, or never")
+        return given[0], Ends(runs=min(self.until, 1_000_000))
 
     @model_validator(mode="before")
     @classmethod
@@ -119,7 +187,7 @@ class NoArgs(BaseModel):
 
 class ChangeArgs(BaseModel):
     name: str
-    action: Literal["pause", "resume", "delete"]
+    action: Literal["pause", "resume", "delete", "nothing_new", "done"]
 
 
 # (the trigger, the creating session's name): tells the owner's devices one waits for approval.
@@ -129,9 +197,10 @@ AskOwner = Callable[[Trigger, str], None]
 class TriggerTools:
     def __init__(
         self, store: TriggerStore, tasks: TaskService, audit: AuditLog, ask_owner: AskOwner,
-        forward: Forward | None = None,
+        planner: Planner, results: Results, forward: Forward | None = None,
     ) -> None:  # fmt: skip
         self.store = store
+        self.planner, self.results = planner, results
         self.tasks = tasks
         self.audit = audit
         self.ask_owner = ask_owner
@@ -142,9 +211,12 @@ class TriggerTools:
             Tool("create_trigger", "A trigger your own watcher (cron, systemd) fires with `muxtower trigger NAME "
                  "--data -` (JSON or text, at most 64 KB, with an id); each event comes to you as a task: the "
                  "instruction, then its data. It fires only once the owner approves it. For outside events only; "
-                 f"{TEAMMATES}.", CreateArgs, self.create),
-            Tool("list_triggers", "Your triggers: approval, paused or on, last outcome.", NoArgs, self.listed),
-            Tool("change_trigger", "Pause, resume or delete one of your triggers.", ChangeArgs, self.change),
+                 f"{TEAMMATES}. With `at`, `every` or `daily`: a timer that sends you the instruction then, without "
+                 "approval; the same name replaces it.", CreateArgs, self.create),
+            Tool("list_triggers", "Your triggers: approval, paused or on, next time, last outcome.", NoArgs,
+                 self.listed),
+            Tool("change_trigger", "Pause, resume or delete one of your triggers. For a timer's run you got, before "
+                 "your turn ends: nothing_new (not told to the owner) or done.", ChangeArgs, self.change),
         ]  # fmt: skip
         return [Tool(t.name, t.description, t.args, self._via_hub(t.name, t.run)) for t in found]
 
@@ -153,7 +225,7 @@ class TriggerTools:
             if self.forward is None:
                 return here(args)
             try:
-                answered = self.forward(name, args.model_dump(), CALLER.get().session_id)
+                answered = self.forward(name, args.model_dump(mode="json", exclude_none=True), CALLER.get().session_id)
             except Unavailable as exc:
                 raise Unavailable(f"the hub keeps triggers and is unreachable now ({exc}): try again later") from exc
             return here(args) if answered is None else answered
@@ -178,6 +250,8 @@ class TriggerTools:
 
     def create(self, args: CreateArgs) -> str:
         me = self.tasks.receiver(self._me(), None)
+        if (timer := args.timer()) is not None:
+            return self._timer(me.session.id, args, *timer)
         _aimed(me, me)  # to itself, always: the owner may aim it elsewhere before approving it
         waiting = [
             t for t in self.store.all() if t.origin.session_id == me.session.id and t.approval.state == "pending"
@@ -203,6 +277,37 @@ class TriggerTools:
             f'(the event on stdin; an "id" field skips a repeat within 7 days; at most {RATE_PER_HOUR} an hour)'
         )
 
+    def _timer(self, me: str, args: CreateArgs, when: When, ends: Ends | None) -> str:
+        trigger = self.planner.own(me, args.name, args.instruction, when, ends)
+        self.audit.record(CALLER.get().actor, "trigger_create", trigger.id, f"{trigger.name} (agent, timer)")
+        assert trigger.plan is not None
+        first, much = next_time(trigger.plan, self.planner.now()), how_often(when)
+        known = "" if self.planner.owners_zone() else " (the owner's own zone is not known here)"
+        return (
+            f"Timer {trigger.name} set, {much}: first {first}{known}; {its_end(trigger.plan)}. No approval needed. "
+            "Each run comes to you as a message once you are idle."
+        )
+
+    def _timer_line(self, t: Trigger, plan: Plan) -> str:
+        if plan.ended is not None:
+            state = f"ended ({ENDED[plan.ended.why]})"
+        elif t.approval.state == "rejected":
+            state = "rejected"
+        elif not t.enabled:
+            state = f"paused by {PAUSED[t.paused_by]}" if t.paused_by else "paused"
+        else:
+            state = (
+                f"on · next {next_time(plan, self.planner.now())}" if plan.next_at else "on · its last run is under way"
+            )
+        last, run = "no run yet", t.last_run
+        if run is not None:
+            at = f" {clock_time(run.ended_at, plan.zone, self.planner.now())}" if run.ended_at else ""
+            last = f"Run {run.number} {(run.result or '').replace('_', ' ')}{at}"
+        often = how_often(plan.when) if plan.when else "not readable here"
+        whose = "" if t.origin.kind == "agent" else " · the owner's now"
+        ends = "" if plan.ended or plan.when is None else f" · {its_end(plan)}"
+        return f"{t.name} · timer, {often}{whose} · {state}{ends} · {last} · {preview(t.instruction or '')}"
+
     def listed(self, _: BaseModel) -> str:
         me = self._me()
         mine = [t for t in self.store.all() if t.origin.session_id == me]
@@ -210,6 +315,9 @@ class TriggerTools:
             return "You have no triggers."
         lines = []
         for t in mine:
+            if t.plan is not None:
+                lines.append(self._timer_line(t, t.plan))
+                continue
             state = {"pending": "waiting for approval", "approved": "approved", "rejected": "rejected"}
             last = f"last {t.last_outcome} {t.last_fired_at:%m-%d %H:%M}" if t.last_fired_at else "never fired"
             to = t.action.to if isinstance(t.action, DeliverAction) else t.action.kind
@@ -219,7 +327,20 @@ class TriggerTools:
             )
         return "\n".join(lines)
 
+    def _word(self, args: ChangeArgs) -> str:
+        """On the run that goes in this session."""
+        me = self._me()
+        if args.action == "nothing_new":
+            run = self.results.nothing_new(me, args.name)
+            return f"Noted: nothing new in Run {run.number} of {args.name}. End your turn now, without a report."
+        if self.results.done(me, args.name):
+            self.audit.record(CALLER.get().actor, "trigger_update", args.name, f"{args.name} done")
+            return f"{args.name} has ended: it goes off no more."
+        return f"Noted. {args.name} is the owner's and goes on: it does not end when it is done."
+
     def change(self, args: ChangeArgs) -> str:
+        if args.action in ("nothing_new", "done"):
+            return self._word(args)
         trigger = self._mine(args.name)
         actor = CALLER.get().actor
         if args.action == "delete":
@@ -227,6 +348,7 @@ class TriggerTools:
             self.audit.record(actor, "trigger_delete", trigger.id, trigger.name)
             return f"Trigger {trigger.name} deleted."
         enabled = args.action == "resume"
-        self.store.update(trigger.id, TriggerPatch(enabled=enabled), owner=False)
+        trigger = self.planner.switch(trigger.id, enabled)
         self.audit.record(actor, "trigger_update", trigger.id, f"{trigger.name} {args.action}d")
-        return f"Trigger {trigger.name} {'resumed' if enabled else 'paused'}."
+        then = f", next {next_time(trigger.plan, self.planner.now())}" if enabled and trigger.plan else ""
+        return f"Trigger {trigger.name} {'resumed' if enabled else 'paused'}{then}."

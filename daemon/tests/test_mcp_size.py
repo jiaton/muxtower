@@ -29,8 +29,10 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # start_session's `model` and `effort`, with when to give them, add 157 characters to it and to everyone's.
 # start_session's `project` says what giving a name does, and whose project leaving it out gives: 22 more characters
 # (6 on everyone's and the concierge's budgets, which had 16 left).
-EVERYONES_BUDGET = 12484
-CONCIERGES_BUDGET = 18113
+# An agent's own timers (create_trigger's `at`, `every`, `daily` and `until`; change_trigger's `nothing_new` and
+# `done`) raised both by 550.
+EVERYONES_BUDGET = 13034
+CONCIERGES_BUDGET = 18663
 INSTRUCTIONS_BUDGET = 2640
 START_SESSION_BUDGET = 1930
 LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub

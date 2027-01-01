@@ -100,6 +100,10 @@ src/muxtower/
   inbox/      the owner's Inbox, kept on the hub (a node asks it, HUB_METHODS): items with a version (a stale
               edit is a 409), handed as one team task, due dates acted on by the hub's own loop (schedule.py,
               firing.py: claimed in the same transaction, so exactly once), the weekly nudge to the concierge
+  triggers/   outside events and timers that reach an agent, kept on the hub (service.py: an event's rules and action)
+              timers: plans.py (what the API tells), plan_store.py and run_store.py (their tables), clock.py (zones,
+              next times), planning.py (made and changed, an agent's bounds), engine.py and timer_loop.py (going off),
+              last_metre.py (typed once at most), results.py (how a run ends, what is pushed)
   teams/      teams: each session's role (free text) and project (from git: origin remote, repository, folder)
               (remote_places.py: a session whose folder is on another machine, read there: a node is asked `place`)
               (describe.py: how a session is said: device, what reaches it, harness)

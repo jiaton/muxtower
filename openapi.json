@@ -6722,7 +6722,7 @@
         "type": "string"
       },
       "RunReason": {
-        "description": "Why a run waits, ran late or was skipped.",
+        "description": "Why a run waits, ran late, was skipped or failed.",
         "enum": [
           "previous",
           "busy",
@@ -10709,7 +10709,7 @@
                 "type": "null"
               }
             ],
-            "description": "why it waits, ran late or was skipped"
+            "description": "why it waits, ran late, was skipped or failed"
           },
           "result": {
             "anyOf": [

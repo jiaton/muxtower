@@ -887,7 +887,9 @@ def create_app(
                 settle_triggers(s.id)
 
     directory.listed = listed
-    trigger_tools = TriggerTools(triggers, team_tasks, audit, ask_owner, hub.team_tool)
+    trigger_tools = TriggerTools(
+        triggers, team_tasks, audit, ask_owner, trigger_service.planner, results, hub.team_tool
+    )
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook

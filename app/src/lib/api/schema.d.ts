@@ -5952,7 +5952,7 @@ export interface components {
         RunBy: "plan" | "now";
         /**
          * RunReason
-         * @description Why a run waits, ran late or was skipped.
+         * @description Why a run waits, ran late, was skipped or failed.
          * @enum {string}
          */
         RunReason: "previous" | "busy" | "prompt" | "draft" | "limit" | "offline" | "hub_off" | "paused" | "ended" | "no_session";
@@ -7821,7 +7821,7 @@ export interface components {
              * @description the time it was for; Run now: when it was pressed
              */
             planned_at: string;
-            /** @description why it waits, ran late or was skipped */
+            /** @description why it waits, ran late, was skipped or failed */
             reason?: components["schemas"]["RunReason"] | null;
             /** @description once ended */
             result?: components["schemas"]["RunResult"] | null;

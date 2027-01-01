@@ -155,13 +155,13 @@ class RunResult(StrEnum):
 
 
 class RunReason(StrEnum):
-    """Why a run waits, ran late or was skipped."""
+    """Why a run waits, ran late, was skipped or failed."""
 
     PREVIOUS = "previous"  # the run before it was still waiting or going
     BUSY = "busy"  # its session was at work
     PROMPT = "prompt"  # its session waited for the owner
     DRAFT = "draft"  # text stood in its input box
-    LIMIT = "limit"  # its usage limit
+    LIMIT = "limit"  # its usage limit; of a failed run: that is what its turn failed on
     OFFLINE = "offline"  # its machine was not connected
     HUB_OFF = "hub_off"  # muxtower was not running
     PAUSED = "paused"  # the trigger was paused while it waited
@@ -192,7 +192,7 @@ class TriggerRun(BaseModel):
     )
     ended_at: AwareDatetime | None = None
     late: bool = Field(default=False, description="it went in well after its time (`reason`: why)")
-    reason: RunReason | None = Field(default=None, description="why it waits, ran late or was skipped")
+    reason: RunReason | None = Field(default=None, description="why it waits, ran late, was skipped or failed")
     times: int = Field(default=1, ge=1, description="skipped: how many planned times in a row this one stands for")
     detail: str | None = Field(default=None, description="more in words: how it failed")
 

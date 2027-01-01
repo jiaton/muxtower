@@ -164,8 +164,11 @@ def test_on_a_node_the_hub_answers(make_app: Callable[..., FastAPI]) -> None:
         return "from the hub"
 
     app = make_app()
-    tools = {t.name: t for t in TriggerTools(app.state.triggers, app.state.team_tasks, app.state.audit,
-                                              lambda *_: None, forward).tools()}  # fmt: skip
+    made = TriggerTools(
+        app.state.triggers, app.state.team_tasks, app.state.audit, lambda *_: None, app.state.trigger_service.planner,
+        app.state.timer_engine.results, forward,
+    )  # fmt: skip
+    tools = {t.name: t for t in made.tools()}
     CALLER.set(Caller("session s1", "s1"))
     assert tools["list_triggers"].run(NoArgs()) == "from the hub"
     assert asked == [("list_triggers", {}, "s1")] and app.state.triggers.all() == []

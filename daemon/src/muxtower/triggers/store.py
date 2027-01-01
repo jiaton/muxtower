@@ -231,6 +231,19 @@ class TriggerStore:
         self.touched()
         return self.get(trigger_id)
 
+    def remake(self, trigger_id: str, spec: TriggerSpec, plan: PlanRow) -> Trigger:
+        """An agent's timer made again under its name, rejected or ended or not: the same row, so that its runs and
+        their numbers go on. Kept as a new one is (`create`): pending for a daemon from before."""
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE triggers SET enabled = 1, spec = ?, updated_at = ?, approval = 'pending', approval_by = NULL,"
+                " approval_at = NULL, approved_hash = NULL WHERE id = ?",
+                (self._spec(spec), _now().isoformat(), trigger_id),
+            )
+            self.plans.save(trigger_id, plan)
+        self.touched()
+        return self.get(trigger_id)
+
     def decide(self, trigger_id: str, state: ApprovalState, by: str, seen: str | None = None) -> Trigger:
         """The owner approves (or rejects) it as it is now: a later change by anyone else asks again. `seen`: its
         `content` as the owner saw it; changed since (Conflict), nothing is decided."""

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from muxtower.teams.heads import strip_brought, trigger_head
 from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import Every, Once, RunBy, When
+from muxtower.triggers.plans import Every, Once, Plan, RunBy, When
 
 
 def how_often(when: When) -> str:
@@ -25,6 +25,33 @@ def clock_time(at: datetime, zone: str, now: datetime) -> str:
     """In the plan's zone, with its day when that is not today there."""
     there, today = at.astimezone(ZoneInfo(zone)), now.astimezone(ZoneInfo(zone)).date()
     return f"{there:%H:%M}" if there.date() == today else f"{there.day} {there:%b %H:%M}"
+
+
+def span(seconds: float) -> str:
+    """How long until then, as one says it."""
+    minutes, hours = round(seconds / 60), int(seconds // 3600)
+    if seconds < 90:
+        return f"{round(seconds)} s"
+    if minutes < 90:
+        return f"{minutes} min"
+    if hours < 48:
+        return f"{hours} h {int(seconds % 3600 // 60)} min"
+    return f"{hours // 24} days {hours % 24} h"
+
+
+def next_time(plan: Plan, now: datetime) -> str:
+    """With its zone, which may not be the reader's, and how long until then."""
+    if plan.next_at is None:
+        return "no next time"
+    return f"{clock_time(plan.next_at, plan.zone, now)} {plan.zone}, in {span((plan.next_at - now).total_seconds())}"
+
+
+def its_end(plan: Plan) -> str:
+    if isinstance(plan.when, Once):
+        return "ends with it"
+    ends = [f"after {plan.ends.runs} runs" if plan.ends.runs else "", f"on {plan.ends.on}" if plan.ends.on else "",
+            "when done" if plan.ends.when_done else ""]  # fmt: skip
+    return f"ends {' or '.join(e for e in ends if e)}" if any(ends) else "no end"
 
 
 def first_line(name: str, number: int) -> str:

@@ -3,18 +3,23 @@ with the plan it is about. When one goes off is the engine's (`engine.py`)."""
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from muxtower.errors import Conflict, Invalid
+from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.triggers import clock
-from muxtower.triggers.models import DeliverAction, NewTrigger, Trigger, TriggerPatch, TriggerSpec
+from muxtower.triggers.models import DeliverAction, NewTrigger, Origin, Trigger, TriggerPatch, TriggerSpec
 from muxtower.triggers.plan_store import PlanRow
-from muxtower.triggers.plans import Ends, NewPlan, Once, PausedBy, RunBy, RunReason, TriggerRun, When
+from muxtower.triggers.plans import Ends, Every, NewPlan, Once, PausedBy, RunBy, RunReason, Tell, TriggerRun, When
 from muxtower.triggers.run_store import Taken
 from muxtower.triggers.store import TriggerStore
 
 YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
+# An agent's timers for itself, which need no approval.
+OWN_ACTIVE = 10  # per session, paused ones too
+OWN_APART = 30  # seconds
+OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
+OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
 NOT_YET = "a timer goes into a session that exists, for now: give its id or role@project"
 
 
@@ -90,6 +95,74 @@ class Planner:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
         if not (spec.instruction or "").strip():
             raise Invalid("a timer needs its text: what to do when it goes off")
+
+    def own(self, session_id: str, name: str, instruction: str, when: When, ends: Ends | None) -> Trigger:
+        """An agent's timer for itself, at once and without approval, within its bounds. Made again under its name it
+        is the same one with a new plan. `ends` None: it named no end."""
+        zone, now = self.zone_for(None), self.now()
+        apart = when.seconds if isinstance(when, Every) else 86400
+        if apart < OWN_APART:
+            raise Invalid(f"a timer of yours goes off every {OWN_APART} seconds at most")
+        if ends is None and not isinstance(when, Once):
+            ends = Ends(runs=OWN_RUNS, on=now.astimezone(ZoneInfo(zone)).date() + timedelta(days=OWN_DAYS))
+        ends = ends or Ends()
+        if apart < OWN_ENDLESS and ends == Ends():
+            raise Invalid("only one that goes off once an hour or less often may go on for ever: give `until` an end")
+        spec = TriggerSpec(
+            name=name, instruction=instruction.strip(), action=DeliverAction(to=session_id), rate_per_hour=None
+        )
+        self._fits(spec)
+        row = PlanRow(when, "", ends, Tell.ALWAYS, "agent", now, None)
+        try:
+            row = self._planned(NewPlan(when=when, ends=ends), zone, row)
+        except Invalid as exc:
+            raise Invalid(f"{exc} (it is {now.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M} in {zone})") from exc
+        with self.store.db.transaction():
+            mine = [
+                t for t in self.store.all() if t.origin.kind == "agent" and t.origin.session_id == session_id and t.plan
+            ]  # fmt: skip
+            was = next((t for t in mine if t.name == name), None)
+            if was is None:
+                self._name_is_free(name, session_id)
+            elif was.paused_by is PausedBy.OWNER:
+                raise Conflict(f"the owner paused {name}: only they start it again")
+            on = [t for t in mine if t.approval.state != "rejected" and not (t.plan and t.plan.ended)]
+            others = [t for t in on if t is not was]
+            if len(others) >= OWN_ACTIVE:
+                raise Invalid(f"you have {OWN_ACTIVE} timers already: change_trigger delete one you no longer need")
+            if was is None:
+                return self.store.create(spec, Origin(kind="agent", session_id=session_id), plan=row)[0]
+            if was.run is not None:
+                self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it is not typed yet
+            kept = self.store.plans.get(was.id)
+            return self.store.remake(was.id, spec, replace(row, tell=kept.tell) if kept else row)
+
+    def _name_is_free(self, name: str, session_id: str) -> None:
+        try:
+            taken = self.store.by_name(name)
+        except NotFound:
+            return
+        if taken.plan is not None and taken.origin.session_id == session_id:
+            raise Conflict(f"the owner changed {name}, and it is theirs now: it stays as it is. Use another name")
+        raise Conflict(f"a trigger is already named {name!r}")
+
+    def switch(self, trigger_id: str, on: bool) -> Trigger:
+        """The agent that made a timer pauses it, or lets it go on."""
+        with self.store.db.transaction():
+            trigger, row = self.store.get(trigger_id), self.store.plans.get(trigger_id)
+            if row is None:
+                return self.store.update(trigger_id, TriggerPatch(enabled=on), owner=False)
+            if row.when is None:
+                raise Conflict(f"{trigger.name} was made by a newer muxtower: it cannot be changed here")
+            if row.ended is not None:
+                raise Conflict(f"{trigger.name} has ended: create_trigger with the same name starts it anew")
+            if on and not trigger.enabled and row.paused_by is PausedBy.OWNER:
+                raise Conflict(f"the owner paused {trigger.name}: only they start it again")
+            plan = self._switched(trigger, row, on, PausedBy.AGENT, self.now())
+            self.store.update(trigger_id, TriggerPatch(enabled=on), owner=False)
+            counted = self.store.plans.get(trigger_id) or plan  # a run that was not typed is not counted
+            self.store.plans.save(trigger_id, replace(plan, runs=counted.runs))
+            return self.store.get(trigger_id)
 
     def change(self, trigger_id: str, patch: TriggerPatch, device: str) -> Trigger:
         """The owner's change, of any trigger. An agent's timer is the owner's from then on, unless only its name, its
