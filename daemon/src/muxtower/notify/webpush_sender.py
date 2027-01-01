@@ -13,6 +13,7 @@ from muxtower.notify.ports import SendResult, StoredSubscription
 
 logger = logging.getLogger("muxtower.push")
 FALLBACK_SUBJECT = "mailto:muxtower@localhost"
+TIMEOUT = 10  # seconds to connect, and then for each wait for its answer: one that hangs holds up all who push
 
 
 def subject(contact: str | None, public_url: str | None) -> str:
@@ -61,6 +62,7 @@ class WebPushSender:
                 vapid_private_key=str(self.key_path),
                 vapid_claims={"sub": self.subject},
                 ttl=3600,
+                timeout=TIMEOUT,
             )
         except WebPushException as exc:
             status = exc.response.status_code if exc.response is not None else None
