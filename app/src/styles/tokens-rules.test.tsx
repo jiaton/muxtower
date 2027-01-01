@@ -116,9 +116,13 @@ describe('what a scrolling column holds keeps its height: the column scrolls ins
       </Wrapper>,
     )
     const inbox = await screen.findByRole('link', { name: 'Todo' })
-    expect(inbox.matches(keeps)).toBe(true)
+    // It stands in a block with Triggers (where a hub has timers): the block keeps its height in the column, and nothing
+    // gives the block another height than its rows', so they are not squashed inside it either.
+    const block = inbox.parentElement!
+    expect(block.matches(keeps)).toBe(true)
+    expect(block.className).not.toMatch(/(^|\s)(h-|max-h-|min-h-|size-|basis-|flex-1|shrink|overflow-)/)
     // What it is kept from: the sidebar's own column, which scrolls.
-    expect(inbox.parentElement!.className).toMatch(/\bflex-col\b.*\boverflow-y-auto\b/)
+    expect(block.parentElement!.className).toMatch(/\bflex-col\b.*\boverflow-y-auto\b/)
   })
 
   it('a nested scroller and a textarea in such a column may still yield to what is around them', () => {
