@@ -24,9 +24,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # One job is enough for the thin e2e layer (about 3 min serial on the dev machine, 2 workers on a runner); the
-  # shard plumbing stays, so a suite that grows can raise it again.
-  E2E_SHARDS: 1
+  # The app's e2e run is split over this many jobs: whole it takes a runner (2 workers) 18 min, the limit itself
+  # (Playwright's globalTimeout on CI), so that a run was cut off with nothing red.
+  E2E_SHARDS: 2
   # The daemon's tests run in this many parts beside each other, for each Python (scripts/ci/daemon-parts.py): whole
   # they take 25 to 33 min, by the machine GitHub gives.
   DAEMON_PARTS: 3
@@ -158,7 +158,7 @@ jobs:
     strategy:
       fail-fast: false # every shard's results, for the report
       matrix:
-        shard: [1] # 1..E2E_SHARDS: change both together
+        shard: [1, 2] # 1..E2E_SHARDS: change both together
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
