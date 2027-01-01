@@ -456,7 +456,8 @@ def test_retry_rechecks_the_target_login(tmp_path: Path) -> None:
 
 
 def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_path: Path) -> None:
-    """Continued in a terminal, its agent's triggers deliver to the pane session and are its own, approved or
+    """Continued in a terminal, its agent's triggers deliver to the pane session and are its own, and one the owner
+    aimed at it, for events from outside, delivers there and stays theirs; approved or
     waiting as they were (a carry, never a change that asks again). Listed archived from before its archive
     until it is done, it is no archive that settles them (`listed`): not while it runs, nor once it failed
     (Retry may continue it), which leaves them as they are."""
@@ -468,6 +469,8 @@ def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_pat
     for name in ("acme-web-releases", "acme-web-prices"):
         spec = TriggerSpec(name=name, instruction="Read it", action=DeliverAction(to="cse_desk"))
         made[name] = store.create(spec, Origin(kind="agent", session_id="cse_desk"))[0].id
+    spec = TriggerSpec(name="mail", instruction="Read it", action=DeliverAction(to="cse_desk"))
+    made["mail"] = store.create(spec, approved_by="phone")[0].id
     store.decide(made["acme-web-prices"], "approved", "phone")
     before = [store.get(t) for t in made.values()]
     seen: list[bool] = []
@@ -489,7 +492,9 @@ def test_the_triggers_its_agent_made_go_on_with_the_pane_once_it_is_done(tmp_pat
     done = client.post("/v1/sessions/cse_desk/continue").json()  # Retry, listed during it too
     pane = done["session_id"]
     assert done["step"] == "done" and seen == [True, True, True]
-    waiting, approved = (store.get(t) for t in made.values())
+    waiting, approved, owners = (store.get(t) for t in made.values())
+    assert isinstance(owners.action, DeliverAction) and owners.action.to == pane
+    assert (owners.origin, owners.approval) == (Origin(), before[2].approval) and owners.enabled
     for t in (waiting, approved):
         assert t.origin.session_id == pane and isinstance(t.action, DeliverAction) and t.action.to == pane
     assert (waiting.approval.state, approved.approval.state) == ("pending", "approved")

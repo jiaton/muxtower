@@ -122,6 +122,17 @@ def test_a_setting_changed_while_it_starts_is_not_forgotten(hub: Assistant, monk
     concierge._apply_changes()
     assert slow.calls == 3  # nor one that a failed restart did not bring about
 
+    def full(*_: Any, **__: Any) -> Any:
+        raise OSError("no space")
+
+    concierge.setting_changed("concierge.model", "opus")
+    monkeypatch.setattr(hub.app.state.sessions, "start_concierge", full)
+    with pytest.raises(OSError, match="no space"):
+        concierge.restart(concierge.session_id)
+    monkeypatch.setattr(hub.app.state.sessions, "start_concierge", slow)
+    concierge._apply_changes()
+    assert slow.calls == 4  # whatever stopped it
+
 
 def test_a_changed_setting_and_a_press_are_one_restart(hub: Assistant) -> None:
     concierge, old = hub.app.state.concierge, hub.sid
@@ -186,7 +197,9 @@ def test_a_changed_setting_it_does_not_start_with_reaches_the_owner_once(hub: As
         assert not concierge.starts.relaunch("a settings change")
     assert len(heard()) == 1
     title, body = heard()[0]
-    assert title == "Concierge not restarted" and "a settings change" in body and "runs on" in body
+    assert title == "Concierge not restarted" and body.startswith(
+        "The one before runs on. It could not be started again for a settings change: "
+    )
     concierge.starts.available = available
     assert concierge.starts.relaunch("a settings change")
     hub.sid, concierge.starts.available = concierge.session_id, lambda _runtime: False

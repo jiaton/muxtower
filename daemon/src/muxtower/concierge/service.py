@@ -157,7 +157,7 @@ class ConciergeService:
             pending, self._changed = self._changed, False  # what was set before this, it has; not what is set meanwhile
             try:
                 return self.starts.restart(), True
-            except Conflict:
+            except Exception:
                 self._changed = self._changed or pending
                 raise
 

@@ -226,7 +226,7 @@ class ConciergeStarts:
             logger.warning("could not start the concierge again for %s; the one running stays: %s", why, exc)
             if self._told_not_started != why:
                 self._told_not_started = why
-                self._tell(f"It could not be started again for {why}: {exc}. The one before runs on.")
+                self._tell(f"The one before runs on. It could not be started again for {why}: {exc}")
             return False
         return True
 
