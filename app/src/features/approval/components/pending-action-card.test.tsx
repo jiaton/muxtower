@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { PendingAction } from '@/lib/api/types'
+import type { Continues, PendingAction } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { PendingActionCard } from './pending-action-card'
@@ -230,12 +230,12 @@ describe('a usage limit the agent shows', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  function show(pending: PendingAction) {
+  function show(pending: PendingAction, continues?: Continues) {
     const { id } = addDaemon()
     const Wrapper = wrapper()
     render(
       <Wrapper>
-        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} agent="Antigravity CLI" />
+        <PendingActionCard daemonId={id} sessionId="s1" pending={pending} continues={continues} agent="Antigravity CLI" />
       </Wrapper>,
     )
   }
@@ -267,6 +267,19 @@ describe('a usage limit the agent shows', () => {
     held = false
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(/^Nothing is waiting for it/)).toBeInTheDocument()
+  })
+
+  it.each([
+    [false, false, 'It has not continued. Send a message to go on.'],
+    [true, false, 'It has not continued. Send a message to go on.'],
+    [true, true, 'Its computer is offline, so it may have continued or not.'],
+  ])('a usage limit that is over, not gone on; a task waits: %s, offline: %s', (holds, unseen, says) => {
+    const error = { kind: 'usage_limit', since: new Date(NOW).toISOString() } as const
+    const failed: PendingAction = { ...quota, state: 'error', kind: null, options: [], detail: 'Limit hit.', error }
+    show(failed, { state: 'over', by: 'agent', at: new Date(NOW - 60_000).toISOString(), unseen, holds })
+    expect(screen.getByText(says)).toBeInTheDocument()
+    expect(screen.queryByText('Limit hit.')).toBeNull()
+    expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(holds && !unseen ? 1 : 0)
   })
 
   it('says nothing when the reset is not said, from an older daemon, or has passed', () => {

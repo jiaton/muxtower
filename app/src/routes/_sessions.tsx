@@ -33,6 +33,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { promptOf } from '@/lib/continues'
 import { useSettling } from '@/features/sessions/hooks/use-settling'
 import { tabKey, tabKeyOf, tabsOf, type Tabs } from '@/features/sessions/model/tabs'
 import { belongingsOf } from '@/features/sessions/model/belongs'
@@ -298,11 +299,10 @@ function SessionsLayout() {
                       folders: folderSplitsOf(entries, places),
                       replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                     }}
-                    extra={({ daemon, session }) =>
-                      session.needs_attention && session.pending ? (
-                        <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={session.pending} />
-                      ) : null
-                    }
+                    extra={({ daemon, session }) => {
+                      const prompt = promptOf(session)
+                      return prompt ? <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={prompt} /> : null
+                    }}
                   />
                 ) : loading ? (
                   <Loading label="Loading sessions…">

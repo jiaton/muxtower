@@ -6,7 +6,8 @@ import { OptionNumber } from '@/components/ui/prompt-sheet'
 import { cn } from '@/lib/cn'
 import { useControlSize } from '@/lib/use-control-size'
 import { DIALOG_KIND, dialogReason, errorWords } from '@/lib/agent-state'
-import type { PendingAction } from '@/lib/api/types'
+import type { Continues, PendingAction } from '@/lib/api/types'
+import { canTryAgain, overWords } from '@/lib/continues'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { useAnswer, useAnswerState, useApprove, useDeny, useRetry } from '../api/use-approval'
@@ -27,11 +28,12 @@ import { ink, look } from '@/components/ui/intents'
  *  its options from the page (it is the prompt in front). Each option is numbered either way. `drawn`: the terminal
  *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
  *  terminal is short with the choices up). `folder`: the session's, said for a trust prompt that names none, as what
- *  muxtower knows and not the prompt. */
+ *  muxtower knows and not the prompt. `continues`: the session's, for a failed turn. */
 export function PendingActionCard({
   daemonId,
   sessionId,
   pending,
+  continues,
   agent,
   headed = false,
   byNumber = false,
@@ -41,6 +43,7 @@ export function PendingActionCard({
   daemonId: string
   sessionId: string
   pending: PendingAction
+  continues?: Continues | null
   agent?: string
   headed?: boolean
   byNumber?: boolean
@@ -57,7 +60,8 @@ export function PendingActionCard({
   const pick = (key: string) => !isUnder() && approve.mutate(key)
   usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
   if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
-  if (pending.state === 'error') return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} headed={headed} />
+  if (pending.state === 'error')
+    return <FailedTurn daemonId={daemonId} sessionId={sessionId} pending={pending} continues={continues} headed={headed} />
   const dialog = pending.kind === DIALOG_KIND
   // A question read off the screen has choices only; its state says it is one.
   const asked = pending.state === 'needs_answer' || !!pending.questions?.length || !!pending.takes_text
@@ -177,28 +181,32 @@ function ResetsLine({ at }: { at?: string | null }) {
 }
 
 /** Its last turn failed: why, in the agent's words, and how it goes on. Nothing to choose or deny; Try again lets the
- *  next task held for it through (a daemon that says no `error` has none to ask). */
+ *  next task held for it through (a daemon that says no `error` has none to ask). One whose usage limit is over, and that
+ *  has not gone on, says that instead, with Try again only where a task waits. */
 function FailedTurn({
   daemonId,
   sessionId,
   pending,
+  continues,
   headed,
 }: {
   daemonId: string
   sessionId: string
   pending: PendingAction
+  continues?: Continues | null
   headed: boolean
 }) {
   const size = useControlSize()
   const retry = useRetry(daemonId, sessionId)
-  const { title, then } = errorWords(pending)
+  const over = continues?.state === 'over' ? continues : null
+  const { title, then } = over ? overWords(over) : errorWords(pending)
   return (
     <div className="flex flex-col gap-3">
       {headed ? null : <p className={ink.eyebrow}>{title}</p>}
-      {pending.detail ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
-      <ResetsLine at={pending.resets_at} />
-      <p className={ink.hint}>{then}</p>
-      {pending.error ? (
+      {pending.detail && !over ? <p className={`${ink.body} whitespace-pre-wrap`}>{pending.detail}</p> : null}
+      {over ? null : <ResetsLine at={pending.resets_at} />}
+      <p className={over ? ink.body : ink.hint}>{then}</p>
+      {(over ? canTryAgain(over) : pending.error) ? (
         <Button variant="outline" size={size} className="self-start" disabled={retry.isPending} onClick={() => retry.mutate()}>
           <RotateCw /> Try again
         </Button>

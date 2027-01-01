@@ -3,8 +3,8 @@ import { Badge } from '@/components/ui/badge'
 import { MetaLine, StateText } from '@/components/ui/meta-line'
 import { PaneHeader } from '@/components/ui/pane'
 import { ProjectInk } from '@/components/ui/project-hue'
-import { stateLabel } from '@/lib/agent-state'
 import type { Session } from '@/lib/api/types'
+import { shownState } from '@/lib/continues'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useProjectHue } from '../api/use-project-colours'
 import { headerTags } from '../model/details'
@@ -56,10 +56,10 @@ export function SessionHeader({
   const fit = phone ? FIT_PHONE : FIT
   const grouped = projectGroupOf(session) // where it belongs, when a project (`belongs.ts`' first step): its colour's key
   const hue = useProjectHue(grouped)
-  const kind = session.needs_attention ? session.pending?.kind : null
+  const shown = shownState(session)
   const standing = standingOf(session)
   const other = standing && STANDING_LABEL[standing]
-  const state = other ? <Badge>{other}</Badge> : <StateBadge state={session.state} kind={kind} />
+  const state = other ? <Badge>{other}</Badge> : <StateBadge session={session} />
   const name = (
     <>
       {/* With a mouse, over the ⓘ's uppermost edge: its text is selected to the last px. */}
@@ -88,8 +88,8 @@ export function SessionHeader({
           }
         >
           {phone ? (
-            <StateText key="state" state={other ? undefined : session.state}>
-              {other ?? stateLabel(session.state, kind)}
+            <StateText key="state" state={other ? undefined : shown.tone}>
+              {other ?? shown.label}
             </StateText>
           ) : null}
           {tags.map((t) =>

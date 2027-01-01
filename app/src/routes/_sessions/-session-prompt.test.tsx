@@ -94,9 +94,9 @@ function open(name: string, { bare = false, side = false, terminal = false, list
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   )
-  const ask = (pending: PendingAction | null = permission, rule: string | null = null) =>
+  const ask = (pending: PendingAction | null = permission, rule: string | null = null, more: Partial<Session> = {}) =>
     act(async () => {
-      now = pending ? { ...idle, state: pending.state, needs_attention: true, needs_you: true, pending, matched_rule: rule } : idle
+      now = pending ? { ...idle, state: pending.state, needs_attention: true, needs_you: true, pending, matched_rule: rule, ...more } : idle
       client.setQueryData(daemonKey(daemon.id, 'sessions'), [now])
       await new Promise((done) => setTimeout(done)) // its watchers are told a tick later
     })
@@ -640,4 +640,21 @@ it.each([
   await ask({ ...trust, request_id: 'r2' })
   expect(docked()).toHaveTextContent('Trust prompt')
   expect(docked()).not.toHaveTextContent("This session's folder")
+})
+
+it('at a usage limit its agent goes on from by itself, one quiet line; once over and not gone on, the card', async () => {
+  const { ask } = open('usage limit')
+  const at = new Date(Date.now() + 60_000).toISOString()
+  const failed: PendingAction = { state: 'error', detail: 'Limit hit', error: { kind: 'usage_limit', since: at }, resets_at: at }
+  const continues = { state: 'waits', by: 'agent', at, unseen: false, holds: true } as const
+  await screen.findByRole('heading', { name: 'Tidy the tests' })
+  await ask(failed, null, { needs_you: false, continues })
+  expect(await screen.findByText(/^Usage limit\. Continues by itself at /)).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull()
+  expect(screen.queryByText('Limit hit')).toBeNull()
+  await ask(failed, null, { continues: { ...continues, state: 'over' } })
+  const card = await screen.findByRole('region', { name: 'Needs you' })
+  expect(within(card).getByText('The limit is over')).toBeInTheDocument()
+  expect(within(card).getByRole('button', { name: 'Try again' })).toBeEnabled()
+  expect(screen.queryByText(/Continues by itself/)).toBeNull()
 })

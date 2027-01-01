@@ -1,3 +1,4 @@
+import { isWaiting } from '@/lib/continues'
 import { listingFrom } from '@/lib/api/listing'
 import { isSlashCommand } from '@/lib/slash-command'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
@@ -79,7 +80,11 @@ export class World {
   private listed(session: Session): Session {
     const asks = asksOf(this, session.id)
     const machine_label = this.machineLabel(session.machine)
-    return Object.assign(session, { trigger_approvals: asks, needs_you: session.needs_attention || asks.length > 0, machine_label })
+    return Object.assign(session, {
+      trigger_approvals: asks,
+      needs_you: (session.needs_attention && !isWaiting(session)) || asks.length > 0,
+      machine_label,
+    })
   }
 
   machineLabel(machine: string | null | undefined): string | null {

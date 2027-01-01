@@ -4,13 +4,15 @@ import { Button } from '@/components/ui/button'
 import { NeedsYouLine, PromptSheet, PromptSheetBody } from '@/components/ui/prompt-sheet'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { DIALOG_KIND, dialogReason, errorWords, STATE_LABEL } from '@/lib/agent-state'
-import type { PendingAction, Session } from '@/lib/api/types'
+import type { Continues, PendingAction, Session } from '@/lib/api/types'
+import { continuesOf, overWords } from '@/lib/continues'
 import { useControlSize } from '@/lib/use-control-size'
 import { PROMPT_SHEET_ATTR } from '../hooks/use-pick-by-number'
 import { PendingActionCard } from './pending-action-card'
 
-/** What a prompt asks, in a few words, for its "Needs you" line (cut there, never wrapped). */
-export function promptTitle(pending: PendingAction, agent?: string): string {
+/** What a prompt asks, in a few words, for its "Needs you" line (cut there, never wrapped). `continues`: its session's. */
+export function promptTitle(pending: PendingAction, agent?: string, continues?: Continues | null): string {
+  if (pending.state === 'error' && continues?.state === 'over') return overWords(continues).title
   if (pending.state === 'error') return errorWords(pending).title
   const questions = pending.questions ?? []
   if (questions.length > 1) return `${questions.length} questions`
@@ -96,13 +98,14 @@ export function DockedPrompt({
           ) : null
         }
       >
-        {overTerminal ? barTitle(pending, agent) : promptTitle(pending, agent)}
+        {overTerminal ? barTitle(pending, agent) : promptTitle(pending, agent, continuesOf(session))}
       </NeedsYouLine>
       <PromptSheetBody>
         <PendingActionCard
           daemonId={daemonId}
           sessionId={session.id}
           pending={pending}
+          continues={continuesOf(session)}
           agent={agent}
           headed
           byNumber={!overTerminal}

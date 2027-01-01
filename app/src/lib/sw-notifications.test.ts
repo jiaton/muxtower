@@ -229,6 +229,19 @@ it("tells a session's tag from the daemon's own notices, which every push kind n
   expect(isSessionTag('no-colon')).toBe(false)
 })
 
+it("usage limits over on a computer: one notification per computer, never the session's own, also where it names one", () => {
+  const one = { kind: 'limit_over' as const, computer: 'laptop', session_id: 'laptop~5a6b' }
+  const several = { ...one, session_id: null }
+  expect(pushTag('d1', one)).toBe('d1:limit_over:laptop') // the daemon's notice key, after its ref
+  expect(pushTag('d1', several)).toBe(pushTag('d1', one)) // the newest replaces the last
+  expect(pushTag('d1', { ...one, computer: 'build-box' })).not.toBe(pushTag('d1', one))
+  expect(pushTag('d1', one)).not.toBe(pushTag('d1', { kind: 'attention', session_id: 'laptop~5a6b' }))
+  expect(isSessionTag(pushTag('d1', one))).toBe(false)
+  expect(alertsAgain('limit_over')).toBe(true)
+  expect(pushUrl('/app/', 'd1', one)).toBe('/app/d/d1/s/laptop~5a6b')
+  expect(pushUrl('/app/', 'd1', several)).toBe('/app/?view=needs')
+})
+
 it("a session's failed fresh start: one notification per session, apart from its own, opening that session", () => {
   const data = { kind: 'fresh_start' as const, session_id: 'build-box~5a6b' }
   const failed = pushTag('d1', data)

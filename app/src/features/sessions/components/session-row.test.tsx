@@ -1,5 +1,5 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_MS, TIP_HOVER_MS } from '@/components/ui/press'
 import type { Session } from '@/lib/api/types'
@@ -54,6 +54,29 @@ const near = {
 const line = (name: string) => document.querySelector<HTMLElement>(`[data-row-line="${name}"]`)!
 
 describe('SessionRow', () => {
+  it('at a usage limit it goes on from by itself: when, quietly, and no error; once over, that it has not', async () => {
+    const at = new Date(Date.now() + 60_000).toISOString()
+    const limited = { ...base, state: 'error', pending: { state: 'error', detail: 'Limit hit' } }
+    const row = (state: string, needs_you: boolean, more = {}) =>
+      ({
+        ...limited,
+        needs_you,
+        continues: { state, by: 'agent', at, unseen: false, holds: false },
+        ...more,
+      }) as unknown as Session
+    await renderRow(row('waits', false))
+    expect(line('said')).toHaveTextContent(/Usage limit\. Continues/)
+    expect(line('said').querySelector(`[class*="${ink.asking}"]`)).toBeNull()
+    expect(document.querySelector('[data-state="error"]')).toBeNull()
+    cleanup()
+    const approval = { trigger_approvals: [{ name: 'watch-reviews' }] }
+    await renderRow(row('waits', true, approval))
+    expect(line('said')).toHaveTextContent('Trigger approval: watch-reviews')
+    cleanup()
+    await renderRow(row('over', true))
+    expect(within(line('said')).getByText('Limit over, not continued')).toHaveClass(...ink.asking.split(' '))
+  })
+
   it('line 1: the name, its marks, the device, the source last; line 2: the role as stored and the folder; line 3: what it asks and when', async () => {
     await renderRow()
     const name = line('name')

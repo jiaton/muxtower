@@ -28,8 +28,10 @@ import {
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { useAnswerState } from '@/features/approval/api/use-approval'
 import { promptIdOf } from '@/features/approval/model/prompt-id'
+import { LimitStrip } from '@/features/approval/components/limit-strip'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
+import { continuesOf, promptOf } from '@/lib/continues'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { runOf } from '@/features/conversation/model/team'
@@ -324,7 +326,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // with the terminal in front (it draws it), its options are in a bar under it, the message box still there. One that
   // no single option answers (a form), or whose options are not known, is answered in the terminal: a line over it says
   // so, and the key pad opens. "Reply" puts a docked one aside for the message box, until the next prompt.
-  const prompt = session.needs_attention && session.pending ? session.pending : null
+  const prompt = promptOf(session)
   const promptId = prompt ? promptIdOf(prompt) : null
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
@@ -461,7 +463,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           action={hasConversation ? 'Answer here' : undefined}
           onClick={hasConversation ? () => setView('conversation') : undefined}
         >
-          Needs you: {promptTitle(prompt, runtimeLabel(session))}
+          Needs you: {promptTitle(prompt, runtimeLabel(session), continuesOf(session))}
         </HeaderStrip>
       ) : null}
 
@@ -580,6 +582,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
 
       {/* What is read aloud (Play, Live's Read aloud) floats above the footer. */}
       <ReadAloudDock key={`${daemonId}/${session.id}`} />
+
+      <LimitStrip session={session} />
 
       {docked && !aside ? (
         <DockedPrompt

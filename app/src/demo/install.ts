@@ -40,12 +40,39 @@ const SESSION_KNOBS: Record<string, Partial<Session>> = {
   },
 }
 
+/** `?limit=<session id>`: its turn failed on a usage limit its agent goes on from by itself, in 85 minutes; with `&over`, that
+ *  was half an hour ago and it has not, and something waits to go in; with `&over=offline`, its computer is offline. */
+function limitKnob(query: URLSearchParams, id: string): Partial<Session> {
+  if (query.get('limit') !== id) return {}
+  const over = query.has('over')
+  const unseen = query.get('over') === 'offline'
+  const at = new Date(Date.now() + (over ? -30 : 85) * 60_000).toISOString()
+  const since = new Date(Date.now() - (over ? 120 : 5) * 60_000).toISOString()
+  return {
+    state: 'error', needs_attention: true, offline: unseen, unread: false, updated_at: since,
+    continues: { state: over ? 'over' : 'waits', by: 'agent', at, unseen, holds: over },
+    pending: {
+      state: 'error', tool_name: null, detail: 'You’ve hit your session limit', recommended: null, questions: [], options: [], resets_at: at,
+      error: { kind: 'usage_limit', since },
+    },
+  } // prettier-ignore
+}
+
+/** What was said in such a session: nothing runs in it any more, and all of it came before its turn failed. */
+const limitItems = (items: ConversationItem[], over: boolean) =>
+  items.map((i) => ({
+    ...i,
+    ...(i.status === 'running' ? { status: 'done' as const } : {}),
+    ...(i.at && over ? { at: new Date(Date.parse(i.at) - 120 * 60_000).toISOString() } : {}),
+  }))
+
 const knobFields = (query: URLSearchParams, id: string): Partial<Session> => {
   const prompt = promptKnob(query)
   return Object.assign(
     {},
     ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
     prompt?.id === id && !query.has('later') ? prompt.fields : {},
+    limitKnob(query, id),
   )
 }
 
@@ -74,7 +101,13 @@ export function installDemo() {
   const thoughts = Number(query.get('thoughts') ?? 0)
   const cast = scenes(Number(query.get('long') ?? 0)).map((s) => ({
     ...s,
-    items: links(s.session) ? linking(s.items) : thoughts && s.session.id === 'plan-launch' ? thoughtful(thoughts, s.items) : s.items,
+    items: links(s.session)
+      ? linking(s.items)
+      : query.get('limit') === s.session.id
+        ? limitItems(s.items, query.has('over'))
+        : thoughts && s.session.id === 'plan-launch'
+          ? thoughtful(thoughts, s.items)
+          : s.items,
     session: opensFiles(optionsLate(bare({ ...s.session, ...knobFields(query, s.session.id), ...pinsKnob(query, s.session.id) }))),
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length

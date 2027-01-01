@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
-import { AlarmClock, Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
+import { AlarmClock, Clock, Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, errorWords, runtimeLabel } from '@/lib/agent-state'
+import { continuesOf, overWords, promptOf, waitsLine } from '@/lib/continues'
 import type { Belongings } from '../model/belongs'
 import { folderLeast, wholeName, type FolderSplit } from '../model/folder-split'
 import {
@@ -26,7 +27,7 @@ import { StatusSquare } from '@/components/ui/status-icon'
 import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
 import { CutHead, FitLine, type FitRank } from '@/components/ui/fit-line'
 import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
-import type { Session, SessionContext } from '@/lib/api/types'
+import type { Continues, Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { useHasActiveTimer } from '@/features/triggers/api/session-index'
@@ -72,7 +73,9 @@ const placeFit = (folder: FolderSplit | null): readonly FitRank[] => [
 
 /** What the agent is asking, or else what it did last, in one line. */
 function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | null {
-  const pending = session.needs_attention ? session.pending : null
+  const continues = continuesOf(session)
+  if (continues?.state === 'over') return { text: overWords(continues).line, asking: needsYou(session) }
+  const pending = promptOf(session)
   if (pending?.kind === DIALOG_KIND) {
     const reason = dialogReason(runtimeLabel(session))
     return { text: pending.detail ? `${reason}: ${pending.detail}` : reason, asking: true }
@@ -84,6 +87,19 @@ function lineOf({ session }: SessionEntry): { text: string; asking: boolean } | 
     return { text: `Trigger approval: ${trigger.name}${trigger.instruction ? ` · ${plain(trigger.instruction)}` : ''}`, asking: true }
   const said = session.summary?.needs || session.summary?.detail || session.summary?.recent || session.last_message
   return said ? { text: plain(said), asking: false } : null
+}
+
+/** In place of that, at a usage limit it goes on from by itself: when it does, in fewer words where the row's line (its
+ *  container) is narrow. */
+function Waits({ continues }: { continues: Continues }) {
+  const { whole, short } = waitsLine(continues, useNow(60_000))
+  return (
+    <span className={`${ink.hint} flex min-w-0 flex-1 items-baseline gap-1`}>
+      <Clock aria-hidden className="size-3.5 shrink-0 self-center" />
+      <span className="truncate @max-[19rem]:hidden">{whole}</span>
+      <span className="truncate @min-[19rem]:hidden">{short}</span>
+    </span>
+  )
 }
 
 /** One session in a list: an avatar (its agent's mark, its state on the corner, how full its context is
@@ -105,6 +121,8 @@ export function SessionRow({
   const folder = folderOf(session)
   const place = context.hideFolder || !folder ? null : (context.folders?.(entry) ?? wholeName(folderName(folder)))
   const line = lineOf(entry)
+  const continues = continuesOf(session)
+  const waits = continues?.state === 'waits' && !line?.asking ? continues : null // what it asks (a trigger's approval) comes first
   const role = session.team_role?.trim()
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
   // than the session.
@@ -144,7 +162,7 @@ export function SessionRow({
         }}
       >
         <AvatarTile
-          corner={<StatusSquare state={session.state} assistant={isAssistant(session)} unread={session.unread} />}
+          corner={<StatusSquare state={waits ? 'idle' : session.state} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards
@@ -200,8 +218,12 @@ export function SessionRow({
                   ]),
             ]}
           />
-          <div data-row-line="said" className="flex h-5 items-baseline gap-2">
-            <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
+          <div data-row-line="said" className="@container flex h-5 items-baseline gap-2">
+            {waits ? (
+              <Waits continues={waits} />
+            ) : (
+              <span className={cn('min-w-0 flex-1 truncate', line?.asking ? ink.asking : ink.hint)}>{line?.text}</span>
+            )}
             <time
               // Where the row's ⋯ shows (pointed at, focused, its menu open), it takes the time's place.
               className={cn(

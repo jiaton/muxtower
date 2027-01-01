@@ -19,7 +19,8 @@ export const sessionTag = (ref: string, sessionId: string) => `${ref}:${sessionI
 
 /** The daemon's own notices (`PushPayload.kind` on the daemon): shown under `${ref}:${kind}`, or for a Todo
  *  item, a trigger, a trigger waiting for approval, a plan's account, a session's failed fresh start, a session
- *  that ended on its own (`ended`: told no at its trust prompt), a folder muxtower trusted for the owner or a team
+ *  that ended on its own (`ended`: told no at its trust prompt), usage limits over on a computer that is or was offline
+ *  (`limit_over`: `${ref}:limit_over:<computer>`), a folder muxtower trusted for the owner or a team
  *  task to a session that could not be delivered (`undelivered`) `${ref}:inbox:<id>`, `${ref}:trigger:<name>`,
  *  `${ref}:trigger_approval:<name>`, `${ref}:plan_usage:<provider>:<key>`, `${ref}:fresh_start:<session>`,
  *  `${ref}:ended:<session>`, `${ref}:team_trust:<session>`, `${ref}:undelivered:<session>`; cleared only when the daemon names them. */
@@ -34,6 +35,7 @@ export const NOTICE_KINDS = [
   'ended',
   'team_trust',
   'undelivered',
+  'limit_over',
 ] as const
 export type NoticeKind = (typeof NOTICE_KINDS)[number]
 /** A push's kind: a session's (`attention`, `done`), a notice of the daemon's own, or a clear. */
@@ -57,6 +59,8 @@ export interface PushRef {
   /** The account a push of kind `plan_usage` is about (`<provider>:<key>`: one notification per account). A
    *  daemon too old to say it: every account's under one tag. */
   plan_account?: string | null
+  /** The computer a push of kind `limit_over` is about (one notification per computer). */
+  computer?: string | null
 }
 
 const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inbox_item === 'number' ? data.inbox_item : null)
@@ -64,11 +68,13 @@ const inboxItemOf = (data: PushRef) => (data.kind === 'inbox' && typeof data.inb
 /** The tag a push is shown under: its session's; else one per Todo item, per trigger or per plan's account
  *  (the newest replaces the last); else one per kind of the daemon's own news. A failed fresh start names its
  *  session but has a tag of its own, so it neither replaces that session's notification nor goes with it; so does
- *  a folder muxtower trusted for the owner (`team_trust`), and a task to it not delivered (`undelivered`). */
+ *  a folder muxtower trusted for the owner (`team_trust`), and a task to it not delivered (`undelivered`). Usage limits
+ *  over on a computer are that computer's, also where only one session is named. */
 export function pushTag(ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   // A trigger's, before its session's: an approval names the session that made it, and is no news of that session.
   if ((data.kind === 'trigger' || data.kind === 'trigger_approval') && data.trigger) return `${ref}:${data.kind}:${data.trigger}`
+  if (data.kind === 'limit_over') return [ref, data.kind, data.computer].filter(Boolean).join(':')
   const ofSession = ['fresh_start', 'ended', 'team_trust', 'undelivered'] as const
   if (ofSession.some((kind) => data.kind === kind) && data.session_id) return `${ref}:${data.kind}:${data.session_id}`
   if (data.session_id) return sessionTag(ref, data.session_id)
@@ -79,11 +85,12 @@ export function pushTag(ref: string, data: PushRef): string {
 
 /** Where a tap on it goes, under the app's base path: the session (for a trigger waiting for approval, the session
  *  that made it, where its card is); Todo, with that item shown; a plan's limit, Settings › Notifications › Plan usage; else
- *  the app (a session that ended on its own is no longer there to open). */
+ *  the list of those that need the owner, for several sessions whose usage limit is over; else the app (a session that ended on its own is no longer there to open). */
 export function pushUrl(base: string, ref: string, data: PushRef): string {
   const item = inboxItemOf(data)
   if (data.kind === 'ended') return base
   if (data.session_id) return `${base}d/${encodeURIComponent(ref)}/s/${encodeURIComponent(data.session_id)}`
+  if (data.kind === 'limit_over') return `${base}?view=needs`
   if (item !== null) return `${base}inbox?item=${item}`
   if (data.kind === 'plan_usage') return `${base}settings/notifications?focus=${PLAN_USAGE_GROUP}`
   return base
@@ -221,4 +228,9 @@ export async function clearTags(
 /** Whether a notification that replaces one of the same session alerts again: only when the owner is
  *  needed (a finished turn after a finished turn updates it quietly). */
 export const alertsAgain = (kind: string | undefined) =>
-  kind === 'attention' || kind === 'trigger' || kind === 'trigger_approval' || kind === 'inbox' || kind === 'plan_usage'
+  kind === 'attention' ||
+  kind === 'trigger' ||
+  kind === 'trigger_approval' ||
+  kind === 'inbox' ||
+  kind === 'plan_usage' ||
+  kind === 'limit_over'
