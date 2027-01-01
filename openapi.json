@@ -10715,10 +10715,15 @@
                 "$ref": "#/components/schemas/SessionEvent"
               },
               {
+                "const": "ended",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
             ],
-            "description": "what they did; null: not all the same"
+            "description": "what they did; ended: named one by one, and archived or gone. null: not all the same",
+            "title": "What"
           }
         },
         "required": [

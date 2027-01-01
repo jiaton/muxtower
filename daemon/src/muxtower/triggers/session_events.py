@@ -70,7 +70,10 @@ class Told(BaseModel):
     """What set a run off."""
 
     count: int = Field(ge=1, description="how many sessions its message tells of, not how many events")
-    what: SessionEvent | None = Field(default=None, description="what they did; null: not all the same")
+    what: SessionEvent | Literal["ended"] | None = Field(
+        default=None,
+        description="what they did; ended: named one by one, and archived or gone. null: not all the same",
+    )
     first: list[NamedSession] = Field(
         max_length=SHOWN_FIRST, description=f"at most {SHOWN_FIRST}, by their names as they were then"
     )

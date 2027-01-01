@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from muxtower.triggers.models import NeedsOwner, Trigger
 from muxtower.triggers.plans import EndReason, NewPlan, PausedBy, RunBy, RunReason, TriggerRun
-from muxtower.triggers.session_events import SessionEvents, Slowed
+from muxtower.triggers.session_events import SessionEvents, Slowed, Told
 from muxtower.triggers.tools import ENDED, PAUSED
 from tests.fakes import FakeTmux
 from tests.session_triggers import events, made, row_of
@@ -178,6 +178,17 @@ def test_what_it_goes_by_must_have_been_shown_as_it_is_approved(hub: Hub) -> Non
     assert hub.get(tid).approval.state == "pending"
     yes = hub.client.post(url, headers=hub.auth, json={**body, "events_shown": True})
     assert yes.status_code == 200 and hub.get(tid).approval.state == "approved"
+
+
+@pytest.mark.parametrize(("what", "fits"), [("finished", True), ("ended", True), (None, True), ("archived", False)])
+def test_a_session_that_ended_is_told_as_that(what: str | None, fits: bool) -> None:
+    """Told, never asked for: `SessionEvents.on` refuses it (above)."""
+    said = {"count": 1, "what": what, "first": [{"session_id": "s", "name": "writer"}]}
+    if fits:
+        assert Told.model_validate(said).what == what
+    else:
+        with pytest.raises(ValidationError):
+            Told.model_validate(said)
 
 
 def test_the_tables_are_there_and_one_event_is_one_row(rig: Rig, tmp_path: Path) -> None:

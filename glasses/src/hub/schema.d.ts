@@ -8040,8 +8040,11 @@ export interface components {
              * @description at most 3, by their names as they were then
              */
             first: components["schemas"]["NamedSession"][];
-            /** @description what they did; null: not all the same */
-            what?: components["schemas"]["SessionEvent"] | null;
+            /**
+             * What
+             * @description what they did; ended: named one by one, and archived or gone. null: not all the same
+             */
+            what?: components["schemas"]["SessionEvent"] | "ended" | null;
         };
         /** Transcript */
         Transcript: {
