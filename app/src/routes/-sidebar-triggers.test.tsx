@@ -1,6 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { WithTriggers } from '@/features/triggers/test/follow'
 import { fakeHub } from '@/features/triggers/test/hub'
 import { outside, timer } from '@/features/triggers/test/timers'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -25,7 +26,9 @@ async function openSidebar() {
   const Wrapper = wrapper(client)
   render(
     <Wrapper>
-      <RouterProvider router={router as never} />
+      <WithTriggers>
+        <RouterProvider router={router as never} />
+      </WithTriggers>
     </Wrapper>,
   )
   await screen.findByRole('link', { name: 'Todo' })

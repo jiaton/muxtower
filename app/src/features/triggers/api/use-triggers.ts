@@ -52,10 +52,10 @@ const roleQuery = (daemonId: string, client: DaemonClient | null) => ({
   },
 })
 
-const timersOf = (role: Role) => role.timers
-/** Whether the hub has timers, and the owner's zone; null without. */
+/** Whether the hub has timers, and the owner's zone; null without, undefined until it has said. */
 export function useTimers(daemonId: string) {
-  return useQuery({ ...roleQuery(daemonId, useDaemonClient(daemonId)), select: timersOf })
+  const { data: role, isPending } = useQuery(roleQuery(daemonId, useDaemonClient(daemonId)))
+  return { data: role?.timers, isPending }
 }
 
 /** The hubs this device paired with itself and can ask. */
@@ -82,10 +82,9 @@ export interface AllTriggers {
   index: ReadonlyMap<string, TriggerEntry[]>
 }
 
-/** Every hub's triggers, each once (`entriesOf`). `shown`: some hub has timers, so the app has its Triggers page
- *  (without one, a hub's triggers stay in its settings, and nothing is asked for here). The same objects until an
- *  answer differs. */
-export function useAllTriggers(): AllTriggers {
+/** Reads every hub's triggers, each once (`entriesOf`); without a hub that has timers, none is asked for. The same objects
+ *  until an answer differs. Called once, at the root: everything else looks them up (`useAllTriggers`). */
+export function useReadTriggers(): AllTriggers {
   const daemons = useHubs()
   const clients = useMemo(() => daemons.map((d) => createDaemonClient(d)), [daemons])
   const roles = useQueries({

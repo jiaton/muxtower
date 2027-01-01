@@ -51,6 +51,7 @@ export const MENU_KEYS = {
   rename: 'r',
   place: 'm', // move
   team: 't',
+  triggers: 'g',
   continue: 'c', // in a terminal
   hide: 'h',
   archive: 'a',
@@ -65,6 +66,7 @@ const MENU_LABEL: Record<keyof typeof MENU_KEYS, string> = {
   rename: 'Rename',
   place: 'Move',
   team: 'Team',
+  triggers: 'Triggers',
   continue: 'Continue in terminal',
   hide: 'Hide or show',
   archive: 'Archive',

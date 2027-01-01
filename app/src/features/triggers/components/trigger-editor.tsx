@@ -63,7 +63,7 @@ export function TriggerEditor({
   to?: string
   onClose: () => void
   /** shows the setting a new session's mode comes from (the form closes first) */
-  onShowSetting?: () => void
+  onShowSetting?: (daemonId: string) => void
 }) {
   const now = useNow()
   const layer = useLayer()
@@ -189,7 +189,7 @@ export function TriggerEditor({
                         machines={machines}
                         hub={hubs.find((h) => h.id === daemonId)?.name ?? 'hub'}
                         modes={modes}
-                        onShowSetting={onShowSetting}
+                        onShowSetting={onShowSetting && (() => onShowSetting(daemonId))}
                         folder={false}
                       />
                     ) : null}

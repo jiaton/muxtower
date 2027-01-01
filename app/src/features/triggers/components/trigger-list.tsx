@@ -24,13 +24,11 @@ export interface OpenTrigger {
 export function TriggerList({
   entries,
   hubs,
-  here = false,
   onOpen,
 }: {
   entries: readonly TriggerEntry[]
   /** how many hubs there are: each line names its own where there are several */
   hubs: number
-  here?: boolean
   onOpen: (open: OpenTrigger) => void
 }) {
   const now = useNow()
@@ -45,7 +43,6 @@ export function TriggerList({
       now={now}
       nameOf={(daemonId, id) => names.get(entryKey(daemonId, id))}
       hub={hubs > 1 ? entry.daemon.name : undefined}
-      here={here}
       onOpen={() => onOpen({ key: entry.key, editing: null })}
       onEdit={() => onOpen({ key: entry.key, editing: entry })}
     />
@@ -93,7 +90,7 @@ export function OpenedTrigger({
   entries: readonly TriggerEntry[]
   open: OpenTrigger | null
   onChange: (open: OpenTrigger | null) => void
-  onShowSetting?: () => void
+  onShowSetting?: (daemonId: string) => void
 }) {
   const close = () => onChange(null)
   if (open?.editing?.timers)
@@ -101,6 +98,13 @@ export function OpenedTrigger({
   const entry = open && entries.find((e) => e.key === open.key)
   if (!entry) return null
   if (!entry.timers)
-    return <TriggerDialog daemonId={entry.daemon.id} trigger={entry.trigger} onClose={close} onShowSetting={onShowSetting} />
+    return (
+      <TriggerDialog
+        daemonId={entry.daemon.id}
+        trigger={entry.trigger}
+        onClose={close}
+        onShowSetting={onShowSetting && (() => onShowSetting(entry.daemon.id))}
+      />
+    )
   return <TriggerOpened entry={entry} onClose={close} onEdit={() => onChange({ ...open, editing: entry })} />
 }

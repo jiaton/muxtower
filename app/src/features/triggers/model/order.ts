@@ -94,5 +94,9 @@ export function bySession(entries: readonly TriggerEntry[]): ReadonlyMap<string,
 export const countOf = (entries: readonly TriggerEntry[] | undefined) =>
   entries?.filter((e) => !isEnded(e.trigger) && !isRejected(e.trigger)).length ?? 0
 
+/** A session's header has the clock: a timer will go off, or paused itself and waits for the owner. */
+export const hasClock = (entries: readonly TriggerEntry[]) =>
+  entries.some(({ trigger: t }) => isActiveTimer(t) || (!!t.plan && !isEnded(t) && t.needs_owner === 'failures'))
+
 /** A session's row has the clock: it has a timer that will go off. */
 export const hasActiveTimer = (entries: readonly TriggerEntry[] | undefined) => !!entries?.some((e) => isActiveTimer(e.trigger))

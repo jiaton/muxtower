@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import {
+  AlarmClock,
   Archive,
   Eraser,
   Eye,
@@ -28,6 +29,8 @@ import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
+import { useTriggerCount } from '@/features/triggers/api/session-index'
+import { SessionTriggersDialog } from '@/features/triggers/components/session-triggers'
 import { useNewSessionRequest } from '../store'
 import { ContinueDialog } from './continue-dialog'
 import { FreshStartDialog } from './fresh-start-dialog'
@@ -47,6 +50,7 @@ export interface SessionAction {
     | 'place'
     | 'team'
     | 'usage'
+    | 'triggers'
     | 'fresh'
     | 'continue'
     | 'hide'
@@ -55,6 +59,8 @@ export interface SessionAction {
     | 'delete'
     | 'resume'
   label: string
+  /** How many there are, after the label in a menu. */
+  count?: number
   icon: LucideIcon
   tone?: 'accent' | 'neutral' | 'danger'
   run: () => void
@@ -97,8 +103,9 @@ export function SessionActions({
   const interrupt = useInterruptSession(daemonId, session.id)
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
+  const triggers = useTriggerCount(daemonId, session.id)
   const [dialog, setDialog] = useState<
-    'rename' | 'place' | 'team' | 'usage' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
+    'rename' | 'place' | 'team' | 'usage' | 'triggers' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
   >(null)
   const ids = { daemonId, sessionId: session.id }
   const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
@@ -173,6 +180,16 @@ export function SessionActions({
       live.push({ id: 'place', label: 'Move', icon: FolderInput, tone: 'neutral', run: () => setDialog('place'), menuOnly: true })
     live.push({ id: 'team', label: 'Team', icon: Users, tone: 'neutral', run: () => setDialog('team'), menuOnly: true })
     live.push(usage)
+    if (triggers !== null)
+      live.push({
+        id: 'triggers',
+        label: 'Triggers',
+        count: triggers,
+        icon: AlarmClock,
+        tone: 'neutral',
+        run: () => setDialog('triggers'),
+        menuOnly: true,
+      })
     // Its conversation cleared and its role told again (asks first, with the words): where its runtime can.
     if (session.capabilities.fresh_start)
       live.push({
@@ -213,6 +230,7 @@ export function SessionActions({
       {dialog === 'rename' ? <RenameDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'place' ? <PlaceDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'usage' ? <UsageDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'triggers' ? <SessionTriggersDialog {...ids} onClose={() => setDialog(null)} /> : null}
       {dialog === 'fresh' ? <FreshStartDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { Trigger } from '@/lib/api/types'
 import { NOW, at, outside, plan, run, timer } from '../test/timers'
-import { dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, scheduleText, timeUntil, whenText } from './timing'
+import { clockSaid, dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, scheduleText, timeUntil, whenText } from './timing'
 
 const now = NOW.getTime()
 const here = plan().zone
@@ -103,6 +104,43 @@ it('says that a schedule cannot be read, and nothing about a time', () => {
   expect(scheduleText(t, now)).toBe("This muxtower can't read its schedule")
   expect(lastSaid(t, now)).toBeNull()
   expect(scheduleText(outside('a'), now)).toBe('from outside')
+})
+
+describe('the clock in a session’s header', () => {
+  const next = (when: Date, name = 'a') => timer(name, { plan: plan({ next_at: when.toISOString() }) })
+  const words = (...triggers: Trigger[]) => clockSaid(triggers, now)?.words
+  it.each([
+    [at(14, 20), 'now'],
+    [at(14, 24), '4 min'],
+    [at(15, 19), '59 min'],
+    [at(16, 20), '16:20'],
+    [at(2, 0, 31), '02:00'], // tonight
+    [at(9, 0, 31), 'Thu'],
+    [at(9, 0, 4, 0, 2027), 'Mon'],
+    [at(9, 0, 31, 0, 2027), '31 Jan'],
+  ])('%s', (when, text) => {
+    expect(words(next(when))).toBe(text)
+    expect(text.length).toBeLessThanOrEqual(6)
+  })
+
+  it('the soonest of several, named whole in its label', () => {
+    expect(clockSaid([next(at(9, 0, 4, 0, 2027), 'far'), next(at(14, 24), 'near')], now)).toEqual({ words: '4 min', label: 'Next run in 4 min: near', asks: false }) // prettier-ignore
+  })
+
+  it('a run that goes or waits before any time; why it waits is in the label', () => {
+    const waits = timer('b', { run: run(7, at(14, 14), { state: 'waiting', result: null, reason: 'busy' }) })
+    expect(clockSaid([next(at(14, 24)), waits], now)).toMatchObject({ words: 'waits', label: 'Waits: b, the session is busy' })
+    const going = timer('c', { run: run(8, at(14, 14), { state: 'going', result: null }) })
+    expect(words(waits, going)).toBe('now')
+  })
+
+  it('none that will go off: only one that paused itself is said', () => {
+    const failed = timer('a', { enabled: false, paused_by: 'failures', needs_owner: 'failures', plan: plan({ next_at: null }) })
+    expect(clockSaid([failed], now)).toEqual({ words: 'paused', label: 'Paused after 3 failures: a', asks: true })
+    expect(words(failed, next(at(14, 24)))).toBe('4 min')
+    expect(words(timer('a', { enabled: false, paused_by: 'owner' }), outside('b'))).toBeUndefined()
+    expect(words(timer('a', { plan: plan({ next_at: null }) }))).toBeUndefined() // for a moment, between two runs
+  })
 })
 
 describe('the last run', () => {

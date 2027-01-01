@@ -89,6 +89,7 @@ import { directPlace, useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
+import { useSessionClock } from '@/features/triggers/components/session-triggers'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
 
 export const Route = createFileRoute('/_sessions/d/$daemonId/s/$sessionId')({ component: SessionPage })
@@ -384,11 +385,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // The header grid: with the list in the drawer, the header's lead zone holds what shows it (a back
   // chevron on a phone), and the strips under the header line up with it (`header-grid.tsx`).
   const grid = headerGridScope(listInDrawer)
+  const clock = useSessionClock(daemonId, session.id)
   return (
     <Pane className={`flex-1 ${grid.className}`} data-lead-zone={grid['data-lead-zone']} aria-label={session.name} data-component="session">
       <SessionHeader
         daemonId={daemonId}
         session={session}
+        clock={clock}
         zone={listInDrawer ? <ShowPanes list variant={phone ? 'back' : 'panel'} size="md" /> : null}
         actions={
           <>

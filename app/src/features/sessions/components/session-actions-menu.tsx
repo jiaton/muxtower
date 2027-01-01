@@ -26,6 +26,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   place: () => 'Move…',
   team: () => 'Team…',
   usage: () => 'Context & usage…',
+  triggers: () => 'Triggers',
   fresh: () => 'Fresh start…',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
@@ -70,6 +71,7 @@ function Items({ session, actions }: { session: Session; actions: SessionAction[
       onSelect={a.run}
     >
       {MENU_LABEL[a.id](session)}
+      {a.count ? ` · ${a.count}` : null}
     </DropdownMenuItem>
   ))
 }

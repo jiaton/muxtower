@@ -6,7 +6,7 @@ import { SettingsEntry } from '@/features/daemons/components/settings-entry'
 import { WebUsageMark } from '@/features/daemons/components/web-usage-mark'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
 import { SessionsNav } from '@/features/sessions/components/sessions-nav'
-import { useAllTriggers } from '@/features/triggers/api/use-triggers'
+import { useAllTriggers } from '@/features/triggers/api/session-index'
 import { needsOwner } from '@/features/triggers/model/order'
 import { PanesSwitch } from './-panes'
 

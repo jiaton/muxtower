@@ -168,6 +168,48 @@ export function nextSaid(t: Trigger, now: number): { words: string; asks: boolea
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
 }
 
+/** Its last runs failed: the hub's rule is three in a row. */
+export const PAUSED_BY_FAILURES = 'Paused after 3 failures'
+
+/** The clock in a session's header. */
+export interface ClockSaid {
+  /** as short as a phone's title bar needs, at most 6 letters */
+  words: string
+  label: string
+  /** it waits for the owner */
+  asks: boolean
+}
+
+const SOON_MS = 12 * 3_600_000
+/** A next time in one word: "4 min", "16:20" within half a day, "Mon" within the week, "31 Jan". */
+function clockWord(at: number, now: number): string {
+  const minutes = Math.round((at - now) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes} min`
+  if (at - now < SOON_MS) return clock(new Date(at))
+  const days = daysFrom(now, at)
+  if (days === 0) return clock(new Date(at))
+  return (days < 7 ? WEEKDAY : DATE).format(at)
+}
+
+/** What a session's clock says of its triggers: a run that goes or waits, else the next time of its timers; where none
+ *  will go off, that one paused itself. Null: nothing to say (or not for a moment). */
+export function clockSaid(triggers: readonly Trigger[], now: number): ClockSaid | null {
+  const active = triggers.filter((t) => t.plan && t.enabled && !t.plan.ended && t.approval.state !== 'rejected')
+  const going = active.find((t) => t.run && isGoing(t.run))
+  if (going) return { words: 'now', label: `Runs now: ${going.name}`, asks: false }
+  const waiting = active.find((t) => t.run)
+  if (waiting) return { words: 'waits', label: `Waits: ${[waiting.name, waitsFor(waiting.run!)].filter(Boolean).join(', ')}`, asks: false }
+  const next = active.filter((t) => t.plan!.next_at).sort((a, b) => Date.parse(a.plan!.next_at!) - Date.parse(b.plan!.next_at!))[0]
+  if (next) {
+    const at = next.plan!.next_at!
+    return { words: clockWord(Date.parse(at), now), label: `Next run ${timeUntil(at, now)}: ${next.name}`, asks: false }
+  }
+  if (active.length) return null
+  const failed = triggers.find((t) => t.needs_owner === 'failures' && !t.plan?.ended)
+  return failed ? { words: 'paused', label: `${PAUSED_BY_FAILURES}: ${failed.name}`, asks: true } : null
+}
+
 export type Result = NonNullable<TriggerRun['result']>
 
 export const RESULT_WORDS: Record<Result, string> = {

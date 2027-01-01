@@ -22,6 +22,7 @@ export function Popover({
   children,
   hover = false,
   align = 'start',
+  onOpenChange,
 }: {
   trigger: ReactElement
   title: string
@@ -30,6 +31,8 @@ export function Popover({
   children: ReactNode
   hover?: boolean
   align?: 'start' | 'end'
+  /** Told as it opens and closes: for a trigger that must not go while it is open. */
+  onOpenChange?: (open: boolean) => void
 }) {
   const sheet = useMediaQuery(SHEET_QUERY)
   const [open, setOpen] = useState(false)
@@ -37,6 +40,9 @@ export function Popover({
   const by = useRef<'hover' | 'press'>('press')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
+  const told = useRef(onOpenChange)
+  told.current = onOpenChange
+  useEffect(() => told.current?.(open), [open])
   const hold = useHold(HOLD_MS, () => {
     by.current = 'press'
     setOpen(true)

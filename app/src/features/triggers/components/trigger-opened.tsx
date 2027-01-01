@@ -9,7 +9,7 @@ import { useNow } from '@/lib/use-now'
 import { useLayer } from '../hooks/use-layer'
 import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
 import type { TriggerEntry } from '../model/order'
-import { endsText, nextSaid, runsADay, scheduleText, waitsFor } from '../model/timing'
+import { endsText, nextSaid, PAUSED_BY_FAILURES, runsADay, scheduleText, waitsFor } from '../model/timing'
 import { whereText } from '../model/where'
 import { TriggerApprovalCard } from './approval-card'
 import { FiringLog } from './firing-log'
@@ -22,7 +22,7 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 function headline({ trigger: t }: TriggerEntry, now: number): string {
   const { words } = nextSaid(t, now)
   if (!words) return ''
-  if (t.needs_owner === 'failures') return 'Paused after 3 failures' // the hub's rule: three in a row
+  if (t.needs_owner === 'failures') return PAUSED_BY_FAILURES
   if (t.run && t.enabled) return [capital(words), waitsFor(t.run)].filter(Boolean).join(': ')
   return t.plan?.next_at && t.enabled && !t.plan.ended ? `Next: ${words}` : capital(words)
 }

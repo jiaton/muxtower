@@ -1,6 +1,7 @@
 import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { WithTriggers } from '@/features/triggers/test/follow'
 import { fakeHub } from '@/features/triggers/test/hub'
 import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
 import { here } from '@/features/triggers/model/timing'
@@ -40,7 +41,9 @@ function openPage() {
   const Wrapper = wrapper()
   render(
     <Wrapper>
-      <RouterProvider router={router as never} />
+      <WithTriggers>
+        <RouterProvider router={router as never} />
+      </WithTriggers>
     </Wrapper>,
   )
 }

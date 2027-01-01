@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
+import { AlarmClock, Folder, Gauge, GitCompareArrows, GitFork, Monitor, Timer, UserRound, WifiOff } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
@@ -29,6 +29,7 @@ import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/com
 import type { Session, SessionContext } from '@/lib/api/types'
 import { listRow, listRowBelow } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
+import { useHasActiveTimer } from '@/features/triggers/api/session-index'
 import { needsYou } from '@/lib/needs-you'
 import { ringOf, usageTipOf } from '../model/usage'
 import { useNow } from '@/lib/use-now'
@@ -112,7 +113,7 @@ export function SessionRow({
   const [usage, setUsage] = useState(false)
   const source = sourceOf(session)
   const kind = sourceKind(sourceKindOf(session), source)
-  const marks = marksOf(session, context)
+  const marks = marksOf(session, context, useHasActiveTimer(daemon.id, session.id))
   // Cap the tag against the space left after the marks, even in a narrow docked list.
   const project = context.projectTag && context.places?.(entry).name
   // When several projects share an owner, keep the repository visible before its prefix.
@@ -235,14 +236,15 @@ function UsageTip({ context }: { context: SessionContext }) {
   )
 }
 
-/** The name line's marks, each an icon that opens into its words: being out of reach, who else writes in
+/** The name line's marks, each an icon that opens into its words: a timer that will go off, being out of reach, who else writes in
  *  its worktree (the files on hover), its notifications when quieter than all, marking read automatically,
  *  a fork's, and the account it runs as where accounts differ. */
-function marksOf(session: Session, context: RowContext): (MarkItem & { detail?: string })[] {
+function marksOf(session: Session, context: RowContext, timer: boolean): (MarkItem & { detail?: string })[] {
   const writing = alsoWritingText(session)
   const quieter = session.notify !== 'all' ? NOTIFY_LEVELS.find((l) => l.level === session.notify) : undefined
   const fork = session.fork_of && !context.nested ? (session.side_chat ? 'Side chat' : 'Fork') : null
   return [
+    timer ? { icon: AlarmClock, label: 'Has a timer' } : null,
     session.offline ? { icon: WifiOff, label: 'Offline' } : null,
     writing ? { icon: GitCompareArrows, label: writing.split('\n')[0]!, detail: writing } : null,
     quieter ? { icon: quieter.icon, label: `Notifications: ${quieter.label}` } : null,

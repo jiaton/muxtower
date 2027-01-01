@@ -17,15 +17,13 @@ export interface TriggerLineProps {
   nameOf: (daemonId: string, sessionId: string) => string | undefined
   /** its hub, named where there are several */
   hub?: string
-  /** in a session's own sheet, where it goes is known */
-  here?: boolean
   onOpen: () => void
   onEdit?: () => void
 }
 
 /** A trigger in a list, two lines: its name and its next time (or why there is none); when, where and how it went
  *  last. The line opens it; its "⋯" holds what can be done with it, an ended one has Start again in its place. */
-export function TriggerLine({ entry, now, nameOf, hub, here = false, onOpen, onEdit }: TriggerLineProps) {
+export function TriggerLine({ entry, now, nameOf, hub, onOpen, onEdit }: TriggerLineProps) {
   const { trigger: t, daemon } = entry
   const { actions, busy, error } = useTriggerActions(entry, onEdit)
   const ended = isEnded(t)
@@ -48,7 +46,7 @@ export function TriggerLine({ entry, now, nameOf, hub, here = false, onOpen, onE
             <span className="flex min-w-0 items-center justify-between gap-3">
               <MetaLine>
                 <span className="shrink-0">{scheduleText(t, now)}</span>
-                {here ? null : <span className="truncate">{whereText(t, (id) => nameOf(daemon.id, id))}</span>}
+                <span className="truncate">{whereText(t, (id) => nameOf(daemon.id, id))}</span>
                 {t.origin?.kind === 'agent' ? <span className="truncate">by the agent</span> : null}
                 {hub ? <span className="truncate">{hub}</span> : null}
               </MetaLine>
