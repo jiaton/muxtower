@@ -87,6 +87,14 @@ def test_it_is_tried_eight_times_within_the_hour_and_then_failed(hub: Reminder) 
     assert len(hub.tries) == 8
 
 
+def test_when_it_was_first_tried_stays(hub: Reminder) -> None:
+    first = []
+    for minute in (0, 1, 2, 60):
+        hub.late(minute)
+        first.append(hub.run(hub.tid).handed_at)
+    assert first == [NOON + timedelta(minutes=10)] * 4
+
+
 def test_one_that_gets_through_is_the_last(hub: Reminder) -> None:
     hub.late(0)
     hub.next = TOOK

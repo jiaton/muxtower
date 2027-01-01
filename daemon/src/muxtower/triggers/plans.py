@@ -220,7 +220,7 @@ class TriggerRun(BaseModel):
     handed_at: AwareDatetime | None = Field(
         default=None,
         description="when it was handed over to its session, before it was typed: its message in the conversation is "
-        "never older. null: not handed over (yet)",
+        "never older. Only a push: when it was first tried, also while it is tried again. null: not handed over (yet)",
     )
     ended_at: AwareDatetime | None = None
     late: bool = Field(default=False, description="it went in well after its time (`reason`: why)")

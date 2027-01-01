@@ -7941,7 +7941,7 @@ export interface components {
             fresh?: components["schemas"]["RunFresh"] | null;
             /**
              * Handed At
-             * @description when it was handed over to its session, before it was typed: its message in the conversation is never older. null: not handed over (yet)
+             * @description when it was handed over to its session, before it was typed: its message in the conversation is never older. Only a push: when it was first tried, also while it is tried again. null: not handed over (yet)
              */
             handed_at?: string | null;
             /**
