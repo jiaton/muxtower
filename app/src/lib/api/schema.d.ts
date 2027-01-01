@@ -2424,6 +2424,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/triggers/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Trigger
+         * @description What a trigger by what sessions do would come to, before it is saved: the triggers it would go round with, and
+         *     whether saving it is refused, as it goes to a session it names. Nothing is saved or sent. 409 where
+         *     `Timers.level` is below 3.
+         */
+        post: operations["check_trigger_v1_triggers_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/triggers/fire-by-name": {
         parameters: {
             query?: never;
@@ -2544,8 +2566,8 @@ export interface paths {
         put?: never;
         /**
          * Approve Trigger
-         * @description The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
-         *     fires only once approved. Only a device: never through MCP.
+         * @description The owner approves it as they saw it (`content`; changed since, or `plan.events` not shown: 409, nothing
+         *     approved). An agent's trigger fires only once approved. Only a device: never through MCP.
          */
         post: operations["approve_trigger_v1_triggers__trigger_id__approve_post"];
         delete?: never;
@@ -2610,6 +2632,27 @@ export interface paths {
         get: operations["trigger_firings_v1_triggers__trigger_id__firings_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/full-pace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Full Pace
+         * @description It goes off as often as before it was slowed down (`slowed`), and what it ran without the owner is counted from
+         *     now. One that is not slowed stays as it is.
+         */
+        post: operations["full_pace_v1_triggers__trigger_id__full_pace_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2714,6 +2757,27 @@ export interface paths {
          *     events (409): it has Run now (`run`).
          */
         post: operations["test_trigger_v1_triggers__trigger_id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/watched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trigger Watched
+         * @description Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one
+         *     from outside.
+         */
+        get: operations["trigger_watched_v1_triggers__trigger_id__watched_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3006,6 +3070,12 @@ export interface components {
              * @description the trigger's `content` as the owner saw it: changed since, 409
              */
             content: string;
+            /**
+             * Events Shown
+             * @description what it goes by (`plan.events`) was shown with it. Without it, one that has them is not approved (409): the page is from before and cannot show them
+             * @default false
+             */
+            events_shown: boolean;
         };
         /**
          * AskSideChat
@@ -5105,6 +5175,16 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** NamedSession */
+        NamedSession: {
+            /**
+             * Name
+             * @description as the list of sessions shows it, or showed it last
+             */
+            name: string;
+            /** Session Id */
+            session_id: string;
+        };
         /** NewInboxItem */
         NewInboxItem: {
             /**
@@ -5130,7 +5210,7 @@ export interface components {
          * NewPlan
          * @description The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next
          *     time and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,
-         *     its count at 0. Its zone stays.
+         *     its count at 0. Its zone stays. Exactly one of `when` and `events` is given (else 400).
          */
         NewPlan: {
             /**
@@ -5139,12 +5219,22 @@ export interface components {
              */
             browser_zone?: string | null;
             ends?: components["schemas"]["Ends"];
+            /** @description it goes off by what sessions do. Refused (409) by a hub whose `Timers.level` is below 3. Always sent, null for the clock: a change that leaves it out, of a trigger that has them, is refused (409), as it comes from a page that cannot show them */
+            events?: components["schemas"]["SessionEvents"] | null;
             /** @description a fresh start first, into a session that exists. null or left out: as it is, off for a new one. Refused (409) by a hub whose `Timers.level` is below 2 */
             fresh?: components["schemas"]["Fresh"] | null;
+            /**
+             * Hold Back
+             * @description of one with `events`: it pauses after 10 rounds in an hour and slows down after 50 runs in a day without the owner. null or left out: as it is, on for a new one. false: only the owner's own trigger, never one an agent made, also once it is the owner's (`Origin.session_id`): 409
+             */
+            hold_back?: boolean | null;
             /** @default always */
             tell: components["schemas"]["Tell"];
-            /** When */
-            when: components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"];
+            /**
+             * When
+             * @description it goes off by the clock
+             */
+            when?: (components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"]) | null;
         };
         /** NewTrigger */
         NewTrigger: {
@@ -5572,7 +5662,7 @@ export interface components {
          * PausedBy
          * @enum {string}
          */
-        PausedBy: "owner" | "agent" | "failures" | "archived" | "mode";
+        PausedBy: "owner" | "agent" | "failures" | "archived" | "mode" | "rounds" | "away";
         /**
          * PendingAction
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
@@ -5705,14 +5795,22 @@ export interface components {
             /** @description it goes off no more; sent a plan again, it starts anew */
             ended?: components["schemas"]["Ended"] | null;
             ends: components["schemas"]["Ends"];
+            /** @description what sets it off, where that is not the clock */
+            events?: components["schemas"]["SessionEvents"] | null;
             /**
              * @description its session starts fresh before each run
              * @default off
              */
             fresh: components["schemas"]["Fresh"];
             /**
+             * Hold Back
+             * @description of one with `events`: it pauses and slows down where it runs a lot without the owner
+             * @default true
+             */
+            hold_back: boolean;
+            /**
              * Next At
-             * @description when it goes off next; null: paused, ended, or its one time has come
+             * @description when it goes off next; null: paused, ended, its one time has come, or it goes by `events`
              */
             next_at?: string | null;
             /**
@@ -5724,7 +5822,7 @@ export interface components {
             tell: components["schemas"]["Tell"];
             /**
              * When
-             * @description null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back
+             * @description null: it goes by `events`. Null, and no `events` either: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back
              */
             when: (components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"]) | null;
             /**
@@ -6119,7 +6217,7 @@ export interface components {
          * RunBy
          * @enum {string}
          */
-        RunBy: "plan" | "now";
+        RunBy: "plan" | "now" | "event";
         /**
          * RunFresh
          * @description What became of the fresh start before a run.
@@ -6949,6 +7047,33 @@ export interface components {
              */
             window?: number | null;
         };
+        /**
+         * SessionEvent
+         * @description What a session did that sets a trigger off.
+         * @enum {string}
+         */
+        SessionEvent: "finished" | "needs_owner" | "failed";
+        /**
+         * SessionEvents
+         * @description Whose doing sets it off, and which. Never the session the trigger itself goes to.
+         */
+        SessionEvents: {
+            /**
+             * On
+             * @description any of these, each once
+             */
+            on: components["schemas"]["SessionEvent"][];
+            /**
+             * Project
+             * @description any session of this project, also one that joins it later. Left out: the Concierge, hidden and archived ones, and those this trigger started
+             */
+            project?: string | null;
+            /**
+             * Sessions
+             * @description these, by id, each once; empty: `project` says whose
+             */
+            sessions?: string[];
+        };
         /** SessionName */
         SessionName: {
             /**
@@ -7336,6 +7461,28 @@ export interface components {
             session_id: string;
             /** Session Name */
             session_name?: string | null;
+        };
+        /**
+         * Slowed
+         * @description It ran a lot without the owner, and goes off less often until they are at it again.
+         */
+        Slowed: {
+            /**
+             * Gap
+             * @description seconds between two runs, at least
+             * @enum {integer}
+             */
+            gap: 600 | 3600;
+            /**
+             * Next From
+             * @description no run before this; null: that time has passed, the next event sets it off
+             */
+            next_from?: string | null;
+            /**
+             * Runs
+             * @description how many it had without the owner
+             */
+            runs: number;
         };
         /** SnippetPart */
         SnippetPart: {
@@ -7868,7 +8015,7 @@ export interface components {
             available: boolean;
             /**
              * Level
-             * @description what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)
+             * @description what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action). 3: also set off by what sessions do (`NewPlan.events`)
              * @default 1
              */
             level: number;
@@ -7877,6 +8024,24 @@ export interface components {
              * @description the owner's zone by name (IANA); null: none known, a new plan takes `browser_zone`
              */
             zone?: string | null;
+        };
+        /**
+         * Told
+         * @description What set a run off.
+         */
+        Told: {
+            /**
+             * Count
+             * @description how many sessions its message tells of, not how many events
+             */
+            count: number;
+            /**
+             * First
+             * @description at most 3, by their names as they were then
+             */
+            first: components["schemas"]["NamedSession"][];
+            /** @description what they did; null: not all the same */
+            what?: components["schemas"]["SessionEvent"] | null;
         };
         /** Transcript */
         Transcript: {
@@ -7933,9 +8098,9 @@ export interface components {
             name: string;
             /**
              * Needs Owner
-             * @description it needs the owner: it waits for approval, or paused itself, after failed runs or because the mode of its new sessions is gone
+             * @description it needs the owner: it waits for approval, or paused itself, after failed runs, because the mode of its new sessions is gone, or as it ran too much without the owner (`PausedBy`)
              */
-            needs_owner?: ("approval" | "failures" | "mode") | null;
+            needs_owner?: ("approval" | "failures" | "mode" | "rounds" | "away") | null;
             /**
              * No Session
              * @description why its target means no session now: nobody has the role, several do, the session is gone, or archived
@@ -7952,13 +8117,25 @@ export interface components {
              * @default 60
              */
             rate_per_hour: number | null;
+            /**
+             * Round With
+             * @description the names of the triggers it goes round with, as things are now: what one does sets off the next. It stops after one round
+             */
+            round_with?: string[];
             /** @description a timer's run that waits or goes now: at most one */
             run?: components["schemas"]["TriggerRun"] | null;
+            /**
+             * Runs 24H
+             * @description of one with `plan.events`: its runs handed over in the last 24 hours, skipped ones not counted. Never more than 500: that many are kept
+             */
+            runs_24h?: number | null;
             /**
              * Session Id
              * @description the session its target means now, by the same rule as its delivery; null: none (`no_session` says why), or it starts a new one, or only pushes
              */
             session_id?: string | null;
+            /** @description null: at its full pace, or paused */
+            slowed?: components["schemas"]["Slowed"] | null;
             source?: components["schemas"]["Source"];
             /** @description of a start action; null: none, or a hub whose `Timers.level` is below 2 */
             started?: components["schemas"]["Started"] | null;
@@ -7967,6 +8144,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** @description whose doing sets it off, whatever its state; null: a timer, or one from outside */
+            watched?: components["schemas"]["Watched"] | null;
         };
         /**
          * TriggerAsk
@@ -7982,6 +8161,33 @@ export interface components {
             instruction?: string | null;
             /** Name */
             name: string;
+        };
+        /**
+         * TriggerCheck
+         * @description A trigger by what sessions do, not saved yet, as its form has it.
+         */
+        TriggerCheck: {
+            /** Action */
+            action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
+            events: components["schemas"]["SessionEvents"];
+            /**
+             * Id
+             * @description the one that is being changed; null: a new one
+             */
+            id?: string | null;
+        };
+        /** TriggerChecked */
+        TriggerChecked: {
+            /**
+             * Itself
+             * @description it goes to a session it names itself: saving it is refused
+             */
+            itself: boolean;
+            /**
+             * Round With
+             * @description the triggers it would go round with (`Trigger.round_with`)
+             */
+            round_with: string[];
         };
         /** TriggerCreated */
         TriggerCreated: {
@@ -8067,7 +8273,7 @@ export interface components {
             /**
              * Planned At
              * Format: date-time
-             * @description the time it was for; Run now: when it was pressed
+             * @description the time it was for; Run now: when it was pressed; an event: when it was taken up
              */
             planned_at: string;
             /** @description why it waits, ran late, was skipped or failed */
@@ -8075,17 +8281,29 @@ export interface components {
             /** @description once ended */
             result?: components["schemas"]["RunResult"] | null;
             /**
+             * Round
+             * @description its own work came back to it by way of an agent's message: which time within the hour this was, as it was handed over. null: it did not
+             */
+            round?: number | null;
+            /**
              * Session Id
              * @description the session it went to, or waits for; of a timer with new sessions: the one it started
              */
             session_id?: string | null;
             state: components["schemas"]["muxtower__triggers__plans__RunState"];
             /**
+             * Stopped
+             * @description skipped, and why, where `reason` has no word for it. round: what would have set it off came straight of its own run, and it would go round again
+             */
+            stopped?: "round" | null;
+            /**
              * Times
              * @description skipped: how many planned times in a row this one stands for
              * @default 1
              */
             times: number;
+            /** @description what set it off; null: no event did */
+            told?: components["schemas"]["Told"] | null;
             /** Trigger Id */
             trigger_id: string;
         };
@@ -8640,6 +8858,50 @@ export interface components {
             };
             /** Unavailable */
             unavailable: string[];
+        };
+        /**
+         * Watched
+         * @description Whose doing it goes by, without the session it goes to. Sessions named one by one: all of them, also those gone.
+         *     Of a project: those there now.
+         */
+        Watched: {
+            /** Count */
+            count: number;
+            /**
+             * First
+             * @description at most 3; all: GET /v1/triggers/{id}/watched
+             */
+            first: components["schemas"]["WatchedSession"][];
+        };
+        /** WatchedSession */
+        WatchedSession: {
+            /**
+             * Gone
+             * @description named one by one, and archived or not there any more: it stays in the plan
+             */
+            gone: boolean;
+            /**
+             * Name
+             * @description as the list of sessions shows it, or showed it last
+             */
+            name: string;
+            /** Session Id */
+            session_id: string;
+        };
+        /** WatchedThere */
+        WatchedThere: {
+            /**
+             * Machine
+             * @description the daemon it runs on
+             */
+            machine: string;
+            /**
+             * Name
+             * @description as the list of sessions shows it, or showed it last
+             */
+            name: string;
+            /** Session Id */
+            session_id: string;
         };
         /**
          * WindowKind
@@ -13432,6 +13694,39 @@ export interface operations {
             };
         };
     };
+    check_trigger_v1_triggers_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerChecked"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     fire_by_name_v1_triggers_fire_by_name_post: {
         parameters: {
             query?: never;
@@ -13795,6 +14090,44 @@ export interface operations {
             };
         };
     };
+    full_pace_v1_triggers__trigger_id__full_pace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description it is paused */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reject_trigger_v1_triggers__trigger_id__reject_post: {
         parameters: {
             query?: never;
@@ -13958,6 +14291,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Firing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trigger_watched_v1_triggers__trigger_id__watched_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchedThere"][];
                 };
             };
             /** @description Validation Error */

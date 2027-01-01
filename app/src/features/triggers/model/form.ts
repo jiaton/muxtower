@@ -4,7 +4,7 @@ import { draftOf, EMPTY_DRAFT, lengthOf, MAX_PUSHED, patchOf, problems, specOf, 
 import { daysText, everyText, whenText } from './timing'
 import { here, isKnown, momentAt, readable, wallClock } from './zone'
 
-type When = NewPlan['when']
+type When = NonNullable<NewPlan['when']>
 type Ends = TriggerPlan['ends']
 export type Day = NonNullable<Extract<When, { kind: 'daily' }>['days']>[number]
 

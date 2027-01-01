@@ -344,7 +344,7 @@ def test_a_pause_while_a_plan_ends_is_not_lost(db: Database, store: TriggerStore
         ("trigger_runs", "state", "clearing"),
         ("trigger_runs", "result", "handed_on"),
         ("trigger_runs", "reason", "quiet_hour"),
-        ("trigger_runs", "by", "event"),
+        ("trigger_runs", "by", "weather"),
     ],
 )
 def test_a_word_not_known_here_costs_no_other_trigger(
@@ -381,7 +381,7 @@ def test_a_word_not_known_here_costs_no_other_trigger(
     assert len(said) == 1 and word not in said[0]
 
 
-@pytest.mark.parametrize(("column", "word"), [("state", "clearing"), ("reason", "quiet_hour"), ("by", "event")])
+@pytest.mark.parametrize(("column", "word"), [("state", "clearing"), ("reason", "quiet_hour"), ("by", "weather")])
 def test_an_open_run_not_readable_here_gives_its_place_free(store: TriggerStore, column: str, word: str) -> None:
     odd, fine = owners(store, "odd"), owners(store, "fine")
     for tid, name in ((odd, "odd"), (fine, "fine")):

@@ -107,11 +107,11 @@ class PlanRow:
         }  # fmt: skip
 
     def shown(self) -> Plan:
-        # The API has no word yet for one that goes by what sessions do.
+        by_events = self.when if isinstance(self.when, SessionEvents) else None
         when = None if isinstance(self.when, SessionEvents) else self.when
         return Plan(
-            when=when, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at, runs=self.runs,
-            ended=self.ended, fresh=self.fresh,
+            when=when, events=by_events, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at,
+            runs=self.runs, ended=self.ended, fresh=self.fresh,
         )  # fmt: skip
 
 

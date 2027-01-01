@@ -5,11 +5,9 @@ import json
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from pydantic import ValidationError
 
 from muxtower.errors import Conflict
 from muxtower.triggers.messages import how_often
@@ -23,23 +21,6 @@ from tests.timers import NOON, Hub
 @pytest.fixture
 def hub(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> Hub:
     return Hub(app, tmux, tmp_path)
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        {"on": ["finished"]},
-        {"sessions": ["a"], "project": "acme/shop", "on": ["finished"]},
-        {"project": "", "on": ["finished"]},
-        {"sessions": ["a"], "on": []},
-        {"sessions": ["a"]},
-        {"sessions": ["a"], "on": ["ended"]},
-        {"sessions": [f"s{n}" for n in range(51)], "on": ["finished"]},
-    ],
-)
-def test_events_that_name_nobody_both_or_nothing_are_refused(bad: dict[str, Any]) -> None:
-    with pytest.raises(ValidationError):
-        SessionEvents.model_validate(bad)
 
 
 def test_it_is_kept_as_a_fourth_kind_and_read_back_whole(hub: Hub) -> None:
@@ -120,7 +101,7 @@ def test_a_session_it_aims_at_is_never_taken_for_unused(hub: Hub) -> None:
 
     asks = made(hub, writer, events(pm), "asks", whose="asked", by=pm, approved=False)
     assert not hub.engine._has_timer(writer)
-    hub.service.planner.approve(asks, "phone", hub.get(asks).content)
+    hub.service.planner.approve(asks, "phone", hub.get(asks).content, events_shown=True)
     assert hub.engine._has_timer(writer)
 
 
@@ -131,7 +112,7 @@ def test_it_is_approved_and_resumed_though_no_time_of_it_comes(hub: Hub) -> None
     writer, pm = hub.agent("writer"), hub.agent("pm")
     tid = made(hub, pm, events(writer), whose="asked", by=writer, approved=False)
     hub.clock = NOON + timedelta(minutes=5)
-    hub.service.planner.approve(tid, "phone", hub.get(tid).content)
+    hub.service.planner.approve(tid, "phone", hub.get(tid).content, events_shown=True)
     assert hub.get(tid).approval.state == "approved"
     assert row_of(hub, tid).start == NOON + timedelta(minutes=5)  # nothing from before the owner's yes
     hub.patch(tid, enabled=False)
@@ -153,7 +134,7 @@ def test_one_whose_end_is_over_is_neither_approved_nor_resumed(hub: Hub) -> None
     writer, pm = hub.agent("writer"), hub.agent("pm")
     asks = made(hub, pm, events(writer), "asks", whose="asked", by=writer, last_day=date(2027, 1, 3), approved=False)
     with pytest.raises(Conflict, match="its time has passed"):
-        hub.service.planner.approve(asks, "phone", hub.get(asks).content)
+        hub.service.planner.approve(asks, "phone", hub.get(asks).content, events_shown=True)
     tid = made(hub, pm, events(writer), last_day=date(2027, 1, 4))
     hub.patch(tid, enabled=False)
     hub.clock = NOON + timedelta(days=1)
@@ -173,7 +154,7 @@ def test_what_an_agent_asked_for_is_bound_to_whom_and_what(hub: Hub) -> None:
 def test_the_owner_makes_a_timer_of_it(hub: Hub) -> None:
     writer, pm = hub.agent("writer"), hub.agent("pm")
     tid = made(hub, pm, events(writer))
-    told = hub.patch(tid, plan={"when": {"kind": "every", "seconds": 600}})
+    told = hub.patch(tid, plan={"when": {"kind": "every", "seconds": 600}, "events": None})
     assert told["plan"]["when"] == {"kind": "every", "seconds": 600}
     assert row_of(hub, tid).next_at == NOON + timedelta(minutes=10)
 

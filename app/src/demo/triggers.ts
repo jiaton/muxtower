@@ -112,7 +112,7 @@ function store(world: object): Store {
   const now = Date.now()
   const builder = { kind: 'deliver', to: `${NODE}~shop-api-ui` } as const
   const plan = (when: TriggerPlan['when'], next: number | null, more: Partial<TriggerPlan> = {}): TriggerPlan => ({
-    when, zone: ZONE, ends: { when_done: false }, tell: 'always', fresh: 'off', next_at: next === null ? null : new Date(next).toISOString(), runs: 0, ...more,
+    when, zone: ZONE, ends: { when_done: false }, tell: 'always', fresh: 'off', hold_back: true, next_at: next === null ? null : new Date(next).toISOString(), runs: 0, ...more,
   }) // prettier-ignore
   const minutes = (n: number) => now + n * 60_000
   const nightly = { kind: 'daily', time: '02:00', days: [] } satisfies TriggerPlan['when']

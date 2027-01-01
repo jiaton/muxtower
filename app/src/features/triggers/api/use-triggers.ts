@@ -261,7 +261,8 @@ export function useDecideTrigger(daemonId: string) {
     mutationFn: async ({ trigger, decision }: { trigger: Trigger; decision: 'approve' | 'reject' }) => {
       const path = { params: { path: { trigger_id: trigger.id } } }
       if (decision === 'reject') return unwrap(await client!.POST('/v1/triggers/{trigger_id}/reject', path))
-      return unwrap(await client!.POST('/v1/triggers/{trigger_id}/approve', { ...path, body: { content: trigger.content ?? '' } }))
+      const body = { content: trigger.content ?? '', events_shown: false } // the card cannot show `plan.events` yet
+      return unwrap(await client!.POST('/v1/triggers/{trigger_id}/approve', { ...path, body }))
     },
     onSuccess: (trigger) =>
       queryClient.setQueryData<Trigger[]>(triggersKey(daemonId), (list) => list?.map((t) => (t.id === trigger.id ? trigger : t))),

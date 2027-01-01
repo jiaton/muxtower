@@ -321,6 +321,12 @@
             "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "events_shown": {
+            "default": false,
+            "description": "what it goes by (`plan.events`) was shown with it. Without it, one that has them is not approved (409): the page is from before and cannot show them",
+            "title": "Events Shown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4690,6 +4696,25 @@
         "title": "ModelInfo",
         "type": "object"
       },
+      "NamedSession": {
+        "properties": {
+          "name": {
+            "description": "as the list of sessions shows it, or showed it last",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name"
+        ],
+        "title": "NamedSession",
+        "type": "object"
+      },
       "NewInboxItem": {
         "properties": {
           "due": {
@@ -4765,7 +4790,7 @@
         "type": "object"
       },
       "NewPlan": {
-        "description": "The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next\ntime and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,\nits count at 0. Its zone stays.",
+        "description": "The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next\ntime and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,\nits count at 0. Its zone stays. Exactly one of `when` and `events` is given (else 400).",
         "properties": {
           "browser_zone": {
             "anyOf": [
@@ -4782,6 +4807,17 @@
           "ends": {
             "$ref": "#/components/schemas/Ends"
           },
+          "events": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionEvents"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "it goes off by what sessions do. Refused (409) by a hub whose `Timers.level` is below 3. Always sent, null for the clock: a change that leaves it out, of a trigger that has them, is refused (409), as it comes from a page that cannot show them"
+          },
           "fresh": {
             "anyOf": [
               {
@@ -4793,36 +4829,53 @@
             ],
             "description": "a fresh start first, into a session that exists. null or left out: as it is, off for a new one. Refused (409) by a hub whose `Timers.level` is below 2"
           },
+          "hold_back": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of one with `events`: it pauses after 10 rounds in an hour and slows down after 50 runs in a day without the owner. null or left out: as it is, on for a new one. false: only the owner's own trigger, never one an agent made, also once it is the owner's (`Origin.session_id`): 409",
+            "title": "Hold Back"
+          },
           "tell": {
             "$ref": "#/components/schemas/Tell",
             "default": "always"
           },
           "when": {
-            "discriminator": {
-              "mapping": {
-                "daily": "#/components/schemas/Daily",
-                "every": "#/components/schemas/Every",
-                "once": "#/components/schemas/Once"
-              },
-              "propertyName": "kind"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/Once"
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "every": "#/components/schemas/Every",
+                    "once": "#/components/schemas/Once"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Every"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/Every"
-              },
-              {
-                "$ref": "#/components/schemas/Daily"
+                "type": "null"
               }
             ],
+            "description": "it goes off by the clock",
             "title": "When"
           }
         },
-        "required": [
-          "when"
-        ],
         "title": "NewPlan",
         "type": "object"
       },
@@ -5750,7 +5803,9 @@
           "agent",
           "failures",
           "archived",
-          "mode"
+          "mode",
+          "rounds",
+          "away"
         ],
         "title": "PausedBy",
         "type": "string"
@@ -6055,10 +6110,27 @@
           "ends": {
             "$ref": "#/components/schemas/Ends"
           },
+          "events": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionEvents"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what sets it off, where that is not the clock"
+          },
           "fresh": {
             "$ref": "#/components/schemas/Fresh",
             "default": "off",
             "description": "its session starts fresh before each run"
+          },
+          "hold_back": {
+            "default": true,
+            "description": "of one with `events`: it pauses and slows down where it runs a lot without the owner",
+            "title": "Hold Back",
+            "type": "boolean"
           },
           "next_at": {
             "anyOf": [
@@ -6070,7 +6142,7 @@
                 "type": "null"
               }
             ],
-            "description": "when it goes off next; null: paused, ended, or its one time has come",
+            "description": "when it goes off next; null: paused, ended, its one time has come, or it goes by `events`",
             "title": "Next At"
           },
           "runs": {
@@ -6109,7 +6181,7 @@
                 "type": "null"
               }
             ],
-            "description": "null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back",
+            "description": "null: it goes by `events`. Null, and no `events` either: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back",
             "title": "When"
           },
           "zone": {
@@ -6949,7 +7021,8 @@
       "RunBy": {
         "enum": [
           "plan",
-          "now"
+          "now",
+          "event"
         ],
         "title": "RunBy",
         "type": "string"
@@ -8703,6 +8776,58 @@
         "title": "SessionContext",
         "type": "object"
       },
+      "SessionEvent": {
+        "description": "What a session did that sets a trigger off.",
+        "enum": [
+          "finished",
+          "needs_owner",
+          "failed"
+        ],
+        "title": "SessionEvent",
+        "type": "string"
+      },
+      "SessionEvents": {
+        "description": "Whose doing sets it off, and which. Never the session the trigger itself goes to.",
+        "properties": {
+          "on": {
+            "description": "any of these, each once",
+            "items": {
+              "$ref": "#/components/schemas/SessionEvent"
+            },
+            "minItems": 1,
+            "title": "On",
+            "type": "array"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "any session of this project, also one that joins it later. Left out: the Concierge, hidden and archived ones, and those this trigger started",
+            "title": "Project"
+          },
+          "sessions": {
+            "description": "these, by id, each once; empty: `project` says whose",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "SessionEvents",
+        "type": "object"
+      },
       "SessionName": {
         "properties": {
           "last_seen": {
@@ -9415,6 +9540,44 @@
           "ms"
         ],
         "title": "SlowRule",
+        "type": "object"
+      },
+      "Slowed": {
+        "description": "It ran a lot without the owner, and goes off less often until they are at it again.",
+        "properties": {
+          "gap": {
+            "description": "seconds between two runs, at least",
+            "enum": [
+              600,
+              3600
+            ],
+            "title": "Gap",
+            "type": "integer"
+          },
+          "next_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "no run before this; null: that time has passed, the next event sets it off",
+            "title": "Next From"
+          },
+          "runs": {
+            "description": "how many it had without the owner",
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gap",
+          "runs"
+        ],
+        "title": "Slowed",
         "type": "object"
       },
       "SnippetPart": {
@@ -10505,7 +10668,7 @@
           },
           "level": {
             "default": 1,
-            "description": "what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)",
+            "description": "what its timers can do. 1: into a session that exists. 2: also a fresh start first (`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action). 3: also set off by what sessions do (`NewPlan.events`)",
             "title": "Level",
             "type": "integer"
           },
@@ -10526,6 +10689,43 @@
           "available"
         ],
         "title": "Timers",
+        "type": "object"
+      },
+      "Told": {
+        "description": "What set a run off.",
+        "properties": {
+          "count": {
+            "description": "how many sessions its message tells of, not how many events",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "at most 3, by their names as they were then",
+            "items": {
+              "$ref": "#/components/schemas/NamedSession"
+            },
+            "maxItems": 3,
+            "title": "First",
+            "type": "array"
+          },
+          "what": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionEvent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what they did; null: not all the same"
+          }
+        },
+        "required": [
+          "count",
+          "first"
+        ],
+        "title": "Told",
         "type": "object"
       },
       "Transcript": {
@@ -10689,7 +10889,9 @@
                 "enum": [
                   "approval",
                   "failures",
-                  "mode"
+                  "mode",
+                  "rounds",
+                  "away"
                 ],
                 "type": "string"
               },
@@ -10697,7 +10899,7 @@
                 "type": "null"
               }
             ],
-            "description": "it needs the owner: it waits for approval, or paused itself, after failed runs or because the mode of its new sessions is gone",
+            "description": "it needs the owner: it waits for approval, or paused itself, after failed runs, because the mode of its new sessions is gone, or as it ran too much without the owner (`PausedBy`)",
             "title": "Needs Owner"
           },
           "no_session": {
@@ -10758,6 +10960,14 @@
             "description": "more in an hour: rate_limited; null: no limit",
             "title": "Rate Per Hour"
           },
+          "round_with": {
+            "description": "the names of the triggers it goes round with, as things are now: what one does sets off the next. It stops after one round",
+            "items": {
+              "type": "string"
+            },
+            "title": "Round With",
+            "type": "array"
+          },
           "run": {
             "anyOf": [
               {
@@ -10768,6 +10978,18 @@
               }
             ],
             "description": "a timer's run that waits or goes now: at most one"
+          },
+          "runs_24h": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of one with `plan.events`: its runs handed over in the last 24 hours, skipped ones not counted. Never more than 500: that many are kept",
+            "title": "Runs 24H"
           },
           "session_id": {
             "anyOf": [
@@ -10780,6 +11002,17 @@
             ],
             "description": "the session its target means now, by the same rule as its delivery; null: none (`no_session` says why), or it starts a new one, or only pushes",
             "title": "Session Id"
+          },
+          "slowed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Slowed"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: at its full pace, or paused"
           },
           "source": {
             "$ref": "#/components/schemas/Source"
@@ -10799,6 +11032,17 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "watched": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Watched"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whose doing sets it off, whatever its state; null: a timer, or one from outside"
           }
         },
         "required": [
@@ -10841,6 +11085,77 @@
           "name"
         ],
         "title": "TriggerAsk",
+        "type": "object"
+      },
+      "TriggerCheck": {
+        "description": "A trigger by what sessions do, not saved yet, as its form has it.",
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "deliver": "#/components/schemas/DeliverAction",
+                "notify": "#/components/schemas/NotifyAction",
+                "start": "#/components/schemas/StartAction"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliverAction"
+              },
+              {
+                "$ref": "#/components/schemas/StartAction"
+              },
+              {
+                "$ref": "#/components/schemas/NotifyAction"
+              }
+            ],
+            "title": "Action"
+          },
+          "events": {
+            "$ref": "#/components/schemas/SessionEvents"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the one that is being changed; null: a new one",
+            "title": "Id"
+          }
+        },
+        "required": [
+          "action",
+          "events"
+        ],
+        "title": "TriggerCheck",
+        "type": "object"
+      },
+      "TriggerChecked": {
+        "properties": {
+          "itself": {
+            "description": "it goes to a session it names itself: saving it is refused",
+            "title": "Itself",
+            "type": "boolean"
+          },
+          "round_with": {
+            "description": "the triggers it would go round with (`Trigger.round_with`)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Round With",
+            "type": "array"
+          }
+        },
+        "required": [
+          "round_with",
+          "itself"
+        ],
+        "title": "TriggerChecked",
         "type": "object"
       },
       "TriggerCreated": {
@@ -11081,7 +11396,7 @@
             "title": "Number"
           },
           "planned_at": {
-            "description": "the time it was for; Run now: when it was pressed",
+            "description": "the time it was for; Run now: when it was pressed; an event: when it was taken up",
             "format": "date-time",
             "title": "Planned At",
             "type": "string"
@@ -11108,6 +11423,18 @@
             ],
             "description": "once ended"
           },
+          "round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its own work came back to it by way of an agent's message: which time within the hour this was, as it was handed over. null: it did not",
+            "title": "Round"
+          },
           "session_id": {
             "anyOf": [
               {
@@ -11123,12 +11450,36 @@
           "state": {
             "$ref": "#/components/schemas/muxtower__triggers__plans__RunState"
           },
+          "stopped": {
+            "anyOf": [
+              {
+                "const": "round",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "skipped, and why, where `reason` has no word for it. round: what would have set it off came straight of its own run, and it would go round again",
+            "title": "Stopped"
+          },
           "times": {
             "default": 1,
             "description": "skipped: how many planned times in a row this one stands for",
             "minimum": 1.0,
             "title": "Times",
             "type": "integer"
+          },
+          "told": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Told"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what set it off; null: no event did"
           },
           "trigger_id": {
             "title": "Trigger Id",
@@ -12251,6 +12602,81 @@
           "error"
         ],
         "title": "VendorMarks",
+        "type": "object"
+      },
+      "Watched": {
+        "description": "Whose doing it goes by, without the session it goes to. Sessions named one by one: all of them, also those gone.\nOf a project: those there now.",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "first": {
+            "description": "at most 3; all: GET /v1/triggers/{id}/watched",
+            "items": {
+              "$ref": "#/components/schemas/WatchedSession"
+            },
+            "maxItems": 3,
+            "title": "First",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
+        ],
+        "title": "Watched",
+        "type": "object"
+      },
+      "WatchedSession": {
+        "properties": {
+          "gone": {
+            "description": "named one by one, and archived or not there any more: it stays in the plan",
+            "title": "Gone",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "as the list of sessions shows it, or showed it last",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "gone"
+        ],
+        "title": "WatchedSession",
+        "type": "object"
+      },
+      "WatchedThere": {
+        "properties": {
+          "machine": {
+            "description": "the daemon it runs on",
+            "title": "Machine",
+            "type": "string"
+          },
+          "name": {
+            "description": "as the list of sessions shows it, or showed it last",
+            "title": "Name",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "name",
+          "machine"
+        ],
+        "title": "WatchedThere",
         "type": "object"
       },
       "WindowKind": {
@@ -18839,6 +19265,48 @@
         ]
       }
     },
+    "/v1/triggers/check": {
+      "post": {
+        "description": "What a trigger by what sessions do would come to, before it is saved: the triggers it would go round with, and\nwhether saving it is refused, as it goes to a session it names. Nothing is saved or sent. 409 where\n`Timers.level` is below 3.",
+        "operationId": "check_trigger_v1_triggers_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriggerChecked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
     "/v1/triggers/fire-by-name": {
       "post": {
         "description": "`muxtower trigger <name>`: a script's, the owner's own or an agent's watcher (a session's own token, or this\nmachine's CLI's): a session fires only one of its project's, or one it made (409). One an agent made fires\nnothing until the owner approved it, and a timer takes no events (409). On a node, fired by its hub, which\nkeeps the triggers.",
@@ -19134,7 +19602,7 @@
     },
     "/v1/triggers/{trigger_id}/approve": {
       "post": {
-        "description": "The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger\nfires only once approved. Only a device: never through MCP.",
+        "description": "The owner approves it as they saw it (`content`; changed since, or `plan.events` not shown: 409, nothing\napproved). An agent's trigger fires only once approved. Only a device: never through MCP.",
         "operationId": "approve_trigger_v1_triggers__trigger_id__approve_post",
         "parameters": [
           {
@@ -19389,6 +19857,52 @@
           }
         },
         "summary": "Trigger Firings",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/full-pace": {
+      "post": {
+        "description": "It goes off as often as before it was slowed down (`slowed`), and what it ran without the owner is counted from\nnow. One that is not slowed stays as it is.",
+        "operationId": "full_pace_v1_triggers__trigger_id__full_pace_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trigger"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "it is paused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Full Pace",
         "tags": [
           "triggers"
         ]
@@ -19675,6 +20189,53 @@
           }
         },
         "summary": "Test Trigger",
+        "tags": [
+          "triggers"
+        ]
+      }
+    },
+    "/v1/triggers/{trigger_id}/watched": {
+      "get": {
+        "description": "Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one\nfrom outside.",
+        "operationId": "trigger_watched_v1_triggers__trigger_id__watched_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trigger_id",
+            "required": true,
+            "schema": {
+              "title": "Trigger Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WatchedThere"
+                  },
+                  "title": "Response Trigger Watched V1 Triggers  Trigger Id  Watched Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Watched",
         "tags": [
           "triggers"
         ]

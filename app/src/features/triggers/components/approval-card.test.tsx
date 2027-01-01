@@ -86,7 +86,7 @@ it('approves after saying what it means, and the card goes', async () => {
   expect(confirm).toHaveTextContent('Each event its watcher sends reaches')
   expect(sent).toEqual([])
   fireEvent.click(within(confirm).getByRole('button', { name: /Approve/ }))
-  await waitFor(() => expect(sent).toEqual([['POST acme-web approve', { content: 'c-acme-web' }]]))
+  await waitFor(() => expect(sent).toEqual([['POST acme-web approve', { content: 'c-acme-web', events_shown: false }]]))
   await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull())
 })
 
@@ -128,7 +128,7 @@ it('approves nothing that changed since it was shown: it says so and shows it as
     }),
   )
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Approve/ }))
-  await waitFor(() => expect(asked).toEqual([{ content: 'c-acme-web' }]))
+  await waitFor(() => expect(asked).toEqual([{ content: 'c-acme-web', events_shown: false }]))
   expect(sent).toEqual([])
   const shown = await card()
   await waitFor(() => expect(shown).toHaveTextContent('Push to main.'))
@@ -174,7 +174,7 @@ it('a timer with new sessions: when, in which folder, on which machine and in wh
   const ask = screen.getByRole('alertdialog')
   expect(ask).toHaveTextContent(/A new session starts weekdays 09:00 in .*code\/shop on box, in the mode Auto\./)
   fireEvent.click(within(ask).getByRole('button', { name: /Approve/ }))
-  await waitFor(() => expect(sent).toContainEqual(['POST acme-web approve', { content: 'c-acme-web' }]))
+  await waitFor(() => expect(sent).toContainEqual(['POST acme-web approve', { content: 'c-acme-web', events_shown: false }]))
 })
 
 it('shows all that the approval is for: its end, its role and project; before an existing session, the fresh start', async () => {

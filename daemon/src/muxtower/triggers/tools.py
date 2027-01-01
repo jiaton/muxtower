@@ -58,6 +58,8 @@ ENDED = {
 PAUSED = {
     PausedBy.OWNER: "the owner", PausedBy.AGENT: "you", PausedBy.FAILURES: "itself, after failed runs",
     PausedBy.ARCHIVED: "itself, its session was archived", PausedBy.MODE: "itself, its permission mode is gone",
+    PausedBy.ROUNDS: "itself, after 10 rounds in an hour without the owner",
+    PausedBy.AWAY: "itself, after 14 days without the owner",
 }  # fmt: skip
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
 TEAMMATES = "to hand work to a teammate, use send_task"

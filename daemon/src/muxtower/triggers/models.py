@@ -13,6 +13,7 @@ from muxtower.notify.models import MAX_PUSHED
 from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.teams.heads import TRIGGER_NAME
 from muxtower.triggers.plans import NewPlan, PausedBy, Plan, TriggerRun
+from muxtower.triggers.session_events import SessionEvents, Slowed, Watched
 
 NAME = rf"^{TRIGGER_NAME}$"
 SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
@@ -29,7 +30,7 @@ Outcome = Literal[
 Via = Literal["webhook", "cli", "test"]
 ApprovalState = Literal["pending", "approved", "rejected"]
 ShownApproval = Literal["pending", "approved", "rejected", "not_needed"]  # not_needed: an agent's timer for itself
-NeedsOwner = Literal["approval", "failures", "mode"]
+NeedsOwner = Literal["approval", "failures", "mode", "rounds", "away"]
 NoSession = Literal["nobody", "several", "gone", "archived"]
 
 
@@ -219,8 +220,8 @@ class Trigger(TriggerSpec):
     )
     needs_owner: NeedsOwner | None = Field(
         default=None,
-        description="it needs the owner: it waits for approval, or paused itself, after failed runs or because the "
-        "mode of its new sessions is gone",
+        description="it needs the owner: it waits for approval, or paused itself, after failed runs, because the "
+        "mode of its new sessions is gone, or as it ran too much without the owner (`PausedBy`)",
     )
     paused_by: PausedBy | None = Field(
         default=None, description="who paused a timer; null: it is not paused (`enabled`), or one from outside"
@@ -229,10 +230,42 @@ class Trigger(TriggerSpec):
     last_run: TriggerRun | None = Field(
         default=None, description="a timer's last run that ended, skipped ones left out (its history has them)"
     )
+    watched: Watched | None = Field(
+        default=None, description="whose doing sets it off, whatever its state; null: a timer, or one from outside"
+    )
+    round_with: list[str] = Field(
+        default_factory=list,
+        description="the names of the triggers it goes round with, as things are now: what one does sets off the next. "
+        "It stops after one round",
+    )
+    runs_24h: int | None = Field(
+        default=None,
+        description="of one with `plan.events`: its runs handed over in the last 24 hours, skipped ones not counted. "
+        "Never more than 500: that many are kept",
+    )
+    slowed: Slowed | None = Field(default=None, description="null: at its full pace, or paused")
+
+
+class TriggerCheck(BaseModel):
+    """A trigger by what sessions do, not saved yet, as its form has it."""
+
+    id: str | None = Field(default=None, description="the one that is being changed; null: a new one")
+    action: Action
+    events: SessionEvents
+
+
+class TriggerChecked(BaseModel):
+    round_with: list[str] = Field(description="the triggers it would go round with (`Trigger.round_with`)")
+    itself: bool = Field(description="it goes to a session it names itself: saving it is refused")
 
 
 class ApproveTrigger(BaseModel):
     content: str = Field(min_length=1, description="the trigger's `content` as the owner saw it: changed since, 409")
+    events_shown: bool = Field(
+        default=False,
+        description="what it goes by (`plan.events`) was shown with it. Without it, one that has them is not "
+        "approved (409): the page is from before and cannot show them",
+    )
 
 
 class TriggerCreated(BaseModel):

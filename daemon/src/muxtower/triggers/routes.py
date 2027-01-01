@@ -31,13 +31,17 @@ from muxtower.triggers.models import (
     StartAction,
     TestFire,
     Trigger,
+    TriggerCheck,
+    TriggerChecked,
     TriggerCreated,
     TriggerPatch,
     TriggerSecret,
 )  # fmt: skip
 from muxtower.triggers.modes import StartMode
+from muxtower.triggers.planning import NO_EVENTS
 from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, RunNow, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
+from muxtower.triggers.session_events import WatchedThere
 from muxtower.triggers.store import NO_MESSAGE, TriggerStore
 from muxtower.triggers.tools import may_fire
 
@@ -213,6 +217,14 @@ def create_trigger(body: NewTrigger, request: Request, device: CurrentDevice, au
     return TriggerCreated(trigger=_shown(request, trigger), secret=secret)
 
 
+@router.post("/triggers/check")
+def check_trigger(body: TriggerCheck, request: Request, _: CurrentDevice) -> TriggerChecked:
+    """What a trigger by what sessions do would come to, before it is saved: the triggers it would go round with, and
+    whether saving it is refused, as it goes to a session it names. Nothing is saved or sent. 409 where
+    `Timers.level` is below 3."""
+    raise Conflict(NO_EVENTS)
+
+
 @router.get("/triggers/{trigger_id}")
 def get_trigger(trigger_id: str, request: Request, _: CurrentDevice) -> Trigger:
     return _shown(request, _store(request).get(trigger_id))
@@ -233,9 +245,9 @@ def update_trigger(
 def approve_trigger(
     trigger_id: str, body: ApproveTrigger, request: Request, device: CurrentDevice, audit: Audit
 ) -> Trigger:
-    """The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
-    fires only once approved. Only a device: never through MCP."""
-    trigger = _service(request).planner.approve(trigger_id, device.name, body.content)
+    """The owner approves it as they saw it (`content`; changed since, or `plan.events` not shown: 409, nothing
+    approved). An agent's trigger fires only once approved. Only a device: never through MCP."""
+    trigger = _service(request).planner.approve(trigger_id, device.name, body.content, body.events_shown)
     audit.record(device.name, "trigger_approve", trigger_id, trigger.name)
     return _shown(request, trigger)
 
@@ -282,6 +294,23 @@ def trigger_runs(
     store = _store(request)
     store.get(trigger_id)
     return store.runs.of(trigger_id, limit, before)
+
+
+@router.get("/triggers/{trigger_id}/watched")
+def trigger_watched(trigger_id: str, request: Request, _: CurrentDevice) -> list[WatchedThere]:
+    """Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one
+    from outside."""
+    _store(request).get(trigger_id)
+    return []
+
+
+@router.post("/triggers/{trigger_id}/full-pace", responses={409: {"description": "it is paused"}})
+def full_pace(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> Trigger:
+    """It goes off as often as before it was slowed down (`slowed`), and what it ran without the owner is counted from
+    now. One that is not slowed stays as it is."""
+    trigger = _service(request).planner.full_pace(trigger_id)
+    audit.record(device.name, "trigger_full_pace", trigger_id, trigger.name)
+    return _shown(request, trigger)
 
 
 @router.post(

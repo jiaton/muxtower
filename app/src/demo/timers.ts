@@ -2,6 +2,8 @@
  *  comes while the demo is open is written down as a run that found nothing new. */
 import type { NewPlan, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 
+type When = NonNullable<NewPlan['when']>
+
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 /** The hub's zone: this browser's, or another's for a look at the two apart (`?zone=America/Los_Angeles`). */
 export const ZONE =
@@ -23,7 +25,7 @@ function moment(said: number): number {
 }
 
 /** The first time of `when` after `now`; `from`: where an "every" grid starts. */
-export function nextTime(when: NewPlan['when'], now: number, from = now): number | null {
+export function nextTime(when: When, now: number, from = now): number | null {
   if (when.kind === 'once') return Date.parse(when.at) > now ? Date.parse(when.at) : null
   if (when.kind === 'every') {
     const step = when.seconds * 1000
@@ -41,20 +43,20 @@ export function nextTime(when: NewPlan['when'], now: number, from = now): number
 }
 
 /** The weekly time that came at `at`, by the hub's clock. */
-export function weeklyAt(at: number): NewPlan['when'] {
+export function weeklyAt(at: number): When {
   const said = new Date(wall(at))
   return { kind: 'daily', time: said.toISOString().slice(11, 16), days: [DAYS[said.getUTCDay()]!] }
 }
 
 /** "2027-01-04T09:00:00", with no zone of its own, is by the hub's clock; kept as the moment it is. */
-const placed = (when: NewPlan['when']): NewPlan['when'] =>
+const placed = (when: When): When =>
   when.kind === 'once' && !/(Z|[+-]\d\d:\d\d)$/.test(when.at)
     ? { ...when, at: new Date(moment(Date.parse(`${when.at}Z`))).toISOString() }
     : when
 
 /** A plan as the hub keeps it. With the same `when` as `old`, a running one keeps its next time and its count. */
 export function planned(plan: NewPlan, old?: TriggerPlan | null): TriggerPlan {
-  const when = placed(plan.when)
+  const when = placed(plan.when!) // the demo's hub has none that go by events
   const same = old && !old.ended && JSON.stringify(old.when) === JSON.stringify(when)
   const next = same ? old.next_at : nextTime(when, Date.now())
   return {
@@ -63,6 +65,7 @@ export function planned(plan: NewPlan, old?: TriggerPlan | null): TriggerPlan {
     ends: plan.ends ?? { when_done: false },
     tell: plan.tell,
     fresh: plan.fresh ?? old?.fresh ?? 'off',
+    hold_back: true,
     next_at: typeof next === 'number' ? new Date(next).toISOString() : (next ?? null),
     runs: same ? old.runs : 0,
     ended: null,

@@ -51,6 +51,9 @@ FOR_OTHERS, FOR_ONE = 20, 5
 MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
+RELOAD_TO_CHANGE = "Reload the page: it cannot show when this trigger goes off"
+RELOAD_TO_APPROVE = "Reload the page to see when this trigger goes off"
+NO_EVENTS = "this muxtower has no triggers that go off by what sessions do yet"
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
 
 
@@ -136,6 +139,17 @@ def _mode_kept(was: Action, new: Action) -> Action:
     return new.model_copy(update={"permission_mode": was.permission_mode}) if new.runtime == was.runtime else new
 
 
+def by_the_clock(new: NewPlan) -> When:
+    """What a plan goes by; refused where it says nothing of it, or both."""
+    if (new.when is None) == (new.events is None):
+        raise Invalid("a plan goes off by the clock or by what sessions do: give one of `when` and `events`")
+    if new.when is None:
+        raise Conflict(NO_EVENTS)
+    if new.hold_back is False:  # kept with a timer, a daemon from before could not read its plan
+        raise Invalid("`hold_back` is for a trigger that goes off by what sessions do (`events`)")
+    return new.when
+
+
 def _in_range(when: When, ends: Ends) -> None:
     years = [when.at.year] if isinstance(when, Once) else []
     if ends.on is not None:
@@ -168,8 +182,9 @@ class Planner:
 
     def _planned(self, new: NewPlan, zone: str, row: PlanRow) -> PlanRow:
         """`row` with the plan `new` from now on; a `fresh` it leaves out stays as it is."""
-        _in_range(new.when, new.ends)
-        when = clock.settled(new.when, ZoneInfo(zone))
+        when = by_the_clock(new)
+        _in_range(when, new.ends)
+        when = clock.settled(when, ZoneInfo(zone))
         made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None,
                        failures=0, fresh=new.fresh or row.fresh)  # fmt: skip
         first = following(made, self.now())
@@ -182,7 +197,8 @@ class Planner:
         _one_text(spec.action)
         spec = spec.model_copy(update={"action": self._with_mode(spec.action)})
         self._fits(spec)
-        row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None, place=_placed(spec.action, new))
+        when, place = by_the_clock(new), _placed(spec.action, new)
+        row = PlanRow(when, "", new.ends, new.tell, "owner", self.now(), None, place=place)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
             row = replace(row, next_at=None, paused_by=PausedBy.OWNER)
@@ -315,10 +331,13 @@ class Planner:
             kept = self.store.plans.get(was.id)
             return self.store.remake(was.id, spec, replace(row, tell=kept.tell) if kept else row)
 
-    def approve(self, trigger_id: str, device: str, content: str | None) -> Trigger:
+    def approve(self, trigger_id: str, device: str, content: str | None, events_shown: bool = False) -> Trigger:
         """The owner's yes, to what they saw (`content`). A timer goes off from now on: one with no time left is
-        refused, and waits for another."""
+        refused, and waits for another. So is one that goes by what sessions do, where the page did not show that."""
         with self.store.db.transaction():
+            kept = self.store.plans.get(trigger_id)
+            if kept is not None and isinstance(kept.when, SessionEvents) and not events_shown:
+                raise Conflict(RELOAD_TO_APPROVE)
             trigger, row = self.store.decide(trigger_id, "approved", device, content), self.store.plans.get(trigger_id)
             if row is not None and row.whose == "asked" and row.when is not None and row.ended is None:
                 let_go = _from_now(row, self.now())
@@ -428,9 +447,12 @@ class Planner:
     def _replanned(self, row: PlanRow, new: NewPlan, on: bool) -> tuple[PlanRow, bool]:
         """The plan after the owner sent `new`, and whether it does something else now: its `when`, its ends or its
         fresh start are others than before."""
-        _in_range(new.when, new.ends)
+        if isinstance(row.when, SessionEvents) and "events" not in new.model_fields_set:
+            raise Conflict(RELOAD_TO_CHANGE)  # the time it sends was made up by its form
+        when = by_the_clock(new)
+        _in_range(when, new.ends)
         zone = clock.known_zone(row.zone) or self.zone_for(new.browser_zone)
-        same = _same(row.when, clock.settled(new.when, ZoneInfo(zone)))
+        same = _same(row.when, clock.settled(when, ZoneInfo(zone)))
         if not same or row.ended is not None:
             plan = self._planned(new, zone, row)
             return plan, not same or (new.ends, plan.fresh) != (row.ends, row.fresh)
@@ -464,6 +486,13 @@ class Planner:
         if let_go is None:
             raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
         return let_go
+
+    def full_pace(self, trigger_id: str) -> Trigger:
+        """The owner takes the slowing off: none is slowed yet."""
+        trigger = self.store.get(trigger_id)
+        if not trigger.enabled:
+            raise Conflict(f"{trigger.name} is paused")
+        return trigger
 
     def run_now(self, trigger_id: str, shown: datetime | None = None) -> TriggerRun:
         """The owner's Run now: waits for its session as any run does. Its plan stays as it is. Where it would clear

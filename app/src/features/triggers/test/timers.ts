@@ -14,6 +14,7 @@ export const plan = (more: Partial<Plan> = {}): Plan => ({
   ends: { when_done: false },
   tell: 'always',
   fresh: 'off',
+  hold_back: true,
   next_at: at(14, 24).toISOString(),
   runs: 0,
   ...more,

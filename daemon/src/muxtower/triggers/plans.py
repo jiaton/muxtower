@@ -1,5 +1,6 @@
-"""A timer's plan: a trigger that goes off by the clock, into a session that exists, and its runs. Kept apart from
-the trigger's own spec (an older daemon could not read a spec with a plan in it). What the API takes and tells."""
+"""A timer's plan: a trigger that goes off by the clock or by what sessions do (`session_events.py`), and its runs. Kept
+apart from the trigger's own spec (an older daemon could not read a spec with a plan in it). What the API takes and
+tells."""
 
 from datetime import date, datetime
 from enum import StrEnum
@@ -7,6 +8,8 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
+
+from muxtower.triggers.session_events import SessionEvents, Told
 
 CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"
 SHOWN_RUNS = 50  # a page of a trigger's runs
@@ -83,15 +86,27 @@ class Fresh(StrEnum):
 class NewPlan(BaseModel):
     """The owner's plan for a timer, made or changed, always whole. Changed: with the same `when`, its grid, its next
     time and its count of runs stay; with another, a new grid begins now. One that had ended starts anew either way,
-    its count at 0. Its zone stays."""
+    its count at 0. Its zone stays. Exactly one of `when` and `events` is given (else 400)."""
 
-    when: When
+    when: When | None = Field(default=None, description="it goes off by the clock")
+    events: SessionEvents | None = Field(
+        default=None,
+        description="it goes off by what sessions do. Refused (409) by a hub whose `Timers.level` is below 3. Always "
+        "sent, null for the clock: a change that leaves it out, of a trigger that has them, is refused (409), as it "
+        "comes from a page that cannot show them",
+    )
     ends: Ends = Field(default_factory=Ends)
     tell: Tell = Tell.ALWAYS
     fresh: Fresh | None = Field(
         default=None,
         description="a fresh start first, into a session that exists. null or left out: as it is, off for a new one. "
         "Refused (409) by a hub whose `Timers.level` is below 2",
+    )
+    hold_back: bool | None = Field(
+        default=None,
+        description="of one with `events`: it pauses after 10 rounds in an hour and slows down after 50 runs in a day "
+        "without the owner. null or left out: as it is, on for a new one. false: only the owner's own trigger, never "
+        "one an agent made, also once it is the owner's (`Origin.session_id`): 409",
     )
     browser_zone: str | None = Field(
         default=None,
@@ -113,7 +128,8 @@ class EndReason(StrEnum):
     DONE = "done"  # the agent said so
     RUNS = "runs"  # its number of runs
     DATE = "date"  # its last day is over
-    ARCHIVED = "archived"  # an agent's own: its session was archived
+    # An agent's own: its session was archived. One with `events`: the last session it names was, or is gone.
+    ARCHIVED = "archived"
 
 
 class Ended(BaseModel):
@@ -125,15 +141,21 @@ class Plan(BaseModel):
     """A timer's plan as it stands."""
 
     when: When | None = Field(
-        description="null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is "
-        "told as paused, until it is given a plan or the newer one is back"
+        description="null: it goes by `events`. Null, and no `events` either: this muxtower cannot read the plan (a "
+        "newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one "
+        "is back"
     )
+    events: SessionEvents | None = Field(default=None, description="what sets it off, where that is not the clock")
     zone: str = Field(description="the zone its times are in, by name (IANA); kept when the owner's setting changes")
     ends: Ends
     tell: Tell
     fresh: Fresh = Field(default=Fresh.OFF, description="its session starts fresh before each run")
+    hold_back: bool = Field(
+        default=True, description="of one with `events`: it pauses and slows down where it runs a lot without the owner"
+    )
     next_at: AwareDatetime | None = Field(
-        default=None, description="when it goes off next; null: paused, ended, or its one time has come"
+        default=None,
+        description="when it goes off next; null: paused, ended, its one time has come, or it goes by `events`",
     )
     runs: int = Field(
         default=0, description="runs of this plan so far, as `ends.runs` counts them: without skipped ones and Run now"
@@ -147,11 +169,14 @@ class PausedBy(StrEnum):
     FAILURES = "failures"  # by itself, after three failed runs in a row
     ARCHIVED = "archived"  # its session was archived
     MODE = "mode"  # by itself: the permission mode of its new sessions is not there any more
+    ROUNDS = "rounds"  # by itself: 10 times in an hour its own work came back to it, without the owner
+    AWAY = "away"  # by itself: no sign of the owner for 14 days
 
 
 class RunBy(StrEnum):
     PLAN = "plan"  # its time came
     NOW = "now"  # the owner's Run now
+    EVENT = "event"  # a session did what it goes by (`told`)
 
 
 class RunState(StrEnum):
@@ -210,7 +235,9 @@ class TriggerRun(BaseModel):
         "name, also when the trigger is deleted and made anew: `name` and `number` tell one run",
     )
     by: RunBy
-    planned_at: AwareDatetime = Field(description="the time it was for; Run now: when it was pressed")
+    planned_at: AwareDatetime = Field(
+        description="the time it was for; Run now: when it was pressed; an event: when it was taken up"
+    )
     session_id: str | None = Field(
         default=None,
         description="the session it went to, or waits for; of a timer with new sessions: the one it started",
@@ -230,6 +257,17 @@ class TriggerRun(BaseModel):
         default=None, description="more in words: how it failed; skipped for `sessions`: their names"
     )
     fresh: RunFresh | None = Field(default=None, description="its fresh start, once tried; null: none, or not yet")
+    stopped: Literal["round"] | None = Field(
+        default=None,
+        description="skipped, and why, where `reason` has no word for it. round: what would have set it off came "
+        "straight of its own run, and it would go round again",
+    )
+    round: int | None = Field(
+        default=None,
+        description="its own work came back to it by way of an agent's message: which time within the hour this was, "
+        "as it was handed over. null: it did not",
+    )
+    told: Told | None = Field(default=None, description="what set it off; null: no event did")
 
 
 class RunNow(BaseModel):
@@ -252,5 +290,6 @@ class Timers(BaseModel):
     level: int = Field(
         default=1,
         description="what its timers can do. 1: into a session that exists. 2: also a fresh start first "
-        "(`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action)",
+        "(`NewPlan.fresh`), a new session each time (a `start` action) and only a push (a `notify` action). 3: also "
+        "set off by what sessions do (`NewPlan.events`)",
     )

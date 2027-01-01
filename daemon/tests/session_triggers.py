@@ -25,7 +25,7 @@ def made(
     origin = Origin(kind="agent", session_id=by) if by else None
     found, _ = hub.store.create(spec, origin, approved_by=None if by else "phone", plan=row)
     if whose == "asked" and approved:
-        hub.service.planner.approve(found.id, "phone", found.content)
+        hub.service.planner.approve(found.id, "phone", found.content, events_shown=True)
     return str(found.id)
 
 
