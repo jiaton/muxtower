@@ -7,9 +7,9 @@ The delivery of tasks (`teams/tasks.py`, as `RunMarks`) makes the marks; the eng
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
 
 from muxtower.sessions.models import ConversationItem, ConversationItemKind, Session
+from muxtower.teams.ports import Task
 from muxtower.triggers.messages import first_line
 from muxtower.triggers.plans import RunResult, RunState, TriggerRun
 from muxtower.triggers.run_store import RunStore
@@ -34,18 +34,24 @@ class LastMetre:
 
     # --- the delivery's marks ------------------------------------------------------------------------
 
-    def typing(self, run_id: int) -> bool:
-        """Just before its first key. False: it is not to be typed (typed already, or its timer is gone, paused or
-        rejected since: then it waits again, and the next round drops it)."""
+    def typing(self, task: Task) -> bool:
+        """Just before its first key. False: it is not to be typed: typed already, handed over anew meanwhile (this is
+        an old copy), or its timer is gone, paused or rejected since (then it waits again, and the next round drops
+        it)."""
+        run_id = task.run_id or 0
         self._by_us.add(run_id)
         with self.runs.db.transaction():
             run = self.runs.get(run_id)
-            if run is None or run.state is not RunState.QUEUED:
+            if run is None or run.state is not RunState.QUEUED or not self._its(task):
                 return False
             if not self.may_run(run.trigger_id):
                 self.runs.give_back(run_id)
                 return False
             return self.runs.set(run_id, [RunState.QUEUED], state=RunState.TYPING)
+
+    def _its(self, task: Task) -> bool:
+        """The delivery reads its queue once and then sends for a while: is this still the run's task?"""
+        return task.run_id is not None and self.runs.has_task(task.run_id, task.id, task.to_id)
 
     def not_typed(self, run_id: int) -> None:
         self.runs.set(run_id, [RunState.TYPING], state=RunState.QUEUED)
@@ -55,16 +61,19 @@ class LastMetre:
             self._since.pop(run_id, None)
             self.changed()
 
-    def back(self, run_id: int) -> bool:
+    def back(self, task: Task) -> bool:
         """Its session is archived or gone: it waits again, out of the session's tasks."""
-        given = self.runs.give_back(run_id)
+        with self.runs.db.transaction():
+            given = self._its(task) and self.runs.give_back(task.run_id or 0)
         if given:
             self.changed()
         return given
 
-    def refused(self, run_id: int, why: str) -> None:
-        if (run := self.runs.get(run_id)) is not None:
-            self.end(run, RunResult.FAILED, detail=why)
+    def refused(self, task: Task, why: str) -> bool:
+        run = self.runs.get(task.run_id or 0)
+        if run is None or not self._its(task):
+            return False
+        return self.end(run, RunResult.FAILED, detail=why, was=[RunState.QUEUED])
 
     def landed(self, run_id: int) -> None:
         """Whatever came of it, nobody types it any more."""
@@ -72,15 +81,20 @@ class LastMetre:
 
     # --- looked for ----------------------------------------------------------------------------------
 
-    def look(self, run: TriggerRun, now: datetime) -> bool | None:
-        """A run `queued` or `typing`: whether it can be told that it goes; None: not yet, or nothing to tell."""
-        task, _ = self.runs.task_of(run.id)
-        if run.id in self._by_us or (run.state is RunState.QUEUED and task == "held"):
-            return None
-        # Queued without a task that waits: an older daemon, which knows no marks, took it.
-        self.runs.set(run.id, [RunState.QUEUED], state=RunState.TYPING)
+    def look(self, run_id: int) -> bool | None:
+        """A run `queued` or `typing`: whether it can be told that it goes; None: not yet, or nothing to tell. Judged by
+        what it is now: a delivery may have ended since the round read its runs."""
+        with self.runs.db.transaction():
+            run = self.runs.get(run_id)
+            if run is None or run.state not in (RunState.QUEUED, RunState.TYPING) or run_id in self._by_us:
+                return None
+            task, _ = self.runs.task_of(run_id)
+            if run.state is RunState.QUEUED and task == "held":
+                return None
+            # Queued without a task that waits: an older daemon, which knows no marks, took it.
+            self.runs.set(run_id, [RunState.QUEUED], state=RunState.TYPING)
         if task == "delivered":
-            self.going(run.id)
+            self.going(run_id)
             return True
         session = self.find(run.session_id) if run.session_id else None
         if session is not None and session.offline:

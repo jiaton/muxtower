@@ -398,16 +398,16 @@ class TaskService:
         runs, run_id = self.runs, task.run_id
         assert runs is not None and run_id is not None, "a run's task is delivered only where timers are kept"
         if session is None or session.archived_at:
-            return "given_back" if runs.back(run_id) else self._dropped(task)
+            return "given_back" if runs.back(task) else self._dropped(task)
         try:
             return self._send(task, session)
         finally:
             runs.landed(run_id)
 
     def _dropped(self, task: Task) -> str:
-        """A run's task that is not typed (again), unsaid: what became of the run says it."""
-        task.status = "undeliverable"
-        self.repo.update(task)
+        """A run's task that is not typed (again), unsaid: what became of the run says it. One that stands for another
+        session by now (its session went on as it) is that one's, and stays."""
+        self.repo.end_held(task)
         self.changed()
         return "undeliverable"
 
@@ -429,8 +429,8 @@ class TaskService:
             try:
                 self.directory.refuse_unowned_text(session, message)
             except Conflict as exc:
-                if self.runs is not None and task.run_id is not None:
-                    self.runs.refused(task.run_id, str(exc))
+                if self.runs is not None and task.run_id is not None and not self.runs.refused(task, str(exc)):
+                    return self._dropped(task)
                 return self._undeliverable(task, str(exc).rstrip("."))
         if session.fresh_start is not None:  # nothing comes between its clear and its handover
             self._held(task, HeldReason.FRESH_START)
@@ -450,8 +450,8 @@ class TaskService:
 
         marks = self.runs if task.run_id is not None else None
         run_id = task.run_id or 0
-        if marks is not None and not marks.typing(run_id):
-            return self._dropped(task)  # where it waits again, its task is deleted: nothing is written
+        if marks is not None and not marks.typing(task):
+            return self._dropped(task)
         try:
             if not (self.releases.through(session, send) if failed else send()):
                 if marks is not None:

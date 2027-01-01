@@ -9,6 +9,7 @@ from enum import Enum
 from typing import Any
 
 from muxtower.infra.db import Database
+from muxtower.teams.repository import TEXT_KEPT
 from muxtower.triggers.plan_store import moment, stamp
 from muxtower.triggers.plans import SHOWN_RUNS, RunBy, RunReason, RunResult, RunState, TriggerRun
 
@@ -147,11 +148,24 @@ class RunStore:
             run = self.get(run_id)
             if run is None or run.state is not RunState.QUEUED:
                 return False
-            conn.execute("DELETE FROM team_tasks WHERE run_id = ? AND status = 'held'", (run_id,))
+            # Ended, not deleted: the id of a deleted one is given out again, and the delivery may hold a copy of it.
+            conn.execute(
+                "UPDATE team_tasks SET status = 'undeliverable', held_reason = NULL, text = substr(text, 1, ?)"
+                " WHERE run_id = ? AND status = 'held'",
+                (TEXT_KEPT, run_id),
+            )
             if run.by is RunBy.PLAN:
                 conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
             return self.set(run_id, [RunState.QUEUED], state=RunState.WAITING, number=None, handed_at=None, late=0,
                             reason=None)  # fmt: skip
+
+    def has_task(self, run_id: int, task_id: int, to_id: str) -> bool:
+        """Whether this is the run's newest task, still held, for that receiver."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT id, to_id, status FROM team_tasks WHERE run_id = ? ORDER BY id DESC LIMIT 1", (run_id,)
+            ).fetchone()
+        return row is not None and (row["id"], row["to_id"], row["status"]) == (task_id, to_id, "held")
 
     def task_of(self, run_id: int) -> tuple[str | None, bool]:
         """What became of its task (held, delivered, undeliverable; None: it has none), and whether it stands typed

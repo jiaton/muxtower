@@ -13,6 +13,7 @@ from muxtower.errors import BoxTaken, Conflict, NotSent, Unavailable
 from muxtower.nodes.repository import NodeRecord, SqliteNodeRepository
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationItemKind, CreateSession
+from muxtower.teams.ports import Task
 from muxtower.terminal.models import SendInput
 from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.plans import EndReason, RunState
@@ -32,6 +33,8 @@ class Metre(Hub):
         self.undelivered: list[str] = []
         self.tasks.undelivered = lambda task, why: self.undelivered.append(why)
         self.keys: list[str] = []
+        self.to: list[str] = []
+        self.held_now = self.tasks.repo.held
         self.answers: list[Any] = []  # of the next sends: an error, or whether it went (True when none is left)
         self.sent: bool | None = True
         self.talk: list[str] = []  # the prompts in its conversation
@@ -48,6 +51,7 @@ class Metre(Hub):
             raise answer
         if answer:
             self.keys.append(body.text or "")
+            self.to.append(session_id)
         return bool(answer)
 
     def conversation(self, session_id: str, after: int, limit: int) -> Conversation:
@@ -60,6 +64,12 @@ class Metre(Hub):
         self.at(10)
         assert self.run(tid).state is RunState.QUEUED
         return tid
+
+    def stale(self) -> list[Task]:
+        """The delivery has read its queue, and now sends one by one: what it holds."""
+        held: list[Task] = self.held_now()
+        self.tasks.repo.held = lambda: held
+        return held
 
     def again(self) -> None:
         """Started again: nothing in memory is left."""
@@ -297,6 +307,93 @@ def test_another_plan_while_it_stands_behind_a_draft_drops_it(hub: Metre) -> Non
     hub.tasks.deliver()
     assert hub.keys == [] and hub.runs(tid) == [(None, "ended", "skipped", "ended", 1)]
     assert hub.get(tid).plan.runs == 0  # type: ignore[union-attr]
+
+
+# --- the delivery's copy of the queue is old ----------------------------------------------------------------
+
+
+def test_a_task_that_comes_after_one_given_back_is_not_written_over(hub: Metre) -> None:
+    tid = hub.due()
+    agent, stale = hub.run(tid).session_id or "", hub.stale()
+    hub.patch(tid, instruction="Look at the release")
+    task = hub.tasks.repo.add(Task(0, NOON, "mate", "Mate", agent, "Please build it", "held"))
+    assert task.id > stale[0].id
+    hub.tasks.deliver()
+    hub.tasks.repo.held = hub.held_now
+    assert [t.text for t in hub.held()] == ["Please build it"] and hub.keys == []
+    hub.tasks.deliver()
+    assert len(hub.keys) == 1 and "Please build it" in hub.keys[0]
+
+
+@pytest.mark.parametrize("meanwhile", ["quiet", "fresh_start", "refused", "archived", "gone"])
+def test_handed_over_anew_before_the_old_copy_comes_up(hub: Metre, meanwhile: str) -> None:
+    tid, other = hub.due(), hub.agent("other")
+    old = hub.run(tid).session_id or ""
+    hub.stale()
+    hub.patch(tid, instruction="Look at the release", action={"kind": "deliver", "to": other})
+    hub.at(11)
+    said: dict[str, dict[str, Any]] = {
+        "fresh_start": {"fresh_start": "clearing"},
+        "refused": {"login_terminal": True},
+        "archived": {"archived_at": NOON},
+    }
+    hub.says(old, **said.get(meanwhile, {}))
+    if meanwhile == "gone":
+        hub.unlisted.add(old)
+    hub.tasks.deliver()
+    assert hub.keys == [] and hub.state(tid) == ("queued", None)
+    hub.tasks.repo.held = hub.held_now
+    assert [t.to_id for t in hub.held()] == [other]
+    hub.tasks.deliver(), hub.tasks.deliver()
+    assert len(hub.keys) == 1 and "Look at the release" in hub.keys[0] and hub.to == [other]
+    assert hub.state(tid) == ("going", None) and hub.run(tid).number == 1 and hub.undelivered == []
+
+
+def test_its_session_went_on_as_another_before_the_old_copy_comes_up(hub: Metre) -> None:
+    tid, new = hub.due(), hub.agent("new")
+    hub.stale()
+    hub.store.reaim(hub.run(tid).session_id or "", new)
+    hub.tasks.deliver()
+    assert hub.keys == []
+    hub.tasks.repo.held = hub.held_now
+    hub.tasks.deliver()
+    assert hub.to == [new] and hub.state(tid) == ("going", None)
+
+
+def test_a_delivery_that_ends_while_a_round_looks_is_judged_as_it_is_now(hub: Metre) -> None:
+    tid = hub.due(when=ONCE)
+    opened = hub.store.runs.open
+    old: list[Any] = []
+    hub.during = lambda: old.extend(opened())  # the round read its runs while this one was being typed
+    hub.answers = [BoxTaken("a draft")]
+    hub.tasks.deliver()
+    assert old[0].state is RunState.TYPING
+    hub.store.runs.open = lambda: old
+    for _ in range(3):
+        hub.at(11)
+        hub.seconds += 61
+    hub.store.runs.open = opened
+    assert hub.state(tid) == ("queued", None) and hub.pushes == []
+    hub.tasks.deliver()
+    assert hub.state(tid) == ("going", None) and len(hub.keys) == 1
+
+
+def test_a_conversation_slow_to_read_holds_no_other_timer_up(hub: Metre) -> None:
+    slow = hub.timer(hub.agent("slow"), "a-slow")
+    hub.at(10)
+    hub.answers = [Unavailable("no answer")]
+    hub.tasks.deliver()
+    agent = hub.agent("other")
+    quick = hub.timer(agent, "b-quick", when={"kind": "once", "at": "2027-01-04T13:12:00"})
+    seen: list[str] = []
+
+    def conversation(session_id: str, after: int, limit: int) -> Conversation:
+        seen.append(str(hub.run(quick).state))
+        return hub.conversation(session_id, after, limit)
+
+    hub.directory.conversation = conversation
+    hub.at(12)
+    assert seen == ["queued"] and hub.state(slow) == ("typing", None)
 
 
 def test_two_timers_of_one_session_go_in_one_after_the_other(hub: Metre) -> None:

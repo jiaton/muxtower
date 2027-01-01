@@ -104,13 +104,22 @@ class SqliteTaskRepository:
         task.id = task_id
         return task
 
+    def end_held(self, task: Task) -> None:
+        with self.db.connect() as conn:
+            conn.execute(
+                "UPDATE team_tasks SET status = 'undeliverable', held_reason = NULL, text = substr(text, 1, ?)"
+                " WHERE id = ? AND to_id = ? AND status = 'held'",
+                (TEXT_KEPT, task.id, task.to_id),
+            )
+
     def update(self, task: Task) -> None:
+        """One that is held stays so only where it still is: a copy read before never brings an ended one back."""
         text = task.text if task.status == "held" else task.text[:TEXT_KEPT]
         with self.db.connect() as conn:
             conn.execute(
                 "UPDATE team_tasks SET text = ?, status = ?, delivered_at = ?, held_reason = ?, prompt = ?, failed = ?,"
                 " typed_id = ?, failed_before = ?"
-                " WHERE id = ?",
+                " WHERE id = ? AND (? != 'held' OR status = 'held')",
                 (
                     text,
                     task.status,
@@ -121,6 +130,7 @@ class SqliteTaskRepository:
                     task.typed_id,
                     task.failed_before.isoformat() if task.failed_before else None,
                     task.id,
+                    task.status,
                 ),
             )
 

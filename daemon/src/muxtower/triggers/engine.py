@@ -8,7 +8,7 @@ is claimed in the database, with the move of the plan's next time."""
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
@@ -81,8 +81,9 @@ class TimerEngine:
         for run in self.runs.open():
             if run.state is RunState.WAITING:
                 self._alone(run.trigger_id, partial(self._hand_over, run, now))
-            elif run.state in (RunState.QUEUED, RunState.TYPING):
-                self._alone(run.trigger_id, partial(self._look_for, run, now))
+        for run in self.runs.open():  # after them: a conversation that is slow to read holds none up
+            if run.state in (RunState.QUEUED, RunState.TYPING):
+                self._alone(run.trigger_id, partial(self._look_for, run))
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
         if any(r.state is RunState.TYPING for r in self.runs.open()):
             times.append(now + timedelta(seconds=LOOK_AGAIN))
@@ -322,13 +323,13 @@ class TimerEngine:
             return False, None
         return True, _HELD.get(HeldReason(held.held_reason), RunReason.BUSY) if held.held_reason else RunReason.BUSY
 
-    def _look_for(self, run: TriggerRun, now: datetime) -> None:
+    def _look_for(self, run: TriggerRun) -> None:
         """One that may have gone in (`last_metre.py`). Not known in the end: a single time is said once, as it will
         not come again; a repeating one takes its next time."""
-        if self.metre.look(run, now) is not False:
+        if self.metre.look(run.id) is not False:
             return
         _, told = self.runs.task_of(run.id)
-        if not self.end(run, RunResult.NOT_KNOWN) or told:
+        if not self.end(run, RunResult.NOT_KNOWN, was=[RunState.TYPING]) or told:
             return
         plan, trigger = self.plans.get(run.trigger_id), self.store.get(run.trigger_id)
         if plan is not None and isinstance(plan.when, Once):
@@ -338,16 +339,17 @@ class TimerEngine:
     # --- its end -------------------------------------------------------------------------------------
 
     def end(
-        self, run: TriggerRun, result: RunResult, reason: RunReason | None = None, detail: str | None = None
-    ) -> bool:
-        """A run is over, and its timer goes on, or ends with it. False: it had ended already."""
+        self, run: TriggerRun, result: RunResult, reason: RunReason | None = None, detail: str | None = None,
+        was: Iterable[RunState] = OPEN,
+    ) -> bool:  # fmt: skip
+        """A run is over, and its timer goes on, or ends with it. False: it had ended already, or is none of `was`."""
         now = self.service.now()
         with self.db.transaction():
             if result is RunResult.SKIPPED and reason is not None:
                 done = self.runs.drop(run.id, now, reason)
             else:
                 values = {"reason": reason} if reason is not None else {}
-                done = self.runs.set(run.id, OPEN, state=RunState.ENDED, result=result, ended_at=now, detail=detail,
+                done = self.runs.set(run.id, was, state=RunState.ENDED, result=result, ended_at=now, detail=detail,
                                      **values)  # fmt: skip
             plan = self.plans.get(run.trigger_id)
             if done and plan is not None and plan.when is not None and plan.ended is None and plan.next_at is None:

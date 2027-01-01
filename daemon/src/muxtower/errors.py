@@ -117,7 +117,8 @@ class LoginExpired(Unavailable):
 
 def nothing_typed(exc: Exception) -> bool:
     """Of a message that failed to go in: refused before its first key. Anything else (a node that did not answer, tmux
-    failing on the way) leaves it open."""
+    failing on the way) leaves it open. Not for a `restricted` send, whose "Enter was withheld" (`terminal/service.py`)
+    is a Conflict after typing: a timer's run never goes that way."""
     return isinstance(exc, Conflict | NotFound | Invalid | Forbidden | TooLarge | NotSent)
 
 
