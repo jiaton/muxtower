@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from muxtower.errors import Invalid, Unavailable
+from muxtower.errors import HubOutdated, Invalid, Unavailable
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark, project_said
 from muxtower.mcp.fresh_start import FreshArgs, fresh_start
@@ -172,6 +172,8 @@ class TeamTools:
             except Unavailable as exc:
                 if name == "fresh_start":
                     raise Unavailable("the hub did not answer: check the session before retrying") from exc
+                if isinstance(exc, HubOutdated) and name not in READS:
+                    raise  # says itself what to do
                 if name not in READS:  # the hub keeps team data: written here, the two would part ways
                     raise Unavailable(
                         f"the hub is unreachable now ({exc}): try again when it is back; nothing was changed"

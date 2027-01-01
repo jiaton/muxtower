@@ -469,9 +469,9 @@ class HubClient:
         # Use the protocol of the very link we will call, even during reconnect.
         if method == "team_tool" and params.get("tool") in ("approve", "send_message"):
             if not protocol.supports(session.hub_protocol or 1, "restricted_input"):
-                raise NotSent("update the hub to protect owner-only prompts before forwarding this tool")
+                raise HubOutdated("update the hub to protect owner-only prompts before forwarding this tool")
         if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
-            raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
+            raise HubOutdated("the hub runs an older muxtower that takes no model or effort: update the hub")
         if method == "team_tool" and _timer(params) and (session.hub_protocol or 1) < protocol.TIMERS_SINCE:
             raise HubOutdated(
                 "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
@@ -506,7 +506,7 @@ class HubClient:
             and self.store.load() is not None
             and not self.hub_accounts
         ):
-            raise NotSent("the hub does not advertise account selection")
+            raise HubOutdated("the hub does not advertise account selection")
         wait = START_ASK_SECONDS if tool == "start_session" else ASK_SECONDS
         # `owner`: whether the caller here is a device (the owner), so the hub types its words unchecked; a hub
         # from before it ignores it. Its caller is this thread's own: forwarded from inside its tool call.

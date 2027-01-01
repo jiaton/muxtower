@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import Unavailable
+from muxtower.errors import HubOutdated, Unavailable
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, mcp_bearer
@@ -111,6 +111,14 @@ def test_a_node_without_its_hub_changes_no_team_data_but_still_says_who_is_here(
     assert app.state.teams.kept(me.id) is None or app.state.teams.kept(me.id).role is None
     assert _tool(client, token, "set_project", project="x").startswith("ERROR the hub is unreachable")
     assert "Only this machine's sessions below" in _tool(client, token, "my_team")
+
+    def old(*_: Any) -> str | None:
+        raise HubOutdated("it runs an older muxtower: update the hub")
+
+    app.state.mcp.team_tools.forward = old  # there, and too old: trying again changes nothing
+    assert _tool(client, token, "set_role", role="db") == "ERROR it runs an older muxtower: update the hub"
+    assert "ERROR the hub did not answer: check" in _tool(client, token, "fresh_start", session_id=me.id)
+    assert "NOTE: it runs an older muxtower: update the hub. Only this machine's" in _tool(client, token, "my_team")
     app.state.mcp.team_tools.forward = None  # standalone: no hub at all, written here as before
     assert not _tool(client, token, "set_role", role="db").startswith("ERROR")
     assert app.state.teams.kept(me.id).role == "db"

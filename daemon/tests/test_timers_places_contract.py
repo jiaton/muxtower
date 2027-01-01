@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from muxtower.errors import Invalid, NotSent, Unavailable
+from muxtower.errors import HubOutdated, Invalid, NotSent, Unavailable
 from muxtower.nodes import protocol
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
@@ -228,6 +228,23 @@ def test_an_agent_is_told_to_update_the_hub_and_not_that_it_is_away(
     hub.connected, hub.started = False, float("-inf")
     with pytest.raises(Unavailable, match="^the hub keeps triggers and is unreachable now .*: try again later$"):
         create.run(given)
+
+
+@pytest.mark.parametrize(
+    ("tool", "given"),
+    [
+        ("approve", {"session_id": "a"}),
+        ("start_session", {"model": "opus"}),
+        ("start_session", {"account_id": "default"}),
+    ],
+)
+def test_what_else_an_older_hub_cannot_take_is_told_as_its_age(
+    joined: FastAPI, tool: str, given: dict[str, Any]
+) -> None:
+    hub = joined.state.hub
+    hub._session, hub.hub_launch_prefs, hub.hub_accounts = SimpleNamespace(hub_protocol=2), False, False
+    with pytest.raises(HubOutdated):
+        hub.team_tool(tool, given, "worker")
 
 
 def test_an_older_hub_has_the_first_timers_alone() -> None:
