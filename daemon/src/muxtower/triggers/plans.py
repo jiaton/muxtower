@@ -110,7 +110,10 @@ class Ended(BaseModel):
 class Plan(BaseModel):
     """A timer's plan as it stands."""
 
-    when: When
+    when: When | None = Field(
+        description="null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is "
+        "told as paused, until it is given a plan or the newer one is back"
+    )
     zone: str = Field(description="the zone its times are in, by name (IANA); kept when the owner's setting changes")
     ends: Ends
     tell: Tell

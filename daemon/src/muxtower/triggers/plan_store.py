@@ -1,6 +1,10 @@
-"""Timers' plans as kept on the hub (`trigger_plans`): beside the trigger, never in its spec (migration 076)."""
+"""Timers' plans as kept on the hub (`trigger_plans`): beside the trigger, never in its spec (migration 076).
 
-import json
+A row with a word this daemon does not know (a newer one wrote it) is still a timer's: `PlanRow.when` is None, it never
+runs, and nothing here writes over it but a new plan. Whoever decides by a plan reads it, decides and saves it in one
+`transaction`."""
+
+import logging
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -9,7 +13,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 from muxtower.infra.db import Database
+from muxtower.triggers.clock import known_zone
 from muxtower.triggers.plans import Ended, EndReason, Ends, PausedBy, Plan, Tell, When
+
+logger = logging.getLogger("muxtower.triggers")
 
 
 class _Spec(BaseModel):
@@ -20,7 +27,7 @@ class _Spec(BaseModel):
 
 @dataclass(frozen=True)
 class PlanRow:
-    when: When
+    when: When | None  # None: not readable here
     zone: str
     ends: Ends
     tell: Tell
@@ -48,13 +55,15 @@ def moment(text: str | None) -> datetime | None:
 
 
 def _row(r: sqlite3.Row) -> PlanRow:
-    spec = _Spec.model_validate(json.loads(r["spec"]))
+    """ValueError for one this daemon cannot read."""
+    spec = _Spec.model_validate_json(r["spec"])
+    if r["whose"] not in ("owner", "agent") or known_zone(r["zone"]) is None:
+        raise ValueError("an unknown word")
     ended_at = moment(r["ended_at"])
-    start = moment(r["start"])
-    assert start is not None
     return PlanRow(
-        when=spec.when, zone=r["zone"], ends=spec.ends, tell=spec.tell, whose=r["whose"], start=start,
-        next_at=moment(r["next_at"]), runs=r["runs"], paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
+        when=spec.when, zone=r["zone"], ends=spec.ends, tell=spec.tell, whose=r["whose"],
+        start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
+        paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
     )  # fmt: skip
 
@@ -62,17 +71,31 @@ def _row(r: sqlite3.Row) -> PlanRow:
 class PlanStore:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self._told: set[str] = set()  # those not readable, logged once each
+
+    def _read(self, r: sqlite3.Row) -> PlanRow:
+        try:
+            return _row(r)
+        except ValueError as exc:  # (pydantic's too) one row never costs the others
+            if r["trigger_id"] not in self._told:
+                self._told.add(r["trigger_id"])
+                logger.warning("the plan of trigger %s cannot be read here (%s): it does not run",
+                               r["trigger_id"], type(exc).__name__)  # fmt: skip
+            whose: Literal["owner", "agent"] = "agent" if r["whose"] == "agent" else "owner"
+            return PlanRow(None, r["zone"], Ends(), Tell.ALWAYS, whose, datetime.min.replace(tzinfo=UTC), None)
 
     def all(self) -> dict[str, PlanRow]:
         with self.db.connect() as conn:
-            return {r["trigger_id"]: _row(r) for r in conn.execute("SELECT * FROM trigger_plans")}
+            return {r["trigger_id"]: self._read(r) for r in conn.execute("SELECT * FROM trigger_plans")}
 
     def get(self, trigger_id: str) -> PlanRow | None:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM trigger_plans WHERE trigger_id = ?", (trigger_id,)).fetchone()
-        return _row(row) if row else None
+        return self._read(row) if row else None
 
     def save(self, trigger_id: str, plan: PlanRow) -> None:
+        """The whole row: only inside the transaction `plan` was read in, or for a new one."""
+        assert plan.when is not None, "a plan that cannot be read is never written back"
         spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell).model_dump_json()
         with self.db.connect() as conn:
             conn.execute(
@@ -86,8 +109,10 @@ class PlanStore:
             )  # fmt: skip
 
     def end(self, trigger_id: str, at: datetime, why: EndReason) -> None:
-        if (plan := self.get(trigger_id)) is not None and plan.ended is None:
-            self.save(trigger_id, replace(plan, next_at=None, paused_by=None, ended=Ended(at=at, why=why)))
+        with self.db.transaction():
+            plan = self.get(trigger_id)
+            if plan is not None and plan.when is not None and plan.ended is None:
+                self.save(trigger_id, replace(plan, next_at=None, paused_by=None, ended=Ended(at=at, why=why)))
 
     def delete(self, trigger_id: str) -> None:
         with self.db.connect() as conn:

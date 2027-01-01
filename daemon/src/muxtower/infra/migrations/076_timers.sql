@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS trigger_runs (
     chain TEXT NOT NULL,           -- JSON: the triggers that led to it, itself last
     UNIQUE (trigger_id, planned_at)
 );
+-- One run at a time waits or goes.
+CREATE UNIQUE INDEX IF NOT EXISTS trigger_runs_open ON trigger_runs (trigger_id) WHERE state != 'ended';
 CREATE INDEX IF NOT EXISTS trigger_runs_by_trigger ON trigger_runs (trigger_id, id);
 CREATE INDEX IF NOT EXISTS trigger_runs_by_session ON trigger_runs (session_id, id);
 CREATE INDEX IF NOT EXISTS trigger_runs_by_name ON trigger_runs (name, number);

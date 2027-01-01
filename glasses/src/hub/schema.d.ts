@@ -5575,8 +5575,11 @@ export interface components {
              */
             runs: number;
             tell: components["schemas"]["Tell"];
-            /** When */
-            when: components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"];
+            /**
+             * When
+             * @description null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back
+             */
+            when: (components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"]) | null;
             /**
              * Zone
              * @description the zone its times are in, by name (IANA); kept when the owner's setting changes

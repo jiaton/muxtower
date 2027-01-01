@@ -2,7 +2,9 @@
 a daemon from before timers makes of the same database. Made-up data only."""
 
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -18,7 +20,7 @@ from muxtower.triggers import routes, run_store
 from muxtower.triggers.models import Action, DeliverAction, NotifyAction, Origin, StartAction, TriggerPatch, TriggerSpec
 from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.plans import EndReason, Ends, Every, PausedBy, RunBy, RunReason, RunResult, RunState, Tell
-from muxtower.triggers.run_store import RunStore
+from muxtower.triggers.run_store import RunStore, Taken
 from muxtower.triggers.store import TriggerStore, _content_of
 from tests.fakes import FakeTmux
 from tests.test_triggers_pipeline import Rig
@@ -147,6 +149,8 @@ def test_a_plan_comes_back_as_it_was_set(store: TriggerStore) -> None:
     assert told is not None and store.by_name("check-ci").plan == told == store.all()[0].plan
     assert (told.when, told.zone, told.next_at) == (EVERY, "Europe/Berlin", NOON + timedelta(minutes=10))
     store.plans.save(tid, plan(paused_by=PausedBy.FAILURES, next_at=None))
+    assert (store.get(tid).needs_owner, store.get(tid).paused_by) == (None, None)  # an older daemon switched it on
+    store.update(tid, TriggerPatch(enabled=False))
     assert (store.get(tid).needs_owner, store.get(tid).paused_by) == ("failures", "failures")
     store.plans.end(tid, NOON, EndReason.DONE)
     ended = store.get(tid)
@@ -171,20 +175,20 @@ def test_a_trigger_and_its_plan_are_made_together_or_not_at_all(
 
 def test_one_planned_time_is_claimed_once(db: Database) -> None:
     def claim(_: int) -> bool:
-        return RunStore(db).claim("trg_1", "check-ci", RunBy.PLAN, NOON) is not None
+        return RunStore(db).claim("trg_1", "check-ci", RunBy.PLAN, NOON) is not Taken.TIME
 
     with ThreadPoolExecutor(8) as pool:
         assert sum(pool.map(claim, range(32))) == 1
     berlin = NOON.astimezone(datetime.strptime("+0100", "%z").tzinfo)
     runs = RunStore(db)
-    assert runs.claim("trg_1", "check-ci", RunBy.PLAN, berlin) is None  # the same moment, said otherwise
-    assert runs.claim("trg_2", "other", RunBy.PLAN, NOON) is not None
+    assert runs.claim("trg_1", "check-ci", RunBy.PLAN, berlin) is Taken.TIME  # the same moment, said otherwise
+    assert runs.claim("trg_2", "other", RunBy.PLAN, NOON) is not Taken.TIME
     assert runs.chain(1) == ["trg_1"]
 
 
 def numbered(runs: RunStore, trigger_id: str, name: str, minute: int) -> int:
     run = runs.claim(trigger_id, name, RunBy.PLAN, NOON + timedelta(minutes=minute))
-    assert run is not None
+    assert not isinstance(run, Taken)
     number = runs.next_number(trigger_id, name)
     assert runs.set(run.id, [RunState.WAITING], number=number, state=RunState.QUEUED, handed_at=NOON)
     assert runs.set(run.id, [RunState.QUEUED], state=RunState.ENDED, result=RunResult.FINISHED, ended_at=NOON)
@@ -242,7 +246,7 @@ def test_the_runs_of_a_session_are_those_handed_to_it_whatever_became_of_their_t
         numbered(store.runs, tid, name, m)
         store.runs.set(m + 1, [RunState.ENDED], session_id="builder1" if m < 2 else "writer1")
     waits = store.runs.claim(first, "check-ci", RunBy.PLAN, NOON + timedelta(hours=1), session_id="builder1")
-    assert waits is not None  # not handed over: no message of it in the conversation
+    assert not isinstance(waits, Taken)  # not handed over: no message of it in the conversation
     store.update(first, TriggerPatch(name="renamed", action=DeliverAction(to="writer1")))
 
     def told(query: str) -> list[tuple[str, int]]:
@@ -271,7 +275,7 @@ def test_times_skipped_in_a_row_are_one_line(store: TriggerStore) -> None:
 def test_a_run_changes_only_from_the_state_it_was_seen_in(db: Database) -> None:
     runs = RunStore(db)
     run = runs.claim("trg_1", "check-ci", RunBy.PLAN, NOON)
-    assert run is not None and run.state is RunState.WAITING
+    assert not isinstance(run, Taken) and run.state is RunState.WAITING
     assert not runs.set(run.id, [RunState.QUEUED], state=RunState.TYPING)
     assert runs.set(run.id, [RunState.WAITING], state=RunState.QUEUED)
     assert [r.id for r in runs.open()] == [run.id] and runs.open_of("trg_1") == runs.get(run.id)
@@ -282,3 +286,106 @@ def test_a_task_keeps_the_run_it_carries(db: Database) -> None:
     for run_id in (7, None):
         repo.add(Task(0, NOON, None, "trigger check-ci", "builder1", "Look at it", "held", run_id=run_id))
     assert [t.run_id for t in repo.held()] == [7, None]
+
+
+def test_planned_times_are_not_counted_on_a_skipped_run_now(store: TriggerStore) -> None:
+    tid = owners(store)
+    now = store.runs.claim(tid, "check-ci", RunBy.NOW, NOON)
+    assert not isinstance(now, Taken)
+    skipped = {"state": RunState.ENDED, "result": RunResult.SKIPPED, "reason": RunReason.PREVIOUS}
+    store.runs.set(now.id, [RunState.WAITING], **skipped)
+    store.runs.skip(tid, "check-ci", NOON + timedelta(minutes=10), NOON, RunReason.PREVIOUS)
+    assert [(r.by, r.times) for r in store.runs.of(tid)] == [("plan", 1), ("now", 1)]
+
+
+def test_a_pause_while_a_plan_ends_is_not_lost(db: Database, store: TriggerStore) -> None:
+    """`end` reads and writes in one transaction: another thread's change goes before or after it, never between."""
+    tid, read, paused = owners(store), store.plans.get, threading.Event()
+
+    def pause() -> None:
+        with db.transaction():
+            row = read(tid)
+            assert row is not None
+            store.plans.save(tid, replace(row, runs=row.runs + 1))
+        paused.set()
+
+    def slow(trigger_id: str) -> PlanRow | None:
+        found = read(trigger_id)
+        threading.Thread(target=pause).start()
+        assert not paused.wait(0.3)  # it waits for the transaction
+        return found
+
+    store.plans.get = slow  # type: ignore[method-assign]
+    store.plans.end(tid, NOON, EndReason.DONE)
+    assert paused.wait(5)
+    row = read(tid)
+    assert row is not None and row.ended is not None and row.runs == 1
+
+
+# --- words a newer daemon wrote ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "word"),
+    [
+        ("trigger_plans", "spec", '{"when": {"kind": "session", "on": "finished"}, "ends": {}, "tell": "always"}'),
+        ("trigger_plans", "spec", "not json"),
+        ("trigger_plans", "whose", "team"),
+        ("trigger_plans", "zone", "Mars/Olympus"),
+        ("trigger_plans", "paused_by", "no_mode"),
+        ("trigger_plans", "ended_why", "merged"),
+        ("trigger_runs", "state", "clearing"),
+        ("trigger_runs", "result", "handed_on"),
+        ("trigger_runs", "reason", "quiet_hour"),
+        ("trigger_runs", "by", "event"),
+    ],
+)
+def test_a_word_not_known_here_costs_no_other_trigger(
+    rig: Rig, caplog: pytest.LogCaptureFixture, table: str, column: str, word: str
+) -> None:
+    store = rig.app.state.triggers
+    odd, fine = agents(store, "odd"), owners(store, "fine")
+    asks = agents(store, "outside", timer=False)
+    numbered(store.runs, fine, "fine", 0), numbered(store.runs, odd, "odd", 0)
+    with store.db.connect() as conn:
+        conn.execute(
+            "UPDATE trigger_plans SET ended_at = start WHERE trigger_id = ? AND ? = 'ended_why'", (odd, column)
+        )
+        conn.execute(f"UPDATE {table} SET {column} = ? WHERE trigger_id = ?", (word, odd))  # noqa: S608
+    before = store.get(fine)
+    for _ in range(3):
+        listed = {t.name: t for t in store.all()}
+    assert listed.keys() == {"odd", "fine", "outside"} and listed["fine"] == before and before.last_run is not None
+    assert [a.id for a in store.asks("builder1")] == [asks]
+    assert rig.client.get("/v1/sessions", headers=rig.auth).status_code == 200
+    told = {t["name"]: t for t in rig.client.get("/v1/triggers", headers=rig.auth).json()}["odd"]
+    assert told["approval"]["state"] == "not_needed" and told["needs_owner"] is None
+    if table == "trigger_plans":  # a timer still, paused
+        assert told["plan"]["when"] is None and told["plan"]["next_at"] is None and told["enabled"] is False
+        store.update(odd, TriggerPatch(name="odd2"))  # the row is left as the newer daemon wrote it
+        store.plans.end(odd, NOON, EndReason.DONE)
+        with store.db.connect() as conn:
+            row = conn.execute(f"SELECT {column} AS word FROM trigger_plans WHERE trigger_id = ?", (odd,)).fetchone()  # noqa: S608
+            assert row["word"] == word
+            assert conn.execute("SELECT enabled FROM triggers WHERE id = ?", (odd,)).fetchone()["enabled"] == 1
+    else:
+        assert told["last_run"] is None and store.runs.of(odd) == [] and told["plan"]["when"] is not None
+    said = [r.getMessage() for r in caplog.records if "cannot be read" in r.getMessage()]
+    assert len(said) == 1 and word not in said[0]
+
+
+@pytest.mark.parametrize(("column", "word"), [("state", "clearing"), ("reason", "quiet_hour"), ("by", "event")])
+def test_an_open_run_not_readable_here_gives_its_place_free(store: TriggerStore, column: str, word: str) -> None:
+    odd, fine = owners(store, "odd"), owners(store, "fine")
+    for tid, name in ((odd, "odd"), (fine, "fine")):
+        store.runs.claim(tid, name, RunBy.PLAN, NOON)
+    with store.db.connect() as conn:
+        conn.execute(f"UPDATE trigger_runs SET {column} = ? WHERE trigger_id = ?", (word, odd))  # noqa: S608
+    later = NOON + timedelta(minutes=10)
+    assert store.runs.claim(odd, "odd", RunBy.PLAN, later) is Taken.PLACE
+    assert store.runs.end_unreadable(later) == 1
+    assert not isinstance(store.runs.claim(odd, "odd", RunBy.PLAN, later), Taken)
+    assert store.runs.open_of(fine) is not None  # a waiting one that can be read is left alone
+    with store.db.connect() as conn:
+        ended = conn.execute("SELECT state, result FROM trigger_runs WHERE id = 1").fetchone()
+    assert tuple(ended) == ("ended", "not_known")

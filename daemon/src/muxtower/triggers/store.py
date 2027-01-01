@@ -102,19 +102,23 @@ class TriggerStore:
         kept, content = row["approved_hash"], _content_of(_parsed(row["name"], spec))
         if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
-        # Stored pending (see `create`). One the owner rejected while an older daemon ran stays rejected.
-        if plan is not None and plan.whose == "agent" and approval.state != "rejected":
-            approval = Approval(state="not_needed")
+        enabled = bool(row["enabled"])
+        if plan is not None:
+            # Stored pending (see `create`). One the owner rejected while an older daemon ran stays rejected.
+            own = plan.whose == "agent" and approval.state != "rejected"
+            if own or (plan.when is None and approval.state == "pending"):
+                approval = Approval(state="not_needed")
+            enabled = enabled and plan.when is not None  # a plan not readable here does not run
         needs: NeedsOwner | None = "approval" if approval.state == "pending" else None
-        if plan is not None and plan.paused_by is PausedBy.FAILURES:
+        if plan is not None and not enabled and plan.paused_by is PausedBy.FAILURES:
             needs = "failures"
         return Trigger(
             needs_owner=needs,
             plan=plan.shown() if plan else None,
-            paused_by=plan.paused_by if plan else None,
+            paused_by=plan.paused_by if plan and not enabled else None,  # `enabled` is what counts
             run=run,
             last_run=last_run,
-            id=row["id"], name=row["name"], enabled=bool(row["enabled"]), **spec,
+            id=row["id"], name=row["name"], enabled=enabled, **spec,
             origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),
             last_fired_at=datetime.fromisoformat(last["at"]) if last else None,
@@ -144,7 +148,7 @@ class TriggerStore:
     def _one(self, conn: Any, row: Any) -> Trigger:
         plan = self.plans.get(row["id"])
         run = self.runs.open_of(row["id"]) if plan else None
-        ended = self.runs.lasts().get(row["id"]) if plan else None
+        ended = self.runs.last(row["id"]) if plan else None
         return self._trigger(row, self._last(conn, row["id"]), plan, run, ended)
 
     def get(self, trigger_id: str) -> Trigger:
@@ -217,8 +221,9 @@ class TriggerStore:
             if taken.fetchone():
                 raise Conflict(f"a trigger is already named {spec.name!r}")
             conn.execute(
-                "UPDATE triggers SET name = ?, enabled = ?, spec = ?, updated_at = ? WHERE id = ?",
-                (spec.name, int(spec.enabled), self._spec(spec), _now().isoformat(), trigger_id),
+                # `enabled` only when it is given: of a plan not readable here it is told as false
+                "UPDATE triggers SET name = ?, enabled = COALESCE(?, enabled), spec = ?, updated_at = ? WHERE id = ?",
+                (spec.name, patch.enabled, self._spec(spec), _now().isoformat(), trigger_id),
             )
             if owner and current.approval.state == "approved":
                 conn.execute("UPDATE triggers SET approved_hash = ? WHERE id = ?", (_content_of(spec), trigger_id))

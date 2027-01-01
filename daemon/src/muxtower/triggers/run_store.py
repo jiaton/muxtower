@@ -1,14 +1,18 @@
 """Timers' runs as kept on the hub (`trigger_runs`, migration 076): a run's row is the claim of its planned time."""
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterable
 from datetime import datetime
+from enum import Enum
 from typing import Any
 
 from muxtower.infra.db import Database
 from muxtower.triggers.plan_store import moment, stamp
 from muxtower.triggers.plans import SHOWN_RUNS, RunBy, RunReason, RunResult, RunState, TriggerRun
+
+logger = logging.getLogger("muxtower.triggers")
 
 KEPT_RUNS = 500  # per trigger, its newest
 # The run with the highest number of each name: kept whatever goes, so that no number is given twice to a name.
@@ -26,15 +30,53 @@ def _run(r: sqlite3.Row) -> TriggerRun:
     )  # fmt: skip
 
 
+class Taken(Enum):
+    """Why a time cannot be claimed."""
+
+    TIME = "time"  # it has, or had, a run
+    PLACE = "place"  # another run of the trigger waits or goes
+
+
 class RunStore:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self._told: set[int] = set()  # those not readable, logged once each
+
+    def _read(self, rows: Iterable[sqlite3.Row]) -> list[TriggerRun]:
+        """Without those with a word this daemon does not know (a newer one wrote it): one never costs the others."""
+        found = []
+        for r in rows:
+            try:
+                found.append(_run(r))
+            except ValueError as exc:  # pydantic's too
+                if r["id"] not in self._told:
+                    self._told.add(r["id"])
+                    logger.warning("run %s of trigger %s cannot be read here (%s): left out",
+                                   r["id"], r["trigger_id"], type(exc).__name__)  # fmt: skip
+        return found
+
+    def _first(self, row: sqlite3.Row | None) -> TriggerRun | None:
+        return next(iter(self._read([row] if row else [])), None)
+
+    def end_unreadable(self, at: datetime) -> int:
+        """At the loop's start: open runs with a word not known here end as not known, so that they do not hold their
+        triggers' place. How many."""
+        known = [[str(w) for w in words] for words in (RunState, RunReason, RunBy)]
+        states, reasons, bys = (",".join("?" * len(words)) for words in known)
+        with self.db.connect() as conn:
+            cur = conn.execute(
+                "UPDATE trigger_runs SET state = ?, result = ?, ended_at = ?, reason = NULL WHERE state != ?"  # noqa: S608
+                f" AND (state NOT IN ({states}) OR reason NOT IN ({reasons}) OR by NOT IN ({bys})"
+                " OR result IS NOT NULL)",
+                (RunState.ENDED, RunResult.NOT_KNOWN, stamp(at), RunState.ENDED, *known[0], *known[1], *known[2]),
+            )
+            return cur.rowcount
 
     def claim(
         self, trigger_id: str, name: str, by: RunBy, planned_at: datetime, chain: Iterable[str] = (),
         session_id: str | None = None,
-    ) -> TriggerRun | None:  # fmt: skip
-        """The run of this trigger for this time, waiting; None: that time has one already (or had)."""
+    ) -> TriggerRun | Taken:  # fmt: skip
+        """The run of this trigger for this time, waiting; or why there is none."""
         with self.db.transaction() as conn:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, chain, session_id)"
@@ -43,10 +85,14 @@ class RunStore:
                  session_id),
             )  # fmt: skip
             if cur.rowcount != 1:
-                return None
+                had = conn.execute("SELECT 1 FROM trigger_runs WHERE trigger_id = ? AND planned_at = ?",
+                                   (trigger_id, stamp(planned_at))).fetchone()  # fmt: skip
+                return Taken.TIME if had else Taken.PLACE
             run_id = int(cur.lastrowid or 0)
             self._trim(conn, trigger_id)
-        return self.get(run_id)
+            run = self.get(run_id)
+            assert run is not None
+            return run
 
     def skip(
         self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason, times: int = 1
@@ -55,10 +101,14 @@ class RunStore:
         they are counted on that row."""
         with self.db.transaction() as conn:
             last = conn.execute(
-                "SELECT id, result, reason FROM trigger_runs WHERE trigger_id = ? ORDER BY id DESC LIMIT 1",
+                "SELECT id, by, result, reason FROM trigger_runs WHERE trigger_id = ? ORDER BY id DESC LIMIT 1",
                 (trigger_id,),
             ).fetchone()
-            if last is not None and (last["result"], last["reason"]) == (RunResult.SKIPPED, reason):
+            if last is not None and (last["by"], last["result"], last["reason"]) == (
+                RunBy.PLAN,
+                RunResult.SKIPPED,
+                reason,
+            ):
                 conn.execute("UPDATE trigger_runs SET times = times + ?, ended_at = ? WHERE id = ?",
                              (times, stamp(at), last["id"]))  # fmt: skip
                 return
@@ -103,7 +153,7 @@ class RunStore:
     def get(self, run_id: int) -> TriggerRun | None:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM trigger_runs WHERE id = ?", (run_id,)).fetchone()
-        return _run(row) if row else None
+        return self._first(row)
 
     def chain(self, run_id: int) -> list[str]:
         with self.db.connect() as conn:
@@ -117,7 +167,7 @@ class RunStore:
                 "SELECT * FROM trigger_runs WHERE trigger_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?",
                 (trigger_id, before, before, limit),
             ).fetchall()
-        return [_run(r) for r in rows]
+        return self._read(rows)
 
     def in_session(self, session_id: str, limit: int, before: int | None = None) -> list[TriggerRun]:
         """Those handed over to it, newest first."""
@@ -127,13 +177,13 @@ class RunStore:
                 " ORDER BY id DESC LIMIT ?",
                 (session_id, before, before, limit),
             ).fetchall()
-        return [_run(r) for r in rows]
+        return self._read(rows)
 
     def open(self) -> list[TriggerRun]:
         """Every run that has not ended, oldest first."""
         with self.db.connect() as conn:
             rows = conn.execute("SELECT * FROM trigger_runs WHERE state != 'ended' ORDER BY id").fetchall()
-        return [_run(r) for r in rows]
+        return self._read(rows)
 
     def open_of(self, trigger_id: str) -> TriggerRun | None:
         with self.db.connect() as conn:
@@ -141,7 +191,7 @@ class RunStore:
                 "SELECT * FROM trigger_runs WHERE trigger_id = ? AND state != 'ended' ORDER BY id DESC LIMIT 1",
                 (trigger_id,),
             ).fetchone()
-        return _run(row) if row else None
+        return self._first(row)
 
     def lasts(self) -> dict[str, TriggerRun]:
         """Each trigger's last run that ended and was not skipped."""
@@ -150,7 +200,17 @@ class RunStore:
                 "SELECT * FROM trigger_runs WHERE id IN (SELECT MAX(id) FROM trigger_runs"
                 " WHERE state = 'ended' AND result != 'skipped' GROUP BY trigger_id)"
             ).fetchall()
-        return {r["trigger_id"]: _run(r) for r in rows}
+        return {r.trigger_id: r for r in self._read(rows)}
+
+    def last(self, trigger_id: str) -> TriggerRun | None:
+        """That one of one trigger."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM trigger_runs WHERE trigger_id = ? AND state = 'ended' AND result != 'skipped'"
+                " ORDER BY id DESC LIMIT 1",
+                (trigger_id,),
+            ).fetchone()
+        return self._first(row)
 
     def forget(self, trigger_id: str) -> None:
         """Its trigger is deleted: its history goes, but for what keeps its names' numbers from being given again."""

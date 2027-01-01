@@ -5890,25 +5890,33 @@
             "$ref": "#/components/schemas/Tell"
           },
           "when": {
-            "discriminator": {
-              "mapping": {
-                "daily": "#/components/schemas/Daily",
-                "every": "#/components/schemas/Every",
-                "once": "#/components/schemas/Once"
-              },
-              "propertyName": "kind"
-            },
-            "oneOf": [
+            "anyOf": [
               {
-                "$ref": "#/components/schemas/Once"
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/Daily",
+                    "every": "#/components/schemas/Every",
+                    "once": "#/components/schemas/Once"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Once"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Every"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Daily"
+                  }
+                ]
               },
               {
-                "$ref": "#/components/schemas/Every"
-              },
-              {
-                "$ref": "#/components/schemas/Daily"
+                "type": "null"
               }
             ],
+            "description": "null: this muxtower cannot read the plan (a newer one wrote it). The timer does not run and is told as paused, until it is given a plan or the newer one is back",
             "title": "When"
           },
           "zone": {
