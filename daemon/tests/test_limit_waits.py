@@ -209,6 +209,18 @@ def test_the_lines_alone_are_a_limit(one: Limited) -> None:
     assert (one.wait, one.until) == ("waits", at)
 
 
+def test_a_turn_that_ran_into_it_with_no_word_of_its_hook(one: Limited) -> None:
+    """A prompt, some seconds, and then the lines: no StopFailure came."""
+    one.hook("UserPromptSubmit", prompt="go on")
+    one.passes(3)
+    assert one.error is None
+    said, at = soon()
+    one.shows(waiting(said))
+    shown = one.app.state.sessions.get(one.sid)
+    assert shown.state is AgentState.ERROR and one.error is not None
+    assert (one.error.kind, one.wait, one.until) == (ErrorKind.USAGE_LIMIT, "waits", at)
+
+
 def test_lines_drawn_before_a_turn_that_just_began_are_none(one: Limited) -> None:
     one.hook("UserPromptSubmit", prompt="go on")
     one.shows(waiting(soon()[0]))

@@ -138,7 +138,7 @@ class LimitsOver:
             elif session is None:
                 if here[row.computer]:
                     del self._rows[sid]  # gone for certain
-            elif session.archived_at is not None or (not session.offline and self._ended(session, row)):
+            elif session.archived_at is not None or self._ended(session, row):
                 del self._rows[sid]
         for session in listed.values():
             error = session.pending.error if session.pending else None

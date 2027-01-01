@@ -440,6 +440,26 @@ def test_one_set_to_no_pushes_is_not_counted(hub: Hub) -> None:
     assert hub.told == [("away", "mac", ["mac0", "mac1", "mac3", "mac4"])]
 
 
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.parametrize(
+    "last", [working("a", "mac"), session(id="a", name="name-a").model_copy(update={"node": "mac"}),
+             limited("a", "mac", "cancelled", None), limited("a", "mac", "stopped", None)],
+    ids=["busy", "idle", "cancelled", "stopped"],
+)  # fmt: skip
+def test_what_it_said_just_before_it_left_is_heard(hub: Hub, last: Session, restarted: bool) -> None:
+    """Between two looks: it is no less its computer's last word."""
+    hub.put(limited(computer="mac"))
+    hub.after(5)
+    hub.sessions["a"] = last
+    hub.leaves("mac")
+    if restarted:
+        hub.restart()
+    hub.look()
+    assert hub.over.rows() == [] and hub.over.continues(hub.sessions["a"]) is None
+    hub.to(AT + 60 * MINUTE)
+    assert hub.told == []
+
+
 def test_a_computer_taken_off_the_hub_takes_its_rows_along(hub: Hub) -> None:
     hub.put(*five())
     hub.sessions.clear()
