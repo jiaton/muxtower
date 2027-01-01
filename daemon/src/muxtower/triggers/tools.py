@@ -115,6 +115,7 @@ TIMER_FIELDS = {
     "at": {"type": "string", "description": "2027-01-04T16:20, the owner's time"},
     "every": {"type": "number", "description": "minutes"},
     "daily": {"type": "object", "description": '{"time": "09:00", "days": ["mon"]}'},
+    "fresh": {"type": "boolean", "description": "start you fresh before each run"},
     "until": {"type": "string", "description": "runs, last day or never; default 50 runs or 7 days"},
 }
 
@@ -126,7 +127,6 @@ class DailyArg(BaseModel):
 
 # Refused in words: a node that speaks today's protocol relies on its hub not to drop them unsaid.
 NOT_YET = {
-    "fresh": "a fresh start before each run",
     "new_session": "a new session each time",
     "only_push": "a timer that is only a push",
 }
@@ -269,7 +269,11 @@ class TriggerTools:
     def create(self, args: CreateArgs) -> str:
         me = self.tasks.receiver(self._me(), None)
         if (timer := args.timer()) is not None:
-            return self._timer(me.session.id, args, *timer)
+            if args.fresh and not me.session.capabilities.fresh_start:
+                raise Conflict("your session cannot be started fresh from muxtower: leave `fresh` out")
+            return self._timer(me, args, *timer)
+        if args.fresh:
+            raise Invalid("`fresh` is for a timer: one of `at`, `every` and `daily`")
         _aimed(me, me)  # to itself, always: the owner may aim it elsewhere before approving it
         waiting = [
             t for t in self.store.all() if t.origin.session_id == me.session.id and t.approval.state == "pending"
@@ -295,15 +299,20 @@ class TriggerTools:
             f'(the event on stdin; an "id" field skips a repeat within 7 days; at most {RATE_PER_HOUR} an hour)'
         )
 
-    def _timer(self, me: str, args: CreateArgs, when: When, ends: Ends | None) -> str:
-        trigger = self.planner.own(me, args.name, args.instruction, when, ends)
+    def _timer(self, me: Member, args: CreateArgs, when: When, ends: Ends | None) -> str:
+        trigger = self.planner.own(me.session.id, args.name, args.instruction, when, ends, bool(args.fresh))
         self.audit.record(CALLER.get().actor, "trigger_create", trigger.id, f"{trigger.name} (agent, timer)")
         assert trigger.plan is not None
         first, much = next_time(trigger.plan, self.planner.now()), how_often(when)
         known = "" if self.planner.owners_zone() else " (the owner's own zone is not known here)"
         return (
             f"Timer {trigger.name} set, {much}: first {first}{known}; {its_end(trigger.plan)}. No approval needed. "
-            "Each run comes to you as a message once you are idle."
+            + (
+                "Before each run you start fresh, with an empty conversation, once the owner has not written to you "
+                "for an hour: say in the instruction all you need to know."
+                if args.fresh
+                else "Each run comes to you as a message once you are idle."
+            )
         )
 
     def _timer_line(self, t: Trigger, plan: Plan) -> str:

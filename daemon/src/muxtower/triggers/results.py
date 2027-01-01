@@ -32,6 +32,7 @@ from muxtower.triggers.messages import first_line
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.plans import EndReason, Once, PausedBy, RunReason, RunResult, RunState, Tell, TriggerRun
+from muxtower.triggers.run_store import Clear
 from muxtower.triggers.service import TriggerService
 
 logger = logging.getLogger("muxtower.triggers")
@@ -96,18 +97,21 @@ class Results:
         self._lock = threading.Lock()
         self._passing: dict[str, float] = {}  # told that nothing is unread, until
         self._quieting: dict[str, int] = {}  # by session: its run that goes and said it has nothing new
+        self._clearing: dict[str, int] = {}  # by session: the run it takes in its handover for (`fresh_runs.py`)
 
     # --- followed ------------------------------------------------------------------------------------
 
     def observe(self, sessions: list[Session], now: float) -> None:
         """Blocking. One pass over the runs that go. `now`: monotonic."""
-        self._taken = set()
+        self._taken, self._clearing = set(), {}
         if not self.service.keeps_timers():
             self._quieting.clear()
             return
         under_way = [r for r in self.runs.open() if r.state in UNDER_WAY and r.session_id]
         self._taken = {r.session_id for r in under_way if r.session_id}
-        listed = {s.id: s for s in sessions} if under_way or self._passing else {}
+        clears = self.runs.clears()
+        listed = {s.id: s for s in sessions} if under_way or self._passing or clears else {}
+        silent = {run_id for run_id, c in clears.items() if self._silent(run_id, *c, listed.get(c[0]))}
         for run in under_way:
             if run.state is RunState.GOING:
                 try:
@@ -116,7 +120,8 @@ class Results:
                     logger.exception("run %s: cannot tell how it goes", run.id)
         for over in self._tracks.keys() - {r.id for r in under_way}:
             del self._tracks[over]
-        for run_id in set(self._quieting.values()) - {r.id for r in under_way}:  # dropped, or its trigger deleted
+        going = {r.id for r in under_way}
+        for run_id in set(self._quieting.values()) - going - silent:  # dropped, or its trigger deleted
             self._no_longer_quieting(run_id)
         for session_id, until in list(self._passing.items()):
             session = listed.get(session_id)
@@ -124,6 +129,17 @@ class Results:
                 del self._passing[session_id]
             else:
                 self.pass_on_read(session_id)
+
+    def _silent(self, run_id: int, session_id: str, word: Clear, since: datetime, session: Session | None) -> bool:
+        """Its session takes in its handover for a run, or did: no news, unless the owner wrote there since."""
+        wrote = session.owner_wrote_at if session else None
+        if wrote is not None and wrote > since:
+            return False
+        if word is not Clear.CLEARED:
+            self._clearing[session_id] = run_id
+        if not self.runs.was_unread(run_id):
+            self._quieting.setdefault(session_id, run_id)
+        return True
 
     def quieting(self, session_id: str) -> bool:
         """Whether its source's own unread flag is not shown now: a run goes there that has nothing new, in a session
@@ -139,7 +155,9 @@ class Results:
 
     def takes(self, session_id: str) -> bool:
         """Asked of each turn that finished there in this pass: whether it is a run's, told here. What the run then
-        cannot claim keeps its unread mark."""
+        cannot claim keeps its unread mark. So is the one turn in which its session took in the handover."""
+        if (run_id := self._clearing.pop(session_id, None)) is not None:
+            return self.runs.set(run_id, [RunState.WAITING], fresh=Clear.CLEARED)
         if session_id not in self._taken:
             return False
         for run in self.runs.open():

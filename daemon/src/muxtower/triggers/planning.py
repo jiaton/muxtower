@@ -42,7 +42,6 @@ OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
 NOT_YET = "a timer goes into a session that exists, for now: give its id or role@project"
-NOT_FRESH_YET = "a fresh start before each run is not there yet: leave `fresh` out"
 
 
 def following(plan: PlanRow, after: datetime) -> datetime | None:
@@ -117,11 +116,11 @@ class Planner:
     # --- made, changed -------------------------------------------------------------------------------
 
     def _planned(self, new: NewPlan, zone: str, row: PlanRow) -> PlanRow:
-        """`row` with the plan `new` from now on."""
+        """`row` with the plan `new` from now on; a `fresh` it leaves out stays as it is."""
         _in_range(new.when, new.ends)
         when = clock.settled(new.when, ZoneInfo(zone))
         made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None,
-                       failures=0)  # fmt: skip
+                       failures=0, fresh=new.fresh or row.fresh)  # fmt: skip
         first = following(made, self.now())
         if first is None:
             raise Invalid("that time has passed" if isinstance(when, Once) else "its last day is over before it starts")
@@ -131,7 +130,6 @@ class Planner:
         """The owner's new timer."""
         _one_text(spec.action)
         self._fits(spec)
-        self._not_fresh(new)
         row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
@@ -146,11 +144,6 @@ class Planner:
         return self.store.create(spec, approved_by=device)
 
     @staticmethod
-    def _not_fresh(new: NewPlan) -> None:
-        if new.fresh not in (None, Fresh.OFF):
-            raise Conflict(NOT_FRESH_YET)
-
-    @staticmethod
     def _fits(spec: TriggerSpec) -> None:
         if not isinstance(spec.action, DeliverAction):
             raise Conflict(NOT_YET)
@@ -159,9 +152,12 @@ class Planner:
         if not (spec.instruction or "").strip():
             raise Invalid("a timer needs its text: what to do when it goes off")
 
-    def own(self, session_id: str, name: str, instruction: str, when: When, ends: Ends | None) -> Trigger:
+    def own(
+        self, session_id: str, name: str, instruction: str, when: When, ends: Ends | None, fresh: bool = False
+    ) -> Trigger:
         """An agent's timer for itself, at once and without approval, within its bounds. Made again under its name it
-        is the same one with a new plan. `ends` None: it named no end."""
+        is the same one with a new plan. `ends` None: it named no end. `fresh`: it starts fresh before each run, by
+        quiet."""
         zone, now = self.zone_for(None), self.now()
         apart = when.seconds if isinstance(when, Every) else 86400
         if apart < OWN_APART:
@@ -177,7 +173,8 @@ class Planner:
         self._fits(spec)
         row = PlanRow(when, "", ends, Tell.ALWAYS, "agent", now, None)
         try:
-            row = self._planned(NewPlan(when=when, ends=ends), zone, row)
+            new = NewPlan(when=when, ends=ends, fresh=Fresh.QUIET if fresh else Fresh.OFF)
+            row = self._planned(new, zone, row)
         except Invalid as exc:
             raise Invalid(f"{exc} (it is {now.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M} in {zone})") from exc
         with self.store.db.transaction():
@@ -268,7 +265,6 @@ class Planner:
                 raise Conflict(NOT_YET)
         plan, owned = row, False
         if patch.plan is not None:
-            self._not_fresh(patch.plan)
             plan, owned = self._replanned(row, patch.plan, was.enabled)
             if (row.ended is not None or row.when is None) and patch.enabled is None:
                 patch = patch.model_copy(update={"enabled": True})  # it starts anew
@@ -293,13 +289,15 @@ class Planner:
         return self.store.get(was.id)
 
     def _replanned(self, row: PlanRow, new: NewPlan, on: bool) -> tuple[PlanRow, bool]:
-        """The plan after the owner sent `new`, and whether its `when` or its ends are others than before."""
+        """The plan after the owner sent `new`, and whether it does something else now: its `when`, its ends or its
+        fresh start are others than before."""
         _in_range(new.when, new.ends)
         zone = clock.known_zone(row.zone) or self.zone_for(new.browser_zone)
         same = _same(row.when, clock.settled(new.when, ZoneInfo(zone)))
         if not same or row.ended is not None:
-            return self._planned(new, zone, row), not same or new.ends != row.ends
-        plan = replace(row, ends=new.ends, tell=new.tell)
+            plan = self._planned(new, zone, row)
+            return plan, not same or (new.ends, plan.fresh) != (row.ends, row.fresh)
+        plan = replace(row, ends=new.ends, tell=new.tell, fresh=new.fresh or row.fresh)
         if new.ends != row.ends and not isinstance(plan.when, Once):
             now = self.now()
             later = following(plan, now)
@@ -308,7 +306,7 @@ class Planner:
             # A time that has come and is not acted on yet stays.
             due = row.next_at is not None and row.next_at <= now
             plan = replace(plan, next_at=row.next_at if due else later if on else None)
-        return plan, new.ends != row.ends
+        return plan, (new.ends, plan.fresh) != (row.ends, row.fresh)
 
     # --- paused, run now -----------------------------------------------------------------------------
 

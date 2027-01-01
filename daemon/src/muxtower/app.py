@@ -868,6 +868,8 @@ def create_app(
         return link is not None and link.protocol_version >= TIMERS_SINCE and session.source == SessionSource.LAUNCHED
 
     timer_engine.has_tools = has_tools
+    timer_engine.fresh.clear = lambda sid: directory.fresh_start(sid, check_only=False)
+    push.runs_fresh_failed = timer_engine.fresh.failed
     team_tasks.runs = timer_engine.metre
     results = timer_engine.results  # how a run ends, and what is told of it
     results.finished, results.quiet = directory.turn_finished, directory.turn_quiet

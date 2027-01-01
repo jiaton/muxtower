@@ -54,6 +54,12 @@ def its_end(plan: Plan) -> str:
     return f"ends {' or '.join(e for e in ends if e)}" if any(ends) else "no end"
 
 
+NOT_FRESH = (
+    "You were to start fresh before this run, and that did not work, as far as can be told: what was said here before "
+    "is not part of it."
+)
+
+
 def first_line(name: str, number: int) -> str:
     """How a run's message opens, whatever follows on its line."""
     return f"{trigger_head(name)} Run {number},"
@@ -61,15 +67,18 @@ def first_line(name: str, number: int) -> str:
 
 def run_message(
     name: str, instruction: str, plan: PlanRow, number: int, by: RunBy, planned: datetime, now: datetime, *,
-    last: bool, tools: bool, never_says: bool = False,
+    last: bool, tools: bool, never_says: bool = False, not_fresh: bool = False,
 ) -> str:  # fmt: skip
     """`plan` as it stands once this run is counted. `last`: none comes after it. `tools`: its agent can call
-    muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour."""
+    muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour.
+    `not_fresh`: its session was to start fresh before it, and did not, as far as can be told."""
     assert plan.when is not None
     own = plan.whose == "agent"
     what = "asked for now" if by is RunBy.NOW else f"planned {clock_time(planned, plan.zone, now)}"
     whose = "Your own timer" if own else "The owner's trigger"
     lines = [f"{first_line(name, number)} {what}. {whose}, {how_often(plan.when)}.", strip_brought(instruction).strip()]
+    if not_fresh:
+        lines += ["", NOT_FRESH]
     if isinstance(plan.when, Once):
         return "\n".join(lines)
     end = []

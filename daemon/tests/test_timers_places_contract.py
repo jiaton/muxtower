@@ -64,18 +64,12 @@ def test_what_is_not_there_yet_is_refused_and_never_made_as_something_else(rig: 
     session = rig.session("first", tmp_path)
     deliver = {"kind": "deliver", "to": session.id}
     start = {"kind": "start", "permission_mode": "plan"}
-    for fresh in ("quiet", "always"):
-        status, why = asked(rig, action=deliver, plan={**EVERY, "fresh": fresh})
-        assert status == 409 and "fresh start" in why
     assert asked(rig, action=start, plan=EVERY)[0] == asked(rig, plan=EVERY)[0] == 409
     assert rig.client.get("/v1/triggers", headers=rig.auth).json() == []
 
     assert asked(rig, action=deliver, plan={**EVERY, "fresh": "off"})[0] == 201
     made = rig.client.get("/v1/triggers", headers=rig.auth).json()[0]
     assert made["plan"]["fresh"] == "off" and made["origin"]["concierge"] is False
-    change = {"plan": {**EVERY, "fresh": "always"}}
-    assert rig.client.patch(f"/v1/triggers/{made['id']}", headers=rig.auth, json=change).status_code == 409
-    assert rig.client.get(f"/v1/triggers/{made['id']}", headers=rig.auth).json()["plan"]["fresh"] == "off"
 
 
 def test_a_trigger_from_outside_takes_no_mode_of_its_own(rig: Rig) -> None:
@@ -155,7 +149,7 @@ def test_a_change_that_names_no_mode_keeps_the_one_it_has() -> None:
     assert _mode_kept(DeliverAction(to="abc"), new) == new
 
 
-@pytest.mark.parametrize("field", ["fresh", "new_session", "only_push"])
+@pytest.mark.parametrize("field", ["new_session", "only_push"])
 @pytest.mark.parametrize("timed", [{"every": 10}, {}])
 def test_the_hub_refuses_an_agent_what_is_not_there_yet(field: str, timed: dict[str, Any]) -> None:
     given = {"name": "check-ci", "instruction": "look", **timed}

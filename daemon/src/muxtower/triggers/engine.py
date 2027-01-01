@@ -22,6 +22,7 @@ from muxtower.teams.heads import trigger_label
 from muxtower.teams.ports import HeldReason
 from muxtower.teams.tasks import MISSING_SECONDS, TaskService
 from muxtower.triggers import clock
+from muxtower.triggers.fresh_runs import FreshRuns
 from muxtower.triggers.last_metre import ITEMS, LOOK_AGAIN, LastMetre
 from muxtower.triggers.messages import run_message
 from muxtower.triggers.models import DeliverAction, Trigger, TriggerPatch
@@ -30,7 +31,7 @@ from muxtower.triggers.planning import following
 from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, Tell, TriggerRun
 from muxtower.triggers.results import ITEMS as RESULT_ITEMS
 from muxtower.triggers.results import Results
-from muxtower.triggers.run_store import Taken
+from muxtower.triggers.run_store import Clear, Taken
 from muxtower.triggers.service import TriggerService
 
 logger = logging.getLogger("muxtower.triggers")
@@ -75,6 +76,8 @@ class TimerEngine:
             self.end,
         )
         self.results.continuing = lambda sid: self.continuing(sid)
+        self.fresh = FreshRuns(self.runs, lambda: self.clock(), self._as_it_was)
+        self.fresh.changed = self.store.touched
         self.settling: Callable[[str], bool] = lambda _sid: False  # idle, its last turn not told yet (`turns.py`)
 
     # --- a round -------------------------------------------------------------------------------------
@@ -82,6 +85,7 @@ class TimerEngine:
     def round(self) -> datetime | None:
         """Blocking. What is due, then what waits. When the next time comes; None: none does."""
         now = self.service.now()
+        self.fresh.again.clear()
         if not self._started:
             self._started = True
             self._alone("(all)", lambda: self._clear(now))
@@ -96,6 +100,7 @@ class TimerEngine:
             if run.state in (RunState.QUEUED, RunState.TYPING):
                 self._alone(run.trigger_id, partial(self._look_for, run))
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
+        times += self.fresh.again
         if any(r.state is RunState.TYPING for r in self.runs.open()):
             times.append(now + timedelta(seconds=LOOK_AGAIN))
         self._alone("(pushes)", lambda: times.append(at) if (at := self.results.push_due(now)) else None)
@@ -129,6 +134,11 @@ class TimerEngine:
             return _may_run(self.store.get(trigger_id))
         except NotFound:
             return False
+
+    def _as_it_was(self, trigger: Trigger) -> bool:
+        """Whether it may run, and nobody changed it since it was read. Not by its run, which its fresh start marks."""
+        now = self.store.get(trigger.id)
+        return _may_run(now) and now.model_copy(update={"run": trigger.run}) == trigger
 
     # --- its time ------------------------------------------------------------------------------------
 
@@ -244,28 +254,34 @@ class TimerEngine:
                 text = f"{trigger.name}: a run was skipped, {trigger.action.to} could not be reached ({gone})"
                 self.service.push_once(trigger, "gone", text)
             return
+        clear = self.fresh.looked_at(run, session)
         waits, why = self._waits_for(session)
         if waits:
+            if clear is not None and why is RunReason.BUSY and run.reason is not None:
+                return  # at work on its fresh start: what it waited for before says more
             if (run.reason, run.session_id) != (why, session.id):
                 self.runs.set(run.id, [RunState.WAITING], reason=why, session_id=session.id)
                 self.store.touched()
             return
+        plan = self.plans.get(trigger.id)
+        if plan is None or plan.when is None or not self.fresh.ready(run, trigger, plan, session, now):
+            return
+        clear, _ = self.runs.clear_of(run.id)
+        not_fresh = clear is Clear.FAILED
         label, tools = trigger_label(trigger.name), self.has_tools(session)
         says = tools and trigger.plan is not None and trigger.plan.tell is Tell.ALWAYS
         never_says = says and self.results.never_says(trigger)
         try:  # before the transaction: it looks at the session. The number changes nothing of it
-            plan = self.plans.get(trigger.id)
-            if plan is None or plan.when is None:
-                return
-            self.tasks.check_run(session, self._text(trigger, plan, run, 1, now, False, tools, never_says), label)
+            text = self._text(trigger, plan, run, 1, now, False, tools, never_says, not_fresh)
+            self.tasks.check_run(session, text, label)
         except Conflict as exc:
-            if self.end(run, RunResult.FAILED, detail=str(exc)) and plan and isinstance(plan.when, Once):
+            if self.end(run, RunResult.FAILED, detail=str(exc)) and isinstance(plan.when, Once):
                 # It has no next time, and no task whose push would tell.
                 text = f"{trigger.name}: its run failed before it was sent ({str(exc).rstrip('.')})"
                 self.service.push_once(trigger, "failed", text)
             return
         with self.db.transaction():
-            if not _may_run(trigger) or self.store.get(trigger.id) != trigger:
+            if not self._as_it_was(trigger):
                 return  # paused, or changed meanwhile: the next round goes by what it is now
             plan, waiting = self.plans.get(trigger.id), self.runs.get(run.id)
             if plan is None or plan.when is None or plan.ended is not None or waiting is None:
@@ -279,15 +295,16 @@ class TimerEngine:
                     plan = replace(plan, next_at=None)  # its number of runs is reached
                 self.plans.save(trigger.id, plan)
             last = run.by is RunBy.PLAN and plan.next_at is None
+            # As it was before its fresh start, whose own turn is no news.
+            unread = {} if clear is not None else {"unread": int(session.unread)}
             late = run.by is RunBy.PLAN and now - run.planned_at >= LATE
             self.runs.set(
                 run.id, [RunState.WAITING], state=RunState.QUEUED, number=number, name=trigger.name,
                 session_id=session.id, handed_at=now, late=int(late), reason=waiting.reason if late else None,
-                unread=int(session.unread),
+                **unread,
             )  # fmt: skip
-            self.tasks.add_run(
-                session.id, self._text(trigger, plan, run, number, now, last, tools, never_says), label, run.id
-            )
+            text = self._text(trigger, plan, run, number, now, last, tools, never_says, not_fresh)
+            self.tasks.add_run(session.id, text, label, run.id)
         self._missing.pop(run.id, None)
         self.tasks.wake()
         self.tasks.changed()
@@ -296,11 +313,11 @@ class TimerEngine:
     @staticmethod
     def _text(
         trigger: Trigger, plan: PlanRow, run: TriggerRun, number: int, now: datetime, last: bool, tools: bool,
-        never_says: bool,
+        never_says: bool, not_fresh: bool = False,
     ) -> str:  # fmt: skip
         return run_message(
             trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools,
-            never_says=never_says,
+            never_says=never_says, not_fresh=not_fresh,
         )  # fmt: skip
 
     def _session(self, to: str, run: TriggerRun) -> tuple[Session | None, str | None]:

@@ -115,7 +115,6 @@ def test_its_bounds(hub: Own) -> None:
     refused(hub, "ends with it", at="2027-01-04T14:00", until=3)
     refused(hub, "one of `at`, `every` and `daily`", every=10, daily={"time": "09:00"})
     refused(hub, "one of `at`, `every` and `daily`", until=3)
-    refused(hub, "a fresh start before each run is not there yet", Conflict, every=10, fresh=True)
     hub.makes(every=0.5)
     for bad in ({"every": 0}, {"daily": {"time": "9am"}}, {"until": "soon", "every": 10}, {"every": 1e9}):
         with pytest.raises(ValidationError):

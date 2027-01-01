@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from muxtower.infra.db import Database
 from muxtower.triggers.clock import known_zone
-from muxtower.triggers.plans import Ended, EndReason, Ends, PausedBy, Plan, Tell, When
+from muxtower.triggers.plans import Ended, EndReason, Ends, Fresh, PausedBy, Plan, Tell, When
 
 logger = logging.getLogger("muxtower.triggers")
 
@@ -24,6 +24,12 @@ class _Spec(BaseModel):
     when: When
     ends: Ends
     tell: Tell
+    # Kept only where it is not "off": a daemon from before runs no plan with a key it does not know, and is to run the
+    # plain ones.
+    fresh: Fresh = Fresh.OFF
+
+    def kept(self) -> str:
+        return self.model_dump_json(exclude={"fresh"} if self.fresh is Fresh.OFF else None)
 
 
 def _all_read(kept: Any, read: Any) -> bool:
@@ -47,11 +53,12 @@ class PlanRow:
     paused_by: PausedBy | None = None
     ended: Ended | None = None
     failures: int = 0  # failed runs in a row
+    fresh: Fresh = Fresh.OFF
 
     def shown(self) -> Plan:
         return Plan(
             when=self.when, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at, runs=self.runs,
-            ended=self.ended,
+            ended=self.ended, fresh=self.fresh,
         )  # fmt: skip
 
 
@@ -77,7 +84,7 @@ def _row(r: sqlite3.Row) -> PlanRow:
         start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
         paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
-        failures=r["failures"],
+        failures=r["failures"], fresh=spec.fresh,
     )  # fmt: skip
 
 
@@ -109,7 +116,7 @@ class PlanStore:
     def save(self, trigger_id: str, plan: PlanRow) -> None:
         """The whole row: only inside the transaction `plan` was read in, or for a new one."""
         assert plan.when is not None, "a plan that cannot be read is never written back"
-        spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell).model_dump_json()
+        spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell, fresh=plan.fresh).kept()
         with self.db.connect() as conn:
             conn.execute(
                 # never REPLACE: it would empty a column a later version adds

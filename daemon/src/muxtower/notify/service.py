@@ -82,6 +82,7 @@ class PushService:
         self.repo = repo
         self.sender = sender
         self.sessions = sessions
+        self.runs_fresh_failed: Callable[[str, Failed], bool] = lambda _sid, _failed: False  # a timer run's own
         self.fresh_failed: Callable[[str, Failed], None] = lambda _sid, _failed: None  # tells whoever asked
         self.fresh_clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.daemon_name = daemon_name
@@ -250,7 +251,10 @@ class PushService:
 
     def notify_fresh_start_failed(self, session_id: str, failed: Failed) -> int:
         """A fresh start of a session did not get as far as its handover (`sessions/fresh_start.py`): to every
-        device, opening that session; one per session (`notices.fresh_start`)."""
+        device, opening that session; one per session (`notices.fresh_start`). Not one before a timer's run: that goes
+        in all the same and says so itself (`triggers/fresh_runs.py`)."""
+        if self.runs_fresh_failed(session_id, failed):
+            return 0
         try:
             if not failed.requester_told:
                 self.fresh_failed(session_id, failed)

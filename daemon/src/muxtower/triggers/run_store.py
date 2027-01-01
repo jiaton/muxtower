@@ -5,13 +5,13 @@ import logging
 import sqlite3
 from collections.abc import Iterable
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any
 
 from muxtower.infra.db import Database
 from muxtower.teams.repository import TEXT_KEPT
 from muxtower.triggers.plan_store import moment, stamp
-from muxtower.triggers.plans import SHOWN_RUNS, RunBy, RunReason, RunResult, RunState, TriggerRun
+from muxtower.triggers.plans import NEW_REASONS, SHOWN_RUNS, RunBy, RunReason, RunResult, RunState, TriggerRun
 
 logger = logging.getLogger("muxtower.triggers")
 
@@ -22,12 +22,28 @@ _LAST_NUMBERS = (
 )
 
 
+class Clear(StrEnum):
+    """How far a run's fresh start has come (`fresh_runs.py`)."""
+
+    CLEARING = "clearing"  # marked, before anything is typed
+    STARTED = "started"
+    CLEARED = "cleared"
+    FAILED = "failed"
+
+
+def _why(reason: RunReason | str | None) -> dict[str, str | None]:
+    """Its columns: a word that a daemon from before does not know stands apart, or the run would end there."""
+    new = reason in NEW_REASONS
+    return {"reason": None if new else reason, "waits": reason if new else None}
+
+
 def _run(r: sqlite3.Row) -> TriggerRun:
     return TriggerRun(
         id=r["id"], trigger_id=r["trigger_id"], name=r["name"], number=r["number"], by=r["by"],
         planned_at=datetime.fromisoformat(r["planned_at"]), session_id=r["session_id"], state=r["state"],
         result=r["result"], handed_at=moment(r["handed_at"]), ended_at=moment(r["ended_at"]), late=bool(r["late"]),
-        reason=r["reason"], times=r["times"], detail=r["detail"],
+        reason=r["waits"] or r["reason"], times=r["times"], detail=r["detail"],
+        fresh=r["fresh"] if r["fresh"] in (Clear.CLEARED, Clear.FAILED) else None,
     )  # fmt: skip
 
 
@@ -67,9 +83,9 @@ class RunStore:
         states, reasons, bys = (",".join("?" * len(words)) for words in known)
         with self.db.connect() as conn:
             cur = conn.execute(
-                "UPDATE trigger_runs SET state = ?, result = ?, ended_at = ?, reason = NULL WHERE state != ?"  # noqa: S608
-                f" AND (state NOT IN ({states}) OR reason NOT IN ({reasons}) OR by NOT IN ({bys})"
-                " OR result IS NOT NULL)",
+                "UPDATE trigger_runs SET state = ?, result = ?, ended_at = ?, reason = NULL, waits = NULL"  # noqa: S608
+                f" WHERE state != ? AND (state NOT IN ({states}) OR COALESCE(waits, reason) NOT IN ({reasons})"
+                f" OR by NOT IN ({bys}) OR result IS NOT NULL)",
                 (RunState.ENDED, RunResult.NOT_KNOWN, stamp(at), RunState.ENDED, *known[0], *known[1], *known[2]),
             )
             return cur.rowcount
@@ -107,7 +123,8 @@ class RunStore:
         they are counted on that row."""
         with self.db.transaction() as conn:
             last = conn.execute(
-                "SELECT id, by, result, reason FROM trigger_runs WHERE trigger_id = ? ORDER BY id DESC LIMIT 1",
+                "SELECT id, by, result, COALESCE(waits, reason) AS reason FROM trigger_runs WHERE trigger_id = ?"
+                " ORDER BY id DESC LIMIT 1",
                 (trigger_id,),
             ).fetchone()
             if last is not None and (last["by"], last["result"], last["reason"]) == (
@@ -118,11 +135,12 @@ class RunStore:
                 conn.execute("UPDATE trigger_runs SET times = times + ?, ended_at = ? WHERE id = ?",
                              (times, stamp(at), last["id"]))  # fmt: skip
                 return
+            why = _why(reason)
             conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, result, ended_at, reason,"
-                " times, chain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (trigger_id, name, RunBy.PLAN, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at), reason,
-                 times, json.dumps([trigger_id])),
+                " waits, times, chain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (trigger_id, name, RunBy.PLAN, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at),
+                 why["reason"], why["waits"], times, json.dumps([trigger_id])),
             )  # fmt: skip
             self._trim(conn, trigger_id)
 
@@ -219,10 +237,13 @@ class RunStore:
     def set(self, run_id: int, was: Iterable[RunState], **values: Any) -> bool:
         """Changes a run that is still in one of the states `was`; whether it was."""
         states = [str(s) for s in was]
+        if "reason" in values:
+            values |= _why(values["reason"])
         texts = {k: stamp(v) if isinstance(v, datetime) else v for k, v in values.items()}
         columns = ", ".join(f"{name} = ?" for name in texts)  # names from this code alone, checked below
         assert texts.keys() <= {"number", "name", "session_id", "state", "result", "handed_at", "ended_at", "late",
-                                "reason", "detail", "said", "unread", "held_push"}  # fmt: skip
+                                "reason", "waits", "detail", "said", "unread", "held_push", "fresh",
+                                "fresh_at"}  # fmt: skip
         with self.db.connect() as conn:
             cur = conn.execute(
                 f"UPDATE trigger_runs SET {columns} WHERE id = ? AND state IN ({','.join('?' * len(states))})",  # noqa: S608
@@ -308,6 +329,21 @@ class RunStore:
         with self.db.connect() as conn:
             row = conn.execute(f"SELECT {column} FROM trigger_runs WHERE id = ?", (run_id,)).fetchone()  # noqa: S608
         return row[column] if row else None
+
+    def clear_of(self, run_id: int) -> tuple[Clear | None, datetime | None]:
+        """How far its fresh start has come, and when it was marked. A word not known here: it did not work."""
+        word = self._kept(run_id, "fresh")
+        known = Clear(word) if word in set(Clear) else Clear.FAILED if word else None
+        return known, moment(self._kept(run_id, "fresh_at"))
+
+    def clears(self) -> dict[int, tuple[str, Clear, datetime]]:
+        """Of the open runs: whose session starts fresh for it, or did, how far that is, and since when."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, session_id, fresh, fresh_at FROM trigger_runs WHERE state != 'ended'"
+                " AND fresh IN ('clearing', 'started', 'cleared') AND session_id IS NOT NULL AND fresh_at IS NOT NULL"
+            ).fetchall()
+        return {r["id"]: (r["session_id"], Clear(r["fresh"]), datetime.fromisoformat(r["fresh_at"])) for r in rows}
 
     def said(self, run_id: int) -> str | None:
         """Its agent's own word of it: nothing_new or done."""
