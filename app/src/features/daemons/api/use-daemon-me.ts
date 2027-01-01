@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, createDaemonClient, unwrap } from '@/lib/api/client'
-import { useDaemon, useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
+import { noteOlder, useDaemon, useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import type { Daemon } from '@/lib/daemons/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
@@ -59,7 +59,13 @@ export function useDevices(daemonId: string, enabled: boolean) {
   return useQuery({
     queryKey: daemonKey(daemonId, 'devices'),
     enabled: enabled && client !== null,
-    queryFn: async () => unwrap(await client!.GET('/v1/devices')),
+    queryFn: async () => {
+      const devices = unwrap(await client!.GET('/v1/devices'))
+      // A pairing before this one that is no longer listed has ended: nothing left to say of it.
+      if (devices.some((d) => d.current))
+        noteOlder(daemonId, (o) => (o.name === undefined || devices.some((d) => d.name === o.name) ? o : null))
+      return devices
+    },
   })
 }
 

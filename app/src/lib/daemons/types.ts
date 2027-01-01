@@ -1,5 +1,10 @@
 export type StreamAuth = 'cookie' | 'subprotocol' | 'query'
 
+export interface OlderPairing {
+  at: number
+  name?: string
+}
+
 export interface Daemon {
   id: string
   name: string
@@ -16,6 +21,9 @@ export interface Daemon {
   rejected?: boolean
   /** This device is ending its access there (Forget): of which token, and since when (`ENDING_MS`). */
   ending?: { token: string; at: number }
+  /** Pairings of this device here before the one it has, not known to have ended (`features/pairing/api/end-older.ts`):
+   *  since when, and the device's name there once known. Never a token. */
+  older?: OlderPairing[]
   /** This browser's push subscription on the daemon, if notifications are on. */
   pushSubscriptionId?: string
   /** Push also says when an agent finishes a turn (default on). */

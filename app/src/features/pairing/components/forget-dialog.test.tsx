@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { markRejected, useDaemon, useDaemonsStore } from '@/lib/daemons/store'
 import { addDaemon, answered, testClient, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
@@ -32,6 +32,7 @@ beforeEach(() => {
   m.push.mockReset().mockImplementation(async () => void steps.push(`push, ${entry() ? 'listed' : 'gone'}`))
   server.use(http.get('*/config.json', () => HttpResponse.json(config)))
 })
+afterEach(() => vi.useRealTimers())
 const entry = () => useDaemonsStore.getState().daemons[0]
 
 function Host({ id }: { id: string }) {
@@ -83,6 +84,7 @@ it('push that never ends does not hold it', async () => {
 })
 
 it('the last device: warned before, and then it goes', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
   m.standing.mockResolvedValue({ ...KNOWN, last: true })
   await open()
   words(LAST)
@@ -90,9 +92,28 @@ it('the last device: warned before, and then it goes', async () => {
   m.end.mockResolvedValue({ state: 'ended' })
   fireEvent.keyDown(said(), { key: 'Enter', code: 'Enter' })
   expect(m.end).not.toHaveBeenCalled()
+  vi.setSystemTime(Date.now() + 1_000)
   press(/^Forget all the same/)
   await waitFor(() => expect(entry()).toBeUndefined())
   expect(m.end.mock.calls[0]![1]).toMatchObject({ lastSeen: true })
+})
+
+it.each([0, 999])('the warning came up by itself %s ms ago: a press then was on its way before it, and is told first', async (ago) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  m.standing.mockResolvedValue({ ...KNOWN, last: true })
+  await open()
+  const order = () => screen.getByRole('button', { name: 'Cancel' }).parentElement!.className
+  const before = order()
+  vi.setSystemTime(Date.now() + ago)
+  press(/^Forget all the same/)
+  await waitFor(() => expect(order()).not.toBe(before)) // the action at the other side
+  words(LAST)
+  expect(m.end).not.toHaveBeenCalled()
+  expect(entry()).toBeDefined()
+  m.end.mockResolvedValue({ state: 'ended' })
+  press(/^Forget all the same/)
+  await waitFor(() => expect(entry()).toBeUndefined())
+  expect(m.end.mock.calls.map(([, options]) => options.lastSeen)).toEqual([true])
 })
 
 it('become the last one meanwhile: warned first, a second press ends it', async () => {

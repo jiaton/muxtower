@@ -9,6 +9,7 @@ import { PresetWarning } from '@/features/daemons/components/preset-warning'
 import { UpdateNoticeLine } from '@/features/daemons/components/update-notice'
 import { AddDaemonDialog } from '@/features/pairing/components/add-daemon-dialog'
 import { ForgetDialog } from '@/features/pairing/components/forget-dialog'
+import { OlderPairings } from '@/features/pairing/components/older-pairings'
 import { ApiError } from '@/lib/api/client'
 import { useStreamStatus } from '@/lib/api/streams'
 import { useOwnDaemons } from '@/lib/daemons/store'
@@ -58,6 +59,7 @@ function DaemonHere({ daemon, onPair }: { daemon: Daemon; onPair: () => void }) 
           <UpdateNoticeLine daemonId={daemon.id} />
         </div>
       ) : null}
+      <OlderPairings daemonId={daemon.id} />
       {forget ? <ForgetDialog daemon={daemon} onClose={() => setForget(false)} /> : null}
     </li>
   )

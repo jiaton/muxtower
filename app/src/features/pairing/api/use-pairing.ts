@@ -1,9 +1,10 @@
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, createDaemonClient, unwrap } from '@/lib/api/client'
 import { codesLimited, issuedCode } from '@/lib/api/pair-code'
-import { useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
-import type { PairTarget } from '../pair-link'
+import { pairingAt, useDaemonsStore, usePairedDaemons } from '@/lib/daemons/store'
 import { pairAddress } from '@/lib/reach'
+import type { PairTarget } from '../pair-link'
+import { endOlder, leavesOne } from './end-older'
 
 export interface ClaimOutcome {
   ok: boolean
@@ -23,7 +24,13 @@ export function claimTargets(targets: PairTarget[], deviceName: string): Promise
         )
         if (typeof result?.token !== 'string' || !result.token || typeof result.daemon_name !== 'string')
           return { ok: false, message: 'Unexpected response. Check the daemon address.' }
-        useDaemonsStore.getState().add({ name: target.name || result.daemon_name, followName: !target.name, url, token: result.token })
+        const { token } = result
+        const before = pairingAt(url)
+        const at = Date.now()
+        const older = leavesOne(before, token) ? { older: [...(before?.older ?? []), { at }] } : {}
+        const name = target.name || result.daemon_name
+        useDaemonsStore.getState().add({ name, followName: !target.name, url, token, preset: false, ...older })
+        if (before) void endOlder(before, token, at).catch(() => undefined) // what is left is noted
         return { ok: true, message: 'Paired' }
       } catch (error) {
         // The response or a proxy error may echo the request, including the code.

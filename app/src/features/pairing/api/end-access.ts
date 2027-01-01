@@ -56,11 +56,11 @@ export type EndedAccess = { state: 'ended' | 'shared' } | { state: 'last' | 'sil
  * Ends this device's own access to a daemon, with its own token: `DELETE /v1/devices/{its name}`, which a device may
  * do for itself, and which ends its keys on the hub's computers too. The daemon ends the token before it tells them, so
  * with a slow one there is no answer in time though it is done: its own refusal of the token then says so.
- * `lastSeen`: the owner was told that it is the last device. `before`: called just before the end is asked for.
+ * `lastSeen`: the owner was told that it is the last device. `before`: called just before the end is asked for, with this device's name.
  */
 export async function endAccess(
   daemon: DaemonConnection,
-  { lastSeen = false, before }: { lastSeen?: boolean; before?: () => void } = {},
+  { lastSeen = false, before }: { lastSeen?: boolean; before?: (name: string) => void } = {},
 ): Promise<EndedAccess> {
   const until = Date.now() + END_ACCESS_MS
   const { name, refused, shared, last } = await readStanding(daemon)
@@ -68,7 +68,7 @@ export async function endAccess(
   if (!name) return { state: 'silent', name }
   if (shared) return { state: 'shared' }
   if (last && !lastSeen) return { state: 'last', name }
-  before?.()
+  before?.(name)
   const client = createDaemonClient(daemon)
   try {
     const signal = within(until - LOOK_MS - Date.now())

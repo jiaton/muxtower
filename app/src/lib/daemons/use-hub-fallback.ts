@@ -35,7 +35,7 @@ export function useHubFallback() {
   const status = useStreamStatus((s) => s.status)
   const statusRef = useRef(status)
   statusRef.current = status
-  const memory = useRef(new Map<string, { closedSince?: number; probed?: number; refreshed?: number }>())
+  const memory = useRef(new Map<string, { closedSince?: number; probed?: number; refreshed?: number; token?: string | null }>())
 
   useEffect(() => {
     let busy = false
@@ -71,8 +71,10 @@ export function useHubFallback() {
           }
           if (open) {
             seen.closedSince = undefined
-            if (now - (seen.refreshed ?? 0) >= REFRESH_EVERY_MS) {
+            // The keys it hands over are of the pairing that asks, and end with it: paired anew, asked for at once.
+            if (seen.token !== hub.token || now - (seen.refreshed ?? 0) >= REFRESH_EVERY_MS) {
               seen.refreshed = now
+              seen.token = hub.token
               const found = await createDaemonClient(hub)
                 .POST('/v1/nodes/direct')
                 .then(unwrap)

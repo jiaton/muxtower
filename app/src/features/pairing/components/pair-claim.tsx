@@ -4,14 +4,21 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ink, look } from '@/components/ui/intents'
 import { Label } from '@/components/ui/label'
+import { useDaemonsStore } from '@/lib/daemons/store'
 import { pairAddress } from '@/lib/reach'
 import { useClaim, type ClaimOutcome } from '../api/use-pairing'
 import { guessDeviceName, type PairTarget } from '../pair-link'
+import { OlderPairings } from './older-pairings'
 import { PairEntry } from './pair-entry'
 
 interface Row {
   target: PairTarget
   outcome?: ClaimOutcome
+}
+
+function OlderAt({ url }: { url: string }) {
+  const id = useDaemonsStore((s) => s.daemons.find((d) => d.url === url && !d.via)?.id)
+  return id ? <OlderPairings daemonId={id} /> : null
 }
 
 /** Only explicit submissions redeem codes. Completed rows stay out of subsequent batches. */
@@ -50,10 +57,13 @@ export function PairClaim({ targets, onDone }: { targets: PairTarget[]; onDone: 
               {target.name && <p className={ink.strong}>{target.name}</p>}
               {url && <p className={ink.body}>{url}</p>}
               {outcome?.ok ? (
-                <p className={`${ink.success} flex items-center gap-2`}>
-                  <CircleCheck className="size-4" aria-hidden />
-                  Paired
-                </p>
+                <>
+                  <p className={`${ink.success} flex items-center gap-2`}>
+                    <CircleCheck className="size-4" aria-hidden />
+                    Paired
+                  </p>
+                  {url && <OlderAt url={url} />}
+                </>
               ) : (
                 <>
                   {error && (

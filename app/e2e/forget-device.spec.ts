@@ -1,4 +1,4 @@
-// Forget on this device, on the app itself: a made-up daemon that ends a token as the real one does (its streams closed,
+// Forget on this device, and pairing the same address again, on the app itself: a made-up daemon that ends a token as the real one does (its streams closed,
 // then every request refused), and two windows that share the pairing. Nobody is ever shown "removed" for an end asked
 // for here. Every address is made up and answered here.
 import { expect, test, type BrowserContext, type Page, type Route, type WebSocketRoute } from '@playwright/test'
@@ -18,13 +18,16 @@ interface Made {
   devices: string[]
   ended: boolean
   asked: string[]
+  /** The token each end was asked with. */
+  endedWith: (string | undefined)[]
 }
 
 /** A daemon and its one pairing, in the windows asked for, each on its row in Settings. */
 async function setUp(context: BrowserContext, { name = 'box', windows = 1 } = {}) {
   test.setTimeout(40_000 + (1 + windows) * COLD_LOAD_MS)
-  const made: Made = { revoke: 'answers', devices: ['laptop'], ended: false, asked: [] }
+  const made: Made = { revoke: 'answers', devices: ['laptop'], ended: false, asked: [], endedWith: [] }
   const open = new Set<WebSocketRoute>()
+  let first: WebSocketRoute[] | undefined // the streams of the token before, once paired again
   await context.route('**', async (route: Route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -36,15 +39,23 @@ async function setUp(context: BrowserContext, { name = 'box', windows = 1 } = {}
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
     const json = (body: unknown, status = 200, headers = {}) => route.fulfill({ status, json: body, headers: { ...CORS, ...headers } })
     made.asked.push(`${request.method()} ${url.pathname}`)
-    if (made.ended) return json({ detail: 'no' }, 401, { 'x-muxtower-auth': 'invalid-credentials' })
+    const bearer = request.headers().authorization
+    if (url.pathname === '/v1/pair/claim') {
+      first = [...open]
+      return json({ device_name: 'This browser-2', token: 'second-made-up-token', daemon_name: name })
+    }
+    const again = bearer === 'Bearer second-made-up-token'
+    if (made.ended && !again) return json({ detail: 'no' }, 401, { 'x-muxtower-auth': 'invalid-credentials' })
     if (request.method() === 'DELETE') {
       if (made.revoke === 'silent') return // no answer, and nothing done
       made.ended = true
-      for (const ws of open) await ws.close({ code: 4401 })
+      made.endedWith.push(bearer)
+      for (const ws of first ?? open) await ws.close({ code: 4401 })
       if (made.revoke === 'slow') return // done, and busy telling its computers
       return route.fulfill({ status: 204, headers: CORS })
     }
-    if (url.pathname === '/v1/me') return json({ daemon_name: name, token_name: 'This browser', version: 'test' })
+    if (url.pathname === '/v1/me')
+      return json({ daemon_name: name, token_name: again ? 'This browser-2' : 'This browser', version: 'test' })
     if (url.pathname === '/v1/devices')
       return json(
         ['This browser', ...made.devices].map((name, i) => ({ name, created_at: '2026-01-01T00:00:00Z', last_used_at: null, current: !i })),
@@ -114,6 +125,26 @@ test('no answer, then Try again', async ({ context }) => {
   expect(await flashed(page)).toBe(0)
 })
 
+test('paired again: the device before is ended with its own token, and the new pairing is never shown as removed', async ({ context }) => {
+  const { made, pages } = await setUp(context, { windows: 2 })
+  const page = pages[0]!
+  await page.getByRole('button', { name: 'Add a daemon' }).click()
+  await page.getByLabel('Daemon URL').fill('https://box.invalid')
+  await page.getByLabel('Pairing code').fill('TEST-CODE')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Pair', exact: true }).click()
+  await expect(page.getByText('Paired', { exact: true })).toBeVisible()
+  await expect.poll(() => made.endedWith).toEqual(['Bearer made-up-token'])
+  await page.getByRole('button', { name: 'Continue' }).click()
+  for (const each of pages) await expect(each.getByText('Connected as This browser-2', { exact: true })).toBeVisible()
+  await page.waitForTimeout(1_500) // what was on its way
+  for (const each of pages) expect(await flashed(each)).toBe(0)
+  const list = (await page.evaluate((key) => localStorage.getItem(key), KEY))!
+  expect(list).toContain('second-made-up-token')
+  expect(list).not.toContain('"made-up-token"')
+  expect(list).not.toContain('older') // known to have ended: nothing left to say
+})
+
 for (const [size, width, height] of [
   ['a phone', 412, 915],
   ['unfolded', 832, 838],
@@ -155,6 +186,7 @@ for (const [size, width, height] of [
       await page.mouse.click(...at)
       const again = dialog(page).getByRole('button', { name: /^Forget all the same/ })
       await expect(again).toBeEnabled()
+      await again.evaluate((b) => Promise.all(b.getAnimations().map((a) => a.finished))) // its colour changes over a moment
       const second = (await again.boundingBox())!
       expect(second.x + second.width).toBeLessThanOrEqual(first.x)
       if (process.env.MUXTOWER_E2E_SHOTS) await page.screenshot({ path: `${process.env.MUXTOWER_E2E_SHOTS}/forget-last-${width}.png` })

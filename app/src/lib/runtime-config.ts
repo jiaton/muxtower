@@ -82,6 +82,8 @@ export function usePairDestination() {
  *  paired with by itself since. Not known (no config to read, or no longer in it): as marked. */
 export function isPresetToken(daemon: Daemon, config: RuntimeConfig | undefined) {
   if (!daemon.preset) return false
-  const shipped = config?.daemons?.find((d) => normalizeUrl(d.url) === daemon.url)?.token
+  const shipped = shippedToken(daemon, config)
   return !shipped || shipped === daemon.token
 }
+export const shippedToken = ({ url }: Daemon, config: RuntimeConfig | undefined) =>
+  config?.daemons?.find((d) => normalizeUrl(d.url) === url)?.token

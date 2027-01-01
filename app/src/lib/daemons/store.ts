@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { forgetAttachments } from '../attachment-drafts'
 import { randomId } from '@/lib/id'
 import { isActive, useFallback, withDirect, type DirectNode } from './fallback'
-import type { Daemon } from './types'
+import type { Daemon, OlderPairing } from './types'
 import { mergeWithDefaults } from '../persist-merge'
 import { onResume } from '../resume'
 import { pairingKey, readStored } from './stored-list'
@@ -95,7 +95,7 @@ export const useDaemonsStore = create<DaemonsState>()(
           const change = (daemons: Daemon[]) =>
             daemons.map((d) => (d.id === id ? { ...d, ...patch, url: patch.url ? normalizeUrl(patch.url) : d.url } : d))
           // What is said of a token is not said again: the pairing may have another by then.
-          if ('rejected' in patch || 'ending' in patch) set((s) => ({ daemons: change(s.daemons) }))
+          if ('rejected' in patch || 'ending' in patch || 'older' in patch) set((s) => ({ daemons: change(s.daemons) }))
           else make(id, change)
         },
         remove: (id) => {
@@ -215,6 +215,22 @@ export function stopEnding(id: string) {
 export function finishForget(id: string, token: string | null) {
   takeStored()
   if (find(id)?.token === token) useDaemonsStore.getState().remove(id)
+}
+
+/** This device's own pairing with an address, as stored now. */
+export function pairingAt(url: string) {
+  takeStored()
+  return useDaemonsStore.getState().daemons.find((d) => d.url === normalizeUrl(url) && !d.via)
+}
+
+/** Changes what is noted of pairings before (`Daemon.older`): `change` gives each as it is now, or null once it is over. */
+export function noteOlder(id: string, change: (older: OlderPairing) => OlderPairing | null) {
+  takeStored()
+  const before = find(id)?.older
+  if (!before) return
+  const older = before.map(change).filter((o) => o !== null)
+  if (older.length === before.length && older.every((o, i) => o === before[i])) return
+  useDaemonsStore.getState().update(id, { older: older.length ? older : undefined })
 }
 const find = (id: string) => useDaemonsStore.getState().daemons.find((d) => d.id === id)
 export const useUnpairedDaemons = () => useDaemonsStore(useShallow((s) => s.daemons.filter((d) => d.token === null)))

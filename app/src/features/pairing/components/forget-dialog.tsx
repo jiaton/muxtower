@@ -12,6 +12,9 @@ import { daemonKey } from '@/lib/query'
 import { isPresetToken, useRuntimeConfig } from '@/lib/runtime-config'
 import { endAccess, readStanding, type EndedAccess } from '../api/end-access'
 
+/** The warning about the last device comes up by itself, under a finger already on its way: a press counts as an answer to
+ *  it only once it has stood this long. */
+const SEEN_MS = 1_000
 const PUSH_MS = 1_000 // this browser's own push: done at once, or left to the browser
 
 const atMost = (ms: number, work: Promise<unknown>) =>
@@ -35,14 +38,15 @@ export function ForgetDialog({ daemon, onClose }: { daemon: Daemon; onClose: () 
   const { id, name, token } = daemon
   const preset = isPresetToken(daemon, useRuntimeConfig().data)
   const paired = !!token && !daemon.rejected
-  const standing = useQuery({
+  const asked = useQuery({
     queryKey: daemonKey(id, 'standing'),
     enabled: paired && !preset,
     queryFn: () => readStanding(daemon),
     gcTime: 0,
     staleTime: Infinity,
     refetchOnReconnect: false,
-  }).data
+  })
+  const standing = asked.data
   // What the last press found, kept while the next one runs, but for "did not answer", which that one may change.
   const [told, setTold] = useState<EndedAccess>()
   const forget = useMutation({
@@ -108,9 +112,13 @@ export function ForgetDialog({ daemon, onClose }: { daemon: Daemon; onClose: () 
       action={action()}
       other={silent ? { label: 'Forget anyway', onPress: () => forget.mutate({ ends: false }) } : undefined}
       held
-      apart={last && !standing?.last}
+      apart={last && told?.state === 'last'}
       progress={{ isPending: forget.isPending, error: forget.error }}
-      onConfirm={() => forget.mutate({ ends: own, lastSeen: last })}
+      onConfirm={() => {
+        const seen = told?.state === 'last' || Date.now() - asked.dataUpdatedAt >= SEEN_MS
+        if (last && !seen) setTold({ state: 'last', name: device })
+        else forget.mutate({ ends: own, lastSeen: last })
+      }}
       onCancel={() => {
         stopEnding(id)
         onClose()

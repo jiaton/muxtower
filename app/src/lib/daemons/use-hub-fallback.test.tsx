@@ -83,3 +83,33 @@ it('a key its computer has ended: made new at the next refresh or page load, and
     useStreamStatus.setState({ status: {} })
   }
 })
+
+it('a hub’s keys belong to the pairing they were made for: paired anew, they are asked for once more, and once', async () => {
+  vi.useFakeTimers()
+  resetResume()
+  const asked: (string | null)[] = []
+  server.use(
+    http.post(`${DAEMON_URL}/v1/nodes/direct`, ({ request }) => {
+      asked.push(request.headers.get('authorization'))
+      return HttpResponse.json([{ node: 'build-box', url: 'https://build-box.example', token: `key-${asked.length}` }])
+    }),
+  )
+  const hub = addDaemon('old')
+  useStreamStatus.setState({ status: { [hub.id]: 'open' } })
+  const page = renderHook(() => useHubFallback())
+  try {
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(asked).toEqual(['Bearer old'])
+    useDaemonsStore.getState().add({ name: 'box', url: DAEMON_URL, token: 'new' })
+    for (const status of ['offline', 'open', 'offline', 'open'] as const) {
+      useStreamStatus.setState({ status: { [hub.id]: status } })
+      await vi.advanceTimersByTimeAsync(4_000)
+    }
+    expect(asked).toEqual(['Bearer old', 'Bearer new'])
+    expect(useDaemonsStore.getState().daemons.find((d) => d.via === hub.id)?.token).toBe('key-2')
+  } finally {
+    page.unmount()
+    vi.useRealTimers()
+    useStreamStatus.setState({ status: {} })
+  }
+})
