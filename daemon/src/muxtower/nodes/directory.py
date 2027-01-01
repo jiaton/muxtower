@@ -202,10 +202,14 @@ class HubDirectory(SessionDirectory):
         self.send_input(session_id, body, sender=Sender.TEAM)
         return True
 
-    def resume_after_limit(self, session_id: str, since: datetime, *, check_only: bool) -> Resumed:
+    def resume_after_limit(
+        self, session_id: str, since: datetime, *, check_only: bool, though_running: bool = False
+    ) -> Resumed:
         if self._on_node(session_id):
-            return self.nodes.resume_after_limit(session_id, since, check_only=check_only)
-        return super().resume_after_limit(session_id, since, check_only=check_only)
+            return self.nodes.resume_after_limit(
+                session_id, since, check_only=check_only, though_running=though_running
+            )
+        return super().resume_after_limit(session_id, since, check_only=check_only, though_running=though_running)
 
     def resolve_held(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool = False) -> None:
         own = self._own_id(session_id)

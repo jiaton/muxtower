@@ -145,6 +145,10 @@ class TmuxPort(Protocol):
         screen's left, its top line 0; None when tmux does not say). None when the pane is gone."""
         ...
 
+    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None] | None:
+        """What `capture_box` reads and how many cells wide the pane is, in the same tmux call."""
+        ...
+
     def scrolled(self, pane: PaneRef) -> bool | None:
         """Whether it is in a mode of tmux's own (scrolled back): its keys go to that, while the captures go on reading
         the screen under it. None when the pane is gone."""

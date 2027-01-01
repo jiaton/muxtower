@@ -3,18 +3,20 @@ words, once the owner asked for that. The hub decides when, and keeps what came 
 and nothing is kept.
 
 It looks and types under one hold of the session's input lock, and looks at all of it again each time: what the hub last
-heard may be old. `check_only` looks and types nothing. The answer says for certain that nothing was typed (`not_now`),
-that it went (`sent`), or that it is in the input box and was not sent (`unsent`). Where none of these is known, an
-error is raised that is none of `errors.nothing_typed`."""
+heard may be old. Once typed, its Enter is pressed only while the box shows the line alone (`terminal/service.py`).
+`check_only` looks and types nothing. The answer says for certain that nothing was typed (`not_now`), that it went
+(`sent`), or that it was typed and not sent (`unsent`). Where none of these is known, an error is raised that is none of
+`errors.nothing_typed`."""
 
 import logging
 import threading
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
 from pydantic import BaseModel
 
-from muxtower.errors import AgentEnded, NotFound, Unavailable, box_in_shell, box_taken, nothing_typed
+from muxtower.errors import AgentEnded, EnterWithheld, NotFound, Unavailable, box_in_shell, box_taken, nothing_typed
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.goes_on import Lines
@@ -25,6 +27,7 @@ from muxtower.sessions import limit_waits
 from muxtower.sessions.limits_over import GRACE
 from muxtower.sessions.models import HeldInputDelivery, Session
 from muxtower.sessions.ports import SessionRecord
+from muxtower.teams.heads import RESUME
 from muxtower.terminal.models import SendInput
 
 if TYPE_CHECKING:
@@ -32,16 +35,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("muxtower.sessions")
 
+# No y, no n and no digit in it, whatever its case: a question that opens under it may take one for its answer. And 150
+# characters at most, as OpenCode folds a longer paste.
 LINE = (
-    "[muxtower event] Your usage limit has reset. Continue where you stopped, unless you were given something else "
-    "since. Files may have changed."
+    f"{RESUME} The usage limit is over. Pick up the task where it stopped; if a later message gave other work, do "
+    "that. Look at the files first."
 )
 JUST_WROTE = timedelta(seconds=30)  # the owner wrote there: their turn may not show yet, a command begins none
 RESUME_SECONDS = 60.0  # how long the hub waits for the answer: longer than any verdict takes (`longest_verdict`)
 NO_VERDICT = "it is not known whether the line went in"
 
 Result = Literal["ready", "sent", "unsent", "not_now"]
-Why = Literal["draft", "shell", "menu", "unseen", "held", "busy", "agent_waits", "just_wrote", "gone"]
+Why = Literal["draft", "shell", "menu", "unseen", "held", "busy", "agent_waits", "just_wrote", "running", "gone"]
 
 
 class Resumed(BaseModel):
@@ -82,14 +87,20 @@ class LimitResuming:
     def _input_lock(self, session_id: str) -> threading.Lock:
         raise NotImplementedError
 
-    def resume_after_limit(self, session_id: str, since: datetime, *, check_only: bool) -> Resumed:
-        """Blocking, some seconds after typing. `since`: the failure it was asked for (`TurnError.since`)."""
+    def resume_after_limit(
+        self, session_id: str, since: datetime, *, check_only: bool, though_running: bool = False
+    ) -> Resumed:
+        """Blocking, some seconds after typing. `since`: the failure it was asked for (`TurnError.since`).
+        `though_running`: the owner was told that a helper of its agent's may still run, and wants it all the same."""
         if self.find(session_id) is None:
             return not_now("gone")
         directory: SessionDirectory = self  # type: ignore[assignment]
         with self._input_lock(session_id):
+            begun: Callable[[], bool] | None = None
             try:
-                why = in_the_way(directory, session_id, since)
+                if directory.source_of(session_id) is None:
+                    begun = _begun(directory, session_id)  # before the look: what is told during it counts as new
+                why = in_the_way(directory, session_id, since, though_running)
             except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was typed yet
                 logger.info("session %s cannot be looked at to be resumed: %s", session_id, exc)
                 why = _refused(exc)
@@ -99,7 +110,9 @@ class LimitResuming:
                 return Resumed(result="ready")
             mark = self.typed_mark()
             try:
-                directory.type_line(session_id, SendInput(text=LINE, enter=True))
+                directory.type_line(session_id, SendInput(text=LINE, enter=True), begun)
+            except EnterWithheld:  # said here: `sent_after` knows nothing of an agent without a `[submit]`
+                return Resumed(result="unsent")
             except Exception as exc:
                 if nothing_typed(exc):
                     return not_now(_refused(exc))
@@ -114,6 +127,21 @@ class LimitResuming:
         return Resumed(result="sent" if went else "unsent")
 
 
+def _begun(directory: "SessionDirectory", session_id: str) -> Callable[[], bool]:
+    """Asked later: whether a hook told since now of more than that its agent is idle, or its screen may show another
+    conversation by now. By the hook's own word: the state made of it and the screen may still be the failure's. It
+    waits for nothing."""
+    local = directory.local
+    before = local.live_of(session_id).hook
+
+    def begun() -> bool:
+        live = local.live_of(session_id)
+        told = live.hook if live.hook is not before else None
+        return live.shared or (told is not None and told.state != AgentState.IDLE)
+
+    return begun
+
+
 def _refused(exc: Exception) -> Why:
     if isinstance(exc, AgentEnded | NotFound):
         return "gone"
@@ -122,7 +150,9 @@ def _refused(exc: Exception) -> Why:
     return "draft" if box_taken(exc) else "unseen"
 
 
-def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) -> Why | None:
+def in_the_way(
+    directory: "SessionDirectory", session_id: str, since: datetime, though_running: bool = False
+) -> Why | None:
     """Blocking, under its input lock. Why nothing may be typed there now; None: it may."""
     session, local = directory.get(session_id), directory.local
     record = local.repo.get(session_id) if directory.source_of(session_id) is None else None
@@ -148,7 +178,7 @@ def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) 
         return "held"  # a linked session takes none of them by itself after a turn that failed
     # One that goes in by itself does so once nothing else is in the way: what is, is said first.
     until = error.wait_until or pending.resets_at
-    return _at_hand(directory, session.id, record, since, until) or ("busy" if waiting else None)
+    return _at_hand(directory, session.id, record, since, until, though_running) or ("busy" if waiting else None)
 
 
 def _at_hand(
@@ -157,6 +187,7 @@ def _at_hand(
     record: SessionRecord | None,
     since: datetime,
     until: datetime | None,
+    though_running: bool,
 ) -> Why | None:
     # Of one that went to its agent's server and was not answered, or has no terminal, only muxtower knows the time.
     now = directory.local.owner_words.clock()
@@ -165,7 +196,7 @@ def _at_hand(
         return "just_wrote"
     if record is None:
         return None  # its server takes the line whole
-    return _on_screen(directory, record, since, until)
+    return _on_screen(directory, record, since, until, though_running)
 
 
 def _still(until: datetime | None) -> bool:
@@ -174,7 +205,11 @@ def _still(until: datetime | None) -> bool:
 
 
 def _on_screen(
-    directory: "SessionDirectory", record: SessionRecord, since: datetime, until: datetime | None
+    directory: "SessionDirectory",
+    record: SessionRecord,
+    since: datetime,
+    until: datetime | None,
+    though_running: bool,
 ) -> Why | None:
     local = directory.local
     local.require_pane(record)
@@ -197,11 +232,13 @@ def _on_screen(
     linker = local.linker if local.linker is not None and local.linker.linked(record.id) else None
     if linker is not None and linker.has_conversation(record.id) and not linker.via_terminal(record.id):
         return None if linker.takes_message(record.id) else "busy"  # its server takes it whole
-    return _box(directory, record, runtime)
+    if (why := _box(directory, record, runtime)) is not None or though_running:
+        return why
+    return "running" if runtime.helpers_may_run(text) else None  # last: what the owner has to clear away is said first
 
 
 def _box(directory: "SessionDirectory", record: SessionRecord, runtime: Runtime) -> Why | None:
-    if directory.local.tmux.scrolled(record.pane):
+    if not runtime.resumes_in_pane or directory.local.tmux.scrolled(record.pane):
         return "unseen"  # its keys would go to the scrolling
     captured = directory.local.tmux.capture_box(record.pane)
     directory.terminal.note_cursor(record.id, runtime, captured)

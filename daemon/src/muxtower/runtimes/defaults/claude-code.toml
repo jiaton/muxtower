@@ -83,6 +83,10 @@ side_pane_edge = "│"
 # hook is believed until the box has shown with no spinner and no "esc to interrupt" for this long. Both show
 # through the whole turn (tool runs, subagents, compaction, API retries); the margin is for a redraw between.
 busy_stale_seconds = 60
+# Its questions' keys, by its document on key bindings (its source is not public): since 2.1.280 no letter says yes or
+# no by default, before y and n did, and an owner can bind them; Space toggles, j and k move. How a question takes a
+# paste is not documented.
+resume_after_limit = true
 # Without the box (its transcript view, ctrl+o, hides work; or it is gone to a shell): far longer, but not forever.
 busy_stale_hidden_seconds = 600
 
@@ -491,6 +495,15 @@ keys = [{ key = "C-x" }, { key = "C-s" }]
 # cuts the hint short ("↓ to ma…"): nothing is told then.
 lines = [
   '(?i)(?:^|[·,])[ \t]*([1-9][0-9]{0,3}[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|(?:sub)?agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,][^\n]*↓[ \t]+to[ \t]+manage\b)',
+]
+# Read more loosely, only to know whether a helper may still run before a line is typed that resumes a session, and only
+# on the bar's own line, which opens with its mode's mark: a count and one of these words though the hint after it is
+# cut or missing; a count whose word a narrow pane cut ("1 ag…"); a count and any other words right before the "↓".
+bar = '^[ \t]*[⏵⏸]'
+loose = [
+  '(?i)(?:^|[·,])[ \t]*([1-9][0-9]{0,3}[ \t]+(?:(?:background|local|remote)[ \t]+)?(?:tasks?|(?:sub)?agents?|shells?|bash(?:es)?|monitors?|cron(?:[ \t]+jobs?)?)(?:[ \t]+running)?)[ \t]*(?=[·,…]|$)',
+  '(?i)(?:^|[·,])[ \t]*([1-9][0-9]{0,3}(?:[ \t]+[a-z]*){0,3}…)[ \t]*$',
+  '(?i)(?:^|[·,])[ \t]*([1-9][0-9]{0,3}[ \t]+[a-z][^·,\n]{0,80}?)[ \t]*(?=[·,][ \t]*↓)',
 ]
 
 [submit]

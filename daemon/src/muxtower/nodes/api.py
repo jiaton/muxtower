@@ -170,7 +170,8 @@ class NodeApi:
                 since, check_only = _moment(params.get("since")), params.get("check_only") is not False
                 if not check_only:  # only looking, which it is often asked, changes nothing
                     self.audit.record("hub", method, sid or None)
-                return _json(d.resume_after_limit(sid, since, check_only=check_only))
+                running = params.get("though_running") is True
+                return _json(d.resume_after_limit(sid, since, check_only=check_only, though_running=running))
             case "owner_input" | "send_if_no_dialog":
                 try:
                     body = SendInput.model_validate(params.get("body"))

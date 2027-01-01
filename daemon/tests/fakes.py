@@ -171,6 +171,10 @@ class FakeTmux:
             return EMPTY_BOX.get(Path(found.argv[0]).name if found.argv else "", ""), None
         return (found.ansi if found.ansi is not None else found.screen), found.cursor
 
+    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None] | None:
+        captured = self.capture_box(pane)
+        return (*captured, None) if captured is not None else None
+
     def send_text(self, pane: PaneRef, text: str) -> None:
         self.pane(pane).sent.append(("text", text))
 

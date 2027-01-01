@@ -196,11 +196,11 @@ def test_sent_in_the_same_instant_as_its_time_the_line_waits_and_never_goes(one:
     one.patch.setattr(limit_resume, "in_the_way", ready)
     resumed = directory.resume_after_limit
 
-    def resume(sid: str, since: datetime, *, check_only: bool) -> Resumed:
+    def resume(sid: str, since: datetime, *, check_only: bool, though_running: bool = False) -> Resumed:
         if not check_only:
             assert state(one.app) == "typing"
             directory.send_held(one.sid, view.id)
-        said: Resumed = resumed(sid, since, check_only=check_only)
+        said: Resumed = resumed(sid, since, check_only=check_only, though_running=though_running)
         return said
 
     one.patch.setattr(directory, "resume_after_limit", resume)
@@ -273,11 +273,11 @@ def test_to_a_thread_both_in_the_same_instant(thread: Any, monkeypatch: pytest.M
     directory, server, rounds, look = thread
     resumed = directory.resume_after_limit
 
-    def resume(sid: str, since: datetime, *, check_only: bool) -> Resumed:
+    def resume(sid: str, since: datetime, *, check_only: bool, though_running: bool = False) -> Resumed:
         mine = lambda: None if check_only else directory.send_or_hold(THREAD, SendInput(text="mine", enter=True))  # noqa: E731
         if order == "the message first":
             mine()
-        answer: Resumed = resumed(sid, since, check_only=check_only)
+        answer: Resumed = resumed(sid, since, check_only=check_only, though_running=though_running)
         if order == "the line first":
             mine()
         return answer
@@ -335,7 +335,7 @@ def there(make_app: Callable[..., FastAPI], tmp_path: Path, tmux: FakeTmux, monk
     tap(hub, linked.id, since, datetime.now(UTC), linked.name)
     answers: list[Any] = []
 
-    def resume(sid: str, asked: datetime, *, check_only: bool) -> Resumed:
+    def resume(sid: str, asked: datetime, *, check_only: bool, though_running: bool = False) -> Resumed:
         assert (sid, asked) == (linked.sid, since)
         answers.append(check_only)
         return Resumed(result="ready" if check_only else "sent")
@@ -366,7 +366,7 @@ def test_a_link_that_is_lost_before_the_call_types_nothing(there: Any, monkeypat
     source = linked.hub.state.node_sessions
     called = source.resume_after_limit
 
-    def lost(sid: str, since: datetime, *, check_only: bool) -> Resumed:
+    def lost(sid: str, since: datetime, *, check_only: bool, though_running: bool = False) -> Resumed:
         if not check_only:
             link = linked.hub.state.nodes.link_of(linked.name)
             cut = threading.Event()
@@ -374,7 +374,7 @@ def test_a_link_that_is_lost_before_the_call_types_nothing(there: Any, monkeypat
                 lambda: (linked.hub.state.nodes.detach(linked.name, link), cut.set())
             )
             assert cut.wait(5)
-        said: Resumed = called(sid, since, check_only=check_only)
+        said: Resumed = called(sid, since, check_only=check_only, though_running=though_running)
         return said
 
     monkeypatch.setattr(source, "resume_after_limit", lost)
@@ -389,8 +389,8 @@ def test_an_answer_that_is_lost_is_not_known_and_it_is_never_typed_again(
     source = linked.hub.state.node_sessions
     called = source.resume_after_limit
 
-    def lost(sid: str, since: datetime, *, check_only: bool) -> Resumed:
-        said: Resumed = called(sid, since, check_only=check_only)
+    def lost(sid: str, since: datetime, *, check_only: bool, though_running: bool = False) -> Resumed:
+        said: Resumed = called(sid, since, check_only=check_only, though_running=though_running)
         if not check_only:
             raise Unavailable("the link was lost")
         return said

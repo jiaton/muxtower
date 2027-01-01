@@ -219,10 +219,10 @@ def test_shipped_runtimes_say_what_differs_between_them() -> None:
     shipped = load_runtimes(None)
     fields = (
         "bang_commands", "left_backgrounds", "linked_thread", "lookup_continued_transcript", "hold_dialog_input",
-        "rename_command",
+        "rename_command", "resume_after_limit",
     )  # fmt: skip
     said = {name: tuple(getattr(shipped[name].config, f) for f in fields) for name in ("claude-code", "codex")}
     assert said == {
-        "claude-code": (True, True, False, True, True, "/rename"),
-        "codex": (False, False, True, False, True, None),
+        "claude-code": (True, True, False, True, True, "/rename", True),
+        "codex": (False, False, True, False, True, None, True),
     }

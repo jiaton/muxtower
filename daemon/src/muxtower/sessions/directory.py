@@ -806,13 +806,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         else:
             self._send_input(session_id, body, fresh_start, sender, into_dialog, restricted)
 
-    def type_line(self, session_id: str, body: SendInput) -> None:
-        """Under its input lock: a line of muxtower's own (`limit_resume.py`), which never answers a dialog."""
-        self._send_input(session_id, body, False, Sender.TEAM, False, False, answers=False)
+    def type_line(self, session_id: str, body: SendInput, begun: Callable[[], bool] | None = None) -> None:
+        """Under its input lock: a line of muxtower's own (`limit_resume.py`), which never answers a dialog. `begun`:
+        see `TerminalService.send`."""
+        self._send_input(session_id, body, False, Sender.TEAM, False, False, answers=False, begun=begun)
 
     def _send_input(
         self, session_id: str, body: SendInput, fresh_start: bool, sender: Sender, into_dialog: bool, restricted: bool,
-        *, answers: bool = True,
+        *, answers: bool = True, begun: Callable[[], bool] | None = None,
     ) -> None:  # fmt: skip
         if not fresh_start and (starts := self.local.fresh_starts) is not None and starts.phase(session_id):
             raise Conflict(UNDER_WAY)
@@ -846,7 +847,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
             # have switched session (/new, /sessions) without a word to the server.
             self.terminal.send(
-                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+                session_id,
+                body,
+                sender,
+                into_dialog=into_dialog,
+                restricted=restricted,
+                kept_once_sent=not answers,
+                begun=begun,
             )
             linker.typed_slash(session_id)
         elif (
@@ -859,7 +866,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # session would not be the one the TUI shows, and showing it would mean driving the TUI's controls.
             # So too after a slash command, until its server says which session works (`via_terminal`).
             self.terminal.send(
-                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+                session_id,
+                body,
+                sender,
+                into_dialog=into_dialog,
+                restricted=restricted,
+                kept_once_sent=not answers,
+                begun=begun,
             )
             linker.typed(session_id)
         elif linker is not None and body.text is not None:
@@ -879,7 +892,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             # included: sent over Remote Control, Claude Code (2.1.3xx) takes a message for one from another
             # Claude session, asks the owner to approve it, and tells the agent it is not from its user.
             self.terminal.send(
-                session_id, body, sender, into_dialog=into_dialog, restricted=restricted, kept_once_sent=not answers
+                session_id,
+                body,
+                sender,
+                into_dialog=into_dialog,
+                restricted=restricted,
+                kept_once_sent=not answers,
+                begun=begun,
             )
         elif body.text is not None:
             self._goes_to_server(session.id)

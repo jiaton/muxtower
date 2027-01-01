@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -13,10 +14,12 @@ from muxtower.errors import (
     BoxNotKnown,
     BoxTaken,
     Conflict,
+    EnterWithheld,
     InputDisabled,
     NotFound,
 )
 from muxtower.runtimes.box import BoxState
+from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.shown import shown_is_dialog
 from muxtower.runtimes.spec import ANSI, Runtime
 from muxtower.sessions.monitor import Monitor
@@ -28,6 +31,7 @@ from muxtower.terminal.as_sent import PASTE_SECONDS, as_sent, is_pasted
 from muxtower.terminal.images import ImageDrop
 from muxtower.terminal.models import Resize, Screen, Sender, SendInput
 from muxtower.terminal.submit import SubmitChecks
+from muxtower.terminal.typed import Look, Typed, flat
 
 MAX_HISTORY = 5000
 # A phone's terminal view can be only a few rows tall. Width decides how text wraps and follows the
@@ -39,10 +43,13 @@ LOOK_SECONDS = 0.25  # between two looks for an input box that is not seen: a re
 UNSEEN_SECONDS = 1.0  # how long it is looked for before a send is refused
 STARTING_SECONDS = 5.0  # the same, for a session started in the last `STARTED_SECONDS`: its agent may still draw
 STARTED_SECONDS = 60.0
+DRAWN_SECONDS = 2.0  # how long a line that is sent only alone is looked for in the box, before its Enter
+DRAWING_SECONDS = 0.05  # between two of those looks
 
 SIGN_IN_ONLY = "this is a sign-in, no agent: only the owner types there"
 BOX_TAKEN = "the agent's input box already holds text: send or clear it there first"
 TAKEN_OR_ASKED = "its input box holds text, or a dialog shows, and muxtower can't tell which: nothing was typed"
+NOT_ALONE = "typed, and its Enter was not pressed: the input box does not show it alone"
 SHELL_MODE = "the agent's input box is in shell mode, where a message would run as a command: leave that there first"
 logger = logging.getLogger("muxtower.terminal")
 
@@ -50,6 +57,13 @@ logger = logging.getLogger("muxtower.terminal")
 def _reads_as_dialog(runtime: Runtime, screen: str | None) -> bool:
     """By its words alone: one that only the text cursor tells to be quoted is in a draft, where nothing goes either."""
     return screen is not None and runtime.has_dialogs and shown_is_dialog(runtime.classify(ANSI.sub("", screen)))
+
+
+def _works_or_asks(runtime: Runtime, screen: str, width: int | None) -> bool:
+    if not runtime.has_dialogs:
+        return False
+    shown = runtime.classify(ANSI.sub("", screen), width=width)
+    return shown.state == AgentState.BUSY or shown_is_dialog(shown)
 
 
 class TerminalService:
@@ -62,6 +76,7 @@ class TerminalService:
         self.attachments = attachments
         self.submits = SubmitChecks(sessions, monitor)  # whether what was typed was sent (`submit.py`)
         self.sleep: Callable[[float], None] = time.sleep
+        self.clock: Callable[[], float] = time.monotonic
         self._unseen: set[str] = set()  # sessions whose input box was not seen, as logged: until it is again
         self._no_cursor: set[str] = set()  # those whose cursor tmux did not say, as logged
 
@@ -83,10 +98,14 @@ class TerminalService:
         into_dialog: bool = False,
         restricted: bool = False,
         kept_once_sent: bool = False,
+        begun: Callable[[], bool] | None = None,
     ) -> None:
         """`sender`: whose words they are, which decides what they may be typed at (`_check_box`). `into_dialog`: they
         answer the dialog it shows, where no input box is. `kept_once_sent`: known across a restart only from its Enter
-        on, so that none is ever pressed for it by a daemon that did not type it."""
+        on, so that none is ever pressed for it by a daemon that did not type it; and that one only while the box shows
+        it alone (`_seen_alone`), else EnterWithheld. Always one paste, and only for an agent whose questions take none
+        of its letters (`RuntimeConfig.resume_after_limit`). `begun`: whether its agent told of more since, asked as the
+        very last thing before that Enter: then none either."""
         record = self.sessions.record(session_id)
         self.sessions.require_pane(record)
         if record.login_terminal and (restricted or sender not in (Sender.OWNER, Sender.HELD)):
@@ -96,7 +115,9 @@ class TerminalService:
         files = self.attachments.paths(session_id, body.attachments)  # each one there, before anything is typed
         if body.text is not None:
             text = as_sent(self._words(record, body, bool(files)))
-            pasted = is_pasted(text)
+            pasted = is_pasted(text) or kept_once_sent
+            if kept_once_sent and not self._takes_resume(record):
+                raise BoxNotKnown  # the owner's file says so now, or its link went and with it the other way in
             if body.dialog_rule is None:
                 self._check_box(record, body, sender, into_dialog)
             if restricted:  # after any waits or retries, even without a box reader or with a dialog rule
@@ -117,7 +138,12 @@ class TerminalService:
         if answers:
             self.sessions.live_of(session_id).pressed_at = time.monotonic()
         try:
-            self._type(record, body, files, text, pasted, checked, restricted)
+            self._type(record, body, files, text, pasted, checked, restricted, kept_once_sent, begun)
+        except EnterWithheld:
+            # Let go, not given up on: no later check and no later message may press it. It counts as a draft now.
+            if checked:
+                self.submits.withheld(session_id)
+            raise
         except Exception:
             if restricted and checked:
                 self.submits.withheld(session_id)
@@ -142,9 +168,10 @@ class TerminalService:
         return True
 
     def _type(self, record: SessionRecord, body: SendInput, files: list[Path], text: str, pasted: bool,
-              checked: bool, restricted: bool) -> None:  # fmt: skip
+              checked: bool, restricted: bool, only_alone: bool,
+              begun: Callable[[], bool] | None) -> None:  # fmt: skip
         """The keys and pastes of one send. `text`: its words, `pasted` or typed. `checked`: it is looked after
-        (`SubmitChecks`)."""
+        (`SubmitChecks`). `only_alone`: Enter only once the box shows it, and nothing else."""
         tmux = self.sessions.tmux
         for image in body.images:  # each becomes [Image #n] in the prompt, ahead of the words
             tmux.paste(record.pane, str(self.images.save(image)))
@@ -160,15 +187,18 @@ class TerminalService:
                 tmux.send_text(record.pane, text)
             if body.enter:
                 delay = runtime.config.enter_delay if runtime else 0.0
-                if pause := max(delay, PASTE_SECONDS if pasted else 0.0):
+                # `_seen_alone` waits by itself for what was pasted.
+                if pause := max(delay, PASTE_SECONDS if pasted and not only_alone else 0.0):
                     time.sleep(pause)
-                if pasted and checked and runtime is not None:
+                if pasted and checked and runtime is not None and not only_alone:
                     self.submits.pasted(record.id, runtime)
                 if restricted:
                     try:
                         check_pane(self.sessions, record, runtime)
                     except Exception as exc:
                         raise Conflict("text was typed but Enter was withheld: check the screen") from exc
+                if only_alone:
+                    self._seen_alone(record, runtime, text, begun)  # nothing between this and the Enter
                 try:
                     tmux.send_key(record.pane, "Enter")
                 except Exception:
@@ -179,6 +209,45 @@ class TerminalService:
                     logger.warning("session %s: Enter failed, looked at again", record.id)
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
+
+    def _seen_alone(self, record: SessionRecord, runtime: Runtime | None, text: str,
+                    begun: Callable[[], bool] | None) -> None:  # fmt: skip
+        """Blocking, `DRAWN_SECONDS` at most: until the input box shows `text`, just typed, and nothing else. An agent
+        may draw it late, so a box without it, or none, is looked at again. One capture must say all of it: what stands
+        in the box, that it is a box that takes a message (`BoxState.TAKEN`), and that its agent neither works nor asks,
+        as one that a command of its own woke just now. Then `begun`, which may know sooner than the screen.
+        EnterWithheld at once with the owner's text around it, in shell mode (it would run as a command), or at an agent
+        that went on; and when it was not seen in time. Nothing is taken out of the box. By a
+        note of its own: `submits` learns nothing from it."""
+        line = Typed(record.pane, flat(text), 0, math.inf)
+        line.lines, line.chars = text.count("\n") + text.count("\r"), len(text)
+        until, look, state = self.clock() + DRAWN_SECONDS, Look.NO_BOX, BoxState.NOT_KNOWN
+        went_on = False
+        while runtime is not None:
+            try:
+                captured = self.sessions.tmux.capture_box_sized(record.pane)
+                box = captured[:2] if captured is not None else None
+                look = line.look(runtime, runtime.typed_text(*box) if box is not None else None)
+                state = runtime.box_state(box)
+                went_on = captured is not None and _works_or_asks(runtime, captured[0], captured[2])
+                if look is Look.HELD and state is BoxState.TAKEN and not went_on:
+                    if begun is None or not begun():
+                        return
+                    went_on = True
+            except Exception as exc:
+                raise EnterWithheld(NOT_ALONE) from exc
+            if went_on or state is BoxState.SHELL or look is Look.JOINED or self.clock() >= until:
+                break
+            self.sleep(DRAWING_SECONDS)
+        logger.warning(
+            "session %s: its line is not sent: %s, its box %s%s",
+            record.id, look.value, state.value, ", and its agent went on" if went_on else "",
+        )  # fmt: skip
+        raise EnterWithheld(NOT_ALONE)
+
+    def _takes_resume(self, record: SessionRecord) -> bool:
+        runtime = self.sessions.runtime_of(record)
+        return runtime is not None and runtime.resumes_in_pane
 
     def _words(self, record: SessionRecord, body: SendInput, files: bool) -> str:
         """What is typed for `body.text`: a picture sent alone gets the runtime's words for it."""

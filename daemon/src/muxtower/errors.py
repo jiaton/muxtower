@@ -135,6 +135,11 @@ class NotSent(Unavailable):
     """Unavailable before anything was asked (a node's link to its hub was down): nothing was done there."""
 
 
+class EnterWithheld(Exception):
+    """Typed into an agent's input box, its Enter not pressed: the box did not show that line alone. No Conflict, which
+    says that nothing was typed (`nothing_typed`) and would have it typed again."""
+
+
 class HubOutdated(NotSent):
     """This node's hub is there, and too old for what was asked: trying again changes nothing until it is updated."""
 

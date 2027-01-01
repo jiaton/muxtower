@@ -11,6 +11,7 @@ from fastapi import FastAPI
 
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.sessions.failures import FailedTurn
+from muxtower.sessions.limit_resume import LINE
 from tests import screens
 from tests.fakes import FakeTmux
 from tests.test_fresh_start import Clock, _hook, _launch
@@ -116,6 +117,7 @@ def test_the_lines_of_a_limit_it_waited_out(one: Limited) -> None:
         (WAITS, None, None, True, "unclear"),  # it tried, and no turn came
         (WAITS, -30, "continue", False, "unclear"),  # a prompt in between
         (WAITS, 2, TASK, False, "unclear"),
+        (WAITS, 2, LINE, False, "unclear"),
         ("", None, None, False, "right"),
         ("", 2, "continue", False, "unclear"),
         ("", 2, "continue", True, "missed wait"),
@@ -138,7 +140,7 @@ def test_the_verdict(one: Limited, shows: str, turn: int | None, prompt: str | N
         one.to_reset(16)
     told = one.ended()
     assert told["verdict"] == verdict and told["how"] == ("a turn began" if prompt else "time up")
-    assert told["by"] == ("none seen" if prompt is None else "muxtower" if prompt == TASK else "no head")
+    assert told["by"] == ("none seen" if prompt is None else "muxtower" if prompt in (TASK, LINE) else "no head")
 
 
 def test_esc_or_a_sleep_makes_it_unclear(one: Limited) -> None:

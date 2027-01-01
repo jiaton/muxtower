@@ -69,6 +69,7 @@ def test_a_new_session_counts_from_its_start(desk: Desk) -> None:
         ("[muxtower task from Builder (dev) · ab12] Look", False),
         ("[muxtower message from Builder (dev) · ab12]\nLook", False),
         ("[muxtower event #3 · 2027-01-04 12:00 UTC] It is done", False), ("[muxtower events] Two", False),
+        ("[muxtower resume] The usage limit is over.", False), ("[muxtower] fix this", True),
     ],
 )  # fmt: skip
 def test_a_prompt_that_no_head_of_muxtowers_opens_is_the_owners(desk: Desk, text: str | None, owners: bool) -> None:

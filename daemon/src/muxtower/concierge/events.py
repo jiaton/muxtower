@@ -11,7 +11,7 @@ from muxtower.concierge.prompt import UPDATE_PREFIX
 from muxtower.sessions.failures import failure_said
 from muxtower.sessions.finished import News, said
 from muxtower.sessions.models import MORE_CHOICES, Session
-from muxtower.teams.heads import event_head
+from muxtower.teams.heads import RESUME, event_head
 
 ARCHIVE_WHEN = "archive_session when you no longer need it, unless your team keeps it"
 DATA_CHARS = 300  # each quoted piece of a session's text; read_session has the rest
@@ -21,7 +21,7 @@ def quoted(text: str, limit: int = DATA_CHARS) -> str:
     """A session's text as a JSON string on one line, cut to `limit`, unable to open an event of its own."""
     flat = " ".join(text.split())
     flat = flat if len(flat) <= limit else flat[: limit - 1] + "…"
-    flat = flat.replace(UPDATE_PREFIX, "(muxtower event").replace("|", "¦")
+    flat = flat.replace(UPDATE_PREFIX, "(muxtower event").replace(RESUME, "(muxtower resume)").replace("|", "¦")
     return json.dumps(flat, ensure_ascii=False)
 
 

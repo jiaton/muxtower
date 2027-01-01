@@ -3,6 +3,8 @@
   <label>]\\n…` (`send_message`, `mcp/sender.py`), the label the daemon's, from the caller's identity;
 - an event: `[muxtower event #N · time] …` (a watched session's, `sessions/watches.py`, and the concierge's,
   `concierge/events.py`), and `[muxtower events] …` (the concierge's catch-up line);
+- the line that resumes a session after its usage limit: `[muxtower resume] …` (`sessions/limit_resume.py`), read as an
+  event. Without the word "event", whose "n" could answer a question;
 - a trigger's delivery: `[trigger <name>] …` (`triggers/framing.py`, sent as a task with that label), and the
   first prompt of a session a trigger starts;
 - Todo's weekly reminder to the concierge: a task from `REMINDER`, read as an event.
@@ -30,6 +32,7 @@ Kind = Literal["teammate", "event", "trigger"]
 TASK = "[muxtower task from"
 MESSAGE = "[muxtower message from"
 EVENT = "[muxtower event"
+RESUME = "[muxtower resume]"
 EVENT_LABEL = "muxtower"  # who an event is from, as the conversation says it
 REMINDER = "muxtower (Todo reminder)"  # Todo's weekly nudge to the concierge: muxtower's, not the owner's
 TRIGGER_NAME = r"[a-z0-9][a-z0-9_-]{0,47}"  # a trigger's name (`triggers/models.py` NAME)
@@ -39,8 +42,8 @@ NO_ROLE = "no role"
 _END = r"\](?=[ \t\n]|$)[ \t]*\n?"  # a head's "]": the first unescaped one followed by a space, a new line or the end
 _LABEL = r"(?:\\.|[^\\\n])*?"  # a label: escapes ("\]") taken whole
 _HEAD = re.compile(rf"^\[muxtower (?P<via>task|message) from (?P<label>{_LABEL}){_END}")
-# "[muxtower event #19 · 2026-12-11 09:30 UTC]", "[muxtower events]"
-_EVENT = r"\[muxtower events?(?: #\d+ · [^\]\n]*)?"
+# "[muxtower event #19 · 2026-12-11 09:30 UTC]", "[muxtower events]", "[muxtower resume]"
+_EVENT = r"\[muxtower (?:resume|events?(?: #\d+ · [^\]\n]*)?)"
 _TRIGGER = rf"\[trigger (?P<trigger>{TRIGGER_NAME})"
 _EVENT_HEAD = re.compile(rf"^{_EVENT}{_END}")
 _TRIGGER_HEAD = re.compile(rf"^{_TRIGGER}{_END}")

@@ -2,8 +2,10 @@
 and that it types its one line once or not at all. Through the real hooks, screens and input lock; made-up data only."""
 
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -11,19 +13,21 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 
-from muxtower.errors import Invalid, NotSent, Unavailable, nothing_typed
+from muxtower.errors import Conflict, EnterWithheld, Invalid, NotSent, Unavailable, nothing_typed
 from muxtower.infra.tmux import TmuxError
 from muxtower.nodes.protocol import HUB_METHODS, METHOD_SINCE, METHODS, OLDEST, PROTOCOL, REACH_TOOLS, TEAM_TOOLS
+from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions import limit_resume
 from muxtower.sessions.held import HeldInput
 from muxtower.sessions.limit_resume import LINE, RESUME_SECONDS, Resumed
+from muxtower.sessions.live import HookState
 from muxtower.sessions.models import CreateSession
 from muxtower.sources.codex.ports import Message
 from muxtower.teams.heads import read_head
-from muxtower.terminal.models import SendInput
+from muxtower.terminal.models import Sender, SendInput
 from tests import screens
-from tests.fakes import EMPTY_BOX, FakePane, FakeTmux
+from tests.fakes import EMPTY_BOX, RULE, FakePane, FakeTmux
 from tests.test_codex_pictures import TUI, Pane
 from tests.test_codex_source import THREAD, FakeAppServer, _client
 from tests.test_limit_waits import Limited, box, soon, waiting
@@ -44,7 +48,7 @@ def lines(pane: FakePane) -> list[str]:
 
 
 class Resuming(Limited):
-    """Its turn failed on a usage limit, and its agent waits for nothing."""
+    """Its turn failed on a usage limit, and its agent waits for nothing. What is typed there shows in its box."""
 
     def __init__(self, app: FastAPI, tmux: FakeTmux, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         super().__init__(app, tmux, folder, monkeypatch)
@@ -57,6 +61,23 @@ class Resuming(Limited):
         app.state.sessions.owner_words.clock = lambda: datetime.now(UTC) + timedelta(seconds=self.ahead)
         monkeypatch.setattr(app.state.directory, "sent_after", lambda *_: True)
         self.pane.sent.clear()
+        self.draws: Callable[[str], str | None] = lambda text: box(typed=text)  # None: nothing of it yet
+        for way in ("send_text", "paste"):
+            monkeypatch.setattr(tmux, way, partial(self.typed, getattr(tmux, way)))
+        self.at = 0.0  # the clock its box is looked at by, which goes on with each look
+        self.later: dict[int, Callable[[], None]] = {}  # what happens after so many looks
+        app.state.terminal.clock = lambda: self.at
+        app.state.terminal.sleep = self.waits
+        self.slept = 0
+
+    def typed(self, types: Callable[[Any, str], None], pane: Any, text: str) -> None:
+        types(pane, text)
+        self.pane.screen = self.draws(text) or self.pane.screen
+
+    def waits(self, seconds: float) -> None:
+        self.at, self.slept = self.at + seconds, self.slept + 1
+        if (happens := self.later.pop(self.slept, None)) is not None:
+            happens()
 
     @property
     def since(self) -> datetime:
@@ -99,15 +120,20 @@ def one(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.Monkey
 def test_looking_types_nothing_and_resuming_types_its_line_once(one: Resuming) -> None:
     assert one.check() == READY and one.pane.sent == []
     assert one.go() == SENT
-    assert one.pane.sent == [("text", LINE), ("key", "Enter")]
+    assert one.pane.sent == [("paste", LINE), ("key", "Enter")]
+
+
+def test_the_line_answers_no_question_that_opens_under_it() -> None:
+    """An agent may take y, n or a digit for an answer, even out of a paste. OpenCode folds one over 150 characters."""
+    assert not set(LINE.lower()) & set("yn0123456789") and len(LINE) <= 150 and LINE.isascii() and LINE.isprintable()
 
 
 def test_the_line_is_muxtowers_and_not_the_owners() -> None:
     head = read_head(LINE)
     assert head is not None and (head.kind, head.name) == ("event", "muxtower")
     assert LINE[head.body_at :] == (
-        "Your usage limit has reset. Continue where you stopped, unless you were given something else since. Files may "
-        "have changed."
+        "The usage limit is over. Pick up the task where it stopped; if a later message gave other work, do that. "
+        "Look at the files first."
     )
 
 
@@ -159,7 +185,7 @@ def test_a_terminal_that_fails_while_typing_is_not_known(one: Resuming) -> None:
     def broken(*_: Any) -> None:
         raise TmuxError("gone")
 
-    one.patch.setattr(one.tmux, "send_text", broken)
+    one.patch.setattr(one.tmux, "paste", broken)
     assert one.check() == READY
     before = one.app.state.sessions.repo.get(one.sid).owner_wrote_at
     with pytest.raises(TmuxError) as said:
@@ -175,6 +201,250 @@ def test_an_enter_that_failed_is_told_by_its_check(one: Resuming) -> None:
     one.patch.setattr(one.tmux, "send_key", broken)
     one.patch.setattr(one.app.state.directory, "sent_after", lambda *_: False)
     assert one.go() == Resumed(result="unsent") and lines(one.pane) == [LINE]
+
+
+# --- the look before its Enter -------------------------------------------------------------------------------
+
+
+UNSENT = Resumed(result="unsent")
+TYPED = [("paste", LINE)]
+STOPS: dict[str, Callable[[str], str | None]] = {
+    "their words first": lambda text: box(typed="half a thought " + text),
+    "their words after it": lambda text: box(typed=text + " half a thought"),
+    "their words in it": lambda text: box(typed=text[:40] + "half a thought" + text[40:]),
+    "never drawn": lambda _: None,
+    "never drawn whole": lambda text: box(typed=text[:-9]),
+    "a menu over it": lambda _: screens.PERMISSION,
+    "no box any more": lambda _: "● A view without a box",
+    "shell mode": lambda text: box(typed=text).replace("❯ ", "! "),
+}
+
+
+@pytest.fixture(params=STOPS)
+def stopped(one: Resuming, request: pytest.FixtureRequest) -> Resuming:
+    """Its line was typed, and its box did not show it alone."""
+    one.draws = STOPS[request.param]
+    assert one.go() == UNSENT
+    return one
+
+
+def test_no_enter_goes_to_a_box_that_does_not_show_it_alone(stopped: Resuming) -> None:
+    """And nothing is taken out of it, neither their letters nor the line."""
+    assert stopped.pane.sent == TYPED
+
+
+def test_nothing_presses_it_later(stopped: Resuming) -> None:
+    """Not the check of messages typed, whatever shows by then, nor a daemon started after it."""
+    submits = stopped.app.state.terminal.submits
+    now = submits.clock()
+    submits.clock = lambda: now + 3600
+    for screen in (stopped.pane.screen, box(typed=LINE), box(typed=LINE + " more")):
+        stopped.shows(screen)
+        submits.check()
+    assert stopped.pane.sent == TYPED and submits.unsent(stopped.sid) is None
+    assert submits.store.load() == [] and stopped.sid not in submits._typed  # a hook of the owner's is none of its
+
+
+def test_a_teammates_message_does_not_send_it(stopped: Resuming) -> None:
+    """One given up on is sent before the next message. This one is a draft: what comes after waits for the owner."""
+    stopped.shows(box(typed=LINE))
+    directory = stopped.app.state.directory
+    with pytest.raises(Conflict):
+        directory.terminal.send(stopped.sid, SendInput(text="look here", enter=True), Sender.TEAM)
+    assert stopped.pane.sent == TYPED
+    assert stopped.check() == stopped.go() == not_now("draft") and stopped.pane.sent == TYPED
+
+
+def test_it_is_no_failure_that_says_nothing_was_typed(one: Resuming) -> None:
+    """That would have the hub set it again, and type it a second time."""
+    one.draws = STOPS["their words first"]
+    with pytest.raises(EnterWithheld) as said:
+        one.app.state.directory.type_line(one.sid, SendInput(text=LINE, enter=True))
+    assert not nothing_typed(said.value)
+
+
+def test_it_does_not_ask_whether_it_went(one: Resuming) -> None:
+    """Of an agent without a `[submit]` that says yes to anything."""
+    one.draws = STOPS["never drawn"]
+    one.patch.setattr(one.app.state.directory, "sent_after", lambda *_: pytest.fail("asked"))
+    assert one.go() == UNSENT
+
+
+def test_the_owners_hour_of_quiet_does_not_begin_by_it(one: Resuming) -> None:
+    before = one.app.state.sessions.repo.get(one.sid).owner_wrote_at
+    one.draws = STOPS["never drawn"]
+    one.go()
+    assert one.app.state.sessions.repo.get(one.sid).owner_wrote_at == before
+
+
+@pytest.mark.parametrize("before", ["nothing", "half of it", "no box"])
+def test_one_drawn_late_is_sent_once_it_shows(one: Resuming, before: str) -> None:
+    shown = {"nothing": None, "half of it": box(typed=LINE[:60]), "no box": "● A redraw"}[before]
+    one.draws = lambda _: shown
+    one.later[30] = lambda: setattr(one.pane, "screen", box(typed=LINE))
+    assert one.go() == SENT
+    assert one.pane.sent == [*TYPED, ("key", "Enter")] and one.slept == 30
+
+
+def test_their_words_while_it_is_drawn_stop_it_at_once(one: Resuming) -> None:
+    one.draws = STOPS["never drawn"]
+    one.later[3] = lambda: setattr(one.pane, "screen", box(typed=LINE + "x"))
+    assert one.go() == UNSENT and one.pane.sent == TYPED and one.slept == 3
+
+
+def test_it_is_looked_for_two_seconds(one: Resuming) -> None:
+    one.draws = STOPS["never drawn"]
+    assert one.go() == UNSENT and 2.0 <= one.at < 2.1
+
+
+def test_nothing_comes_between_the_look_and_the_enter(one: Resuming) -> None:
+    done: list[str] = []
+    capture, press = one.tmux.capture_box, one.tmux.send_key
+    one.patch.setattr(one.tmux, "capture_box", lambda pane: (done.append("look"), capture(pane))[1])
+    one.patch.setattr(one.tmux, "send_key", lambda pane, key: (done.append(key), press(pane, key))[1])
+    assert one.go() == SENT
+    assert done[done.index("Enter") - 1] == "look" and one.slept == 0
+
+
+@pytest.mark.parametrize("how", ["raises", "no capture"])
+def test_a_box_that_cannot_be_read_stops_it(one: Resuming, how: str) -> None:
+    def broken(_: Any) -> Any:
+        if how == "raises":
+            raise TmuxError("gone")
+
+    one.draws = lambda text: (one.patch.setattr(one.tmux, "capture_box", broken), box(typed=text))[1]
+    assert one.go() == UNSENT and one.pane.sent == TYPED
+
+
+def test_its_box_must_take_a_message_by_the_same_capture(one: Resuming) -> None:
+    """Whatever else says that it stands there alone."""
+    runtime = one.app.state.sessions.runtime_of(one.app.state.sessions.record(one.sid))
+    asked: list[Any] = []
+
+    def state(_: Any, captured: Any, **__: Any) -> BoxState:
+        asked.append(captured)
+        return BoxState.NOT_KNOWN
+
+    one.draws = lambda text: (one.patch.setattr(type(runtime), "box_state", state), box(typed=text))[1]
+    assert one.go() == UNSENT and one.pane.sent == TYPED and len(asked) > 30
+    assert LINE[:20] in asked[-1][0]
+
+
+def test_nothing_waits_for_the_paste_but_the_look(one: Resuming) -> None:
+    submits = one.app.state.terminal.submits
+    one.patch.setattr(submits, "pasted", lambda *_: pytest.fail("looked at twice"))
+    one.patch.setattr(time, "sleep", lambda _: pytest.fail("waited"))
+    assert one.go() == SENT
+
+
+def test_an_agent_whose_file_does_not_say_so_is_never_resumed(one: Resuming) -> None:
+    """Nor one whose file was changed after the look."""
+    config = one.app.state.sessions.runtime_of(one.app.state.sessions.record(one.sid)).config
+    one.before_the_keys(lambda: pytest.fail("its box was looked at"))
+    config.resume_after_limit = False
+    one.refuses("unseen")
+    one.patch.setattr(limit_resume, "in_the_way", lambda *_: None)
+    assert one.go() == not_now("unseen") and one.pane.sent == []
+
+
+def test_any_other_message_goes_as_before(one: Resuming) -> None:
+    """Only this line is looked at again: the owner's own goes with what they typed there meanwhile."""
+    one.draws = STOPS["their words after it"]
+    one.app.state.directory.terminal.send(one.sid, SendInput(text="mine", enter=True))
+    assert one.pane.sent == [("text", "mine"), ("key", "Enter")]
+
+
+# --- its agent goes on right then ----------------------------------------------------------------------------
+
+
+WORKS: dict[str, Callable[[str], str]] = {
+    "the working line above it": lambda text: box("✻ Thinking… (3s · esc to interrupt)", typed=text),
+    "only the hint in the bar": lambda text: box(typed=text).rstrip("\n") + " · esc to interrupt\n",
+}
+
+
+@pytest.mark.parametrize("how", WORKS)
+def test_an_agent_that_works_again_gets_no_enter(one: Resuming, how: str) -> None:
+    """Woken by a shell of its own, with our line alone in its box."""
+    shows = WORKS[how](LINE)
+    runtime = one.app.state.sessions.runtime_of(one.app.state.sessions.record(one.sid))
+    assert runtime.classify(shows).state == AgentState.BUSY and runtime.box_state((shows, None)) is BoxState.TAKEN
+    one.draws = WORKS[how]
+    assert one.go() == UNSENT and one.pane.sent == TYPED and one.slept == 0
+
+
+TOLD: dict[str, dict[str, Any]] = {
+    "a permission": {"event": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+    "a question": {"event": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": {"questions": []}},
+    "a tool call": {"event": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "ls"}},
+}
+
+
+@pytest.mark.parametrize("what", TOLD)
+@pytest.mark.parametrize("moment", ["during the look", "with the paste", "while it is drawn"])
+def test_what_a_hook_told_since_stops_it(one: Resuming, what: str, moment: str) -> None:
+    """Its screen still shows our line alone."""
+    fields = {k: v for k, v in TOLD[what].items() if k != "event"}
+    tells = lambda: one.hook(TOLD[what]["event"], **fields)  # noqa: E731
+    if moment == "during the look":
+        one.before_the_keys(tells)
+    elif moment == "with the paste":
+        one.draws = lambda text: (tells(), box(typed=text))[1]
+    else:
+        one.draws = lambda _: None
+        one.later[2] = lambda: (tells(), setattr(one.pane, "screen", box(typed=LINE)))  # type: ignore[func-returns-value]
+    said = one.go()
+    assert ("key", "Enter") not in one.pane.sent
+    assert said == UNSENT or (said.result == "not_now" and one.pane.sent == [])
+
+
+def test_that_it_is_idle_told_then_changes_nothing(one: Resuming) -> None:
+    live = one.app.state.sessions.live_of(one.sid)
+    before = live.hook
+    one.draws = lambda text: (
+        setattr(live, "hook", HookState(AgentState.IDLE, time.monotonic())),
+        box(typed=text),
+    )[1]  # type: ignore[func-returns-value]
+    assert one.go() == SENT and live.hook is not before
+
+
+def test_a_screen_that_may_be_another_conversations_stops_it(one: Resuming) -> None:
+    live = one.app.state.sessions.live_of(one.sid)
+    one.draws = lambda text: (setattr(live, "conflict", "another"), box(typed=text))[1]  # type: ignore[func-returns-value]
+    assert one.go() == UNSENT and one.pane.sent == TYPED
+
+
+# --- what still runs there -----------------------------------------------------------------------------------
+
+
+def runs(what: str, draft: str = "") -> str:
+    shown = box(typed=draft)
+    bar = next(line for line in reversed(shown.splitlines()) if line.strip())
+    return shown.replace(bar, f"  ⏵⏵ auto mode on · {what} · ↓ to manage")
+
+
+@pytest.mark.parametrize("what", ["1 agent", "1 shell, 1 agent", "1 shell · 1 agent", "2 tasks", "1 remote agent"])
+def test_a_helper_that_still_runs_keeps_it_out_until_the_owner_knows(one: Resuming, what: str) -> None:
+    """It may ask for a permission at any moment."""
+    one.shows(runs(what))
+    one.refuses("running")
+    resume = one.app.state.directory.resume_after_limit
+    assert resume(one.sid, one.since, check_only=True, though_running=True) == READY and one.pane.sent == []
+    one.draws = lambda text: runs(what, text)
+    assert resume(one.sid, one.since, check_only=False, though_running=True) == SENT
+    assert one.pane.sent == [*TYPED, ("key", "Enter")]
+
+
+@pytest.mark.parametrize("what", ["1 shell", "3 shells, 1 monitor", "1 monitor", "2 cron jobs"])
+def test_a_server_or_a_monitor_does_not(one: Resuming, what: str) -> None:
+    one.shows(runs(what))
+    one.draws = lambda text: runs(what, text)
+    assert one.check() == READY and one.go() == SENT
+
+
+def test_what_the_owner_has_to_clear_away_is_said_first(one: Resuming) -> None:
+    one.shows(runs("1 agent", "half a thought"))
+    one.refuses("draft")
 
 
 # --- what it looks at ----------------------------------------------------------------------------------------
@@ -436,7 +706,9 @@ def test_it_looks_and_types_under_one_hold_of_the_input_lock(one: Resuming) -> N
         assert sends.is_alive() and one.pane.sent == []
         return said
 
+    press = one.tmux.send_key
     one.patch.setattr(limit_resume, "in_the_way", then_sends)
+    one.patch.setattr(one.tmux, "send_key", lambda pane, key: (press(pane, key), one.shows(box()))[0])  # taken
     assert one.go() == SENT
     theirs[0].join(5)
     assert lines(one.pane) == [LINE, "mine"]
@@ -606,6 +878,13 @@ def test_codex_in_a_pane(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypat
     since = shown.pending.error.since
     monkeypatch.setattr(app.state.directory, "sent_after", lambda *_: True)
     pane.sent.clear()
+    types = tmux.paste
+
+    def typed(ref: Any, text: str) -> None:
+        types(ref, text)
+        pane.screen, pane.cursor = f"{RULE}\n› {text}\n{RULE}\n  a-model default · ~/demo", (9, 1)
+
+    monkeypatch.setattr(tmux, "paste", typed)
     assert app.state.directory.resume_after_limit(session.id, since, check_only=True) == READY
     assert app.state.directory.resume_after_limit(session.id, since, check_only=False) == SENT
     assert lines(pane) == [LINE]
@@ -656,20 +935,24 @@ def test_no_agent_has_a_way_to_ask_for_it() -> None:
 
 
 def test_it_crosses_the_link_without_its_words(linked: Linked, monkeypatch: pytest.MonkeyPatch) -> None:
-    asked: list[tuple[str, datetime, bool]] = []
+    asked: list[tuple[str, datetime, bool, bool]] = []
 
-    def resume(sid: str, since: datetime, *, check_only: bool) -> Resumed:
-        asked.append((sid, since, check_only))
+    def resume(sid: str, since: datetime, *, check_only: bool, though_running: bool) -> Resumed:
+        asked.append((sid, since, check_only, though_running))
         return READY if check_only else not_now("draft")
 
     monkeypatch.setattr(linked.node.state.directory, "resume_after_limit", resume)
     since = datetime(2027, 1, 4, 13, 5, 6, 789, tzinfo=UTC)
     hub = linked.hub.state.directory
     assert linked.over(lambda: hub.resume_after_limit(linked.id, since, check_only=True)) == READY
-    assert linked.over(lambda: hub.resume_after_limit(linked.id, since, check_only=False)) == not_now("draft")
-    assert asked == [(linked.sid, since, True), (linked.sid, since, False)]
+    knows = {"check_only": False, "though_running": True}
+    assert linked.over(lambda: hub.resume_after_limit(linked.id, since, **knows)) == not_now("draft")
+    assert asked == [(linked.sid, since, True, False), (linked.sid, since, False, True)]
     sent = [params for method, params in linked.asked if method == "resume_after_limit"]
-    assert all(params.keys() == {"session_id", "since", "check_only"} for params in sent) and len(sent) == 2
+    assert (
+        all(params.keys() == {"session_id", "since", "check_only", "though_running"} for params in sent)
+        and len(sent) == 2
+    )
 
 
 def test_an_older_computer_is_never_asked(linked: Linked) -> None:
@@ -714,17 +997,19 @@ def test_a_call_without_its_failure_is_refused(linked: Linked, since: Any) -> No
 
 @pytest.mark.parametrize("said", [None, "no", 0, False])
 def test_only_a_plain_no_types(linked: Linked, monkeypatch: pytest.MonkeyPatch, said: Any) -> None:
-    """Anything else about `check_only` only looks."""
-    asked: list[bool] = []
+    """Anything else about `check_only` only looks. And only a plain yes says that the owner knows what runs there."""
+    asked: list[Any] = []
 
-    def resume(_sid: str, _since: datetime, *, check_only: bool) -> Resumed:
-        asked.append(check_only)
+    def resume(_sid: str, _since: datetime, *, check_only: bool, though_running: bool) -> Resumed:
+        asked.extend([check_only, though_running])
         return READY
 
     monkeypatch.setattr(linked.node.state.directory, "resume_after_limit", resume)
     params = {"session_id": linked.sid, "since": datetime.now(UTC).isoformat(), "check_only": said}
+    for running in (None, "yes", 1, True):
+        linked.api.handle("resume_after_limit", params | {"though_running": running})
     linked.api.handle("resume_after_limit", params)
-    assert asked == [said is not False]
+    assert asked == [x for yes in (False, False, False, True, False) for x in (said is not False, yes)]
 
 
 def test_only_what_may_type_is_audited(linked: Linked) -> None:

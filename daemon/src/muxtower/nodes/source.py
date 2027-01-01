@@ -371,9 +371,11 @@ class NodeSource(PaneInputSource):
         said = self._call(session_id, "fresh_start", params)
         return FreshStartMessage.model_validate(said).message
 
-    def resume_after_limit(self, session_id: str, since: datetime, *, check_only: bool) -> Resumed:
+    def resume_after_limit(
+        self, session_id: str, since: datetime, *, check_only: bool, though_running: bool = False
+    ) -> Resumed:
         """Looked at, or typed, by its node (protocol 17); an older one is asked nothing: 409."""
-        params = {"since": since.isoformat(), "check_only": check_only}
+        params = {"since": since.isoformat(), "check_only": check_only, "though_running": though_running}
         timeout = CALL_SECONDS if check_only else RESUME_SECONDS
         return Resumed.read(self._call(session_id, "resume_after_limit", params, timeout), check_only)
 

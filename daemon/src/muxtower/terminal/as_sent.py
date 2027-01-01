@@ -17,7 +17,8 @@ def is_pasted(text: str) -> bool:
     """Whether `text` (`as_sent`) goes as one bracketed paste, not as key presses: the one place that decides it.
     Typed, a new line is an Enter (Claude Code kept only the last lines of a long message), a tab completes, and a
     character macOS types with Option (“ is Option+[, ‘ Option+], µ Option+m) is taken by some agents for that
-    Alt shortcut, and the letters after it for keys of the panel it opened."""
+    Alt shortcut, and the letters after it for keys of the panel it opened. muxtower's own line that resumes a session
+    is pasted whatever it is made of (`service.py`, `kept_once_sent`): a question may open under it and take letters."""
     return len(text) > TYPE_UP_TO or not (text.isascii() and text.isprintable())
 
 

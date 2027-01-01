@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict
+from muxtower.errors import BoxInShell, BoxNotKnown, BoxTaken, Conflict, EnterWithheld
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import ANSI, load_runtimes
@@ -292,3 +292,38 @@ def test_a_file_that_does_not_say_how_to_read_the_box_is_typed_into_as_before(
     pane.screen = "anything at all\n"
     app.state.terminal.send(sid, SendInput(text="hello", enter=True), Sender.TEAM)
     assert typed(pane) == ["hello"] and app.state.terminal.box_state(sid) is BoxState.EMPTY
+
+
+DRAWN = {
+    "antigravity": lambda text: f"{RULE}\n> {text}\n{RULE}\n? for shortcuts",
+    "opencode": lambda text: EMPTY_BOX["opencode"].replace("  ┃\n  ┃\n  ┃\n", f"  ┃\n  ┃  {text}\n  ┃\n", 1),
+}
+
+
+@pytest.mark.parametrize("runtime", ["opencode"])
+@pytest.mark.parametrize("around", ["", "theirs first ", "nothing drawn"])
+def test_a_line_that_is_sent_only_alone(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: str, around: str
+) -> None:
+    """Nothing tells later whether a message of theirs went: the look before its Enter is by the box alone."""
+    assert RUNTIMES[runtime].config.submit is None
+    session = app.state.sessions.create(CreateSession(runtime=runtime, cwd=str(tmp_path)))
+    [pane] = tmux.panes.values()
+    types, terminal, at = tmux.paste, app.state.terminal, [0.0]
+
+    def typed(ref: object, text: str) -> None:
+        types(ref, text)  # type: ignore[arg-type]
+        if around != "nothing drawn":
+            pane.screen = DRAWN[runtime](around + text)
+
+    monkeypatch.setattr(tmux, "paste", typed)
+    terminal.clock, terminal.sleep = lambda: at[0], lambda seconds: at.__setitem__(0, at[0] + seconds)
+    pane.sent.clear()
+    line = SendInput(text="a made-up line", enter=True)
+    if around:
+        with pytest.raises(EnterWithheld):
+            terminal.send(session.id, line, Sender.TEAM, kept_once_sent=True)
+        assert pane.sent == [("paste", "a made-up line")]
+    else:
+        terminal.send(session.id, line, Sender.TEAM, kept_once_sent=True)
+        assert pane.sent == [("paste", "a made-up line"), ("key", "Enter")]

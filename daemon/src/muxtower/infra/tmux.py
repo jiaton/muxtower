@@ -463,17 +463,21 @@ class TmuxCli:
         return screen.rstrip("\n"), int(width) if width.isdigit() else None, shown
 
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
+        captured = self.capture_box_sized(pane)
+        return captured[:2] if captured is not None else None
+
+    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None] | None:
         result = self._run(
             pane.socket, "capture-pane", "-p", "-e", "-t", pane.pane_id,
-            ";", "display-message", "-p", "-t", pane.pane_id, "#{cursor_x} #{cursor_y}",
+            ";", "display-message", "-p", "-t", pane.pane_id, "#{cursor_x} #{cursor_y} #{pane_width}",
             check=False,
         )  # fmt: skip
         if result.returncode != 0:
             return None  # pane is gone
         screen, _, said = result.stdout.rstrip("\n").rpartition("\n")
-        x, _, y = said.partition(" ")
+        x, y, width = (*said.split(" "), "", "", "")[:3]
         cursor = (int(x), int(y)) if x.isdigit() and y.isdigit() else None
-        return screen.rstrip("\n"), cursor
+        return screen.rstrip("\n"), cursor, int(width) if width.isdigit() else None
 
     def scrolled(self, pane: PaneRef) -> bool | None:
         result = self._run(

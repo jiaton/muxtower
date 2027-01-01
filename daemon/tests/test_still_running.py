@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from muxtower.matching import TIMED_OUT
 from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.running import may_ask
 from muxtower.runtimes.spec import load_runtimes
 from muxtower.sessions.live import Effective, HookState, ScreenState, merge
 from muxtower.sessions.models import Session
@@ -91,6 +92,49 @@ def test_during_work_it_is_told_too() -> None:
 )  # fmt: skip
 def test_the_words_anywhere_else_are_no_task(shown: str) -> None:
     assert CLAUDE.background_tasks_of(shown) == []
+
+
+MODES = ["⏵⏵ auto mode on", "⏵⏵ accept edits on", "⏵⏵ bypass permissions on", "⏸ plan mode on"]
+
+
+def cut(bar: str, width: int) -> str:
+    return screen(bar if len(bar) + 2 <= width else bar[: width - 3] + "…", top="─" * width).replace(RULE, "─" * width)
+
+
+@pytest.mark.parametrize("width", [35, 45, 56, 70])
+@pytest.mark.parametrize("mode", MODES)
+def test_a_helper_is_known_also_where_a_narrow_pane_cuts_the_bar(mode: str, width: int) -> None:
+    """Made up, as its real bar is cut at 40 columns (`IDLE_40`). For the one question before a resume."""
+    asks = lambda what: CLAUDE.helpers_may_run(cut(f"{mode} · {what} · ↓ to manage", width))  # noqa: E731
+    assert asks("1 agent") and asks("2 tasks") and asks("1 background agent")
+    assert not asks("1 shell") and not asks("2 monitors")
+    # What stands behind a shell whose own word is cut is not told: the one that stays unknown.
+    assert asks("1 shell, 1 agent") or (width == 35 and "bypass" in mode)
+    for idle in ("", " (shift+tab to cycle)", " · ? for shortcuts · ← for agents"):
+        assert not CLAUDE.helpers_may_run(cut(mode + idle, width))
+
+
+def test_a_helper_is_looked_for_only_in_the_bars_own_line() -> None:
+    assert not CLAUDE.helpers_may_run(screen(PLAIN + "\n  main · 3 agents · 40% left\n  12 files · 2 ag…"))
+    assert not CLAUDE.helpers_may_run(screen("⏵⏵ auto mode on · 12 files"))
+    assert CLAUDE.helpers_may_run(screen("⏵⏵ auto mode on · 1 secret plan · ↓ to manage"))  # no word it knows
+    assert CLAUDE.helpers_may_run(screen("1 agent · ↓ to manage"))  # no mark, and the whole hint
+    assert not CLAUDE.helpers_may_run(background_captures.IDLE_40)
+    assert CLAUDE.helpers_may_run(background_captures.IDLE_40.replace("1 shell · ↓", "1 agent · ↓"))
+    assert CLAUDE.helpers_may_run("no box at all")  # not known
+    assert not RUNTIMES["codex"].helpers_may_run("no box at all")  # its file says nothing of it
+
+
+@pytest.mark.parametrize("told", ["1 shell", "2 bashes running", "1 monitor", "1 cron job", "1 background shell",
+                                  "2 mon…", "1 she…", "1 cron j…", "1 shells…", "1 bash runn…"])  # fmt: skip
+def test_what_never_asks(told: str) -> None:
+    assert not may_ask([told]) and may_ask([told, "1 agent"])
+
+
+@pytest.mark.parametrize("told", ["1 agent", "2 tasks", "1 local agent", "1 subagent", "1 widget", "1 …", "1 s…",
+                                  "1 b…", "1 ba…", "1 background …", "1 ag…", "1 wid…", "1"])  # fmt: skip
+def test_what_may_ask(told: str) -> None:
+    assert may_ask([told])
 
 
 def test_an_owners_status_line_beside_the_bar_adds_nothing() -> None:

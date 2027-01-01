@@ -97,7 +97,7 @@ def session_view(svc: "SessionService", record: SessionRecord) -> Session:
             side_chat=side,
             side_chat_cost_note=True if side and fork and fork.cost_note else None,
             fresh_start=bool(svc.fresh_starts and svc.fresh_starts.offered(record)),
-            resumes_limit=bool(runtime and (runtime.tells_empty or live.linked) and not record.login_terminal),
+            resumes_limit=bool(runtime and (runtime.resumes_in_pane or live.linked) and not record.login_terminal),
         ),  # fmt: skip
         fresh_start=svc.fresh_starts.phase(record.id) if svc.fresh_starts else None,
         state=eff.state,
