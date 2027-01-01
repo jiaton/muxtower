@@ -134,7 +134,7 @@ class ResumeRounds:
             # Nothing set, and no limit anywhere to offer one of: no list is made.
             self._said, self._next, self._known = {}, None, _Memory()
             return
-        count = resumes.count()
+        count, began = resumes.count(), self._now()
         sessions, here = self.sessions(), self.here()
         resumes.follow(sessions, here, self.kept(), count)
         listed = {s.id: s for s in sessions}
@@ -149,7 +149,7 @@ class ResumeRounds:
                 logger.exception("session %s could not be resumed", row.session_id)
         rows = resumes.rows()
         self._known.only({row.session_id for row in rows})
-        self._tell(sessions, rows)
+        self._tell(sessions, rows, began)
 
     def _look(self, row: Resume, session: Session) -> None:
         if self._sent_elsewhere(row, session):
@@ -286,7 +286,7 @@ class ResumeRounds:
 
     # --- telling the apps ------------------------------------------------------------------------------------
 
-    def _tell(self, sessions: Sequence[Session], rows: Sequence[Resume]) -> None:
+    def _tell(self, sessions: Sequence[Session], rows: Sequence[Resume], began: datetime) -> None:
         """An app reads the list at each change of it. What the clock alone changes, or this loop, it is told of here:
         once. Of an offer too, which has no row: before its time it is another tap than after."""
         said: dict[str, Continues] = {}
@@ -300,8 +300,8 @@ class ResumeRounds:
                 said[session.id] = tells
                 times.append(tells.at)
         changed = any(sid in said and said[sid] != before for sid, before in self._said.items())
-        now = self._now()
-        self._said, self._next = said, min((at for at in times if at > now), default=None)
+        # By when this look began: a time that came during it may have been looked at too early.
+        self._said, self._next = said, min((at for at in times if at > began), default=None)
         if changed:
             self.changed()
 

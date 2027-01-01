@@ -814,3 +814,46 @@ async def test_the_loop_looks_at_a_change_a_wake_and_its_time(hub: Hub, monkeypa
         await next_look(5)
     finally:
         task.cancel()
+
+
+# --- its next look -------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_time_that_comes_while_it_looks_is_not_passed_over(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch, blocked: bool
+) -> None:
+    """Woken a moment too early it is not yet due, and right after it is: then it looks again at once, and does not
+    rest until something else changes."""
+    due = DUE
+    if blocked:
+        hub.looks = not_now("draft")
+        hub.at(DUE)
+        due = DUE + resume_rounds.AGAIN
+    looked, look = len(hub.looked), hub.rounds._look
+
+    def late(*args: Any) -> None:
+        look(*args)
+        hub.now = due
+
+    monkeypatch.setattr(hub.rounds, "_look", late)
+    hub.at(due - timedelta(milliseconds=2))
+    assert len(hub.looked) == looked and hub.rounds._seconds() == 0
+    hub.rounds.round()
+    assert len(hub.looked) == looked + 1 and hub.rounds._seconds() > 0
+
+
+def test_nor_is_the_minute_for_a_turn_to_show(hub: Hub, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub.resumes.put(asked(stuck(), state="typing", typed_at=DUE))
+    hub.at(DUE)
+    look = hub.rounds._look
+
+    def late(*args: Any) -> None:
+        look(*args)
+        hub.now = DUE + MINUTE
+
+    monkeypatch.setattr(hub.rounds, "_look", late)
+    hub.at(DUE + MINUTE - timedelta(milliseconds=2))
+    assert hub.state() == "typing" and hub.rounds._seconds() == 0
+    hub.rounds.round()
+    assert hub.state() == "not_known" and hub.typed == []

@@ -2,6 +2,8 @@
 kind a row, and one for a computer that is offline or back, together with those whose agents wait by themselves. By a
 clock that goes by hand. Made-up data only."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import NotifyLevel, ResumeWhy, Session
 from muxtower.sessions.resumes import Resumes
 from muxtower.sessions.resumes_store import Resume, ResumesStore
+from muxtower.sessions.resumes_told import Telling
 from tests.test_limits_over import AT, MINUTE, START, limited
 from tests.test_limits_told import ALONE, ALONE_AWAY, Told
 from tests.test_resumes import DUE, asked, at_work, stuck
@@ -475,3 +478,29 @@ def test_not_listed_yet_its_notification_stays(hub: Asked) -> None:
     assert hub.over.is_over("s0")
     hub.look()
     assert hub.over.is_over("s0") and timedelta(0) < hub.now - START
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_a_time_that_comes_while_it_looks_is_not_passed_over(
+    hub: Asked, monkeypatch: pytest.MonkeyPatch, blocked: bool
+) -> None:
+    """Theirs are judged a moment before the look goes by the clock itself."""
+    hub.asks(stuck())
+    hub.to(DUE)
+    if blocked:
+        hub.blocked("draft")
+    due = DUE + (MINUTE if blocked else 10 * MINUTE)
+    hub.to(due - timedelta(milliseconds=2))
+    telling = hub.resumes.telling
+
+    @contextmanager
+    def late(*args: Any) -> Iterator[Telling]:
+        with telling(*args) as theirs:
+            hub.now = due
+            yield theirs
+
+    monkeypatch.setattr(hub.resumes, "telling", late)
+    hub.look()
+    assert hub.said == [] and hub.rounds._rest() == 0
+    hub.look()
+    assert len(hub.said) == 1

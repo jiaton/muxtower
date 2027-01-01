@@ -184,8 +184,9 @@ class LimitsOver:
         asked: AbstractContextManager[Telling] = nullcontext(Telling())
         if resumes is not None:
             asked = resumes.telling(listed, here, kept, resumes.count() if count is None else count)
+        # Before `asked` goes by the clock: what comes due in between is looked at again (`next_look`).
+        now = self.clock()
         with self._lock, asked as theirs:
-            now = self.clock()
             came = self._settle(here, now)
             before = dict(self._rows)
             self._follow(listed, here, kept, came, now)
