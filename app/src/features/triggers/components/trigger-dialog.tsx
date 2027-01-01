@@ -37,7 +37,7 @@ export function NewTriggerDialog({
         className={WIDE}
       >
         {made ? (
-          <SecretPanel daemonId={daemonId} trigger={made.trigger} secret={made.secret} onDone={onClose} />
+          <SecretPanel daemonId={daemonId} trigger={made.trigger} secret={made.secret ?? ''} onDone={onClose} />
         ) : (
           <TriggerForm
             daemonId={daemonId}

@@ -1,0 +1,204 @@
+"""A timer's plan: a trigger that goes off by the clock, into a session that exists, and its runs. Kept apart from
+the trigger's own spec (an older daemon could not read a spec with a plan in it). What the API takes and tells."""
+
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
+
+CLOCK = r"^([01]\d|2[0-3]):[0-5]\d$"
+SHOWN_RUNS = 50  # a page of a trigger's runs
+MAX_RUNS_PAGE = 200
+
+
+class Day(StrEnum):
+    MON = "mon"
+    TUE = "tue"
+    WED = "wed"
+    THU = "thu"
+    FRI = "fri"
+    SAT = "sat"
+    SUN = "sun"
+
+
+class Once(BaseModel):
+    kind: Literal["once"] = "once"
+    at: datetime = Field(
+        description="without an offset (2027-01-04T16:20:00): that wall-clock time in the plan's zone; with one: "
+        "that moment. Always told with its offset"
+    )
+
+
+class Every(BaseModel):
+    """A fixed grid from when it was set: a run that came late does not move the ones after it."""
+
+    kind: Literal["every"] = "every"
+    seconds: int = Field(ge=1, le=366 * 86400)
+
+
+class Daily(BaseModel):
+    """At a wall-clock time in the plan's zone: 9:00 stays 9:00 when the clocks change."""
+
+    kind: Literal["daily"] = "daily"
+    time: str = Field(pattern=CLOCK, description='"09:00"')
+    days: list[Day] = Field(default_factory=list, description="empty: every day")
+
+    @field_validator("days")
+    @classmethod
+    def _in_order(cls, days: list[Day]) -> list[Day]:
+        """Each once, Monday first; all seven are every day."""
+        given = [d for d in Day if d in days]
+        return [] if len(given) == len(Day) else given
+
+
+When = Annotated[Once | Every | Daily, Field(discriminator="kind")]
+
+
+class Ends(BaseModel):
+    """When a repeating timer stops, whichever comes first; nothing set: never. One that goes off once ends with it."""
+
+    when_done: bool = Field(default=False, description="once the agent says it is done")
+    runs: int | None = Field(default=None, ge=1, le=1_000_000, description="after this many runs")
+    on: date | None = Field(default=None, description="its last day, in the plan's zone")
+
+
+class Tell(StrEnum):
+    """Which of its runs push."""
+
+    ALWAYS = "always"
+    NEEDS = "needs"  # only one that failed or needs the owner
+
+
+class NewPlan(BaseModel):
+    """The owner's plan for a timer, made or changed."""
+
+    when: When
+    ends: Ends = Field(default_factory=Ends)
+    tell: Tell = Tell.ALWAYS
+    browser_zone: str | None = Field(
+        default=None,
+        max_length=64,
+        description="the zone of the browser it is made in (IANA): used only where the hub knows no name for the "
+        "owner's own (`Timers.zone`). A plan keeps its zone when changed",
+    )
+
+    @field_validator("browser_zone")
+    @classmethod
+    def _known(cls, zone: str | None) -> str | None:
+        if zone is None or not zone.strip():
+            return None
+        try:
+            return ZoneInfo(zone.strip()).key
+        except (ValueError, OSError, KeyError) as exc:  # not found: a KeyError
+            raise ValueError(f"no time zone {zone!r}") from exc
+
+
+class EndReason(StrEnum):
+    ONCE = "once"  # it was to go off once, and did
+    DONE = "done"  # the agent said so
+    RUNS = "runs"  # its number of runs
+    DATE = "date"  # its last day is over
+    ARCHIVED = "archived"  # an agent's own: its session was archived
+
+
+class Ended(BaseModel):
+    at: AwareDatetime
+    why: EndReason
+
+
+class Plan(BaseModel):
+    """A timer's plan as it stands."""
+
+    when: When
+    zone: str = Field(description="the zone its times are in, by name (IANA); kept when the owner's setting changes")
+    ends: Ends
+    tell: Tell
+    next_at: AwareDatetime | None = Field(
+        default=None, description="when it goes off next; null: paused, ended, or its one time has come"
+    )
+    runs: int = Field(
+        default=0, description="runs of this plan so far, as `ends.runs` counts them: without skipped ones and Run now"
+    )
+    ended: Ended | None = Field(default=None, description="it goes off no more; sent a plan again, it starts anew")
+
+
+class PausedBy(StrEnum):
+    OWNER = "owner"
+    AGENT = "agent"  # the one that made it
+    FAILURES = "failures"  # by itself, after three failed runs in a row
+    ARCHIVED = "archived"  # its session was archived
+
+
+class RunBy(StrEnum):
+    PLAN = "plan"  # its time came
+    NOW = "now"  # the owner's Run now
+
+
+class RunState(StrEnum):
+    WAITING = "waiting"  # until its session is quiet and can be reached
+    QUEUED = "queued"  # handed over: among the session's tasks
+    TYPING = "typing"  # going in now
+    GOING = "going"  # the agent works on it, or waits for the owner (the session says which)
+    ENDED = "ended"  # `result` says how
+
+
+class RunResult(StrEnum):
+    NOTHING_NEW = "nothing_new"  # the agent said so
+    FINISHED = "finished"
+    FAILED = "failed"
+    SKIPPED = "skipped"  # never went in
+    NOT_KNOWN = "not_known"  # whether it went in, or how it ended, cannot be told
+
+
+class RunReason(StrEnum):
+    """Why a run waits, ran late or was skipped."""
+
+    PREVIOUS = "previous"  # the run before it was still waiting or going
+    BUSY = "busy"  # its session was at work
+    PROMPT = "prompt"  # its session waited for the owner
+    DRAFT = "draft"  # text stood in its input box
+    LIMIT = "limit"  # its usage limit
+    OFFLINE = "offline"  # its machine was not connected
+    HUB_OFF = "hub_off"  # muxtower was not running
+    PAUSED = "paused"  # the trigger was paused while it waited
+    ENDED = "ended"  # the trigger ended while it waited
+    NO_SESSION = "no_session"  # its target meant no session
+
+
+class TriggerRun(BaseModel):
+    """One time a timer went off."""
+
+    id: int = Field(description="its place among the hub's runs: a later one is higher (`before`)")
+    trigger_id: str
+    name: str = Field(description="the trigger's name as the run's message says it (renamed since: the old one)")
+    number: int | None = Field(
+        default=None,
+        description='as its message says it ("Run 7"); null: skipped, never numbered. Never given twice to one '
+        "name, also when the trigger is deleted and made anew: `name` and `number` tell one run",
+    )
+    by: RunBy
+    planned_at: AwareDatetime = Field(description="the time it was for; Run now: when it was pressed")
+    session_id: str | None = Field(default=None, description="the session it went to, or waits for")
+    state: RunState
+    result: RunResult | None = Field(default=None, description="once ended")
+    handed_at: AwareDatetime | None = Field(
+        default=None,
+        description="when it was handed over to its session, before it was typed: its message in the conversation is "
+        "never older. null: not handed over (yet)",
+    )
+    ended_at: AwareDatetime | None = None
+    late: bool = Field(default=False, description="it went in well after its time (`reason`: why)")
+    reason: RunReason | None = Field(default=None, description="why it waits, ran late or was skipped")
+    times: int = Field(default=1, ge=1, description="skipped: how many planned times in a row this one stands for")
+    detail: str | None = Field(default=None, description="more in words: how it failed")
+
+
+class Timers(BaseModel):
+    """Whether this hub has timers, and the zone a new one's times are in."""
+
+    available: bool = Field(description="false: this daemon is a node of a hub from before timers")
+    zone: str | None = Field(
+        default=None, description="the owner's zone by name (IANA); null: none known, a new plan takes `browser_zone`"
+    )

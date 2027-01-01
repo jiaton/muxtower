@@ -54,7 +54,7 @@ export type PairRequestView = Schemas['PairRequestView']
 export type PairRequestTarget = Schemas['PairTarget']
 export type PairSourceKind = Schemas['SourceKind']
 
-export type TriggerSpec = Schemas['TriggerSpec']
+export type TriggerSpec = Schemas['NewTrigger']
 export type TriggerPatch = Schemas['TriggerPatch']
 export type TriggerAsk = Schemas['TriggerAsk']
 export type TriggerCreated = Schemas['TriggerCreated']

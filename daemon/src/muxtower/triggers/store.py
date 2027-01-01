@@ -84,7 +84,9 @@ class TriggerStore:
         kept, content = row["approved_hash"], _content_of(_parsed(row["name"], spec))
         if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
+        waits = approval.state == "pending"
         return Trigger(
+            needs_owner="approval" if waits else None,
             id=row["id"], name=row["name"], enabled=bool(row["enabled"]), **spec,
             origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),

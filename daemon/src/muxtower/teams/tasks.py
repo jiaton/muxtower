@@ -260,20 +260,22 @@ class TaskService:
                 return False
             return True
 
-    def receiver(self, to: str, sender: Member | None) -> Member:
+    def receiver(self, to: str, sender: Member | None, members: list[Member] | None = None) -> Member:
         """Blocking. A session id; else `role@project` (split at the last @, both without regard to case); else
         a role among the sender's project (every project's, for a device). A role with an @ in it, whose last
         part names no project, is still found in the sender's own. `concierge`: the concierge, as its service
         records its session (on a node: the hub's, which answers its sessions' tasks), never a session by name
-        or role."""
+        or role. `members`: every session's, where the caller has read them already (for many targets at once)."""
         if " ".join(to.split()).lower() == CONCIERGE:
             concierge = self.directory.find(self.directory.concierge_id) if self.directory.concierge_id else None
             if concierge is None:
                 raise NotFound("no concierge is running")
             return self.teams.member(concierge)
+        if listed := next((m for m in members or () if m.session.id == to), None):
+            return listed
         if session := self.directory.find(to):
             return self.teams.member(session)
-        everyone = self.teams.members()
+        everyone = self.teams.members() if members is None else members
         role, at, named = to.rpartition("@")
         projects = {m.project.lower(): m.project for m in everyone}
         project = projects.get(" ".join(named.split()).lower()) if at else None

@@ -2369,7 +2369,8 @@ export interface paths {
         put?: never;
         /**
          * Create Trigger
-         * @description A new trigger, and its secret, shown this once. The owner's: approved as made.
+         * @description A new trigger, and its secret, shown this once (a timer, with a `plan`: none). The owner's: approved as
+         *     made.
          */
         post: operations["create_trigger_v1_triggers_post"];
         delete?: never;
@@ -2421,6 +2422,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/triggers/timers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Timers
+         * @description Whether there are timers here, and the zone a new one's times are in (on a node: its hub's). A hub from
+         *     before timers answers 404: to it, `timers` is no trigger's id.
+         */
+        get: operations["timers_v1_triggers_timers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/triggers/{trigger_id}": {
         parameters: {
             query?: never;
@@ -2438,7 +2460,8 @@ export interface paths {
         head?: never;
         /**
          * Update Trigger
-         * @description The owner's change: an approved trigger stays approved (its approval now binds to this).
+         * @description The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer
+         *     whose text, plan or target changes is the owner's from then on.
          */
         patch: operations["update_trigger_v1_triggers__trigger_id__patch"];
         trace?: never;
@@ -2540,6 +2563,48 @@ export interface paths {
          * @description The owner says no: its firings are logged as not_approved, and nothing is delivered.
          */
         post: operations["reject_trigger_v1_triggers__trigger_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Trigger
+         * @description Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and
+         *     the run does not count for its end.
+         */
+        post: operations["run_trigger_v1_triggers__trigger_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/triggers/{trigger_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trigger Runs
+         * @description A timer's runs, newest first, skipped ones too; the newest 500 are kept. Empty for a trigger from outside
+         *     (its `firings`).
+         */
+        get: operations["trigger_runs_v1_triggers__trigger_id__runs_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2817,7 +2882,8 @@ export interface components {
          * Approval
          * @description The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own
          *     are approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was
-         *     approved (its name, instruction and action): changed by anyone but the owner, it is pending again.
+         *     approved (its name, instruction and action): changed by anyone but the owner, it is pending again. An agent's
+         *     timer for its own session needs none (not_needed).
          */
         Approval: {
             /** At */
@@ -2831,7 +2897,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "pending" | "approved" | "rejected";
+            state: "pending" | "approved" | "rejected" | "not_needed";
         };
         /** ApprovalResult */
         ApprovalResult: {
@@ -3613,6 +3679,32 @@ export interface components {
             terminal_server?: boolean | null;
         };
         /**
+         * Daily
+         * @description At a wall-clock time in the plan's zone: 9:00 stays 9:00 when the clocks change.
+         */
+        Daily: {
+            /**
+             * Days
+             * @description empty: every day
+             */
+            days?: components["schemas"]["Day"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "daily";
+            /**
+             * Time
+             * @description "09:00"
+             */
+            time: string;
+        };
+        /**
+         * Day
+         * @enum {string}
+         */
+        Day: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+        /**
          * Dedupe
          * @description An event whose key was seen within `days` is dropped. The key: the payload's `field`, else the
          *     firing's own (`?key=`, `--key`).
@@ -3758,6 +3850,42 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * EndReason
+         * @enum {string}
+         */
+        EndReason: "once" | "done" | "runs" | "date" | "archived";
+        /** Ended */
+        Ended: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            why: components["schemas"]["EndReason"];
+        };
+        /**
+         * Ends
+         * @description When a repeating timer stops, whichever comes first; nothing set: never. One that goes off once ends with it.
+         */
+        Ends: {
+            /**
+             * On
+             * @description its last day, in the plan's zone
+             */
+            on?: string | null;
+            /**
+             * Runs
+             * @description after this many runs
+             */
+            runs?: number | null;
+            /**
+             * When Done
+             * @description once the agent says it is done
+             * @default false
+             */
+            when_done: boolean;
+        };
         /** ErrorFrame */
         ErrorFrame: {
             /** Message */
@@ -3783,6 +3911,19 @@ export interface components {
          * @enum {string}
          */
         ErrorKind: "login_required" | "subscription" | "usage_limit" | "rate_limited" | "connection" | "unknown";
+        /**
+         * Every
+         * @description A fixed grid from when it was set: a run that came late does not move the ones after it.
+         */
+        Every: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "every";
+            /** Seconds */
+            seconds: number;
+        };
         /**
          * Failure
          * @description What a failed update means for the next try: when a node makes it (`nodes/update.py`).
@@ -4828,6 +4969,55 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * NewPlan
+         * @description The owner's plan for a timer, made or changed.
+         */
+        NewPlan: {
+            /**
+             * Browser Zone
+             * @description the zone of the browser it is made in (IANA): used only where the hub knows no name for the owner's own (`Timers.zone`). A plan keeps its zone when changed
+             */
+            browser_zone?: string | null;
+            ends?: components["schemas"]["Ends"];
+            /** @default always */
+            tell: components["schemas"]["Tell"];
+            /** When */
+            when: components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"];
+        };
+        /** NewTrigger */
+        NewTrigger: {
+            /** Action */
+            action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
+            dedupe?: components["schemas"]["Dedupe"] | null;
+            /**
+             * Enabled
+             * @description paused: its firings are still taken and logged, as paused
+             * @default true
+             */
+            enabled: boolean;
+            /** Filter */
+            filter?: components["schemas"]["Condition"][];
+            /**
+             * Instruction
+             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
+             */
+            instruction?: string | null;
+            /**
+             * Name
+             * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
+             */
+            name: string;
+            /** @description set: a timer, which goes off by the clock instead of by events from outside. For now into a session that exists (a deliver action), with an instruction and without filter or dedupe */
+            plan?: components["schemas"]["NewPlan"] | null;
+            /**
+             * Rate Per Hour
+             * @description more in an hour: rate_limited; null: no limit
+             * @default 60
+             */
+            rate_per_hour: number | null;
+            source?: components["schemas"]["Source"];
+        };
         /** NextStepAction */
         NextStepAction: {
             /** Label */
@@ -5002,6 +5192,20 @@ export interface components {
          * @enum {string}
          */
         OnDue: "remind" | "hand_off";
+        /** Once */
+        Once: {
+            /**
+             * At
+             * Format: date-time
+             * @description without an offset (2027-01-04T16:20:00): that wall-clock time in the plan's zone; with one: that moment. Always told with its offset
+             */
+            at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
+        };
         /**
          * Option
          * @description One numbered choice in a dialog, e.g. key "2", label "Yes, allow reads during this session".
@@ -5014,7 +5218,8 @@ export interface components {
         };
         /**
          * Origin
-         * @description Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session.
+         * @description Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its
+         *     session. An agent's timer the owner changed is the owner's from then on.
          */
         Origin: {
             /**
@@ -5025,7 +5230,7 @@ export interface components {
             kind: "owner" | "agent";
             /**
              * Session Id
-             * @description the session that created it, when an agent did
+             * @description the session that created it, when an agent did (also once it is the owner's)
              */
             session_id?: string | null;
         };
@@ -5196,6 +5401,11 @@ export interface components {
          */
         PathKind: "loopback" | "lan" | "direct" | "tailscale" | "funnel" | "cloudflare" | "proxy";
         /**
+         * PausedBy
+         * @enum {string}
+         */
+        PausedBy: "owner" | "agent" | "failures" | "archived";
+        /**
          * PendingAction
          * @description What the agent is waiting for. tool_name/detail come from hooks, else the screen; options from the screen.
          */
@@ -5318,6 +5528,34 @@ export interface components {
              * @description a machine, as the lists name it
              */
             machine?: string | null;
+        };
+        /**
+         * Plan
+         * @description A timer's plan as it stands.
+         */
+        Plan: {
+            /** @description it goes off no more; sent a plan again, it starts anew */
+            ended?: components["schemas"]["Ended"] | null;
+            ends: components["schemas"]["Ends"];
+            /**
+             * Next At
+             * @description when it goes off next; null: paused, ended, or its one time has come
+             */
+            next_at?: string | null;
+            /**
+             * Runs
+             * @description runs of this plan so far, as `ends.runs` counts them: without skipped ones and Run now
+             * @default 0
+             */
+            runs: number;
+            tell: components["schemas"]["Tell"];
+            /** When */
+            when: components["schemas"]["Once"] | components["schemas"]["Every"] | components["schemas"]["Daily"];
+            /**
+             * Zone
+             * @description the zone its times are in, by name (IANA); kept when the owner's setting changes
+             */
+            zone: string;
         };
         /**
          * PlanAccount
@@ -5679,10 +5917,21 @@ export interface components {
             provisional: boolean;
         };
         /**
-         * RunState
+         * RunBy
          * @enum {string}
          */
-        RunState: "fetching" | "installing" | "verifying" | "restarting" | "done" | "failed";
+        RunBy: "plan" | "now";
+        /**
+         * RunReason
+         * @description Why a run waits, ran late or was skipped.
+         * @enum {string}
+         */
+        RunReason: "previous" | "busy" | "prompt" | "draft" | "limit" | "offline" | "hub_off" | "paused" | "ended" | "no_session";
+        /**
+         * RunResult
+         * @enum {string}
+         */
+        RunResult: "nothing_new" | "finished" | "failed" | "skipped" | "not_known";
         /** RuntimeInfo */
         RuntimeInfo: {
             /**
@@ -7295,6 +7544,12 @@ export interface components {
              */
             enabled: boolean;
         };
+        /**
+         * Tell
+         * @description Which of its runs push.
+         * @enum {string}
+         */
+        Tell: "always" | "needs";
         /** TestFire */
         TestFire: {
             /** Key */
@@ -7332,6 +7587,22 @@ export interface components {
             /** Max Ms */
             max_ms?: number | null;
             slowest?: components["schemas"]["SlowRule"] | null;
+        };
+        /**
+         * Timers
+         * @description Whether this hub has timers, and the zone a new one's times are in.
+         */
+        Timers: {
+            /**
+             * Available
+             * @description false: this daemon is a node of a hub from before timers
+             */
+            available: boolean;
+            /**
+             * Zone
+             * @description the owner's zone by name (IANA); null: none known, a new plan takes `browser_zone`
+             */
+            zone?: string | null;
         };
         /** Transcript */
         Transcript: {
@@ -7379,18 +7650,41 @@ export interface components {
             last_fired_at?: string | null;
             /** Last Outcome */
             last_outcome?: ("delivered" | "started" | "notified" | "filtered" | "deduped" | "rate_limited" | "paused" | "not_approved" | "failed") | null;
+            /** @description a timer's last run that ended, skipped ones left out (its history has them) */
+            last_run?: components["schemas"]["TriggerRun"] | null;
             /**
              * Name
              * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
              */
             name: string;
+            /**
+             * Needs Owner
+             * @description it needs the owner: it waits for approval, or paused itself after failed runs
+             */
+            needs_owner?: ("approval" | "failures") | null;
+            /**
+             * No Session
+             * @description why its target means no session now: nobody has the role, several do, the session is gone, or archived
+             */
+            no_session?: ("nobody" | "several" | "gone" | "archived") | null;
             origin?: components["schemas"]["Origin"];
+            /** @description who paused a timer; null: it is not paused (`enabled`), or one from outside */
+            paused_by?: components["schemas"]["PausedBy"] | null;
+            /** @description a timer's; null: one for events from outside */
+            plan?: components["schemas"]["Plan"] | null;
             /**
              * Rate Per Hour
              * @description more in an hour: rate_limited; null: no limit
              * @default 60
              */
             rate_per_hour: number | null;
+            /** @description a timer's run that waits or goes now: at most one */
+            run?: components["schemas"]["TriggerRun"] | null;
+            /**
+             * Session Id
+             * @description the session its target means now, by the same rule as its delivery; null: none (`no_session` says why), or it starts a new one, or only pushes
+             */
+            session_id?: string | null;
             source?: components["schemas"]["Source"];
             /**
              * Updated At
@@ -7417,9 +7711,9 @@ export interface components {
         TriggerCreated: {
             /**
              * Secret
-             * @description shown once: sent as the X-Muxtower-Trigger-Secret header (or /fire/<secret>)
+             * @description shown once: sent as the X-Muxtower-Trigger-Secret header (or /fire/<secret>); null: a timer has none
              */
-            secret: string;
+            secret: string | null;
             trigger: components["schemas"]["Trigger"];
         };
         /** TriggerPatch */
@@ -7448,8 +7742,74 @@ export interface components {
             instruction?: string | null;
             /** Name */
             name?: string | null;
+            /** @description a timer's, whole; one that had ended starts anew with it, its history kept. A trigger from outside does not become a timer, nor the other way round (409) */
+            plan?: components["schemas"]["NewPlan"] | null;
             /** Rate Per Hour */
             rate_per_hour?: number | null;
+        };
+        /**
+         * TriggerRun
+         * @description One time a timer went off.
+         */
+        TriggerRun: {
+            by: components["schemas"]["RunBy"];
+            /**
+             * Detail
+             * @description more in words: how it failed
+             */
+            detail?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /**
+             * Handed At
+             * @description when it was handed over to its session, before it was typed: its message in the conversation is never older. null: not handed over (yet)
+             */
+            handed_at?: string | null;
+            /**
+             * Id
+             * @description its place among the hub's runs: a later one is higher (`before`)
+             */
+            id: number;
+            /**
+             * Late
+             * @description it went in well after its time (`reason`: why)
+             * @default false
+             */
+            late: boolean;
+            /**
+             * Name
+             * @description the trigger's name as the run's message says it (renamed since: the old one)
+             */
+            name: string;
+            /**
+             * Number
+             * @description as its message says it ("Run 7"); null: skipped, never numbered. Never given twice to one name, also when the trigger is deleted and made anew: `name` and `number` tell one run
+             */
+            number?: number | null;
+            /**
+             * Planned At
+             * Format: date-time
+             * @description the time it was for; Run now: when it was pressed
+             */
+            planned_at: string;
+            /** @description why it waits, ran late or was skipped */
+            reason?: components["schemas"]["RunReason"] | null;
+            /** @description once ended */
+            result?: components["schemas"]["RunResult"] | null;
+            /**
+             * Session Id
+             * @description the session it went to, or waits for
+             */
+            session_id?: string | null;
+            state: components["schemas"]["muxtower__triggers__plans__RunState"];
+            /**
+             * Times
+             * @description skipped: how many planned times in a row this one stands for
+             * @default 1
+             */
+            times: number;
+            /** Trigger Id */
+            trigger_id: string;
         };
         /** TriggerSecret */
         TriggerSecret: {
@@ -7458,37 +7818,6 @@ export interface components {
              * @description the new one, shown once; the old one no longer fires it
              */
             secret: string;
-        };
-        /** TriggerSpec */
-        TriggerSpec: {
-            /** Action */
-            action: components["schemas"]["DeliverAction"] | components["schemas"]["StartAction"] | components["schemas"]["NotifyAction"];
-            dedupe?: components["schemas"]["Dedupe"] | null;
-            /**
-             * Enabled
-             * @description paused: its firings are still taken and logged, as paused
-             * @default true
-             */
-            enabled: boolean;
-            /** Filter */
-            filter?: components["schemas"]["Condition"][];
-            /**
-             * Instruction
-             * @description what to do when it fires, the owner's words: sent before the event's data (a deliver action), or before a start action's message
-             */
-            instruction?: string | null;
-            /**
-             * Name
-             * @description lowercase letters, digits, - and _: what `muxtower trigger` takes
-             */
-            name: string;
-            /**
-             * Rate Per Hour
-             * @description more in an hour: rate_limited; null: no limit
-             * @default 60
-             */
-            rate_per_hour: number | null;
-            source?: components["schemas"]["Source"];
         };
         /** TtsStatus */
         TtsStatus: {
@@ -7746,7 +8075,7 @@ export interface components {
              * Format: date-time
              */
             started_at: string;
-            state: components["schemas"]["RunState"];
+            state: components["schemas"]["muxtower__updates__models__RunState"];
             /**
              * Version
              * @description the release being installed
@@ -8029,6 +8358,16 @@ export interface components {
          * @enum {string}
          */
         WindowKind: "session" | "weekly" | "weekly_scoped" | "other";
+        /**
+         * RunState
+         * @enum {string}
+         */
+        muxtower__triggers__plans__RunState: "waiting" | "queued" | "typing" | "going" | "ended";
+        /**
+         * RunState
+         * @enum {string}
+         */
+        muxtower__updates__models__RunState: "fetching" | "installing" | "verifying" | "restarting" | "done" | "failed";
     };
     responses: never;
     parameters: never;
@@ -12654,7 +12993,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TriggerSpec"];
+                "application/json": components["schemas"]["NewTrigger"];
             };
         };
         responses: {
@@ -12727,6 +13066,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StartMode"][];
+                };
+            };
+        };
+    };
+    timers_v1_triggers_timers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Timers"];
                 };
             };
         };
@@ -13005,6 +13364,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Trigger"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_trigger_v1_triggers__trigger_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerRun"];
+                };
+            };
+            /** @description not a timer, paused or ended, or a run of it waits or goes already */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trigger_runs_v1_triggers__trigger_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description only runs older than this one's `id` */
+                before?: number | null;
+            };
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerRun"][];
                 };
             };
             /** @description Validation Error */

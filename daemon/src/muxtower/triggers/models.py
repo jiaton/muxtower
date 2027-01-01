@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.teams.heads import TRIGGER_NAME
+from muxtower.triggers.plans import NewPlan, PausedBy, Plan, TriggerRun
 
 NAME = rf"^{TRIGGER_NAME}$"
 SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
@@ -26,6 +27,9 @@ Outcome = Literal[
 ]
 Via = Literal["webhook", "cli", "test"]
 ApprovalState = Literal["pending", "approved", "rejected"]
+ShownApproval = Literal["pending", "approved", "rejected", "not_needed"]  # not_needed: an agent's timer for itself
+NeedsOwner = Literal["approval", "failures"]
+NoSession = Literal["nobody", "several", "gone", "archived"]
 
 
 class Source(BaseModel):
@@ -82,18 +86,22 @@ Action = Annotated[DeliverAction | StartAction | NotifyAction, Field(discriminat
 
 
 class Origin(BaseModel):
-    """Who made it: the owner (a device), or an agent through its MCP tool (`create_trigger`), with its session."""
+    """Whose it is: the owner's (a device's), or an agent's, made through its MCP tool (`create_trigger`), with its
+    session. An agent's timer the owner changed is the owner's from then on."""
 
     kind: Literal["owner", "agent"] = "owner"
-    session_id: str | None = Field(default=None, description="the session that created it, when an agent did")
+    session_id: str | None = Field(
+        default=None, description="the session that created it, when an agent did (also once it is the owner's)"
+    )
 
 
 class Approval(BaseModel):
     """The owner's word on it, apart from `enabled`: it fires only when enabled and approved. The owner's own
     are approved as made; an agent's wait (pending) until the owner approves them on a device. Bound to what was
-    approved (its name, instruction and action): changed by anyone but the owner, it is pending again."""
+    approved (its name, instruction and action): changed by anyone but the owner, it is pending again. An agent's
+    timer for its own session needs none (not_needed)."""
 
-    state: ApprovalState
+    state: ShownApproval
     by: str | None = Field(default=None, description="the device that approved or rejected it")
     at: datetime | None = None
 
@@ -116,6 +124,14 @@ class TriggerSpec(BaseModel):
     action: Action
 
 
+class NewTrigger(TriggerSpec):
+    plan: NewPlan | None = Field(
+        default=None,
+        description="set: a timer, which goes off by the clock instead of by events from outside. For now into a "
+        "session that exists (a deliver action), with an instruction and without filter or dedupe",
+    )
+
+
 class TriggerPatch(BaseModel):
     name: str | None = Field(default=None, pattern=NAME)
     enabled: bool | None = None
@@ -126,6 +142,11 @@ class TriggerPatch(BaseModel):
     rate_per_hour: int | None = Field(default=None, ge=1, le=10_000)
     clear_rate: bool = False
     action: Action | None = None
+    plan: NewPlan | None = Field(
+        default=None,
+        description="a timer's, whole; one that had ended starts anew with it, its history kept. A trigger from "
+        "outside does not become a timer, nor the other way round (409)",
+    )
 
 
 class Trigger(TriggerSpec):
@@ -140,6 +161,27 @@ class Trigger(TriggerSpec):
     updated_at: datetime
     last_fired_at: datetime | None = None
     last_outcome: Outcome | None = None
+    plan: Plan | None = Field(default=None, description="a timer's; null: one for events from outside")
+    session_id: str | None = Field(
+        default=None,
+        description="the session its target means now, by the same rule as its delivery; null: none (`no_session` "
+        "says why), or it starts a new one, or only pushes",
+    )
+    no_session: NoSession | None = Field(
+        default=None,
+        description="why its target means no session now: nobody has the role, several do, the session is gone, "
+        "or archived",
+    )
+    needs_owner: NeedsOwner | None = Field(
+        default=None, description="it needs the owner: it waits for approval, or paused itself after failed runs"
+    )
+    paused_by: PausedBy | None = Field(
+        default=None, description="who paused a timer; null: it is not paused (`enabled`), or one from outside"
+    )
+    run: TriggerRun | None = Field(default=None, description="a timer's run that waits or goes now: at most one")
+    last_run: TriggerRun | None = Field(
+        default=None, description="a timer's last run that ended, skipped ones left out (its history has them)"
+    )
 
 
 class ApproveTrigger(BaseModel):
@@ -148,7 +190,9 @@ class ApproveTrigger(BaseModel):
 
 class TriggerCreated(BaseModel):
     trigger: Trigger
-    secret: str = Field(description=f"shown once: sent as the {SECRET_HEADER} header (or /fire/<secret>)")
+    secret: str | None = Field(
+        description=f"shown once: sent as the {SECRET_HEADER} header (or /fire/<secret>); null: a timer has none"
+    )
 
 
 class TriggerSecret(BaseModel):

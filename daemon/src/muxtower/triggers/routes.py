@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from muxtower.auth.deps import CurrentDevice, get_token_service, require_device
 from muxtower.auth.routes import Audit
@@ -17,6 +17,8 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import parse_session_token
 from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import TeamService
+from muxtower.teams.tasks import TaskService
+from muxtower.triggers.aim import aimed
 from muxtower.triggers.models import (
     ANSWER_SECONDS,
     MAX_BODY,
@@ -24,14 +26,15 @@ from muxtower.triggers.models import (
     ApproveTrigger,
     FireByName,
     Firing,
+    NewTrigger,
     TestFire,
     Trigger,
     TriggerCreated,
     TriggerPatch,
     TriggerSecret,
-    TriggerSpec,
 )  # fmt: skip
 from muxtower.triggers.modes import StartMode
+from muxtower.triggers.plans import MAX_RUNS_PAGE, SHOWN_RUNS, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.tools import may_fire
@@ -47,6 +50,11 @@ def _store(request: Request) -> TriggerStore:
 def _service(request: Request) -> TriggerService:
     service: TriggerService = request.app.state.trigger_service
     return service
+
+
+def _shown(request: Request, trigger: Trigger) -> Trigger:
+    """As the API tells it: with the session it is aimed at."""
+    return aimed([trigger], request.app.state.team_tasks)[0]
 
 
 # On the hub, a node's request takes this long at most: a start may wait on another machine.
@@ -74,12 +82,15 @@ def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName
 
 def answer(
     store: TriggerStore, service: TriggerService, audit: AuditLog, params: dict[str, Any], node: str,
-    teams: TeamService | None = None,
+    teams: TeamService | None = None, tasks: TaskService | None = None,
 ) -> Any:  # fmt: skip
     """A node's request (`nodes/asked.py`), as JSON: its list, or `muxtower trigger` run there."""
     op = params.get("op")
     if op == "list":
-        return [t.model_dump(mode="json") for t in store.all()]
+        found = store.all() if tasks is None else aimed(store.all(), tasks)
+        return [_to_node(t, node).model_dump(mode="json") for t in found]
+    if op == "timers":
+        return service.timers().model_dump(mode="json")
     if op == "start_modes":
         return [m.model_dump(mode="json") for m in _modes(service)]
     if op == "fire":
@@ -92,6 +103,12 @@ def answer(
         audit.record(who, "trigger_fire", trigger.id, f"cli {firing.outcome}")
         return firing.model_dump(mode="json")
     raise Invalid(f"unknown triggers request {op}")
+
+
+def _to_node(trigger: Trigger, node: str) -> Trigger:
+    """The session it is aimed at, when that is one of the node's own, by the id the node knows it by."""
+    own = (trigger.session_id or "").removeprefix(f"{node}{SEPARATOR}")
+    return trigger if own == (trigger.session_id or "") else trigger.model_copy(update={"session_id": own})
 
 
 def _modes(service: TriggerService) -> list[StartMode]:
@@ -108,36 +125,53 @@ def start_modes(request: Request, _: CurrentDevice) -> list[StartMode]:
     return _modes(_service(request))
 
 
+@router.get("/triggers/timers")
+def timers(request: Request, _: CurrentDevice) -> Timers:
+    """Whether there are timers here, and the zone a new one's times are in (on a node: its hub's). A hub from
+    before timers answers 404: to it, `timers` is no trigger's id."""
+    try:
+        answered = _hubs(request, {"op": "timers"})
+    except Invalid:  # a hub from before them knows no such request
+        return Timers(available=False)
+    return _service(request).timers() if answered is None else Timers.model_validate(answered)
+
+
 @router.get("/triggers")
 def list_triggers(request: Request, _: CurrentDevice) -> list[Trigger]:
     """Every trigger (on a node: its hub's)."""
     answered = _hubs(request, {"op": "list"})
     if answered is not None:
         return [Trigger.model_validate(t) for t in answered]
-    return _store(request).all()
+    return aimed(_store(request).all(), request.app.state.team_tasks)
 
 
 @router.post("/triggers", status_code=201)
-def create_trigger(body: TriggerSpec, request: Request, device: CurrentDevice, audit: Audit) -> TriggerCreated:
-    """A new trigger, and its secret, shown this once. The owner's: approved as made."""
+def create_trigger(body: NewTrigger, request: Request, device: CurrentDevice, audit: Audit) -> TriggerCreated:
+    """A new trigger, and its secret, shown this once (a timer, with a `plan`: none). The owner's: approved as
+    made."""
+    if body.plan is not None:
+        raise _service(request).no_timers()
     trigger, secret = _store(request).create(body, approved_by=device.name)
     audit.record(device.name, "trigger_create", trigger.id, trigger.name)
-    return TriggerCreated(trigger=trigger, secret=secret)
+    return TriggerCreated(trigger=_shown(request, trigger), secret=secret)
 
 
 @router.get("/triggers/{trigger_id}")
 def get_trigger(trigger_id: str, request: Request, _: CurrentDevice) -> Trigger:
-    return _store(request).get(trigger_id)
+    return _shown(request, _store(request).get(trigger_id))
 
 
 @router.patch("/triggers/{trigger_id}")
 def update_trigger(
     trigger_id: str, body: TriggerPatch, request: Request, device: CurrentDevice, audit: Audit
 ) -> Trigger:
-    """The owner's change: an approved trigger stays approved (its approval now binds to this)."""
+    """The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer
+    whose text, plan or target changes is the owner's from then on."""
+    if body.plan is not None:
+        raise _service(request).no_timers()
     trigger = _store(request).update(trigger_id, body, owner=True)
     audit.record(device.name, "trigger_update", trigger_id, trigger.name)
-    return trigger
+    return _shown(request, trigger)
 
 
 @router.post("/triggers/{trigger_id}/approve", responses={409: {"description": "it changed since the owner saw it"}})
@@ -148,7 +182,7 @@ def approve_trigger(
     fires only once approved. Only a device: never through MCP."""
     trigger = _store(request).decide(trigger_id, "approved", device.name, body.content)
     audit.record(device.name, "trigger_approve", trigger_id, trigger.name)
-    return trigger
+    return _shown(request, trigger)
 
 
 @router.post("/triggers/{trigger_id}/reject")
@@ -156,7 +190,7 @@ def reject_trigger(trigger_id: str, request: Request, device: CurrentDevice, aud
     """The owner says no: its firings are logged as not_approved, and nothing is delivered."""
     trigger = _store(request).decide(trigger_id, "rejected", device.name)
     audit.record(device.name, "trigger_reject", trigger_id, trigger.name)
-    return trigger
+    return _shown(request, trigger)
 
 
 @router.delete("/triggers/{trigger_id}", status_code=204)
@@ -177,6 +211,29 @@ def rotate_secret(trigger_id: str, request: Request, device: CurrentDevice, audi
 def trigger_firings(trigger_id: str, request: Request, _: CurrentDevice) -> list[Firing]:
     """Its last firings, newest first, whatever became of each."""
     return _store(request).firings(trigger_id)
+
+
+@router.get("/triggers/{trigger_id}/runs")
+def trigger_runs(
+    trigger_id: str, request: Request, _: CurrentDevice,
+    limit: Annotated[int, Query(ge=1, le=MAX_RUNS_PAGE)] = SHOWN_RUNS,
+    before: Annotated[int | None, Query(description="only runs older than this one's `id`")] = None,
+) -> list[TriggerRun]:  # fmt: skip
+    """A timer's runs, newest first, skipped ones too; the newest 500 are kept. Empty for a trigger from outside
+    (its `firings`)."""
+    _store(request).get(trigger_id)
+    return []
+
+
+@router.post(
+    "/triggers/{trigger_id}/run", status_code=201,
+    responses={409: {"description": "not a timer, paused or ended, or a run of it waits or goes already"}},
+)  # fmt: skip
+def run_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> TriggerRun:
+    """Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and
+    the run does not count for its end."""
+    _store(request).get(trigger_id)
+    raise Conflict("this trigger is not a timer: it has no Run now")
 
 
 @router.post("/triggers/{trigger_id}/test")

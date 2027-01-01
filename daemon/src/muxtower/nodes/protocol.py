@@ -68,8 +68,13 @@ METHOD_SINCE = {
     "restricted_approve": 13, "restricted_input": 13,
     "linked_file": 14,
 }  # fmt: skip
-PROTOCOL = 14
-assert PROTOCOL == max(METHOD_SINCE.values())
+# What a node's agent gives `create_trigger` and `change_trigger` for a timer: a hub from before drops the fields
+# unsaid and would make a trigger for outside events, so the node refuses them itself (`nodes/client.py`).
+TIMERS_SINCE = 15
+TIMER_ARGS = frozenset({"at", "every", "daily", "until", "fresh"})
+TIMER_ACTIONS = frozenset({"nothing_new", "done"})
+PROTOCOL = 15
+assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE)
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying

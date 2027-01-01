@@ -62,6 +62,14 @@ def _picks(params: dict[str, Any]) -> bool:
     return params.get("tool") == "start_session" and bool(given.get("model") or given.get("effort"))
 
 
+def _timer(params: dict[str, Any]) -> bool:
+    """Whether what is asked of the hub is an agent's timer, or a word on a timer's run."""
+    given = params.get("arguments") or {}
+    if params.get("tool") == "create_trigger":
+        return any(given.get(name) is not None for name in protocol.TIMER_ARGS)
+    return params.get("tool") == "change_trigger" and given.get("action") in protocol.TIMER_ACTIONS
+
+
 class HubClient:
     def __init__(
         self, store: HubStore, headers: dict[str, str], api: NodeApi, monitor: Monitor, bus: EventBus,
@@ -456,6 +464,8 @@ class HubClient:
                 raise NotSent("update the hub to protect owner-only prompts before forwarding this tool")
         if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
             raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
+        if method == "team_tool" and _timer(params) and (session.hub_protocol or 1) < protocol.TIMERS_SINCE:
+            raise NotSent("the hub must be updated for timers: nothing was made or changed")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:
             return asked.result(timeout + 5)

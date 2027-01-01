@@ -19,6 +19,7 @@ from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
 from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
 from muxtower.triggers.modes import StartModes
+from muxtower.triggers.plans import Timers
 from muxtower.triggers.rules import MISSING, field, text_of, why_filtered
 from muxtower.triggers.store import TriggerStore
 
@@ -45,6 +46,13 @@ class TriggerService:
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
         self._pushed: dict[tuple[str, str], datetime] = {}  # (trigger id, kind) → when last pushed
         self._lock = threading.Lock()
+
+    def timers(self) -> Timers:
+        """Whether there are timers here: not before their loop is (the contract came first)."""
+        return Timers(available=False)
+
+    def no_timers(self) -> Invalid:
+        return Invalid("this muxtower has no timers yet: nothing was made or changed")
 
     def fire(self, trigger: Trigger, payload: Any, key: str | None, via: Via, size: int) -> Firing:
         """Blocking. What became of one event."""

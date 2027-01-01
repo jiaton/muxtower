@@ -153,7 +153,14 @@ def leave_hub(request: Request, device: CurrentDevice, hub: HubDep, audit: Audit
 
 async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any]) -> None:
     state = ws.app.state
-    triggers = partial(trigger_routes.answer, state.triggers, state.trigger_service, state.audit, teams=state.teams)
+    triggers = partial(
+        trigger_routes.answer,
+        state.triggers,
+        state.trigger_service,
+        state.audit,
+        teams=state.teams,
+        tasks=state.team_tasks,
+    )
     try:
         answer = asked.answer(
             tools,

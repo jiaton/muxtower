@@ -205,7 +205,7 @@ export function triggers(world: World, method: string, pathname: string, body: R
   if (!id) {
     if (method === 'GET') return json(s.triggers)
     if (method !== 'POST') return null
-    const spec = body as unknown as TriggerSpec
+    const { plan: _plan, ...spec } = body as unknown as TriggerSpec // the demo makes no timers yet
     if (s.triggers.some((t) => t.name === spec.name)) return json({ detail: `a trigger named ${spec.name} exists` }, 409)
     const now = new Date().toISOString()
     const made: Trigger = withContent({
