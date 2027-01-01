@@ -722,6 +722,7 @@ def create_app(
         return said.model_copy(update={"holds": True}) if said is not None and held else said
 
     directory.goes_on = goes_on_by_itself
+    team_tasks.releases.goes_on = limits.goes_on
 
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.
     push.notices = {

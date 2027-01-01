@@ -1,7 +1,8 @@
 """When a session whose last turn failed gets a held task all the same (`teams/tasks.py`), or the
 events it watches for (`sessions/watches.py`): one message, to find out whether it works again; the rest stay behind it.
 By time where the error passes by itself (when its limit resets, else after a while, longer each time), never by time
-where a person has to act: there, once its sign-in changed. Always once the owner presses Try again.
+where a person has to act: there, once its sign-in changed. Not while its agent waits to go on by itself
+(`sessions/limits_over.py`): a message would take the place of what it was at. Always once the owner presses Try again.
 
 Kept by the hub, a row a session. A failure is known by when it happened (`TurnError.since`), as its machine says; one
 that does not say (an older node's) is never let through."""
@@ -43,6 +44,8 @@ class Releases:
     def __init__(self, repo: TaskRepository) -> None:
         self.repo = repo
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
+        # Whether its agent waits out a usage limit, or its screen is being read for that (set by the app).
+        self.goes_on: Callable[[Session], bool] = lambda _session: False
         self._lock = threading.Lock()
         self._rows = repo.releases()
         self._taken: set[str] = set()  # sessions a message is on its way to now, by one of those who send
@@ -90,11 +93,12 @@ class Releases:
             return False
         signed_in = _signed_in(session)
         taking = row.released_at is not None and self.now() - row.released_at < TAKING
-        return (
-            (row.asked and not taking)
-            or (row.due_at is not None and self.now() >= row.due_at)
-            or (signed_in is not None and signed_in != row.signed_in_at)
-        )
+        if row.asked and not taking:
+            return True
+        if self.goes_on(session):
+            return False
+        by_time = row.due_at is not None and self.now() >= row.due_at
+        return by_time or (signed_in is not None and signed_in != row.signed_in_at)
 
     def through(self, session: Session, send: Callable[[], bool]) -> bool:
         """`send`s the one message that is due to it, if one is: whether it went. One sender at a time."""

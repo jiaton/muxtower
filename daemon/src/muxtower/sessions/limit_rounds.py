@@ -116,6 +116,11 @@ class LimitRounds:
             return None
         return error.wait
 
+    def goes_on(self, session: Session) -> bool:
+        """Whether nothing else may go in (`teams/releases.py`)."""
+        said = self.over.continues(session)
+        return self.looking.still(session) or (said is not None and said.state == "waits")
+
     def settled(self, computer: str, shown_at: float) -> bool:
         return self.over.settled(computer, shown_at)
 
