@@ -23,11 +23,7 @@ class Resume:
     typed_at: datetime | None = None
     told: frozenset[str] = frozenset()
     away_at: datetime | None = None
-
-    @property
-    def at_once(self) -> bool:
-        """To go as it was tapped, not at its limit's time: that one is always later than its tap."""
-        return self.due_at == self.tapped_at
+    at_once: bool = False  # asked to go now, not at its limit's time
 
 
 class ResumesStore:
@@ -55,6 +51,7 @@ class ResumesStore:
                 typed_at=at(r["typed_at"]),
                 told=frozenset(r["told"].split()),
                 away_at=at(r["away_at"]),
+                at_once=bool(r["at_once"]),
             )
             for r in rows
         ]
@@ -66,7 +63,7 @@ class ResumesStore:
             conn.executemany(
                 "INSERT OR REPLACE INTO resumes"
                 " (session_id, name, computer, failed_since, resets_at, due_at, state, tapped_at, typed_at, told,"
-                " away_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " away_at, at_once) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         r.session_id,
@@ -80,6 +77,7 @@ class ResumesStore:
                         r.typed_at.isoformat() if r.typed_at else None,
                         " ".join(sorted(r.told)),
                         r.away_at.isoformat() if r.away_at else None,
+                        int(r.at_once),
                     )
                     for r in changed
                 ],

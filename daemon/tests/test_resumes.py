@@ -156,8 +156,8 @@ def test_a_computer_of_a_hub_offers_nothing_itself(hub: Kept) -> None:
         ({}, 0, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
         ({}, 72.9, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
         ({}, 73, ("over", None, ["now"]), ("over", None, ["cancel"])),
-        ({"due_at": START}, 9.9, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
-        ({"due_at": START}, 10, ("over", None, ["now"]), ("over", None, ["cancel"])),
+        ({"due_at": START, "at_once": True}, 9.9, ("waits", None, ["now", "cancel"]), ("waits", None, ["cancel"])),
+        ({"due_at": START, "at_once": True}, 10, ("over", None, ["now"]), ("over", None, ["cancel"])),
         ({"state": "typing", "typed_at": DUE}, 72.9, ("typing", None, []), ("typing", None, [])),
         ({"state": "typing", "typed_at": DUE}, 73, ("over", None, ["now"]), ("over", None, [])),
         ({"state": "typed", "typed_at": DUE}, 72.9, ("typing", None, []), ("typing", None, [])),
@@ -182,7 +182,7 @@ def test_it_decides_over_what_its_agent_says(hub: Kept) -> None:
     """Resumed by a tap on the one whose agent did not go on."""
     session = stuck(wait="waits", at=AT)
     hub.now = AT + 11 * MINUTE
-    hub.resumes.put(asked(session, due_at=hub.now, tapped_at=hub.now))
+    hub.resumes.put(asked(session, due_at=hub.now, tapped_at=hub.now, at_once=True))
     assert word(hub.says(session)) == ("waits", "muxtower", None, False, ["now", "cancel"])
 
 
@@ -236,7 +236,7 @@ def test_it_goes_with_its_failure(hub: Kept, session: Session, state: Any) -> No
 def test_its_agents_own_wait_that_is_past_does_not_end_it(hub: Kept) -> None:
     session = stuck(wait="waits", at=AT)
     hub.now = AT + 10 * MINUTE
-    row = asked(session, due_at=hub.now, tapped_at=hub.now)
+    row = asked(session, due_at=hub.now, tapped_at=hub.now, at_once=True)
     hub.resumes.put(row)
     assert hub.look(session) == [row]
 
@@ -312,12 +312,18 @@ def test_its_time_moves_with_its_plans_and_only_to_later(hub: Kept) -> None:
     assert [row.due_at for row in hub.look(stuck())] == [AT + 33 * MINUTE]
 
 
-@pytest.mark.parametrize("over", [{"due_at": START}, {"state": "typed"}, {"state": "late"}])
+@pytest.mark.parametrize("over", [{"at_once": True}, {"state": "typed"}, {"state": "late"}])
 def test_one_sent_off_or_gone_does_not_move(hub: Kept, over: dict[str, Any]) -> None:
     row = asked(stuck(), **over)
     hub.resumes.put(row)
     hub.plan = AT + 30 * MINUTE
     assert hub.look(stuck()) == [row]
+
+
+def test_two_equal_times_do_not_say_that_it_goes_at_once(hub: Kept) -> None:
+    hub.resumes.put(asked(stuck(), due_at=START))
+    hub.plan = AT + 30 * MINUTE
+    assert [row.due_at for row in hub.look(stuck())] == [AT + 33 * MINUTE]
 
 
 def test_its_name_is_kept_for_when_it_is_not_listed(hub: Kept) -> None:
@@ -330,7 +336,14 @@ def test_its_name_is_kept_for_when_it_is_not_listed(hub: Kept) -> None:
 
 
 def test_all_of_a_row_is_kept(hub: Kept) -> None:
-    row = asked(stuck(computer="mac"), state="not_known", typed_at=DUE, told=frozenset({"blocked", "over"}), away_at=AT)
+    row = asked(
+        stuck(computer="mac"),
+        state="not_known",
+        typed_at=DUE,
+        told=frozenset({"blocked", "over"}),
+        away_at=AT,
+        at_once=True,
+    )
     hub.resumes.put(row)
     hub.restart()
     assert hub.resumes.rows() == [row]

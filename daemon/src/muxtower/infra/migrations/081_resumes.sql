@@ -7,8 +7,9 @@ CREATE TABLE resumes (
     computer TEXT,                  -- the node it runs on, null: the hub's own machine
     failed_since TEXT NOT NULL,     -- which failure (`TurnError.since`)
     resets_at TEXT NOT NULL,        -- when its limit resets, as its agent said
-    due_at TEXT NOT NULL,           -- when it goes, by the hub's clock (`tapped_at` itself for one to go at once)
+    due_at TEXT NOT NULL,           -- when it goes, by the hub's clock
     state TEXT NOT NULL,            -- set | typing | typed | not_known | late
+    at_once INTEGER NOT NULL DEFAULT 0, -- to go now and not at its limit's time: no later time of its plan moves it
     tapped_at TEXT NOT NULL,
     typed_at TEXT,                  -- marked before the call that types
     told TEXT NOT NULL DEFAULT '',  -- which pushes went (blocked, not_known, over, late), each marked before it goes
