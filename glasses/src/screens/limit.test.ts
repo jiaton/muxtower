@@ -70,16 +70,72 @@ it('a trigger’s approval that waits there is marked as ever', () => {
 })
 
 it('without it, or with a word not known here: as before', () => {
-  const muxtower = { state: 'waits', by: 'muxtower', at, unseen: false, holds: false } as unknown as Session['continues']
-  for (const s of [limited('api', null), limited('api', 'sleeps'), limited('api', 'waits', { needs_you: true, continues: muxtower })]) {
+  const by = (who: string, state: string) =>
+    limited('api', 'over', { continues: { state, by: who, at, unseen: false, holds: false } as unknown as Session['continues'] })
+  for (const s of [limited('api', null), limited('api', 'sleeps'), by('cloud', 'waits'), by('agent', 'offered')]) {
     expect(inGroup(s)).toEqual(['! api error 5m'])
     expect(header(s)).toBe('api error 5m')
     expect(said(s)).toContain('Usage limit reached: Limit hit')
   }
 })
 
+const ours = (state: string, more: object = {}) =>
+  limited('api', 'over', {
+    needs_you: state !== 'waits' && state !== 'typing',
+    continues: {
+      state,
+      by: 'muxtower',
+      at,
+      unseen: false,
+      holds: false,
+      why: null,
+      taps: [],
+      failed_since: at,
+      ...more,
+    } as Session['continues'],
+  })
+const blocked = 'The limit is over.'
+it.each([
+  ['offered', { taps: ['at'] }, '! api limit 5m', 'Usage limit. Resets at 15:45.'],
+  ['offered', { taps: ['now'] }, '! api limit 5m', 'Usage limit. It is over.'],
+  ['waits', {}, 'api limit 15:45 5m', 'Usage limit. Continues at 15:45.'],
+  ['typing', {}, 'api limit 5m', 'Continuing…'],
+  [
+    'blocked',
+    { why: 'draft' },
+    '! api needs you 5m',
+    `${blocked} There is unsent text in the terminal: send or clear it, then it continues.`,
+  ],
+  [
+    'blocked',
+    { why: 'menu' },
+    '! api needs you 5m',
+    `${blocked} A menu is open in the terminal. Answer what it asks there, then it continues.`,
+  ],
+  [
+    'blocked',
+    { why: 'held' },
+    '! api needs you 5m',
+    `${blocked} A message of yours waits to be sent. Send it, or drop it and the session continues by itself.`,
+  ],
+  ['blocked', { why: 'moon' }, '! api needs you 5m', `${blocked} The terminal's input box is not showing.`],
+  ['not_known', {}, '! api needs you 5m', 'Usage limit. It may have continued: look.'],
+  ['over', {}, '! api needs you 5m', `${blocked} It has not continued. Send a message to go on.`],
+  ['over', { unseen: true }, '! api needs you 5m', `${blocked} Its computer is offline, so it may have continued or not.`],
+  ['over', { why: 'late', unseen: true }, '! api needs you 5m', 'The limit was over long ago, so it did not continue by itself.'],
+])('resumed by muxtower, %s %o: its row, and what it says', (state, more, row, says) => {
+  expect(inGroup(ours(state, more))).toEqual([row])
+  expect(said(ours(state, more)).replace(/\s+/g, ' ')).toContain(says)
+  expect(said(ours(state, more))).not.toContain('Limit hit')
+})
+
 it('nothing of it is cut: every row and header fits its width', () => {
-  for (const s of [limited('api', 'waits', asks), limited('api', 'over', { updated_at: iso(16, 9, 0) })]) {
+  for (const s of [
+    limited('api', 'waits', asks),
+    limited('api', 'over', { updated_at: iso(16, 9, 0) }),
+    ours('offered', { taps: ['at'] }),
+    ours('waits'),
+  ]) {
     const rows = [...groupRows(appState([s]), 'box', now), ...homeRows(appState([s]), now)].map((r) => r.text)
     for (const text of rows) expect([text.includes('…'), width(text) <= ROW_WIDTH]).toEqual([false, true])
     const top = sessionView(appState([s]), 'api', now).header
