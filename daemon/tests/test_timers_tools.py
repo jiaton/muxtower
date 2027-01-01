@@ -18,7 +18,7 @@ from muxtower.nodes.asked import _team_tool
 from muxtower.runtimes.models import AgentState
 from muxtower.triggers.plan_store import PlanRow
 from muxtower.triggers.plans import Daily, EndReason, Ends, Every, Once, PausedBy, RunState, Tell
-from muxtower.triggers.tools import CreateArgs, TriggerTools
+from muxtower.triggers.tools import ENDED, PAUSED, CreateArgs, TriggerTools
 from tests.fakes import FakeTmux
 from tests.test_inbox_mcp import _rpc, _token_of
 from tests.test_timers_results import Agent
@@ -368,3 +368,9 @@ def test_what_a_node_sends_its_hub_is_json_without_what_was_not_given(hub: Own) 
     for extra in ({}, {"at": "2027-01-04T16:20:00"}, {"every": 10, "until": "2027-02-01"}):
         tools["create_trigger"].run(CreateArgs.model_validate(args | extra))
     assert sent == [args, args | {"at": "2027-01-04T16:20:00"}, args | {"every": 10.0, "until": "2027-02-01"}]
+
+
+def test_every_reason_of_a_pause_and_of_an_end_has_its_words() -> None:
+    """A timer of an agent's paused for one without them, and `list_triggers` failed for that agent."""
+    assert [why for why in PausedBy if not PAUSED.get(why)] == []
+    assert [why for why in EndReason if not ENDED.get(why)] == []
