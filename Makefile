@@ -1,4 +1,4 @@
-.PHONY: glyphs contract contract-check check wheel site site-deploy public-app
+.PHONY: glyphs contract contract-check check check-but-daemon-tests wheel site site-deploy public-app
 
 contract:
 	cd daemon && PYTHONPATH=src poetry run python -c "from muxtower.cli.serve import print_openapi; print_openapi()" > ../openapi.json
@@ -8,7 +8,11 @@ contract:
 contract-check: contract
 	git diff --exit-code -- openapi.json app/src/lib/api/schema.d.ts glasses/src/hub/schema.d.ts
 
-check:
+# Everything CI runs. CI itself runs the daemon's tests in parts, in jobs of their own (scripts/ci/daemon-parts.py),
+# and the rest with check-but-daemon-tests: the same recipe without them.
+daemon_tests =
+check: daemon_tests = && poetry run pytest -q
+check check-but-daemon-tests:
 	python3 scripts/check-private.py
 	python3 scripts/check-agent-homes.py
 	python3 scripts/check-runtime-names.py
@@ -19,7 +23,8 @@ check:
 	python3 scripts/check-screen-positions.py --self-test
 	python3 scripts/hint-watch.py --self-test
 	python3 -I scripts/homebrew/render.py --self-test
-	cd daemon && poetry run ruff check . && poetry run ruff format --check . && poetry run mypy src && poetry run pytest -q
+	python3 scripts/ci/daemon-parts.py --self-test
+	cd daemon && poetry run ruff check . && poetry run ruff format --check . && poetry run mypy src $(daemon_tests)
 	cd daemon && poetry run python -I ../scripts/homebrew/newer.py --self-test
 	cd app && npm run lint && npm run typecheck && npm test
 	cd glasses && npm run lint && npm run typecheck && npm test

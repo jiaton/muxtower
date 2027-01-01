@@ -9,8 +9,8 @@ inputs:
     default: "false"
   python-version:
     description: >-
-      The Python the daemon is installed on: 3.12 for every check; the workflows' `daemon` job runs the daemon's own
-      checks on the floor and the newest Python that requires-python allows
+      The Python the daemon is installed on: 3.12 for every check; the workflows' `daemon` job runs the daemon's tests
+      on the floor and the newest Python that requires-python allows too
     default: "3.12"
   node:
     description: "\"true\": set up Node and npm's cache even with no packages named (a step that runs npm ci itself)"

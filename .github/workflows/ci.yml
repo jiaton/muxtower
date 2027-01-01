@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The daemon's tests run in this many parts beside each other, for each Python (scripts/ci/daemon-parts.py): whole
+  # they take 25 to 33 min, by the machine GitHub gives.
+  DAEMON_PARTS: 3
+
 jobs:
   private:
     runs-on: ubuntu-latest
@@ -45,11 +50,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           daemon: "true"
-          test-pip: "true" # the hub update's pipx test, on any pipx
-          test-old-pipx: "true" # its cases on pipx 1.0.0 and 1.1.0
-          test-uv: "true" # its uv and uv-backed pipx cases
           packages: app glasses site # make check lints the site too
-      - run: make check
+      - run: make check-but-daemon-tests # the `daemon` job runs them
       - run: make glyphs  # the terminal glyph suite: seams and drift in real screenshots (app/e2e)
         # A hang fails here, not after GitHub's 6 hours: Playwright's own globalTimeout (18 min a run, playwright.config.ts)
         # stops it first and writes its report, which the steps below read and upload; a hang in the short speed run
@@ -70,27 +72,81 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # The daemon's own checks on the floor and the newest Python that requires-python allows: `check` runs them, and
-  # everything else, on 3.12, and a break can be one version's alone (3.15: strptime without a year raised). Only
-  # what can differ by version: mypy (it checks against the running Python's standard library) and pytest; ruff
-  # does not.
+  # The daemon's tests on 3.12, and on the floor and the newest Python that requires-python allows: a break can be one
+  # version's alone (3.15: strptime without a year raised). Only what can differ by version runs on each: mypy (it
+  # checks against the running Python's standard library; 3.12's is in `check`) and pytest; ruff does not. The tests
+  # run in DAEMON_PARTS parts, split by whole files (scripts/ci/daemon-parts.py); `daemon-proof` shows none was left out.
   daemon:
-    name: daemon (Python ${{ matrix.python }})
+    name: daemon (Python ${{ matrix.python }}, part ${{ matrix.part }})
     needs: private
     if: needs.private.outputs.rc-green != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30 # a part takes about 13 min on a slow machine, setup and mypy with it
     strategy:
-      fail-fast: false
+      fail-fast: false # every part's result, and its record for daemon-proof
       matrix:
-        python: ["3.11", "3.15"]
+        python: ["3.11", "3.12", "3.15"]
+        part: [1, 2, 3] # 1..DAEMON_PARTS: change both together
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           daemon: "true"
           python-version: ${{ matrix.python }}
-          test-pip: "true" # the hub update's pipx test, as in check
+          test-pip: "true" # the hub update's pipx test, on any pipx
           test-old-pipx: "true" # its cases on pipx 1.0.0 and 1.1.0
-          test-uv: "true"
-      - run: cd daemon && poetry run mypy src && poetry run pytest -q
+          test-uv: "true" # its uv and uv-backed pipx cases
+      - name: mypy on Python ${{ matrix.python }}
+        if: matrix.part == 1 && matrix.python != '3.12' # once a Python; `check` has 3.12's
+        run: cd daemon && poetry run mypy src
+      - name: The daemon's tests, part ${{ matrix.part }}
+        working-directory: daemon
+        run: >-
+          poetry run python ../scripts/ci/daemon-parts.py run ${{ matrix.part }}/${{ env.DAEMON_PARTS }}
+          --record "$RUNNER_TEMP/daemon-tests.json"
+      - name: Keep the names of the tests that ran, for daemon-proof
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: daemon-tests-${{ matrix.python }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/daemon-tests.json
+          retention-days: 7
+          overwrite: true # "Re-run failed jobs" keeps the passed parts' and replaces the rerun one's
+          if-no-files-found: ignore # a part cut off wrote none: daemon-proof says so
+
+  daemon-proof:
+    # The parts were the whole: for each Python, the tests the parts ran against a fresh collection of every test.
+    # Red when one is missing or ran twice, and when a part is missing, was cut off, failed or was skipped.
+    name: daemon-proof (Python ${{ matrix.python }})
+    needs: [private, daemon]
+    if: ${{ !cancelled() && needs.private.outputs.rc-green != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.15"] # as in daemon
+    steps:
+      # A record may be an earlier attempt's ("Re-run all jobs"): the parts' own result counts too.
+      - name: Every part ended well
+        env:
+          PARTS: ${{ needs.daemon.result }}
+        run: |
+          echo "the daemon's parts: $PARTS"
+          [ "$PARTS" = success ]
+      - if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/setup
+        with:
+          daemon: "true"
+          python-version: ${{ matrix.python }}
+      - if: ${{ !cancelled() }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: daemon-tests-${{ matrix.python }}-*
+          path: daemon-tests # a folder for each part's
+      - name: Each test ran in exactly one part
+        if: ${{ !cancelled() }}
+        working-directory: daemon
+        run: poetry run python ../scripts/ci/daemon-parts.py prove "$DAEMON_PARTS" --records ../daemon-tests
