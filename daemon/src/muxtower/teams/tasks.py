@@ -49,7 +49,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory, by_remote_control
-from muxtower.sessions.failures import prompt_digest
+from muxtower.sessions.failures import limit_said, prompt_digest
 from muxtower.sessions.models import Session
 from muxtower.sessions.unseen import Unseen
 from muxtower.teams.heads import (
@@ -132,6 +132,8 @@ def held_note(task: Task, receiver: Session | None) -> str | None:
         return f"{name} is waiting on the owner (a prompt): it gets the task as soon as that is answered"
     if task.held_reason == HeldReason.ERROR:
         error = receiver.pending.error if receiver and receiver.pending else None
+        if receiver is not None and receiver.continues is not None and receiver.continues.state == "waits":
+            return f"{name}'s last turn failed ({limit_said(receiver)}): it gets the task after that"
         if error is None or error.kind not in OWNERS:
             why = f" ({SAID[error.kind]})" if error else ""
             return f"{name}'s last turn failed{why}: it gets the task once that has passed"
@@ -512,11 +514,16 @@ class TaskService:
                 continue
             if error.since == task.failed_before:
                 continue  # the failure it was sent after: the same words, sent before. By one clock, its machine's
+            if not self.directory.limit_read(session):
+                continue  # whether its agent goes on by itself is known in a moment
             task.failed = error.kind.value
             self.repo.update(task)
             told = f"Your task {task.id} reached {session.name}, but its turn failed: {SAID[error.kind]}."
             said = session.pending.detail if session.pending else None
             then = " It is not sent again by itself: send it again once that has passed."
+            if session.continues is not None and session.continues.state == "waits":
+                told = f"Your task {task.id} reached {session.name}, but its turn stopped: {limit_said(session)}."
+                then = " It goes on with it by itself: do not send it again."
             self._say(task, told + (f" It said: {excerpt(said)}" if said else "") + then, lambda: None)
 
     def retry(self, session_id: str) -> bool:

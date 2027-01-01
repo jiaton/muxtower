@@ -103,7 +103,7 @@ def cmd_status(_: argparse.Namespace, daemon: Daemon) -> int:
     for s in sessions:
         if s.interrupted_at:
             continue  # listed below, to start again
-        flag = "!" if s.needs_attention else " "
+        flag = "!" if s.needs_you else " "
         print(f" {flag} {s.name:<24} {s.state:<17} {s.runtime:<12} {s.source}")
     if summary := _left_out(listed):
         print(f"  {summary}")

@@ -47,8 +47,21 @@ def episode(session: "Session") -> str | None:
     return f"{kind.value}:{hashlib.sha256(words.encode()).hexdigest()[:16]}"
 
 
+def limit_said(session: "Session") -> str | None:
+    """Of a usage limit its agent waits out to go on by itself, or has not gone on after (`limits_over.py`)."""
+    goes_on = session.continues
+    if goes_on is None:
+        return None
+    if goes_on.state == "waits":
+        at, now = goes_on.at.astimezone(), datetime.now().astimezone()
+        return f"usage limit, continues by itself at {at:{'%H:%M %Z' if at.date() == now.date() else '%b %d %H:%M %Z'}}"
+    return f"usage limit is over, {'its computer is offline' if goes_on.unseen else 'it has not continued'}"
+
+
 def failure_said(session: "Session") -> str:
     """Why its last turn failed, in a few words, for agents and pushes."""
+    if (limit := limit_said(session)) is not None:
+        return limit
     pending = session.pending
     kind = pending.error.kind if pending and pending.error else ErrorKind.UNKNOWN
     resets = pending.resets_at if pending else None

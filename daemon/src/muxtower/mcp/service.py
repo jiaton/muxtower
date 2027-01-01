@@ -209,7 +209,7 @@ class McpTools:
         concierge = self.concierge.session_id if self.concierge else None
         hide = concierge if concierge and CALLER.get().session_id == concierge else None
         sessions = [s for s in self.directory.list() if s.id != hide and (args.all or s.listing is Listing.LISTED)]
-        sessions.sort(key=lambda s: (not s.needs_attention, -s.updated_at.timestamp()))
+        sessions.sort(key=lambda s: (not s.needs_you, -s.updated_at.timestamp()))
         return "\n".join(self._line(s) for s in sessions) or "No sessions."
 
     def read_session(self, args: ReadArgs) -> str:
@@ -217,7 +217,7 @@ class McpTools:
         out = [self._line(s, note_chars=NOTE_CHARS)]
         if s.state == AgentState.ERROR:
             out.append(f"TURN FAILED: {failure_said(s)}: {(s.pending.detail if s.pending else None) or '-'}")
-        elif s.needs_attention and s.pending:
+        elif s.needs_you and s.pending:
             options = ", ".join(f"{o.key}={o.label}" for o in s.pending.options) or "-"
             if s.pending.more_choices:
                 options += f" {MORE_CHOICES}"

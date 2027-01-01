@@ -20,7 +20,7 @@ from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.runtimes.models import AgentState as S
 from muxtower.sessions.finished import PAGE, Told, Turns
 from muxtower.sessions.live import HookState
-from muxtower.sessions.models import Conversation, ConversationItem, CreateSession, PendingAction, TurnError
+from muxtower.sessions.models import Continues, Conversation, ConversationItem, CreateSession, PendingAction, TurnError
 from muxtower.sessions.models import ConversationItemKind as Kind
 from muxtower.sessions.watches import SessionWatches
 
@@ -42,6 +42,8 @@ class World:
         self.capable = True
         self.pending: PendingAction | None = None
         self.numbering: str | None = None
+        self.continues: Continues | None = None
+        self.reading = False  # whether the screen of a limit just hit is still being read
         self.timed = True  # whether its items say when they were written
 
     def clock(self) -> datetime:
@@ -64,10 +66,20 @@ class World:
         return SimpleNamespace(
             id="w", name="worker", state=self.state, last_message=self.text, reply_summary=None, pending=self.pending,
             needs_attention=self.attention, archived_at=None, remote_id="rc", output_at=None, updated_at=self.now,
-            capabilities=SimpleNamespace(conversation=self.capable),
+            capabilities=SimpleNamespace(conversation=self.capable), continues=self.continues,
         )  # fmt: skip
 
     get = find
+
+    def limit_read(self, _session: Any) -> bool:
+        return not self.reading
+
+    def limited(self, state: Any = None, since: datetime = T0, unseen: bool = False) -> None:
+        """Its turn ran into a usage limit; `state`: what the hub makes of it."""
+        self.state, self.attention = S.ERROR, True
+        self.pending = PendingAction(state=S.ERROR, error=TurnError(kind="usage_limit", since=since))
+        at = datetime.now().astimezone().replace(hour=15, minute=45)
+        self.continues = Continues(state=state, by="agent", at=at, unseen=unseen) if state else None
 
     def replied(self, _id: str) -> tuple[str, float] | None:
         return self.turn
@@ -299,6 +311,65 @@ def test_a_failure_of_another_kind_is_told(caller: Caller, world: World) -> None
         world.pending = PendingAction(state=S.ERROR, detail="Slow down.", error=error)
         [line] = caller.look()
         assert f"turn failed: {words}" in line and "Slow down." in line
+
+
+GOES_ON, OVER = "turn failed: usage limit, continues by itself at 15:45", "turn failed: usage limit is over, it has not"
+REACHED = "turn failed: its usage limit is reached"
+
+
+def heard(caller: Caller, *phases: Any, since: datetime = T0) -> list[str]:
+    """What a watcher hears as it goes through these, each looked at twice."""
+    lines = []
+    for phase in phases:
+        caller.world.later()
+        caller.world.limited(phase, since)
+        lines += caller.look() + caller.look()
+    return lines
+
+
+def test_one_that_goes_on_by_itself_is_told_once_and_once_more_when_it_has_not(caller: Caller, world: World) -> None:
+    caller.watch()
+    world.reading = True
+    assert heard(caller, None) == []  # its screen is being read: what is told then would be half of it
+    world.reading = False
+    [first, second] = heard(caller, "waits", "waits", "over", "over")
+    assert GOES_ON in first and OVER in second
+
+
+def test_over_while_its_computer_is_offline_says_so_and_no_more_once_it_is_back(caller: Caller, world: World) -> None:
+    caller.watch()
+    assert len(heard(caller, "waits")) == 1
+    world.limited("over", unseen=True)
+    [line] = caller.look()
+    assert "turn failed: usage limit is over, its computer is offline" in line
+    assert heard(caller, "over") == []
+
+
+def test_one_that_stopped_waiting_is_told_in_the_ordinary_words(caller: Caller) -> None:
+    caller.watch()
+    [first, second] = heard(caller, "waits", None, None)
+    assert GOES_ON in first and REACHED in second and "continues" not in second
+
+
+def test_stopped_after_over_was_told_says_no_more(caller: Caller) -> None:
+    caller.watch()
+    assert len(heard(caller, "waits", "over", None, None)) == 2
+
+
+def test_a_new_limit_after_it_went_on_has_its_own_time(caller: Caller, world: World) -> None:
+    caller.watch()
+    assert len(heard(caller, "waits")) == 1
+    world.state, world.attention, world.pending, world.continues = S.BUSY, False, None, None
+    assert caller.look() == []
+    [line] = heard(caller, "waits", since=T0 + timedelta(hours=5))
+    assert GOES_ON in line
+
+
+def test_one_watched_while_it_waits_is_told_only_when_it_has_not(caller: Caller, world: World) -> None:
+    world.limited("waits")
+    caller.watch()
+    [line] = heard(caller, "waits", "over")
+    assert OVER in line
 
 
 def test_words_before_a_dialog_are_not_a_finished_turn(caller: Caller, world: World) -> None:

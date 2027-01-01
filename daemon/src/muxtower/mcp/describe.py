@@ -34,7 +34,8 @@ def owner_mark(s: Session) -> str:
     agent made, to approve (it works on)."""
     if s.state == AgentState.ERROR:
         error = s.pending.error if s.pending else None
-        owner = " · NEEDS THE OWNER" if error is not None and error.kind in OWNERS else ""
+        over = s.continues is not None and s.continues.state == "over"
+        owner = " · NEEDS THE OWNER" if over or (error is not None and error.kind in OWNERS) else ""
         return f"{owner} · TURN FAILED: {failure_said(s)}"
     if s.needs_attention:
         return " · NEEDS THE OWNER"

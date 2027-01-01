@@ -33,6 +33,8 @@ src/muxtower/
               marks.py: the owner's marks (unread, hidden, notify level); decorate.py: what the directory fills in; archive.py / archiving.py: archived sessions (ended, kept
               to read); archive_reminder.py: whether a session is reminded to archive one it started; finding.py: the conversation of a pane that never linked, found in its agent's store by its folder and time; placement.py: where the owner says a session runs; merged.py: a tmux pane and its Remote Control session as one entry;
               archived_bridges.py: an archived pane's Remote Control sessions end with it (never listed on their own); turns.py: finished turns;
+              limit_waits.py: whether an agent goes on by itself after its usage limit, as its computer reads it; limits_over.py /
+              limit_rounds.py / continues_store.py: what the hub makes of that by its own clock, and when it tells the owner;
               former_bridges.py: Remote Control sessions on their own that a live session's conversation ran before, found by
               their first message and folded into it (a node's sessions too: the hub asks each node, `carries`)
   agents/     agent plugins beyond the terminal: which session a pane runs, its transcript format

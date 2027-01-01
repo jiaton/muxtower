@@ -234,6 +234,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.quieting: Callable[[str], bool] = lambda _: False  # set by the app: a run with nothing new goes there
         self.goes_on: Callable[[Session], Continues | None] | None = None  # set by the app: `limits_over.py`
+        # set by the app: whether what an agent shows of a usage limit just hit was read (`limit_rounds.py`)
+        self.limit_read: Callable[[Session], bool] = lambda _: True
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
