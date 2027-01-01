@@ -74,6 +74,19 @@ function facet(entries: SessionEntry[], labelOf: (e: SessionEntry) => string, la
 export const needingYou = (entries: readonly SessionEntry[]): number =>
   entries.filter((e) => !isAssistant(e.session) && needsYou(e.session)).length
 
+/** How many things need you, sessions and triggers together, each once (the number on the sidebar's button): the
+ *  sessions in the list's count, and the triggers that need you (`triggers`) which none of those sessions already
+ *  stands for. One waiting for approval counts through the session that made it while that session is in the list's
+ *  count; made by a hidden or interrupted one, or by the assistant, it counts by itself. */
+export function needingYouWith(
+  entries: readonly SessionEntry[],
+  triggers: readonly { daemon: { id: string }; trigger: { id: string } }[],
+): number {
+  const sessions = entries.filter((e) => !isAssistant(e.session) && placeOf(e.session) === 'listed' && needsYou(e.session))
+  const said = new Set(sessions.flatMap((e) => (e.session.trigger_approvals ?? []).map((ask) => `${e.daemon.id}/${ask.id}`)))
+  return sessions.length + triggers.filter((t) => !said.has(`${t.daemon.id}/${t.trigger.id}`)).length
+}
+
 /** Counts for the navigation: per view, per device and its folders, per agent, per source. The assistant is not
  *  counted, nor are hidden or archived sessions anywhere but in their own view. */
 export function facetsOf(entries: SessionEntry[]): Facets {

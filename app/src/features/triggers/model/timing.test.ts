@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest'
+import { NOW, at, outside, plan, run, timer } from '../test/timers'
+import { dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, timeUntil, whenText } from './timing'
+
+const now = NOW.getTime()
+const here = plan().zone
+
+describe('when a trigger goes off, in words', () => {
+  it.each([
+    [{ kind: 'once', at: at(16, 20).toISOString() }, 'once, 16:20'],
+    [{ kind: 'once', at: at(9, 0, 31).toISOString() }, 'once, tomorrow 9:00'],
+    [{ kind: 'every', seconds: 30 }, 'every 30 s'],
+    [{ kind: 'every', seconds: 600 }, 'every 10 min'],
+    [{ kind: 'every', seconds: 3600 }, 'every hour'],
+    [{ kind: 'every', seconds: 7200 }, 'every 2 h'],
+    [{ kind: 'every', seconds: 5400 }, 'every 90 min'],
+    [{ kind: 'every', seconds: 86400 }, 'every 24 h'],
+    [{ kind: 'every', seconds: 90 }, 'every 90 s'],
+    [{ kind: 'daily', time: '02:00', days: [] }, 'every day 2:00'],
+    [{ kind: 'daily', time: '02:00', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] }, 'every day 2:00'],
+    [{ kind: 'daily', time: '09:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, 'weekdays 9:00'],
+    [{ kind: 'daily', time: '10:30', days: ['sat', 'sun'] }, 'weekends 10:30'],
+    [{ kind: 'daily', time: '14:00', days: ['wed'] }, 'Wed 14:00'],
+    [{ kind: 'daily', time: '14:00', days: ['mon', 'thu'] }, 'Mon, Thu 14:00'],
+  ] as const)('%o: %s', (when, words) => {
+    expect(whenText(when as never, here, now, here)).toBe(words)
+  })
+
+  it('names the zone only where its clock is not the reader’s', () => {
+    const daily = { kind: 'daily', time: '09:00', days: [] } as const
+    expect(whenText(daily as never, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every day 9:00, Tokyo')
+    expect(whenText(daily as never, 'Europe/Paris', now, 'Europe/Berlin')).toBe('every day 9:00') // the same clock all year
+    expect(whenText(daily as never, 'Africa/Lagos', now, 'Europe/Berlin')).toBe('every day 9:00, Lagos') // the same only in winter
+    expect(whenText({ kind: 'every', seconds: 600 }, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every 10 min')
+    expect(whenText(daily as never, 'Not/AZone', now, 'Europe/Berlin')).toBe('every day 9:00, AZone')
+  })
+
+  it('counts the runs a day', () => {
+    expect(runsADay({ kind: 'every', seconds: 600 })).toBe(144)
+    expect(runsADay({ kind: 'every', seconds: 3600 })).toBe(24)
+    expect(runsADay({ kind: 'daily', time: '09:00', days: [] })).toBe(1)
+    expect(runsADay({ kind: 'once', at: at(16).toISOString() })).toBe(0)
+  })
+
+  it('says when it ends', () => {
+    expect(endsText({ when_done: false })).toBe('')
+    expect(endsText({ when_done: true })).toBe('until done')
+    expect(endsText({ when_done: false, runs: 50 })).toBe('50 runs')
+    expect(endsText({ when_done: false, runs: 1 })).toBe('1 run')
+    expect(endsText({ when_done: true, runs: 50, on: '2027-01-31' })).toBe('until done, 50 runs, until 31 Jan')
+  })
+})
+
+describe('the next time', () => {
+  it.each([
+    [at(14, 20), 'now'],
+    [at(14, 24), 'in 4 min'],
+    [at(15, 19), 'in 59 min'],
+    [at(15, 20), 'in 1 h'],
+    [at(16, 0), 'in 1 h 40 min'],
+    [at(16, 20), 'in 2 h'],
+    [at(17, 20), '17:20'],
+    [at(0, 5, 31), 'tomorrow 0:05'],
+    [at(9, 0, 4, 0, 2027), 'Mon 9:00'],
+    [at(9, 0, 31, 0, 2027), '31 Jan 9:00'],
+  ])('%s: %s', (when, words) => expect(timeUntil(when.toISOString(), now)).toBe(words))
+
+  it.each([
+    ['its next time', timer('a'), 'in 4 min', false],
+    ['waits for approval', outside('a', { approval: { state: 'pending' }, needs_owner: 'approval' }), 'waits for your approval', true],
+    ['waits for approval, on an older hub', outside('a', { approval: { state: 'pending' } }), 'waits for your approval', true],
+    ['rejected', outside('a', { approval: { state: 'rejected' } }), 'rejected', false],
+    ['paused itself', timer('a', { enabled: false, paused_by: 'failures', needs_owner: 'failures' }), 'paused', true],
+    ['paused by hand', timer('a', { enabled: false, paused_by: 'owner' }), 'paused', false],
+    ['from outside', outside('a'), '', false],
+    ['from outside, paused', outside('a', { enabled: false }), 'paused', false],
+    ['waits', timer('a', { run: run(7, at(14, 20), { state: 'waiting', result: null }) }), 'waiting', false],
+    ['handed over', timer('a', { run: run(7, at(14, 20), { state: 'queued', result: null }) }), 'waiting', false],
+    ['goes', timer('a', { run: run(7, at(14, 20), { state: 'going', result: null }) }), 'running', false],
+    ['ended: runs', timer('a', { plan: plan({ runs: 50, ended: { at: at(9).toISOString(), why: 'runs' } }) }), 'ended, 50 runs', false],
+    ['ended: date', timer('a', { plan: plan({ ended: { at: at(9).toISOString(), why: 'date' } }) }), 'ended 30 Dec', false],
+    ['ended: done', timer('a', { plan: plan({ ended: { at: at(9).toISOString(), why: 'done' } }) }), 'done', false],
+    ['ended: once', timer('a', { plan: plan({ ended: { at: at(9).toISOString(), why: 'once' } }) }), 'done', false],
+    [
+      'ended with its session',
+      timer('a', { plan: plan({ ended: { at: at(9).toISOString(), why: 'archived' } }) }),
+      'ended, session archived',
+      false,
+    ],
+    [
+      'ended, whatever `enabled` says',
+      timer('a', { enabled: false, plan: plan({ ended: { at: at(9).toISOString(), why: 'done' } }) }),
+      'done',
+      false,
+    ],
+    ['no time known', timer('a', { plan: plan({ next_at: null }) }), '', false],
+  ] as const)('%s', (_, trigger, words, asks) => expect(nextSaid(trigger as never, now)).toEqual({ words, asks }))
+})
+
+describe('the last run', () => {
+  it('says its result and when', () => {
+    expect(lastSaid(timer('a'), now)).toEqual({ result: null, words: 'not run yet' })
+    expect(lastSaid(timer('a', { last_run: run(6, at(14, 14)) }), now)).toEqual({ result: 'nothing_new', words: 'nothing new 14:14' })
+    expect(lastSaid(timer('a', { last_run: run(6, at(2), { result: 'failed' }) }), now)).toEqual({ result: 'failed', words: 'failed 2:00' })
+    expect(lastSaid(outside('a', { last_fired_at: at(18, 5, 29).toISOString(), last_outcome: 'delivered' }), now)).toEqual({
+      result: 'finished',
+      words: 'delivered yesterday 18:05',
+    })
+    expect(lastSaid(outside('a', { last_fired_at: at(9).toISOString(), last_outcome: 'rate_limited' }), now)).toEqual({
+      result: 'skipped',
+      words: 'rate limited 9:00',
+    })
+    expect(lastSaid(outside('a'), now)).toBeNull()
+  })
+
+  it('names the day as far as it must', () => {
+    expect(dayTime(at(16, 30, 28).toISOString(), now)).toBe('Mon 16:30')
+    expect(dayTime(at(14, 3, 23).toISOString(), now)).toBe('23 Dec 14:03')
+  })
+})
+
+describe('the history', () => {
+  it('folds what was equal and had nothing to say, and keeps every finding and failure a line of its own', () => {
+    const quiet = [14, 4].map((m) => run(20 + m, at(14, m))).concat([54, 44, 34, 24].map((m) => run(m, at(13, m))))
+    const lines = historyLines(
+      [
+        ...quiet,
+        run(12, at(13, 14), { result: 'finished' }),
+        run(11, at(13, 10), { result: 'finished' }),
+        run(0, at(13, 4), { number: null, result: 'skipped', reason: 'previous', handed_at: null, times: 2 }),
+        run(0, at(12, 54), { number: null, result: 'skipped', reason: 'previous', handed_at: null }),
+        run(9, at(12, 4), { result: 'finished', late: true, reason: 'offline', handed_at: at(12, 57).toISOString() }),
+        run(8, at(11, 4), { result: 'failed', detail: 'the turn failed' }),
+        run(7, at(11, 2), { by: 'now', result: 'not_known' }),
+      ],
+      now,
+    )
+    expect(lines.map((l) => [l.words, l.note, l.time])).toEqual([
+      ['nothing new ×6', '', '13:24–14:14'],
+      ['finished', '', '13:14'],
+      ['finished', '', '13:10'],
+      ['skipped ×3', 'the one before was still going', '12:54–13:04'],
+      ['finished', 'ran late, planned 12:04', '12:57'],
+      ['failed', 'the turn failed', '11:04'],
+      ['not known', 'Run now', '11:02'],
+    ])
+  })
+
+  it('says what a run that has not ended waits for', () => {
+    const lines = historyLines(
+      [
+        run(2, at(14, 20), { state: 'waiting', result: null, reason: 'prompt', handed_at: null }),
+        run(1, at(14, 10), { state: 'going', result: null }),
+      ],
+      now,
+    )
+    expect(lines.map((l) => [l.result, l.words, l.note])).toEqual([
+      [null, 'waiting', 'a prompt is open'],
+      [null, 'running', ''],
+    ])
+  })
+})
