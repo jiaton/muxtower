@@ -18,6 +18,8 @@ Content-Type: application/json
 
 ## Example: cron in a container
 
+It stands for any watcher: a clock is only the shortest one to show.
+
 1. In the app, Triggers › New › *From outside*. Under *More*, turn on *Drop repeats*, told by *The firing's key*, and set *Rate per hour* to a little more than you expect (here, 2). Create it, and copy its secret, shown this once.
 2. Put the secret in a file named `trigger_secret` beside the three files below, readable by you alone (`chmod 600 trigger_secret`), and keep it out of git.
 3. Put in your trigger's id (it is in the URL of the command the app shows), and run `docker compose up -d --build`.
