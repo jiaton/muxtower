@@ -3260,6 +3260,12 @@ export interface components {
              */
             resume: boolean;
             /**
+             * Resumes Limit
+             * @description once its usage limit is over, muxtower can type the line that resumes it, as its computer says: it can tell there that the input box is empty. What can be tapped is in `Session.continues`; false from a daemon before this field
+             * @default false
+             */
+            resumes_limit: boolean;
+            /**
              * Screen
              * @description a terminal screen can be shown (GET /screen)
              */
@@ -3557,21 +3563,27 @@ export interface components {
         ContinueStep: "ready" | "blocked" | "closing" | "starting" | "done" | "failed";
         /**
          * Continues
-         * @description A turn that failed on a usage limit and goes on by itself: the hub's word, never a node's.
+         * @description A turn that failed on a usage limit and goes on: by itself, or resumed by muxtower after the owner's tap. The
+         *     hub's word, never a node's.
          */
         Continues: {
             /**
              * At
              * Format: date-time
-             * @description when it goes on, or was to
+             * @description when it goes on, or was to; offered: when its limit resets
              */
             at: string;
             /**
              * By
-             * @description who makes it go on. One not known here: as for `state`
-             * @constant
+             * @description who makes it go on: its agent by itself, or muxtower, which the owner asked to (offered: can ask). One not known here: as for `state`
+             * @enum {string}
              */
-            by: "agent";
+            by: "agent" | "muxtower";
+            /**
+             * Failed Since
+             * @description the failure it is about, sent back with a tap; null: nothing to tap
+             */
+            failed_since?: string | null;
             /**
              * Holds
              * @description something waits to go in: POST /retry sends it at once
@@ -3580,16 +3592,26 @@ export interface components {
             holds: boolean;
             /**
              * State
-             * @description waits: it goes on by itself at `at`, nothing is asked of the owner. over: 10 minutes after `at` no turn was seen to begin, or its agent said it could not: it needs the owner. One not known here: show the session as with no `continues`
+             * @description waits: it goes on by itself at `at`, nothing is asked of the owner. over: 10 minutes after `at` no turn was seen to begin, or its agent said it could not: it needs the owner. By muxtower only: offered: it does not go on by itself, and can be resumed (`taps`). typing: the line that resumes it is on its way. blocked: its time has come and something stands in the way (`why`): it needs the owner. not_known: the line may have gone in or not, and it is never typed again: it needs the owner. One not known here: show the session as with no `continues`
              * @enum {string}
              */
-            state: "waits" | "over";
+            state: "waits" | "over" | "offered" | "typing" | "blocked" | "not_known";
+            /**
+             * Taps
+             * @description what the owner can be offered now: at: resume it at `at`. now: resume it now. cancel: what was set. Offer no other, and leave out one not known here
+             */
+            taps?: ("at" | "now" | "cancel")[];
             /**
              * Unseen
              * @description over, and its computer is offline: it may have gone on there or not
              * @default false
              */
             unseen: boolean;
+            /**
+             * Why
+             * @description blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something there. unseen: its input box is not showing); over: late = its time was more than 12 hours ago, so nothing was typed. null: nothing to say. One not known here: show its state without a reason
+             */
+            why?: ("draft" | "menu" | "unseen" | "late") | null;
         };
         /** Conversation */
         Conversation: {
@@ -6539,7 +6561,7 @@ export interface components {
              * @description why it cannot be continued in a terminal now (`capabilities.continue_terminal`); its transcript is checked only when asked (GET /continue)
              */
             continue_blocked?: string | null;
-            /** @description its last turn failed on a usage limit, and its agent goes on by itself (worked out by the hub). `state` stays error and `needs_attention` as it is; `needs_you` goes by this. null: nothing of the kind */
+            /** @description its last turn failed on a usage limit, and its agent goes on by itself, or muxtower resumes it, or the owner can have it resumed (worked out by the hub). `state` stays error and `needs_attention` as it is; `needs_you` goes by this. null: nothing of the kind */
             continues?: components["schemas"]["Continues"] | null;
             /**
              * Conversed At
@@ -6650,7 +6672,7 @@ export interface components {
             needs_attention: boolean;
             /**
              * Needs You
-             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`) and does not go on by itself (`continues` waits), or was to go on and has not (`continues` over), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
+             * @description it waits for the owner: its agent is stopped on a prompt (`needs_attention`) and does not go on by itself and is not being resumed (`continues` waits, typing), or was to go on and has not (`continues` over, blocked, not_known), or a trigger its agent made waits for approval (`trigger_approvals`). What every "needs you" goes by
              */
             readonly needs_you: boolean;
             /**

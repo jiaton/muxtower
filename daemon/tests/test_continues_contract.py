@@ -39,6 +39,14 @@ def limited(attention: bool = True, state: str | None = None, asks: bool = False
         (True, "waits", True, True),  # a trigger of its to approve: that needs them all the same
         (True, "over", False, True),
         (False, "over", False, True),  # its computer is offline
+        (True, "offered", False, True),  # the failed turn needs them, as ever
+        (False, "offered", False, False),
+        (True, "typing", False, False),
+        (True, "typing", True, True),
+        (True, "blocked", False, True),
+        (False, "blocked", False, True),
+        (True, "not_known", False, True),
+        (False, "not_known", False, True),
     ],
 )
 def test_who_needs_the_owner(attention: bool, state: str | None, asks: bool, needs: bool) -> None:
@@ -76,7 +84,61 @@ def test_an_older_computer_tells_nothing_of_it() -> None:
     assert read.needs_you
 
 
-@pytest.mark.parametrize("more", [{"state": "sleeps"}, {"by": "muxtower"}, {"at": None}])
+def resumed(**more: Any) -> dict[str, Any]:
+    """As another muxtower lists one that ours resumes."""
+    told = limited(state="waits").model_dump(mode="json")
+    told["continues"] |= {"by": "muxtower", **more}
+    return told
+
+
+@pytest.mark.parametrize("state", ["offered", "waits", "typing", "blocked", "not_known", "over"])
+def test_each_state_of_a_resume_goes_over_the_wire_and_back(state: str) -> None:
+    read = Session.model_validate(resumed(state=state, taps=["now", "cancel"], failed_since=AT.isoformat()))
+    assert read.continues is not None
+    assert (read.continues.state, read.continues.by) == (state, "muxtower")
+    assert (read.continues.taps, read.continues.failed_since) == (["now", "cancel"], AT)
+    assert Session.model_validate_json(read.model_dump_json()) == read
+
+
+def test_a_muxtower_from_before_resumes_says_no_reason_and_offers_no_tap() -> None:
+    told = limited(state="over").model_dump(mode="json")
+    for name in ("why", "taps", "failed_since"):
+        del told["continues"][name]
+    del told["capabilities"]["resumes_limit"]
+    read = Session.model_validate(told)
+    assert read.continues is not None
+    assert (read.continues.why, read.continues.taps, read.continues.failed_since) == (None, [], None)
+    assert not read.capabilities.resumes_limit
+
+
+@pytest.mark.parametrize("word", ["draft", "menu", "unseen"])
+def test_what_stands_in_the_way_is_said(word: str) -> None:
+    read = Session.model_validate(resumed(state="blocked", why=word)).continues
+    assert read is not None and read.why == word
+
+
+def test_too_late_is_said_of_one_that_is_over() -> None:
+    read = Session.model_validate(resumed(state="over", why="late", taps=["now"]))
+    assert read.continues is not None and read.continues.why == "late" and read.needs_you
+
+
+@pytest.mark.parametrize("word", ["asleep", "", 7, ["draft"], {"a": 1}])
+def test_a_reason_not_known_here_costs_only_the_reason(word: object) -> None:
+    read = Session.model_validate(resumed(state="blocked", why=word))
+    assert read.continues is not None
+    assert (read.continues.state, read.continues.why) == ("blocked", None) and read.needs_you
+
+
+@pytest.mark.parametrize(
+    ("told", "taps"),
+    [(["now", "later", "cancel"], ["now", "cancel"]), ([7, ["now"], "at"], ["at"]), (None, []), ("now", []), ({}, [])],
+)
+def test_a_tap_not_known_here_is_left_out(told: object, taps: list[str]) -> None:
+    read = Session.model_validate(resumed(state="waits", taps=told)).continues
+    assert read is not None and read.taps == taps
+
+
+@pytest.mark.parametrize("more", [{"state": "sleeps"}, {"by": "somebody"}, {"at": None}])
 def test_what_is_not_known_here_reads_as_none_of_it(more: dict[str, Any]) -> None:
     told = limited(state="waits").model_dump(mode="json")
     told["continues"] |= more
