@@ -66,6 +66,7 @@ class Task:
     failed: str | None = None  # its turn failed, and its sender was told: the kind (`ErrorKind`)
     typed_id: str | None = None  # undeliverable as its Enter was not taken: the message it was typed as
     failed_before: datetime | None = None  # delivered after a failed turn: that failure (`TurnError.since`)
+    run_id: int | None = None  # the timer's run it carries (`triggers/run_store.py`)
 
 
 @dataclass(frozen=True)

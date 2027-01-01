@@ -80,6 +80,7 @@ def _task(r: sqlite3.Row) -> Task:
         r["failed"],
         r["typed_id"],
         datetime.fromisoformat(r["failed_before"]) if r["failed_before"] else None,
+        r["run_id"],
     )
 
 
@@ -91,11 +92,11 @@ class SqliteTaskRepository:
         text = task.text if task.status == "held" else task.text[:TEXT_KEPT]
         with self.db.connect() as conn:
             cur = conn.execute(
-                """INSERT INTO team_tasks (at, from_id, from_label, to_id, text, status, delivered_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO team_tasks (at, from_id, from_label, to_id, text, status, delivered_at, run_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     task.at.isoformat(), task.from_id, task.from_label, task.to_id, text, task.status,
-                    task.delivered_at.isoformat() if task.delivered_at else None,
+                    task.delivered_at.isoformat() if task.delivered_at else None, task.run_id,
                 ),
             )  # fmt: skip
             task_id = int(cur.lastrowid or 0)

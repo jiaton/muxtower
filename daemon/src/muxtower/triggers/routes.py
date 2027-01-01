@@ -15,6 +15,7 @@ from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import parse_session_token
+from muxtower.nodes.protocol import TIMERS_SINCE
 from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TaskService
@@ -82,12 +83,16 @@ def _fire_by_name(store: TriggerStore, service: TriggerService, body: FireByName
 
 def answer(
     store: TriggerStore, service: TriggerService, audit: AuditLog, params: dict[str, Any], node: str,
-    teams: TeamService | None = None, tasks: TaskService | None = None,
+    teams: TeamService | None = None, tasks: TaskService | None = None, version: int = TIMERS_SINCE,
 ) -> Any:  # fmt: skip
-    """A node's request (`nodes/asked.py`), as JSON: its list, or `muxtower trigger` run there."""
+    """A node's request (`nodes/asked.py`), as JSON: its list, or `muxtower trigger` run there. `version`:
+    the protocol its link speaks."""
     op = params.get("op")
     if op == "list":
-        found = store.all() if tasks is None else aimed(store.all(), tasks)
+        kept = store.all()
+        if version < TIMERS_SINCE:  # it reads no `not_needed`, and its whole list would fail on one
+            kept = [t for t in kept if t.plan is None]
+        found = kept if tasks is None else aimed(kept, tasks)
         return [_to_node(t, node).model_dump(mode="json") for t in found]
     if op == "timers":
         return service.timers().model_dump(mode="json")
@@ -251,8 +256,9 @@ def trigger_runs(
 ) -> list[TriggerRun]:  # fmt: skip
     """A timer's runs, newest first, skipped ones too; the newest 500 are kept. Empty for a trigger from outside
     (its `firings`)."""
-    _store(request).get(trigger_id)
-    return []
+    store = _store(request)
+    store.get(trigger_id)
+    return store.runs.of(trigger_id, limit, before)
 
 
 @router.post(

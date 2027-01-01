@@ -12,7 +12,19 @@ from typing import Any
 from muxtower.errors import Conflict, NotFound
 from muxtower.infra.db import Database
 from muxtower.sessions.models import TriggerAsk
-from muxtower.triggers.models import Approval, ApprovalState, Firing, Origin, Trigger, TriggerPatch, TriggerSpec
+from muxtower.triggers.models import (
+    Approval,
+    ApprovalState,
+    Firing,
+    NeedsOwner,
+    Origin,
+    Trigger,
+    TriggerPatch,
+    TriggerSpec,
+)
+from muxtower.triggers.plan_store import PlanRow, PlanStore
+from muxtower.triggers.plans import PausedBy, TriggerRun
+from muxtower.triggers.run_store import RunStore
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
 KEPT_FIRINGS = 500  # per trigger, in the table (the audit log keeps them all)
@@ -34,7 +46,9 @@ def content_hash(name: str, instruction: str | None, action: Any) -> str:
 
 
 def _content_of(spec: TriggerSpec) -> str:
-    """Of the parsed spec, never the stored JSON: a field a later version adds to an action changes nothing."""
+    """Of the parsed spec, never the stored JSON: a field a later version adds to an action changes nothing.
+    A field added here must leave the hash of a spec without it as it was (`tests/test_timers_kept.py`): every
+    approved trigger would ask again."""
     return content_hash(spec.name, spec.instruction, spec.action.model_dump(mode="json"))
 
 
@@ -45,6 +59,7 @@ def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:
 class TriggerStore:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self.plans, self.runs = PlanStore(db), RunStore(db)  # timers' (migration 076)
         self.changed: Callable[[], object] | None = None  # set by the app: a trigger was made, changed or decided
         self._asks: dict[str, list[TriggerAsk]] | None = None  # by the session that made them; None: read again
         self._asks_gen = 0  # raised by each change: an answer read across one is not kept
@@ -74,7 +89,10 @@ class TriggerStore:
 
     # --- triggers ------------------------------------------------------------------------------------
 
-    def _trigger(self, row: Any, last: Any | None) -> Trigger:
+    def _trigger(
+        self, row: Any, last: Any | None, plan: PlanRow | None = None, run: TriggerRun | None = None,
+        last_run: TriggerRun | None = None,
+    ) -> Trigger:  # fmt: skip
         spec = json.loads(row["spec"])
         state: ApprovalState = row["approval"]
         approval = Approval(
@@ -84,9 +102,18 @@ class TriggerStore:
         kept, content = row["approved_hash"], _content_of(_parsed(row["name"], spec))
         if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
-        waits = approval.state == "pending"
+        # Stored pending (see `create`). One the owner rejected while an older daemon ran stays rejected.
+        if plan is not None and plan.whose == "agent" and approval.state != "rejected":
+            approval = Approval(state="not_needed")
+        needs: NeedsOwner | None = "approval" if approval.state == "pending" else None
+        if plan is not None and plan.paused_by is PausedBy.FAILURES:
+            needs = "failures"
         return Trigger(
-            needs_owner="approval" if waits else None,
+            needs_owner=needs,
+            plan=plan.shown() if plan else None,
+            paused_by=plan.paused_by if plan else None,
+            run=run,
+            last_run=last_run,
             id=row["id"], name=row["name"], enabled=bool(row["enabled"]), **spec,
             origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),
@@ -106,22 +133,33 @@ class TriggerStore:
                 "SELECT trigger_id, at, outcome FROM trigger_firings WHERE id IN"
                 " (SELECT MAX(id) FROM trigger_firings GROUP BY trigger_id)"
             ).fetchall()
+            plans, ended = self.plans.all(), self.runs.lasts()
+            going = {r.trigger_id: r for r in self.runs.open()}
         last = {r["trigger_id"]: r for r in lasts}
-        return [self._trigger(r, last.get(r["id"])) for r in rows]
+        return [
+            self._trigger(r, last.get(r["id"]), plans.get(r["id"]), going.get(r["id"]), ended.get(r["id"]))
+            for r in rows
+        ]
+
+    def _one(self, conn: Any, row: Any) -> Trigger:
+        plan = self.plans.get(row["id"])
+        run = self.runs.open_of(row["id"]) if plan else None
+        ended = self.runs.lasts().get(row["id"]) if plan else None
+        return self._trigger(row, self._last(conn, row["id"]), plan, run, ended)
 
     def get(self, trigger_id: str) -> Trigger:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM triggers WHERE id = ?", (trigger_id,)).fetchone()
             if row is None:
                 raise NotFound("no such trigger")
-            return self._trigger(row, self._last(conn, row["id"]))
+            return self._one(conn, row)
 
     def by_name(self, name: str) -> Trigger:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM triggers WHERE name = ?", (name,)).fetchone()
             if row is None:
                 raise NotFound(f"no trigger named {name!r}")
-            return self._trigger(row, self._last(conn, row["id"]))
+            return self._one(conn, row)
 
     @staticmethod
     def _spec(spec: TriggerSpec) -> str:
@@ -129,14 +167,20 @@ class TriggerStore:
         return json.dumps(spec.model_dump(mode="json", include=set(TriggerSpec.model_fields) - {"name", "enabled"}))
 
     def create(
-        self, spec: TriggerSpec, origin: Origin | None = None, approved_by: str | None = None
+        self,
+        spec: TriggerSpec,
+        origin: Origin | None = None,
+        approved_by: str | None = None,
+        plan: PlanRow | None = None,
     ) -> tuple[Trigger, str]:
         """The new trigger and its secret, which is never kept (only its hash). The owner's (`approved_by`: the
-        device) is approved as made; an agent's (`origin`) waits for the owner, pending."""
+        device) is approved as made; an agent's (`origin`) waits for the owner, pending. So is an agent's timer
+        (`plan`) stored, though it needs no approval: a daemon from before, which knows no plan, would fire it on
+        outside events if it were approved."""
         origin = origin or Origin()
         trigger_id, secret, now = f"trg_{secrets.token_hex(6)}", secrets.token_urlsafe(32), _now().isoformat()
         approved = approved_by is not None and origin.kind == "owner"
-        with self.db.connect() as conn:
+        with self.db.transaction() as conn:
             if conn.execute("SELECT 1 FROM triggers WHERE name = ?", (spec.name,)).fetchone():
                 raise Conflict(f"a trigger is already named {spec.name!r}")
             conn.execute(
@@ -147,6 +191,8 @@ class TriggerStore:
                  origin.session_id, "approved" if approved else "pending", approved_by if approved else None,
                  now if approved else None, _content_of(spec) if approved else None),
             )  # fmt: skip
+            if plan is not None:
+                self.plans.save(trigger_id, plan)
         self._touched()
         return self.get(trigger_id), secret
 
@@ -184,6 +230,8 @@ class TriggerStore:
         `content` as the owner saw it; changed since (Conflict), nothing is decided."""
         with self.db.transaction() as conn:  # read and decided under one lock: nothing changes it in between
             current = self.get(trigger_id)
+            if current.approval.state == "not_needed":
+                raise Conflict(f"{current.name} is its agent's own timer: it needs no approval")
             if seen is not None and seen != current.content:
                 raise Conflict(f"{current.name} changed since you saw it: look at it again before you approve it")
             spec = TriggerSpec.model_validate(current.model_dump(include=set(TriggerSpec.model_fields)))
@@ -202,10 +250,12 @@ class TriggerStore:
 
     def delete(self, trigger_id: str) -> None:
         self.get(trigger_id)
-        with self.db.connect() as conn:
+        with self.db.transaction() as conn:
             tables = (("triggers", "id"), ("trigger_firings", "trigger_id"), ("trigger_keys", "trigger_id"))
             for table, column in tables:
                 conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (trigger_id,))  # noqa: S608 - fixed names
+            self.plans.delete(trigger_id)
+            self.runs.forget(trigger_id)
         self._touched()
 
     def rename_project(self, old: str, new: str) -> list[str]:

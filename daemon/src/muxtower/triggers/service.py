@@ -53,7 +53,7 @@ class TriggerService:
 
     def runs_in(self, session_id: str, limit: int, before: int | None) -> list[TriggerRun]:
         """The timers' runs that went to this session, newest first."""
-        return []
+        return self.store.runs.in_session(session_id, limit, before)
 
     def no_timers(self) -> Invalid:
         return Invalid("this muxtower has no timers yet: nothing was made or changed")

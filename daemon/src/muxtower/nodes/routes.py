@@ -151,7 +151,7 @@ def leave_hub(request: Request, device: CurrentDevice, hub: HubDep, audit: Audit
     return None
 
 
-async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any]) -> None:
+async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any], version: int) -> None:
     state = ws.app.state
     triggers = partial(
         trigger_routes.answer,
@@ -160,6 +160,7 @@ async def _reply(ws: WebSocket, tools: McpTools, name: str, frame: dict[str, Any
         state.audit,
         teams=state.teams,
         tasks=state.team_tasks,
+        version=version,
     )
     try:
         answer = asked.answer(
@@ -254,7 +255,7 @@ async def node_link(ws: WebSocket) -> None:
             elif "event" in frame:
                 nodes.on_event(name, str(frame["event"]), frame.get("data"))
             elif "method" in frame and "id" in frame:  # the node asks (protocol 2)
-                asyncio.create_task(_reply(ws, ws.app.state.mcp, name, frame))
+                asyncio.create_task(_reply(ws, ws.app.state.mcp, name, frame, hello.protocol))
             elif "id" in frame:
                 link.answered(frame)
     except (WebSocketDisconnect, RuntimeError):  # gone, or hung up from here (removed, replaced)
