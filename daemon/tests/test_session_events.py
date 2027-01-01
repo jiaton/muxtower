@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from muxtower.errors import Conflict
 from muxtower.infra.bus import EventBus
+from muxtower.runtimes.models import AgentState
 from muxtower.triggers import event_loop, event_store
 from muxtower.triggers.event_loop import EventLoop
 from muxtower.triggers.event_store import KeptEvent
@@ -23,7 +24,7 @@ from muxtower.triggers.plans import EndReason, Ends, Every, PausedBy, RunBy, Run
 from muxtower.triggers.results import _Turn
 from muxtower.triggers.tools import TriggerTools
 from tests.fakes import FakeTmux
-from tests.session_doings import Doings
+from tests.session_doings import PROMPT, REPLY, Doings
 from tests.session_triggers import events, made, row_of, waiting
 from tests.timers import NOON, Hub
 
@@ -220,6 +221,66 @@ def test_paused_by_itself_it_keeps_what_comes(hub: Hub, do: Doings, by: PausedBy
     assert "meanwhile" in do.told(tid)
 
 
+def paused_during_a_run(hub: Hub, do: Doings, by: PausedBy | None) -> tuple[str, str, str]:
+    """Paused, by itself or by its owner (None), while a run goes in the session it goes by, which has answered."""
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer, on=ALL))
+    do.look()
+    if by is None:
+        hub.patch(tid, enabled=False)
+    else:
+        hub.engine._pause(hub.get(tid), row_of(hub, tid), by, hub.clock)
+    timer = run_in(hub, do, writer)
+    do.look()
+    do.later()
+    do.replies(writer, "done")
+    do.look()
+    do.later()
+    return tid, timer, writer
+
+
+@pytest.mark.parametrize("by", [PausedBy.ROUNDS, PausedBy.AWAY, None])
+def test_go_on_after_our_own_pause_loses_nothing_that_was_under_way(hub: Hub, do: Doings, by: PausedBy | None) -> None:
+    tid, timer, _ = paused_during_a_run(hub, do, by)
+    before = row_of(hub, tid).start
+    hub.patch(tid, enabled=True)
+    assert (row_of(hub, tid).start == before) is (by is not None)  # after its owner's pause: from now on
+    hub.engine.end(hub.run(timer), RunResult.FINISHED, others=False)
+    do.look()
+    do.look()
+    assert do.kept(tid) == ([("writer", "finished")] if by else [])
+
+
+def test_go_on_while_the_owner_is_needed_there_is_told(hub: Hub, do: Doings) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer, on=ALL))
+    do.works(writer)
+    do.look()
+    hub.engine._pause(hub.get(tid), row_of(hub, tid), PausedBy.ROUNDS, hub.clock)
+    do.asks(writer)
+    do.look()
+    do.later(10)
+    hub.patch(tid, enabled=True)
+    do.look(25)
+    assert do.kept(tid) == [("writer", "needs_owner")]
+
+
+def test_a_clock_put_back_makes_a_new_one_wait_for_it_and_touches_no_older(hub: Hub, do: Doings) -> None:
+    writer, pm, other = hub.agent("writer"), hub.agent("pm"), hub.agent("other")
+    older = made(hub, other, events(writer), "older")
+    do.later(3600)
+    newer = made(hub, pm, events(writer), "newer")
+    hub.clock -= timedelta(hours=1)
+    do.look()
+    do.finishes(writer, "within the hour")
+    do.look()
+    assert do.kept(older) == [("writer", "finished")] and do.kept(newer) == []
+    do.look(3600)
+    do.finishes(writer, "after it")
+    do.look()
+    assert do.kept(newer) == [("writer", "finished")]
+
+
 def test_paused_by_its_owner_what_waits_is_dropped(hub: Hub, do: Doings) -> None:
     writer, pm = hub.agent("writer"), hub.agent("pm")
     tid = made(hub, pm, events(writer))
@@ -257,6 +318,7 @@ def test_what_a_dropped_run_took_goes_with_it(hub: Hub, do: Doings, by: str) -> 
     match by:
         case "pause":
             hub.patch(tid, enabled=False)
+            assert hub.runs(tid) == [(None, "ended", "skipped", "paused", 1)]
         case "change":
             when = {"kind": "every", "seconds": 600}
             hub.patch(tid, plan={"when": when, "events": None})
@@ -313,6 +375,7 @@ def test_what_a_run_dropped_for_our_own_pause_took_goes_with_go_on(
         assert hub.store.runs.give_back(hub.run(tid).id)
     hub.engine._pause(hub.get(tid), row_of(hub, tid), by, hub.clock)
     assert do.kept(tid) == [("writer", "finished")] * 2
+    assert hub.runs(tid) == [] and row_of(hub, tid).runs == 0  # told later: nothing was skipped
     hub.engine.round()
     assert hub.held() == [] and do.kept(tid) == [("writer", "finished")] * 2
     do.later(3 * 3600)
@@ -436,6 +499,73 @@ def test_another_turn_beside_a_run_with_nothing_new_is_told(hub: Hub, do: Doings
     do.look()
     [event] = hub.store.runs.events.waiting(tid)
     assert "The chapter is done" in event.line
+
+
+@pytest.mark.parametrize("late", ["hook", "log"])
+@pytest.mark.parametrize("quiet", [True, False])
+def test_a_runs_finish_that_is_seen_late_is_judged_by_its_run(hub: Hub, do: Doings, late: str, quiet: bool) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    do.finishes(writer, "before")
+    do.stops(writer, "before")
+    do.look()
+    timer = run_in(hub, do, writer)
+    do.look()
+    hub.says(writer, state=AgentState.IDLE, last_message="before")
+    if late == "hook":
+        do.item(writer, REPLY, "looked")
+    hub.engine.end(hub.run(timer), RunResult.NOTHING_NEW if quiet else RunResult.FINISHED, others=False)
+    do.look()
+    do.look()  # it has ended, and its finish cannot be read yet
+    assert do.kept(tid) == []
+    do.stops(writer, "looked")
+    do.look()
+    if late == "log":
+        do.look()
+        do.item(writer, REPLY, "looked")
+    do.look()
+    do.look()
+    assert do.kept(tid) == ([] if quiet else [("writer", "finished")])
+
+
+@pytest.mark.parametrize("cut", [False, True])
+def test_another_turns_finish_is_not_taken_for_the_quiet_runs_while_its_log_lags(
+    hub: Hub, do: Doings, cut: bool
+) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    do.look()
+    timer = run_in(hub, do, writer)
+    do.look()
+    do.replies(writer, "nothing there")
+    hub.engine.end(hub.run(timer), RunResult.NOTHING_NEW, others=False)
+    do.later()
+    do.stops(writer, "The chapter…" if cut else "The chapter is done")  # before the hub looked, and before the log
+    do.look()
+    assert do.kept(tid) == [] and do.finder.waits
+    do.item(writer, PROMPT, "go on")
+    do.item(writer, REPLY, "The chapter is done")
+    do.look()
+    do.look()
+    assert do.kept(tid) == [("writer", "finished")]
+
+
+def test_a_log_that_never_has_the_reply_is_not_waited_for_for_ever(hub: Hub, do: Doings) -> None:
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    tid = made(hub, pm, events(writer))
+    timer = run_in(hub, do, writer)
+    do.replies(writer, "nothing there")
+    hub.engine.end(hub.run(timer), RunResult.NOTHING_NEW, others=False)
+    do.look()
+    do.later()
+    do.stops(writer, "never in the log")
+    do.look()
+    assert do.kept(tid) == [] and do.finder.waits
+    do.look(50)
+    assert do.kept(tid) == [] and do.finder.waits
+    do.look(10)  # a minute after that run's end
+    do.look()
+    assert do.kept(tid) == [("writer", "finished")]
 
 
 def test_the_owner_needed_during_a_run_is_told_and_its_finish_once(hub: Hub, do: Doings) -> None:

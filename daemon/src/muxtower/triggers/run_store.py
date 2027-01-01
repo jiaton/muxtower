@@ -163,8 +163,8 @@ class RunStore:
 
     def drop(self, run_id: int, at: datetime, reason: RunReason, detail: str | None = None, keep: bool = False) -> bool:
         """A run that waits, or stands among the tasks and is not typed yet, will not go in: skipped, counted as
-        `skip` does (Run now: in its own row). What it was to tell goes with it, or with `keep` waits for the next.
-        Whether it was not typed yet."""
+        `skip` does (Run now: in its own row). What it was to tell goes with it; with `keep` it waits for the next
+        run, and this one was never there. Whether it was not typed yet."""
         with self.db.transaction() as conn:
             self.give_back(run_id)
             run = self.get(run_id)
@@ -175,9 +175,11 @@ class RunStore:
                                 ended_at=at, reason=reason, detail=detail)  # fmt: skip
             self.events.free(run_id)  # first: `skip` clears away what belongs to no run
             conn.execute("DELETE FROM trigger_runs WHERE id = ?", (run_id,))
-            self.skip(run.trigger_id, run.name, run.planned_at, at, reason, detail=detail, by=run.by)
-            if run.by is RunBy.EVENT and not keep:
+            if run.by is RunBy.EVENT:
+                if keep:  # told later: nothing was skipped
+                    return True
                 self.events.drop(run.trigger_id)
+            self.skip(run.trigger_id, run.name, run.planned_at, at, reason, detail=detail, by=run.by)
             return True
 
     def unclaim(self, run_id: int) -> None:
@@ -192,11 +194,11 @@ class RunStore:
         return {r["session_id"] for r in rows if r["session_id"]}
 
     def quiet_since(self, session_id: str, at: datetime) -> list[TriggerRun]:
-        """Those that ended there since with nothing new, and no other message in their turn, as far as is known."""
+        """Those that ended there since with nothing new, and no other message in their turn, which was read."""
         with self.db.connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM trigger_runs WHERE session_id = ? AND result = 'nothing_new' AND others = 0"
-                " AND ended_at >= ? ORDER BY id",
+                " AND ended_at >= ? ORDER BY ended_at",
                 (session_id, stamp(at)),
             ).fetchall()
         return self._read(rows)

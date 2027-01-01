@@ -29,6 +29,8 @@ from muxtower.triggers.store import TriggerStore
 
 logger = logging.getLogger("muxtower.triggers")
 
+SEEN_LATE = timedelta(minutes=2)  # a run that ended so long before the last look may be whose finish is found now
+LOG_LAGS = timedelta(minutes=1)  # after such a run's end a reply that its log does not have is told, whosever it is
 STANDS = timedelta(seconds=30)  # a session needs the owner that long before it is told: they may be answering it
 ENDED = "ended"
 
@@ -189,7 +191,7 @@ class Finder:
         if news.kind != SessionEvent.NEEDS_OWNER and run_goes:  # its end comes first: it says what the turn was
             self.waits = True
             return False
-        told = self._to_tell(session, seen, news)
+        told = self._to_tell(session, seen, news, now)
         if told is None:
             self.waits = True
             return False
@@ -202,18 +204,20 @@ class Finder:
         self._needed.pop(session.id, None)
         return self._keep(session.id, Seen(mark, now), concerned, (news.kind, at, session.name, line), seen.at)
 
-    def _to_tell(self, session: Session, seen: Seen, news: News) -> list[News] | None:
+    def _to_tell(self, session: Session, seen: Seen, news: News, now: datetime) -> list[News] | None:
         """The news as it is told; none, where it is no news to a trigger. None: that cannot be said yet."""
         if news.kind == SessionEvent.FAILED:
             goes_on = session.continues is not None and session.continues.state in ("waits", "typing")
             return [] if goes_on else [news]
-        if news.kind != SessionEvent.FINISHED or not (quiet := self.runs.quiet_since(session.id, seen.at)):
+        if news.kind != SessionEvent.FINISHED or not (quiet := self.runs.quiet_since(session.id, seen.at - SEEN_LATE)):
             return [news]
         # A run there had nothing new: its own turn is none, any other that finished meanwhile is.
         assert seen.mark is not None
-        read, said = self.turns.not_of(session, seen.mark.told, [first_line(r.name, r.number or 0) for r in quiet])
-        if not read:
-            return None
+        heads = [first_line(r.name, r.number or 0) for r in quiet]
+        sure, said = self.turns.not_of(session, seen.mark.told, news.said or "", heads)
+        if not sure:
+            ended = quiet[-1].ended_at
+            return None if ended is not None and now - ended < LOG_LAGS else [news]  # once too often, never lost
         return [News(news.kind, news.after, news.latest, said)] if said is not None else []
 
     def _at(self, session: Session, mark: Mark, news: News, now: datetime) -> str:

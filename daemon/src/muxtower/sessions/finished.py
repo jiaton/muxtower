@@ -185,22 +185,22 @@ class Turns:
             after = more.items[-1].seq
         return _Log(log, read.latest_seq, [_reply(items[s]) for s in sorted(items) if _is_reply(items[s])])
 
-    def not_of(self, session: Session, told: Told, heads: Sequence[str]) -> tuple[bool, str | None]:
-        """Of a session that finished since `told`: what it said last in a turn that none of the messages opening with
-        `heads` began. None: every new reply answers one of those. First whether that could be looked at."""
-        if not session.capabilities.conversation:
-            return True, None
+    def not_of(self, session: Session, told: Told, last: str, heads: Sequence[str]) -> tuple[bool, str | None]:
+        """Of a session that finished since `told`, saying `last`: what it said last in a turn that none of the
+        messages opening with `heads` began. None: every new reply answers one of those. First whether that is sure:
+        its log can be read, and has `last` (a hook tells of it sooner, and cut)."""
         read = self._read(session, 0, ALL)
         if read is None:
             return False, None
         log = _Log(_log_id(session, read), read.latest_seq, [_reply(i) for i in read.items if _is_reply(i)])
-        new, theirs, found = {r.seq for r in _new(told, log)}, False, None
+        new, theirs, found = {r.seq: " ".join((r.text or "").split()) for r in _new(told, log)}, False, None
+        known = " ".join(last.split()).removesuffix("…")
         for item in read.items:
             if item.kind == ConversationItemKind.PROMPT:
                 theirs = (item.text or "").lstrip().startswith(tuple(heads))
             elif item.seq in new and not theirs:
                 found = item.text or found
-        return True, found
+        return any(text.startswith(known) for text in new.values()), found
 
     # --- what is new --------------------------------------------------------------------------
 

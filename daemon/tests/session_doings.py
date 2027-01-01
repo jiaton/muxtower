@@ -39,7 +39,8 @@ class Doings:
         directory.find = lambda sid: (found := find(sid)) and reads(found)
         directory.list = lambda *a, **k: [reads(s) for s in listed(*a, **k)]
         directory.conversation = self._conversation
-        directory.replied = lambda _sid: None
+        self.hooks: dict[str, tuple[str, float]] = {}  # the turn end each was last reported with
+        directory.replied = self.hooks.get
         directory.limit_read = lambda s: s.id not in self.reading
         self.finder.turns.clock = lambda: hub.clock
 
@@ -63,6 +64,11 @@ class Doings:
 
     def replies(self, session_id: str, text: str) -> None:
         self.item(session_id, REPLY, text)
+        self.hub.says(session_id, state=AgentState.IDLE, last_message=text)
+
+    def stops(self, session_id: str, text: str) -> None:
+        """Its hook says that the turn ended; its log may not have it yet."""
+        self.hooks[session_id] = (text, self.hub.clock.timestamp())
         self.hub.says(session_id, state=AgentState.IDLE, last_message=text)
 
     def finishes(self, session_id: str, text: str, on: str = "go on") -> None:

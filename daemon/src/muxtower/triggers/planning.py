@@ -22,7 +22,7 @@ from muxtower.triggers.models import (
     TriggerSpec,
 )
 from muxtower.triggers.modes import StartModes
-from muxtower.triggers.plan_store import Cause, Place, PlanRow, Whose, place_of
+from muxtower.triggers.plan_store import OURS, Cause, Place, PlanRow, Whose, place_of
 from muxtower.triggers.plans import (
     EndReason,
     Ends,
@@ -500,6 +500,9 @@ class Planner:
         if plan.next_at is not None:
             return again
         let_go = _from_now(again, now)
+        if let_go is not None and isinstance(plan.when, SessionEvents) and plan.paused_by in OURS:
+            # It listened all along: what its sessions were at as the owner tapped is not from before.
+            return replace(let_go, start=plan.start)
         if let_go is None:
             raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
         return let_go
