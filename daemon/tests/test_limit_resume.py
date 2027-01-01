@@ -6,6 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -15,6 +16,7 @@ from muxtower.infra.tmux import TmuxError
 from muxtower.nodes.protocol import HUB_METHODS, METHOD_SINCE, METHODS, OLDEST, PROTOCOL, REACH_TOOLS, TEAM_TOOLS
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions import limit_resume
+from muxtower.sessions.held import HeldInput
 from muxtower.sessions.limit_resume import LINE, RESUME_SECONDS, Resumed
 from muxtower.sessions.models import CreateSession
 from muxtower.sources.codex.ports import Message
@@ -314,9 +316,30 @@ def test_a_screen_at_work_is_busy(one: Resuming) -> None:
     one.refuses("busy")
 
 
-def test_what_the_owner_sent_and_still_waits_goes_first(one: Resuming) -> None:
-    one.patch.setattr(one.app.state.directory, "held", lambda _sid: 1)
+def holds(directory: Any, sid: str, *, by_itself: bool) -> None:
+    item = HeldInput(directory.held_message(SendInput(text="look here first")), by_itself)
+    directory._held.setdefault(sid, {})[uuid4().hex] = item
+
+
+def test_a_message_that_goes_in_by_itself_goes_first(one: Resuming) -> None:
+    holds(one.app.state.directory, one.sid, by_itself=True)
     one.refuses("busy")
+
+
+@pytest.mark.parametrize("by_itself", [(False,), (False, True), (True, False)])
+def test_one_that_waits_for_the_owner_is_said_to(one: Resuming, by_itself: tuple[bool, ...]) -> None:
+    for each in by_itself:
+        holds(one.app.state.directory, one.sid, by_itself=each)
+    one.refuses("held")
+
+
+def test_what_keeps_both_out_is_said_before_the_one_that_waits(one: Resuming) -> None:
+    """That message would not go in either: busy would never end, and never say why."""
+    holds(one.app.state.directory, one.sid, by_itself=True)
+    one.pane.screen = box(typed="half a thought")
+    one.refuses("draft")
+    one.pane.screen = "● A view without a box"
+    one.refuses("unseen")
 
 
 def test_the_owner_wrote_a_moment_ago(one: Resuming) -> None:
@@ -446,6 +469,17 @@ def test_one_sent_before_it_still_waits_for_its_turn(
     directory, sid, _, since = at_limit
     directory.local.linker.typed(sid)
     assert directory.resume_after_limit(sid, since, check_only=False) == not_now("busy") and server.posts() == []
+
+
+def test_a_linked_one_sends_nothing_it_holds_while_its_turn_has_failed(
+    at_limit: tuple[Any, str, Any, datetime],
+    server: Server,  # noqa: F811
+) -> None:
+    directory, sid, _, since = at_limit
+    assert directory.send_or_hold(sid, SendInput(text="look here first")) is True
+    directory.deliver_held()
+    assert server.posts() == [] and directory.held(sid) == 1
+    assert directory.resume_after_limit(sid, since, check_only=False) == not_now("held") and server.posts() == []
 
 
 def test_a_linked_one_that_is_typed_into_needs_its_box(

@@ -23,7 +23,7 @@ from muxtower.runtimes.shown import PROMPT_STATES, shown_is_dialog
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions import limit_waits
 from muxtower.sessions.limits_over import GRACE
-from muxtower.sessions.models import Session
+from muxtower.sessions.models import HeldInputDelivery, Session
 from muxtower.sessions.ports import SessionRecord
 from muxtower.terminal.models import SendInput
 
@@ -41,7 +41,7 @@ RESUME_SECONDS = 60.0  # how long the hub waits for the answer: longer than any 
 NO_VERDICT = "it is not known whether the line went in"
 
 Result = Literal["ready", "sent", "unsent", "not_now"]
-Why = Literal["draft", "shell", "menu", "unseen", "busy", "agent_waits", "just_wrote", "gone"]
+Why = Literal["draft", "shell", "menu", "unseen", "held", "busy", "agent_waits", "just_wrote", "gone"]
 
 
 class Resumed(BaseModel):
@@ -134,7 +134,7 @@ def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) 
         return "unseen"  # a sign-in; or known by Remote Control alone, where nobody can see its input box
     if session.state in PROMPT_STATES or (session.pending is not None and session.pending.kind == PANEL):
         return "menu"
-    if session.state == AgentState.BUSY or directory.held(session_id):
+    if session.state == AgentState.BUSY:
         return "busy"
     pending = session.pending
     error = pending.error if pending is not None and session.state == AgentState.ERROR else None
@@ -142,12 +142,24 @@ def in_the_way(directory: "SessionDirectory", session_id: str, since: datetime) 
         return "gone"
     if error.wait == "looking" or (error.wait == "waits" and _still(error.wait_until)):
         return "agent_waits"
+    waiting = {held.delivery for held in directory.held_views(session_id)}
+    linked = local.linker is not None and local.linker.linked(session_id)
+    if HeldInputDelivery.OWNER in waiting or (waiting and linked):
+        return "held"  # a linked session takes none of them by itself after a turn that failed
+    # One that goes in by itself does so once nothing else is in the way: what is, is said first.
+    until = error.wait_until or pending.resets_at
+    return _at_hand(directory, record, since, until) or ("busy" if waiting else None)
+
+
+def _at_hand(
+    directory: "SessionDirectory", record: SessionRecord | None, since: datetime, until: datetime | None
+) -> Why | None:
     if record is None:
         return None  # its server takes the line whole, and keeps no time of the owner's words
     wrote = record.owner_wrote_at
-    if wrote is not None and timedelta(0) <= local.owner_words.clock() - wrote < JUST_WROTE:
+    if wrote is not None and timedelta(0) <= directory.local.owner_words.clock() - wrote < JUST_WROTE:
         return "just_wrote"
-    return _on_screen(directory, record, since, error.wait_until or pending.resets_at)
+    return _on_screen(directory, record, since, until)
 
 
 def _still(until: datetime | None) -> bool:

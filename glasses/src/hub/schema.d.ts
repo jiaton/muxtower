@@ -3609,9 +3609,9 @@ export interface components {
             unseen: boolean;
             /**
              * Why
-             * @description blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something there. unseen: its input box is not showing); over: late = its time was more than 12 hours ago, so nothing was typed. null: nothing to say. One not known here: show its state without a reason
+             * @description blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something there. unseen: its input box is not showing. held: a message of the owner's waits for them to send or drop it); over: late = its time was more than 12 hours ago, so nothing was typed. null: nothing to say. One not known here: show its state without a reason
              */
-            why?: ("draft" | "menu" | "unseen" | "late") | null;
+            why?: ("draft" | "menu" | "unseen" | "held" | "late") | null;
         };
         /** Conversation */
         Conversation: {

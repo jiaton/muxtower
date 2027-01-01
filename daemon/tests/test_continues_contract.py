@@ -111,7 +111,7 @@ def test_a_muxtower_from_before_resumes_says_no_reason_and_offers_no_tap() -> No
     assert not read.capabilities.resumes_limit
 
 
-@pytest.mark.parametrize("word", ["draft", "menu", "unseen"])
+@pytest.mark.parametrize("word", ["draft", "menu", "unseen", "held"])
 def test_what_stands_in_the_way_is_said(word: str) -> None:
     read = Session.model_validate(resumed(state="blocked", why=word)).continues
     assert read is not None and read.why == word

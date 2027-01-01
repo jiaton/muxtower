@@ -104,7 +104,7 @@ class TurnError(BaseModel):
 # What the owner can do about it: have it resumed at `at`, or now, or cancel what was set.
 ResumeTap = Literal["at", "now", "cancel"]
 # What keeps a resume from its session, or kept it.
-ResumeWhy = Literal["draft", "menu", "unseen", "late"]
+ResumeWhy = Literal["draft", "menu", "unseen", "held", "late"]
 
 
 class Continues(BaseModel):
@@ -131,7 +131,8 @@ class Continues(BaseModel):
     why: ResumeWhy | None = Field(
         default=None,
         description="blocked: what stands in the way (draft: unsent text in its input box. menu: it asks something "
-        "there. unseen: its input box is not showing); over: late = its time was more than 12 hours ago, so nothing "
+        "there. unseen: its input box is not showing. held: a message of the owner's waits for them to send or drop "
+        "it); over: late = its time was more than 12 hours ago, so nothing "
         "was typed. null: nothing to say. One not known here: show its state without a reason",
     )
     taps: list[ResumeTap] = Field(
