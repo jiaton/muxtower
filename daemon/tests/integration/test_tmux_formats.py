@@ -92,3 +92,34 @@ def test_a_format_made_of_a_text_is_that_text(scratch: Path, name: str) -> None:
     shown = tmux._run(socket, "display-message", "-p", plain(name.replace("%", "%%"))).stdout
     assert shown.removesuffix("\n").replace("\\$", "$") == name  # it prints "$" as "\\$", in any text
     assert not (scratch / "mark").exists()
+
+
+@pytest.mark.parametrize("was", ["a long text stood there", "it was wider"])
+def test_a_full_row_over_one_that_wrapped_is_joined_to_the_next(scratch: Path, was: str) -> None:
+    """Why what stands under an agent's box is read by its rows (`sessions/limit_resume.py`): `capture-pane -J` may give
+    the rule and the box as one line. Where the agent clears a row before it draws there, it does not."""
+    tmux, socket = PrivateTmux(), str(scratch / "a.sock")
+    wide = 80 if was == "it was wider" else 35
+    first = "\r\n".join(["─" * 80, "❯ ", "─" * 80, "  foot"]) if was == "it was wider" else "x" * 70
+    for n, clear in enumerate(["", "\x1b[2K"]):
+        box = "\x1b[H" + "\r\n".join(clear + row + "\x1b[K" for row in ["─" * 35, "❯ ", "─" * 35, "  bar"]) + "\x1b[J"
+        (scratch / f"first{n}").write_text("\x1b[H" + first)
+        (scratch / f"box{n}").write_text(box)
+        script = (
+            'stty raw -echo; cat "$0"; echo > "$2"; while [ ! -e "$3" ]; do sleep .02; done; cat "$1"; exec sleep 30'
+        )
+        files = [str(scratch / f"{name}{n}") for name in ("first", "box", "out", "go")]
+        pane = tmux.new_session(socket, f"s{n}", str(scratch), ["/bin/sh", "-c", script, *files], {}, wide, 12)
+        _said(Path(files[2]))
+        time.sleep(0.2)
+        tmux.resize(pane, 35, 12)
+        time.sleep(0.2)
+        Path(files[3]).touch()
+        deadline = time.monotonic() + 5
+        while "bar" not in (tmux.capture(pane) or ""):
+            assert time.monotonic() < deadline, "the box never showed"
+            time.sleep(0.02)
+        joined, rows = tmux.capture_sized(pane), tmux.capture_box(pane)
+        assert joined is not None and rows is not None
+        assert any("─" in line and "❯" in line for line in joined[0].splitlines()) is (not clear)
+        assert [line.rstrip() for line in rows[0].splitlines()][:3] == ["─" * 35, "❯", "─" * 35]

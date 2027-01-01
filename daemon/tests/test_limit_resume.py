@@ -1,6 +1,8 @@
 """The one call that resumes a session after its usage limit (`sessions/limit_resume.py`): what its computer looks at,
 and that it types its one line once or not at all. Through the real hooks, screens and input lock; made-up data only."""
 
+import json
+import textwrap
 import threading
 import time
 from collections.abc import Callable
@@ -440,6 +442,60 @@ def test_a_server_or_a_monitor_does_not(one: Resuming, what: str) -> None:
     one.shows(runs(what))
     one.draws = lambda text: runs(what, text)
     assert one.check() == READY and one.go() == SENT
+
+
+# A stand-in with Claude Code's box in a real tmux, at the sizes a phone gives a pane: each screen as `capture-pane -J`
+# gives it and as its rows stand. At 35x56 tmux had marked the rule as wrapped, and joined the box to it.
+PANES = json.loads((Path(__file__).parent / "resumed_panes.json").read_text())
+AT_REST = "  ⏵⏵ bypass permissions on (shift"
+
+
+def drawn(one: Resuming, pane: dict[str, Any], under: str | None = None) -> None:
+    """`under`: in place of the bar under its box. What stands there is coloured, as its agent draws it."""
+    joined, rows = ("\n".join(pane[how]) for how in ("joined", "rows"))
+    [bar] = [line for line in pane["rows"] if line.startswith(AT_REST)]
+    assert joined.count(bar) == 1
+    under = bar if under is None else under
+    joined = joined.replace(bar, under)
+    rows = rows.replace(bar, "\n".join(f"\x1b[38;5;220m{line}\x1b[39m" for line in under.split("\n")))
+    one.pane.screen, one.pane.ansi, one.pane.width, one.pane.cursor = joined, rows, pane["width"], tuple(pane["cursor"])
+
+
+def glued(pane: dict[str, Any]) -> bool:
+    return any("─" in line and "❯" in line for line in pane["joined"])
+
+
+SIZES = pytest.mark.parametrize("pane", PANES, ids=lambda p: f"{p['width']}x{p['height']}")
+
+
+@SIZES
+def test_an_idle_one_is_never_held_at_a_phones_sizes(one: Resuming, pane: dict[str, Any]) -> None:
+    drawn(one, pane)
+    assert one.check() == READY
+    bar = "  ⏵⏵ auto mode on · 1 agent · ↓ to manage"
+    drawn(one, pane, bar if len(bar) < pane["width"] else bar[: pane["width"] - 2] + "…")
+    assert one.check() == not_now("running")
+
+
+@SIZES
+@pytest.mark.parametrize("though_running", [False, True])
+def test_one_that_goes_on_by_itself_gets_no_line_at_those(
+    one: Resuming, pane: dict[str, Any], though_running: bool
+) -> None:
+    """Also where the joined screen shows no box, and so says nothing of it."""
+    said, at = soon()
+    lines = textwrap.wrap(f"Continuing automatically at {said}", pane["width"] - 4)  # as its agent wraps it
+    drawn(one, pane, "\n".join(f"  {line}" for line in lines))
+    assert one.wait == "none"
+    resume = partial(one.app.state.directory.resume_after_limit, one.sid, one.since, though_running=though_running)
+    assert [resume(check_only=only) for only in (True, False)] == [not_now("agent_waits")] * 2
+    assert one.pane.sent == []
+    one.ahead = (at - datetime.now(UTC)).total_seconds() + 11 * 60
+    assert resume(check_only=True) == READY
+
+
+def test_one_of_those_is_joined_to_its_rule() -> None:
+    assert [(p["width"], p["height"]) for p in PANES if glued(p)] == [(35, 56)]
 
 
 def test_what_the_owner_has_to_clear_away_is_said_first(one: Resuming) -> None:

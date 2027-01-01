@@ -22,7 +22,7 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.goes_on import Lines
 from muxtower.runtimes.models import PANEL, AgentState
 from muxtower.runtimes.shown import PROMPT_STATES, shown_is_dialog
-from muxtower.runtimes.spec import Runtime
+from muxtower.runtimes.spec import ANSI, Runtime
 from muxtower.sessions import limit_waits
 from muxtower.sessions.limits_over import GRACE
 from muxtower.sessions.models import HeldInputDelivery, Session
@@ -225,24 +225,36 @@ def _on_screen(
         return "menu"
     if shown is not None and shown.state == AgentState.BUSY:
         return "busy"
-    if runtime.reads_goes_on:
-        said = runtime.goes_on(text, since, width)
-        if said.lines is Lines.THERE and _still(said.at or until):
-            return "agent_waits"
+    if _goes_on(runtime, text, since, width, until):
+        return "agent_waits"
     linker = local.linker if local.linker is not None and local.linker.linked(record.id) else None
     if linker is not None and linker.has_conversation(record.id) and not linker.via_terminal(record.id):
         return None if linker.takes_message(record.id) else "busy"  # its server takes it whole
-    if (why := _box(directory, record, runtime)) is not None or though_running:
+    why, rows = _box(directory, record, runtime)
+    if why is not None:
         return why
-    return "running" if runtime.helpers_may_run(text) else None  # last: what the owner has to clear away is said first
+    # Both asked of the rows that showed the box. Above, tmux has joined those that wrapped, and there the rule and the
+    # box under it may come as one line: then no box is found, and neither question is answered.
+    if _goes_on(runtime, rows, since, width, until):
+        return "agent_waits"
+    # Last: what the owner has to clear away is said first.
+    return "running" if not though_running and runtime.helpers_may_run(rows) else None
 
 
-def _box(directory: "SessionDirectory", record: SessionRecord, runtime: Runtime) -> Why | None:
+def _goes_on(runtime: Runtime, text: str, since: datetime, width: int | None, until: datetime | None) -> bool:
+    if not runtime.reads_goes_on:
+        return False
+    said = runtime.goes_on(text, since, width)
+    return said.lines is Lines.THERE and _still(said.at or until)
+
+
+def _box(directory: "SessionDirectory", record: SessionRecord, runtime: Runtime) -> tuple[Why | None, str]:
+    """What is in the way there, and the screen that showed it: its rows as they stand, without colours."""
     if not runtime.resumes_in_pane or directory.local.tmux.scrolled(record.pane):
-        return "unseen"  # its keys would go to the scrolling
+        return "unseen", ""  # its keys would go to the scrolling
     captured = directory.local.tmux.capture_box(record.pane)
     directory.terminal.note_cursor(record.id, runtime, captured)
     if captured is not None and runtime.composer_empty(*captured):
-        return None
+        return None, ANSI.sub("", captured[0])
     state = runtime.box_state(captured)
-    return "shell" if state is BoxState.SHELL else "draft" if state is BoxState.TAKEN else "unseen"
+    return "shell" if state is BoxState.SHELL else "draft" if state is BoxState.TAKEN else "unseen", ""
