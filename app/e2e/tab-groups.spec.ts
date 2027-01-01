@@ -209,8 +209,9 @@ test('the old list scrolled while the new one is awaited: the new one still come
 })
 
 // Drawn in pieces, the new list is begun anew by whatever else changes: here a session's name, twenty times a second, on a
-// page four times slower.
-test('sessions changing all the time do not keep the new list from coming, and it never shows half', async ({ browser }) => {
+// page four times slower. When it is drawn in one go instead is held by clocks of their own, in `src/routes/-tab-groups.test.tsx`
+// and `use-list-after.test.tsx`: here most of the time is the dev server's own work.
+test('sessions changing all the time: the new list still comes, in one step, never half', async ({ browser }) => {
   test.setTimeout(60_000)
   const page = await (await browser.newContext(UNFOLDED)).newPage()
   await keepPins(page)
@@ -224,28 +225,30 @@ test('sessions changing all the time do not keep the new list from coming, and i
   await expect(back(page)).toHaveCount(0)
   await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await page.evaluate(() => {
-    const w = window as unknown as { shown: string[]; came: number }
+    const w = window as unknown as { shown: string[]; answered: number; atPress: number; atNew?: number }
     const headers = { Authorization: 'Bearer demo', 'Content-Type': 'application/json' }
     let n = 0
+    w.answered = 0
     setInterval(
       () =>
         void fetch('https://daemon.demo.invalid/v1/sessions/shop-api', {
           method: 'PATCH',
           headers,
           body: JSON.stringify({ name: `shop-api ${n++}` }),
-        }),
+        }).then((answer) => answer.ok && w.answered++),
       50,
     )
     w.shown = []
     addEventListener(
       'click',
-      (e) => {
+      () => {
+        w.atPress = w.answered
         const look = () => {
           const list = document.querySelector('[data-component="session list"]')!
           const chip = list.querySelector('nav[aria-label="Projects"] a[data-current="true"]')?.textContent
           const now = `${chip}: ${list.querySelectorAll('[data-row]').length} rows, ${list.querySelector('[data-row]:has([aria-current="page"])')?.getAttribute('data-row')}, “${list.querySelector<HTMLInputElement>('input[type="search"]')?.value}”, ${list.querySelector('[data-component="list aside"]')?.textContent ?? 'no way back'}`
           if (w.shown.at(-1) !== now) w.shown.push(now)
-          if (chip?.startsWith('Product')) w.came ??= performance.now() - e.timeStamp
+          if (chip?.startsWith('Product')) w.atNew ??= w.answered
           requestAnimationFrame(look)
         }
         look()
@@ -254,16 +257,16 @@ test('sessions changing all the time do not keep the new list from coming, and i
     )
   })
   await tab(page, 'web-app').tap()
-  await expect(chosen(page)).toHaveText(/^Product/)
+  await expect(chosen(page)).toHaveText(/^Product/, { timeout: 20_000 }) // a stop for a page that hangs, not a measure
   await settled(page)
-  const { shown, came } = await page.evaluate(() => {
-    const { shown, came } = window as unknown as { shown: string[]; came: number }
-    return { shown, came }
+  const { shown, atPress, atNew } = await page.evaluate(() => {
+    const { shown, atPress, atNew } = window as unknown as { shown: string[]; atPress: number; atNew: number }
+    return { shown, atPress, atNew }
   })
   expect(shown).toHaveLength(2)
   expect(shown[0]).toMatch(/^Ops.*demo\/laptop~infra, “infra”, no way back$/)
   expect(shown[1]).toMatch(/^Product.*demo\/web-app, “”, Back to .*“infra”/)
-  expect(came).toBeLessThan(4000) // one second and its drawing; without that limit it had not come after five
+  expect(atNew).toBeGreaterThan(atPress) // sessions did change while it was on its way
 })
 
 // Each with a start of its own: slowed so, all four in one page use up the time a test has.
@@ -271,7 +274,8 @@ for (const what of ['another tab', 'Back', 'a chip', 'a search'] as const)
   test(`what is done while the new list is drawn wins: ${what}; the list before it never flashes`, async ({ browser }) => {
     test.setTimeout(120_000)
     // Slowed four times, beside other tests, the list's drawing alone can take over three seconds, and begins one to three after
-    // the press. This test is about the order; how long it may take is held by the test above.
+    // the press. This test is about the order; that it is not put off for longer than a second is held by
+    // `src/routes/-tab-groups.test.tsx` and `use-list-after.test.tsx`.
     const slow = { timeout: 10_000 }
     const page = await (await browser.newContext(UNFOLDED)).newPage()
     await keepPins(page)
