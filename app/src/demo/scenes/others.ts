@@ -1,5 +1,7 @@
+import { clock } from '@/lib/time'
+import { demoContext } from '../token-usage'
 import type { Scene } from '../world'
-import { HOME, NODE, ago, demoSession, nextStep, prompt, reply } from './session'
+import { HOME, NODE, ago, demoSession, muxtowerPrompt, nextStep, prompt, reply } from './session'
 import { heldTalk, talk } from './talk'
 import { answered, claudeInput, claudeWelcome, gray, para, rule, said } from './terminal'
 import { bash, edit, read, says, transcript, you } from './transcript'
@@ -276,6 +278,10 @@ const SUGGESTED = 'add a test for the label'
 const LABEL_TEST =
   'This is the demo, so nothing ran. On your own machine I would add a test that the button reads "Pay $42.00" for a $42 cart, and that it changes when the cart does.'
 
+/** A run of its timer (`demo/triggers.ts` has it, and how it ended). */
+const CI_RUN = `Run 37, planned ${clock(new Date(ago(16)))}. The owner's trigger, every 10 min.
+Look at CI on the open pull request. If it failed, find out why and fix it. Done when it is green.`
+
 /** The same project on the other computer: a checkout of shop-api on the laptop, so grouping by project
  *  shows one project across devices (each row saying where it runs). */
 export function shopApiLaptop(): Scene {
@@ -296,17 +302,22 @@ export function shopApiLaptop(): Scene {
       on_host: false,
       created_at: ago(90),
       updated_at: ago(15),
+      context: demoContext(86_000),
       suggestion: SUGGESTED, // Claude Code's suggested next prompt: Send (or ⌘↵) takes it
     }),
     history: [
       ...claudeWelcome('~/code/shop-api'),
       ...said('Make the checkout button say what it charges.'),
       ...answered('It now reads "Pay $42.00".'),
+      ...said(`[trigger check-ci] ${CI_RUN}`),
+      ...answered('CI is still running.'),
     ],
     footer: claudeInput,
     items: [
-      prompt(1, { text: 'Make the checkout button say what it charges.', at: ago(16) }),
-      reply(2, { text: 'It now reads "Pay $42.00".', at: ago(15) }),
+      prompt(1, { text: 'Make the checkout button say what it charges.', at: ago(26) }),
+      reply(2, { text: 'It now reads "Pay $42.00".', at: ago(25) }),
+      muxtowerPrompt(3, { trigger: 'check-ci' }, { text: CI_RUN, at: ago(16) }),
+      reply(4, { text: 'CI is still running.', at: ago(15) }),
     ],
     reply: talk('claude', 10, { [SUGGESTED]: LABEL_TEST }),
   }

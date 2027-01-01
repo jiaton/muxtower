@@ -181,3 +181,10 @@ test('a finger drawn along the title bar from the clock goes to the next tab, an
   await expect.poll(() => page.evaluate(() => location.hash)).not.toContain('shop-api-ui')
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('a timer’s run in the conversation: its name, its number, and how it ended', async ({ browser }) => {
+  const page = await openDemo(browser, '#/d/demo/s/laptop~shop-api-ui', { viewport: { width: 1440, height: 900 } })
+  const conversation = page.getByRole('radio', { name: 'Conversation' })
+  if (await conversation.count()) await conversation.click()
+  await expect(page.getByRole('button', { name: 'check-ci · run 37' })).toHaveText(/check-ci · run 37nothing new/)
+})

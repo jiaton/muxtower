@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { found, groupCard, ink } from '@/components/ui/intents'
+import { RESULT_WORDS, type Result } from '@/features/triggers/model/timing'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { senderOf, teamBody, teamKey, teamLine, teamTitle, type TeamGroup } from '../model/team'
+import { runOf, runsLine, senderOf, teamBody, teamKey, teamLine, teamTitle, type RunResults, type TeamGroup } from '../model/team'
 
 /** "3 messages · muxtower, docs", and under it, quiet, when and the first words of its first and last
  *  messages ("in progress" while it goes on), on a card that fits them, its chevron beside them. A tap opens
@@ -17,14 +18,16 @@ export const TeamGroupRow = memo(function TeamGroupRow({
   group,
   open,
   inProgress,
+  results,
   onToggle,
 }: {
   group: TeamGroup
   open: boolean
   inProgress: boolean
+  results: RunResults
   onToggle: (open: boolean) => void
 }) {
-  const line = teamLine(group, inProgress)
+  const line = group.runs.length ? runsLine(group, inProgress, results) : teamLine(group, inProgress)
   return (
     <Button
       variant="plain"
@@ -49,18 +52,26 @@ export const TeamGroupRow = memo(function TeamGroupRow({
  *  words, past muxtower's head. */
 export const TeamPrompt = memo(function TeamPrompt({
   item,
+  result,
   focused = false,
   opened = false,
   onToggle,
 }: {
   item: ConversationItem
+  /** a timer's run: how it ended */
+  result?: Result
   focused?: boolean
   opened?: boolean
   onToggle?: (open: boolean) => void
 }) {
+  const run = runOf(item)
   return (
     <div className={cn(ink.body, 'flex flex-col gap-0.5', found(focused))} data-team-prompt>
-      <span className={ink.strong}>{senderOf(item)?.name ?? 'Teammate'} →</span>
+      <span className={ink.strong}>
+        {senderOf(item)?.name ?? 'Teammate'}
+        {run ? ` · run ${run.number}` : ''} →
+      </span>
+      {result ? <span className={ink.meta}>{RESULT_WORDS[result]}</span> : null}
       <div className={ink.quiet}>
         <Clamp key={String(focused)} lines={4} open={focused || opened} onToggle={onToggle}>
           {teamBody(item)}

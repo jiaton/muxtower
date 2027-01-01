@@ -32,6 +32,7 @@ import { PanelStrip } from '@/features/approval/components/panel-strip'
 import { DIALOG_STATES, PANEL_KIND, runtimeLabel } from '@/lib/agent-state'
 import { useConversation, useConversationFrom } from '@/features/conversation/api/use-conversation'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
+import { runOf } from '@/features/conversation/model/team'
 import { ConversationView } from '@/features/conversation/components/conversation-view'
 import { StillRunning } from '@/features/conversation/components/still-running'
 import { PlanUsageChip } from '@/features/plan-usage/components/plan-usage-chip'
@@ -79,7 +80,7 @@ import { draftBox } from '@/features/terminal/draft-box'
 import { VoiceBar } from '@/features/voice/components/voice-bar'
 import { useDictation } from '@/features/voice/hooks/use-dictation'
 import { composerNote, entryKey, folderPath, waitingNote } from '@/features/sessions/model/facets'
-import type { Session } from '@/lib/api/types'
+import type { ConversationItem, Session } from '@/lib/api/types'
 import { useOutgoing } from '@/lib/use-outbox'
 import { hasAttachments, useOutbox, type ShownOutgoing } from '@/lib/outbox'
 import { encodePictures } from '@/features/terminal/hooks/use-attachments'
@@ -89,6 +90,7 @@ import { directPlace, useFallback } from '@/lib/daemons/fallback'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { FooterBar } from '@/components/ui/bar'
 import { ink, look } from '@/components/ui/intents'
+import { useRunResults } from '@/features/triggers/api/use-run-results'
 import { useSessionClock } from '@/features/triggers/components/session-triggers'
 import { SessionTriggerApprovals } from '@/features/triggers/components/approval-card'
 
@@ -113,6 +115,7 @@ function useFollowFallback(daemonId: string, sessionId: string) {
 
 /** How long the terminal's prompt waits for its options before the key pad opens for it. */
 const OPTIONS_WAIT_MS = 1000
+const NO_ITEMS: ConversationItem[] = []
 
 function SessionPage() {
   const { daemonId, sessionId } = Route.useParams()
@@ -200,6 +203,13 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const jump = ledTo && ledTo !== endedJump && (read || !numbering) ? ledTo.seq : null
   const inLatest = jump !== null && (conversation.data ?? []).some((i) => i.seq === jump)
   const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null, numbering)
+  const shownItems = earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? NO_ITEMS)
+  // Its timers' runs among them: how each ended is the hub's to say.
+  const results = useRunResults(
+    daemonId,
+    session.id,
+    useMemo(() => shownItems.find(runOf)?.at ?? null, [shownItems]),
+  )
   useEffect(() => {
     if (jump !== null && hasConversation && view !== 'conversation') setView('conversation')
   }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -520,7 +530,8 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                   {conversation.error && !keptGone ? <Banner tone="error">{conversation.error.message}</Banner> : null}
                   <ConversationView
                     sessionName={session.name}
-                    items={earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? [])}
+                    items={shownItems}
+                    results={results}
                     focus={jump ?? undefined}
                     earlier={earlier.data && jump !== null && !inLatest ? clearJump : undefined}
                     pending={outgoing.pending}

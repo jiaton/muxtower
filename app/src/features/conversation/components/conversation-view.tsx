@@ -13,7 +13,7 @@ import { type ConversationSource, ItemView, type QueuedOffer, OutgoingView, Tool
 import { LinkedFiles } from './linked-file'
 import { NextStepCard } from './next-step-card'
 import { TeamCardPart, TeamGroupRow, TeamPrompt } from './team-group'
-import { groupHas, senderOf, teamKey } from '../model/team'
+import { groupHas, runOf, senderOf, teamKey, type RunResults } from '../model/team'
 import { useTeamOpen } from '../team-open'
 import { ink, look } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
@@ -24,9 +24,11 @@ import { TimeCard } from '@/components/ui/time-card'
 import { TimeDivider } from '@/components/ui/time-divider'
 import { VirtualRows, type VirtualRowsHandle } from '@/components/ui/virtual-rows'
 import { fullTime, timeMarks, type Mark } from '../model/times'
+import { runKey } from '@/features/triggers/model/run-key'
 import { useToday } from '../hooks/use-today'
 
 const BOTTOM_SLACK = 24
+const NO_RESULTS: RunResults = new Map()
 const FOUND_MS = 2500 // how long the item a search led to stays outlined
 
 export { SEND_AGAIN_MS, type ConversationSource } from './conversation-items'
@@ -79,6 +81,7 @@ export function ConversationView({
   onSendAgain,
   queued,
   working = false,
+  results = NO_RESULTS,
   loaded = true,
   onShowTerminal,
 }: {
@@ -102,6 +105,8 @@ export function ConversationView({
   queued?: QueuedOffer
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
+  /** How its timers' runs ended, as its hub says. */
+  results?: RunResults
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
   loaded?: boolean
   /** The session has a terminal too: an empty conversation offers it (an agent stuck on its start screen shows
@@ -114,6 +119,10 @@ export function ConversationView({
   const outlined = focus === undefined ? undefined : focused // the search over (or its number another item's): none
   const [behind, setBehind] = useState(false)
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
+  const resultOf = (item: ConversationItem) => {
+    const run = runOf(item)
+    return run ? results.get(runKey(run.name, run.number)) : undefined
+  }
   // Days and pauses, worked out again only when the items change (or the day does: "Today" moves on).
   const today = useToday()
   const marks = useMemo(() => {
@@ -320,6 +329,7 @@ export function ConversationView({
             group={row.group}
             open={isOpen(key)}
             inProgress={working && row.group.atEnd}
+            results={results}
             onToggle={(open) => setGroupOpen(groupPrefix + key, open)}
           />
         ) : row.kind === 'tools' ? (
@@ -345,6 +355,7 @@ export function ConversationView({
             ) : senderOf(row.item) ? (
               <TeamPrompt
                 item={row.item}
+                result={resultOf(row.item)}
                 focused={row.item.seq === outlined}
                 opened={wasOpened(key)}
                 onToggle={(open) => toggle(key, open)}

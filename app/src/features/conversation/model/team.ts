@@ -1,4 +1,6 @@
 import type { ConversationItem, TeamSender, TeamSenderKind } from '@/lib/api/types'
+import { runKey } from '@/features/triggers/model/run-key'
+import { RESULT_WORDS, type Result } from '@/features/triggers/model/timing'
 import type { Row } from './rows'
 import { clock, dayLabel, timeOf } from './times'
 
@@ -7,11 +9,21 @@ import { clock, dayLabel, timeOf } from './times'
  *  show their deliveries as the owner's prompts are shown, take 'trigger' out of this line. */
 const FOLDED: ReadonlySet<TeamSenderKind> = new Set<TeamSenderKind>(['teammate', 'event', 'trigger'])
 
+/** How a session's runs ended, by `runKey`. */
+export type RunResults = ReadonlyMap<string, Result>
+
 /** Who a prompt is from, when it is not the owner's own words and folds: the daemon's `team`, never the text.
  *  A daemon from before `kind` marks teammates only, and says no kind. */
 export function senderOf(item: ConversationItem): TeamSender | undefined {
   const team = item.kind === 'prompt' ? item.team : undefined
   return team && FOLDED.has((team.kind as TeamSenderKind | undefined) ?? 'teammate') ? team : undefined
+}
+
+/** A timer's run, as its message's first line says it (`[trigger check-ci] Run 7, planned 14:10.`); null for any other. */
+export function runOf(item: ConversationItem): { name: string; number: number } | null {
+  if (item.kind !== 'prompt' || item.team?.kind !== 'trigger') return null
+  const number = /^Run (\d+), planned /.exec(teamBody(item))?.[1]
+  return number ? { name: item.team.name, number: Number(number) } : null
 }
 
 /** What a sender's turn is made of. */
@@ -45,6 +57,8 @@ export interface TeamGroup {
   from?: Date
   to?: Date
   gist: string[]
+  /** it is runs of one timer and nothing else */
+  runs: NonNullable<ReturnType<typeof runOf>>[]
   atEnd: boolean
 }
 
@@ -80,6 +94,7 @@ export function teamGroup(
   // An event's line is muxtower's ids and fields: someone's words say more, when the run has any.
   const worded = prompts.filter((p) => senderOf(p)?.kind !== 'event')
   const said = worded.length ? worded : prompts
+  const runs = prompts.map(runOf).filter((r) => r !== null)
   const gist = [...new Set([said[0], said[said.length - 1]].filter((p) => !!p).map((p) => firstWords(teamBody(p))))]
   return {
     group: {
@@ -90,6 +105,7 @@ export function teamGroup(
       from: times[0],
       to: times[times.length - 1],
       gist: gist.filter(Boolean),
+      runs: runs.length === prompts.length && new Set(runs.map((r) => r.name)).size === 1 ? runs : [],
       atEnd,
     },
     last,
@@ -98,13 +114,36 @@ export function teamGroup(
 
 const MAX_NAMES = 3
 
-/** "3 messages · muxtower, docs" (a run with no message in it, the rest of a turn an approval cut: "Team
+/** "check-ci · run 7", "check-ci · runs 5–7". */
+function runsTitle(runs: TeamGroup['runs']): string {
+  const [first, last] = [runs[0]!, runs.at(-1)!]
+  return `${first.name} · ${runs.length > 1 ? `runs ${first.number}–${last.number}` : `run ${first.number}`}`
+}
+
+/** "3 messages · muxtower, docs", a timer's runs by their numbers (a run with no message in it, the rest of a turn an approval cut: "Team
  *  work · docs"). */
 export function teamTitle(group: TeamGroup): string {
+  if (group.runs.length) return runsTitle(group.runs)
   const shown = group.names.slice(0, MAX_NAMES).join(', ')
   const more = group.names.length > MAX_NAMES ? ` +${group.names.length - MAX_NAMES}` : ''
   const what = group.messages ? `${group.messages} message${group.messages === 1 ? '' : 's'}` : 'Team work'
   return `${what} · ${shown}${more}`
+}
+
+/** How a timer's runs ended, equal ones in a row as one: "nothing new ×2, finished". Empty where the hub says nothing. */
+export function runsLine(group: TeamGroup, inProgress: boolean, results: RunResults): string {
+  const ends: { words: string; times: number }[] = []
+  for (const { name, number } of group.runs) {
+    const result = results.get(runKey(name, number))
+    if (!result) continue
+    const words = RESULT_WORDS[result]
+    const last = ends.at(-1)
+    if (last?.words === words) last.times++
+    else ends.push({ words, times: 1 })
+  }
+  return [ends.map((e) => (e.times > 1 ? `${e.words} ×${e.times}` : e.words)).join(', '), inProgress ? 'in progress' : '']
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /** "14:02–14:40 · “Review the branch…” … “Merged, tag…”" (and "in progress" while it goes on); a run over

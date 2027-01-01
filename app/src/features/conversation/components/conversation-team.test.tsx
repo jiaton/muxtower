@@ -37,6 +37,27 @@ it('folds team traffic by default and keeps the last reply in full', () => {
   expect(screen.getByText('Plan the launch')).toBeInTheDocument()
 })
 
+const runMessage = (seq: number, number: number): ConversationItem => {
+  const head = '[trigger check-ci] '
+  return { seq, kind: 'prompt', text: `${head}Run ${number}, planned 14:10. Your own timer, every 10 min.\nLook at CI.`, at, team: { via: 'task', name: 'check-ci', role: null, session_id: null, body_at: head.length, kind: 'trigger' } }
+} // prettier-ignore
+
+it("a timer's run by its name and number, and how it ended; no second line without the hub's word", () => {
+  const run = [runMessage(1, 7), { seq: 2, kind: 'reply', text: 'Green.', at } as ConversationItem]
+  const { rerender } = render(<ConversationView items={run} />)
+  expect(screen.getByRole('button', { name: 'check-ci · run 7' }).textContent).toBe('check-ci · run 7')
+  rerender(<ConversationView items={run} results={new Map([['check-ci 7', 'nothing_new']])} />)
+  expect(screen.getByRole('button', { name: /run 7/ }).textContent).toBe('check-ci · run 7nothing new')
+  fireEvent.click(screen.getByRole('button', { name: /run 7/ }))
+  expect(document.querySelector('[data-team-prompt]')!.textContent).toMatch(/^check-ci · run 7 →nothing newRun 7, planned 14:10/)
+})
+
+it('several runs of one timer in a row are one line', () => {
+  const runs = [5, 6, 7].map((n) => runMessage(n, n))
+  render(<ConversationView items={runs} results={new Map([['check-ci 5', 'nothing_new'], ['check-ci 6', 'nothing_new'], ['check-ci 7', 'failed']])} />) // prettier-ignore
+  expect(screen.getByRole('button', { name: /check-ci/ }).textContent).toBe('check-ci · runs 5–7nothing new ×2, failed')
+})
+
 it('opens in order, the teammate named, and closes again from the same row; kept per session', () => {
   const { unmount } = render(<ConversationView items={items} />)
   fireEvent.click(screen.getByRole('button', { name: /^1 message/ }))
