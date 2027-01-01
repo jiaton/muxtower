@@ -64,6 +64,11 @@ class _Computer:
     settled: _Is = _Is.NOT_KNOWN
 
 
+def _stopped(session: Session, row: Row) -> bool:
+    error = session.pending.error if session.pending and session.state == AgentState.ERROR else None
+    return error is not None and error.wait == "stopped" and error.since == row.failed_since
+
+
 class LimitsOver:
     def __init__(
         self, store: ContinuesStore, clock: Callable[[], datetime], level: Callable[[str], NotifyLevel]
@@ -84,6 +89,11 @@ class LimitsOver:
         """`Session.continues`. Null while a dialog that needs the owner is up: that is what it shows then. Without the
         lock: asked for every session listed, also on the event loop, while a look may be writing."""
         return self._continues(session, self._rows.get(session.id), self.clock(), holds)
+
+    def keeps_stopped(self, session: Session) -> bool:
+        """Whether one that stopped is told with its computer's return, not by itself."""
+        row = self._rows.get(session.id)
+        return row is not None and _stopped(session, row)
 
     def is_over(self, session_id: str) -> bool:
         """Also of one that is not listed. Before the first look after a start: of each that waits, as it may be."""
@@ -128,6 +138,8 @@ class LimitsOver:
         said = continues_of(session, now, holds)
         if said is not None or row is None or not session.offline or session.archived_at is not None:
             return said
+        if session.state == AgentState.ERROR:
+            return None  # it stopped, and says so
         # Its computer is offline, and a dialog was the last it showed: by the clock all the same.
         over = now >= row.until + GRACE
         return Continues(state="over" if over else "waits", by="agent", at=row.until, unseen=over, holds=holds)
@@ -140,7 +152,7 @@ class LimitsOver:
             came = self._settle(here, now)
             listed = {s.id: s for s in sessions}
             before = dict(self._rows)
-            self._follow(listed, here)
+            self._follow(listed, here, came, now)
             is_over = frozenset(sid for sid, row in self._rows.items() if self._over(row, listed, now))
             tells = self._tells(is_over, came, now)
             changed = [row for sid, row in self._rows.items() if before.get(sid) != row]
@@ -175,7 +187,9 @@ class LimitsOver:
                 came.add(name)
         return came
 
-    def _follow(self, listed: Mapping[str, Session], here: Mapping[str | None, bool]) -> None:
+    def _follow(
+        self, listed: Mapping[str, Session], here: Mapping[str | None, bool], came: set[str | None], now: datetime
+    ) -> None:
         for sid, row in list(self._rows.items()):
             session = listed.get(sid)
             if row.computer not in here:
@@ -184,7 +198,10 @@ class LimitsOver:
                 if here[row.computer]:
                     del self._rows[sid]  # gone for certain
             elif session.archived_at is not None or self._ended(session, row):
-                del self._rows[sid]
+                settled = self._computers[row.computer].settled is _Is.HERE and row.computer not in came
+                told = row.away_at is not None or row.pushed_at is not None
+                if not (_stopped(session, row) and (told or (not settled and now >= row.until))):
+                    del self._rows[sid]  # else it goes with its computer's return, in the one push of that
         for session in listed.values():
             error = session.pending.error if session.pending else None
             if session.archived_at is not None or error is None or error.wait_until is None:
@@ -209,6 +226,8 @@ class LimitsOver:
         session = listed.get(row.session_id)
         if session is None:
             return now >= row.until + GRACE
+        if _stopped(session, row):
+            return True
         said = self._continues(session, row, now)
         return said is not None and said.state == "over"
 

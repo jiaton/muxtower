@@ -114,7 +114,7 @@ class LimitRounds:
         error = _limit(session)
         if error is None or self.joined() or (error.wait == "looking" and not self.looking.still(session)):
             return None
-        return error.wait
+        return "waits" if self.over.keeps_stopped(session) else error.wait
 
     def goes_on(self, session: Session) -> bool:
         """Whether nothing else may go in (`teams/releases.py`)."""

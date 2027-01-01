@@ -170,6 +170,7 @@ def fails(hub: Told, *sessions: Session) -> None:
     """As a source tells of a turn that failed: the word of its new state, then the list."""
     hub.sessions |= {s.id: s for s in sessions}
     for one in sessions:
+        hub.here.setdefault(one.node, True)
         hub.push.notify(one.id)
     hub.look()
 
@@ -342,6 +343,143 @@ def test_pushes_turned_off_send_none(hub: Told, word: Any) -> None:
     hub.put(limited(wait="stopped", at=None).model_copy(update=quiet))
     hub.after(1)
     assert hub.sent == []
+
+
+# --- stopped while its computer was away ------------------------------------------------------------------------
+
+NOT_CONTINUED = "The limit is over, and {} sessions have not continued."
+
+
+def stopped(*sessions: Session) -> list[Session]:
+    """The same failures, as their computer has them now."""
+    return [limited(s.id, s.node, "stopped", None) for s in sessions]
+
+
+def comes_back(hub: Told, *sessions: Session) -> None:
+    """As a node tells: each new word, then its list."""
+    hub.here["mac"] = True
+    fails(hub, *sessions)
+
+
+@pytest.mark.parametrize("restarted", ["never", "before", "after"])
+def test_all_stopped_on_the_return_are_told_in_one(hub: Told, restarted: str) -> None:
+    fails(hub, *five())
+    away(hub, *five())
+    assert len(hub.sent) == 1
+    comes_back(hub, *stopped(*five()))
+    hub.after(1)
+    assert len(hub.sent) == 1 and hub.cleared() == []
+    if restarted == "before":
+        hub.restart()
+    hub.after(5)
+    assert bodies(hub)[1:] == [NOT_CONTINUED.format(5)]
+    if restarted == "after":
+        hub.restart()
+        hub.after(5)
+    for n in range(5):
+        assert hub.cleared() == []
+        found = hub.find(f"mac{n}")
+        assert found is not None and found.continues is None and found.needs_you
+        hub.put(working(f"mac{n}", "mac"))
+    assert hub.cleared() == ["limit_over:mac"] and len(hub.sent) == 2 and hub.over.rows() == []
+
+
+def test_those_of_an_hour_apart_too(hub: Told) -> None:
+    apart = [limited(f"mac{n}", "mac", at=AT + n * 60 * MINUTE) for n in range(3)]
+    fails(hub, *apart)
+    hub.leaves("mac")
+    hub.to(AT + 4 * 60 * MINUTE)
+    comes_back(hub, *stopped(*apart))
+    hub.after(5)
+    assert bodies(hub)[1:] == [NOT_CONTINUED.format(3)]
+
+
+def test_awake_after_the_limit_and_before_the_ten_minutes(hub: Told) -> None:
+    fails(hub, *five())
+    hub.leaves("mac")
+    hub.to(AT + 5 * MINUTE)
+    comes_back(hub, *stopped(*five()))
+    hub.after(5)
+    assert bodies(hub) == [NOT_CONTINUED.format(5)]
+
+
+def test_two_stopped_and_three_worked(hub: Told) -> None:
+    fails(hub, *five())
+    away(hub, *five())
+    comes_back(hub, *stopped(*five()[:2]), *[working(f"mac{n}", "mac") for n in range(2, 5)])
+    hub.after(5)
+    assert bodies(hub)[1:] == [NOT_CONTINUED.format(2)]
+
+
+def test_one_alone_goes_by_its_name(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    hub.leaves("mac")
+    hub.to(AT + 30 * MINUTE)
+    comes_back(hub, *stopped(limited(computer="mac")))
+    hub.after(5)
+    assert [(one["title"], one["body"]) for one in hub.sent] == [("name-a", ALONE_AWAY), ("name-a", ALONE)]
+    assert hub.sent[-1]["settled"] == ["limit_over:mac"] and hub.cleared() == []  # its own stays
+    hub.put(working("a", "mac"))
+    assert hub.cleared() == ["a"]
+
+
+def test_stopped_before_its_time_is_told_as_a_failure(hub: Told) -> None:
+    """ "The limit is over" would be untrue."""
+    fails(hub, limited(computer="mac"))
+    hub.leaves("mac")
+    hub.to(AT - 10 * MINUTE)
+    comes_back(hub, *stopped(limited(computer="mac")))
+    assert told_once(hub) and hub.over.rows() == []
+    hub.after(5)
+    assert told_once(hub)
+
+
+def test_stopped_on_a_computer_that_was_there_is_told_at_once(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    hub.to(AT + 5 * MINUTE)
+    hub.put(*stopped(limited(computer="mac")))
+    assert told_once(hub) and hub.over.rows() == []
+
+
+def test_stopped_and_offline_again_may_not_have_continued(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    away(hub, limited(computer="mac"))
+    comes_back(hub, *stopped(limited(computer="mac")))
+    hub.after(5)
+    hub.leaves("mac")
+    found = hub.find("a")
+    assert len(hub.over.rows()) == 1 and found is not None and found.offline and found.continues is None
+
+
+def test_stale_and_then_stopped_while_its_computer_settles(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    hub.leaves("mac")
+    hub.to(AT + 5 * MINUTE)
+    comes_back(hub, limited(computer="mac", wait="stale"))
+    hub.after(1)
+    hub.put(*stopped(limited(computer="mac")))
+    assert hub.sent == []
+    hub.after(5)
+    assert bodies(hub) == [ALONE]
+
+
+def test_a_new_failure_that_stopped_is_told_as_one(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    away(hub, limited(computer="mac"))
+    comes_back(hub, limited(computer="mac", wait="stopped", at=None, since=AT + 20 * MINUTE))
+    assert hub.over.rows() == [] and bodies(hub)[0] == ALONE_AWAY and FAILED in bodies(hub)[1]
+    hub.after(5)
+    assert len(hub.sent) == 2
+
+
+@pytest.mark.parametrize("word", ["cancelled", "none"])
+def test_the_other_words_end_it_on_the_return_as_before(hub: Told, word: Any) -> None:
+    fails(hub, *five())
+    away(hub, *five())
+    comes_back(hub, *[limited(s.id, "mac", word, None) for s in five()])
+    assert hub.over.rows() == []
+    hub.after(5)
+    assert NOT_CONTINUED.format(5) not in bodies(hub)
 
 
 # --- when it is taken away ------------------------------------------------------------------------------------
