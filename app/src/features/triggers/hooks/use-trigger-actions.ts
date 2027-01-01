@@ -4,7 +4,7 @@ import type { NewPlan } from '@/lib/api/types'
 import { useRunNow, useUpdateTrigger, wroteThere, type WroteThere } from '../api/use-triggers'
 import { planAgain } from '../model/form'
 import { isEnded, isRejected, type TriggerEntry } from '../model/order'
-import { isUnreadable, waitsForQuiet } from '../model/timing'
+import { isUnreadable, waitsForDevice, waitsForQuiet } from '../model/timing'
 
 export interface TriggerAction {
   id: 'run' | 'pause' | 'resume' | 'again' | 'edit'
@@ -17,7 +17,7 @@ export interface TriggerAction {
 
 /** What can be done with a trigger now, in the menu's order, the same in its row, opened, and in a session's sheet.
  *  `onEdit`: opens its form (none: not offered). Run now is a timer's, and refused while it waits for approval, is paused, has ended, or a
- *  run is already on its way: not offered then, but where that one only waits for quiet, which Run now lets go. A rejected one can only be changed or
+ *  run is already on its way: not offered then, but where that one only waits for quiet, or for a device to take it, which Run now lets go. A rejected one can only be changed or
  *  deleted; so can one whose schedule the hub cannot read: it is given another.
  *  `question`: Run now waits for the owner's word (`FreshNow`), as the hub said they wrote there a short while ago. */
 export function useTriggerActions({ daemon, trigger: t }: TriggerEntry, onEdit?: () => void) {
@@ -42,7 +42,7 @@ export function useTriggerActions({ daemon, trigger: t }: TriggerEntry, onEdit?:
     const act = again ? () => patch({ enabled: true, plan: again }) : onEdit
     if (act) actions.push({ id: 'again', label: 'Start again', icon: RotateCcw, key: 's', act })
   } else if (!isRejected(t) && !isUnreadable(t)) {
-    if (t.plan && t.enabled && t.approval.state !== 'pending' && (!t.run || waitsForQuiet(t)))
+    if (t.plan && t.enabled && t.approval.state !== 'pending' && (!t.run || waitsForQuiet(t) || waitsForDevice(t.run)))
       actions.push({ id: 'run', label: 'Run now', icon: Play, key: 'r', act: () => runNow() })
     if (t.enabled) actions.push({ id: 'pause', label: 'Pause', icon: Pause, key: 'p', act: () => patch({ enabled: false }) })
     else actions.push({ id: 'resume', label: 'Resume', icon: Play, key: 'p', act: () => patch({ enabled: true }) })

@@ -109,7 +109,7 @@ describe.each(['badge', 'menu'] as const)('a session’s triggers, from its %s',
   })
 
   it('a run that waits for something else, or is under way, leaves no Run now', async () => {
-    const busy = timer('busy', { run: run(1, at(14), { state: 'waiting', result: null, reason: 'busy' }) })
+    const busy = timer('busy', { run: run(1, at(14), { state: 'waiting', result: null, reason: 'busy', number: null, handed_at: null }) })
     const going = timer('going', { run: run(1, at(14), { state: 'going', result: null }) })
     show(way, [busy, going])
     const box = await sheet(way)

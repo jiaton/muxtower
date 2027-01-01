@@ -203,6 +203,22 @@ it('offers no Run now to one that waits for approval: the hub would refuse it', 
   expect(screen.queryByRole('menuitem', { name: /Run now/ })).toBeNull()
 })
 
+it('a reminder no device took yet: short in its row, whole once opened and in its runs; Run now makes the next try', async () => {
+  const first = at(14, 8)
+  const tries = run(1, first, { trigger_id: 'call', name: 'call', state: 'waiting', result: null, ended_at: null, session_id: null })
+  const when = { kind: 'once', at: first.toISOString() } as const
+  const call = timer('call', { action: { kind: 'notify' }, session_id: null, plan: plan({ when, next_at: null }), run: tries })
+  fakeHub('box', { triggers: [call], runs: [tries] })
+  openPage()
+  const line = await row('call')
+  expect(line).toHaveTextContent('no device yet')
+  fireEvent.click(within(line).getByRole('button', { name: /^call/ }))
+  const opened = await screen.findByRole('dialog', { name: 'call' })
+  expect(within(opened).getByText('No device took it yet, tries again until 15:08')).toBeInTheDocument()
+  expect(await within(opened).findByText(/no device took it yet, tries again until 15:08/)).toBeInTheDocument()
+  expect(within(opened).getByRole('button', { name: 'Run now' })).toBeEnabled()
+})
+
 it('a schedule the hub cannot read: said so, with no time, and neither Run now nor Resume', async () => {
   fakeHub('box', { triggers: [timer('from-later', { enabled: false, plan: plan({ when: null, next_at: null }) })] })
   openPage()

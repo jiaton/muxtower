@@ -18,6 +18,15 @@ import {
 const now = NOW.getTime()
 const here = plan().zone
 
+/** Only a push, at a single time, first tried `first`. */
+const reminder = (first: Date) =>
+  timer('a', {
+    action: { kind: 'notify' },
+    session_id: null,
+    plan: plan({ when: { kind: 'once', at: first.toISOString() }, next_at: null }),
+    run: run(1, first, { state: 'waiting', result: null, ended_at: null, session_id: null }),
+  })
+
 describe('when a trigger goes off, in words', () => {
   it.each([
     [{ kind: 'once', at: at(16, 20).toISOString() }, 'once, 16:20'],
@@ -134,7 +143,9 @@ describe('the next time', () => {
     ['paused by hand', timer('a', { enabled: false, paused_by: 'owner' }), 'paused', false],
     ['from outside', outside('a'), '', false],
     ['from outside, paused', outside('a', { enabled: false }), 'paused', false],
-    ['waits', timer('a', { run: run(7, at(14, 20), { state: 'waiting', result: null }) }), 'waiting', false],
+    ['waits', timer('a', { run: run(7, at(14, 20), { state: 'waiting', result: null, number: null, handed_at: null }) }), 'waiting', false],
+    ['a reminder no device took', reminder(at(14)), 'no device yet', false],
+    ['that one, paused', { ...reminder(at(14)), enabled: false }, 'paused', false],
     ['handed over', timer('a', { run: run(7, at(14, 20), { state: 'queued', result: null }) }), 'waiting', false],
     ['goes', timer('a', { run: run(7, at(14, 20), { state: 'going', result: null }) }), 'running', false],
     ['ended: runs', timer('a', { plan: plan({ runs: 50, ended: { at: at(9).toISOString(), why: 'runs' } }) }), 'ended, 50 runs', false],
@@ -207,7 +218,7 @@ describe('the clock in a session’s header', () => {
   })
 
   it('a run that goes or waits before any time; why it waits is in the label', () => {
-    const waits = timer('b', { run: run(7, at(14, 14), { state: 'waiting', result: null, reason: 'busy' }) })
+    const waits = timer('b', { run: run(7, at(14, 14), { state: 'waiting', result: null, reason: 'busy', number: null, handed_at: null }) })
     expect(clockSaid([next(at(14, 24)), waits], now)).toMatchObject({ words: 'waits', label: 'Waits: b, the session is busy' })
     const going = timer('c', { run: run(8, at(14, 14), { state: 'going', result: null }) })
     expect(words(waits, going)).toBe('now')
@@ -301,6 +312,24 @@ describe('the history', () => {
   it('names the three sessions that kept a new one from starting', () => {
     const skipped = run(0, at(14), { number: null, result: 'skipped', reason: 'sessions', handed_at: null, session_id: null, detail: 'notes 1, notes 2, notes 3' }) // prettier-ignore
     expect(historyLines([skipped], now).map((l) => [l.words, l.note])).toEqual([['skipped', 'three of its sessions were still open: notes 1, notes 2, notes 3']]) // prettier-ignore
+  })
+
+  // The hub's own words, in its `detail`.
+  it.each([
+    ['failed', 'no device took the push'],
+    ['failed', 'no device has notifications on'],
+    ['not_known', null], // its words are in the push alone
+  ] as const)('a reminder that came to nothing, %s: %s', (result, detail) => {
+    const [line] = historyLines([run(1, at(14), { result, detail, session_id: null })], now)
+    expect([line!.words, line!.note]).toEqual([result === 'failed' ? 'failed' : 'not known', detail ?? ''])
+  })
+
+  it.each([
+    [at(14), 'no device took it yet, tries again until 15:00'],
+    [at(23, 30), 'no device took it yet, tries again until tomorrow 00:30'],
+  ])('a reminder no device took, first tried %s: until an hour after that', (first, note) => {
+    const [line] = historyLines([reminder(first).run!], Math.max(now, first.getTime() + 60_000))
+    expect([line!.result, line!.words, line!.note]).toEqual([null, 'waiting', note])
   })
 
   it('says what a run that has not ended waits for', () => {

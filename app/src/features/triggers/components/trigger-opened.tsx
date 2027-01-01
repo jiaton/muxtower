@@ -11,7 +11,7 @@ import { useLayer } from '../hooks/use-layer'
 import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
 import { makerText } from '../model/maker'
 import type { TriggerEntry } from '../model/order'
-import { nextSaid, pausedItself, planText, runsADay, waitsFor } from '../model/timing'
+import { nextSaid, pausedItself, planText, runsADay, waitsFor, waitsForDevice } from '../model/timing'
 import { whereText } from '../model/where'
 import { TriggerApprovalCard } from './approval-card'
 import { FiringLog } from './firing-log'
@@ -28,7 +28,8 @@ function headline({ trigger: t }: TriggerEntry, now: number, session?: Session):
   const paused = pausedItself(t)
   if (paused) return paused
   if (t.run?.reason === 'not_quiet' && session && t.enabled) return `Next: ${words}`
-  if (t.run && t.enabled) return [capital(words), waitsFor(t.run)].filter(Boolean).join(': ')
+  if (t.run && waitsForDevice(t.run) && t.enabled) return capital(waitsFor(t.run, now))
+  if (t.run && t.enabled) return [capital(words), waitsFor(t.run, now)].filter(Boolean).join(': ')
   return t.plan?.next_at && t.enabled && !t.plan.ended ? `Next: ${words}` : capital(words)
 }
 

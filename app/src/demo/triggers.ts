@@ -10,7 +10,7 @@ import type {
   TriggerPlan,
   TriggerSpec,
 } from '@/lib/api/types'
-import { waitsForQuiet } from '@/features/triggers/model/timing'
+import { waitsForDevice, waitsForQuiet } from '@/features/triggers/model/timing'
 import { WITH_CONCIERGE } from './scenes/concierge'
 import { DEMO_DAEMON, HOME, NODE, ago } from './scenes/session'
 import { Runs, ZONE, nextTime, planned, weeklyAt } from './timers'
@@ -146,6 +146,10 @@ function store(world: object): Store {
   const stretch = trigger('stretch', { kind: 'notify' }, {
     instruction: 'Time to stand up for a minute.', plan: plan(noon, nextTime(noon, now), { tell: 'always' }), rate_per_hour: null,
   }) // prettier-ignore
+  // No device took it at its time: it is tried again.
+  const call = trigger('call-the-printer', { kind: 'notify' }, {
+    instruction: 'Call the printer about the flyers.', plan: plan({ kind: 'once', at: new Date(minutes(-12)).toISOString() }, null), rate_per_hour: null,
+  }) // prettier-ignore
   // Set by the concierge for another session, as the owner asked it to.
   const release = trigger('watch-the-release', { kind: 'deliver', to: 'web-app' }, {
     instruction: 'Look whether the release went out. When it did, check the billing page on it and say what you found.',
@@ -179,6 +183,7 @@ function store(world: object): Store {
       review,
       notes,
       stretch,
+      call,
       release,
     ],
   }
@@ -230,6 +235,8 @@ function store(world: object): Store {
   const lastWeek = runs.add(notes, came - 7 * 86_400_000, { result: 'finished', fresh: 'cleared' })
   notes.run = runs.add(notes, came, { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null, ended_at: null })
   notes.last_run = lastWeek
+  call.run = runs.add(call, minutes(-12), { state: 'waiting', result: null, ended_at: null })
+  call.last_run = null
   for (const t of found.triggers) note(found, t.id)
   STORES.set(world, found)
   return found
@@ -412,11 +419,13 @@ export function triggers(
       },
       409,
     )
-  if (m[2] === 'run' && method === 'POST' && t.run && waitsForQuiet(t)) {
+  if (m[2] === 'run' && method === 'POST' && t.run && (waitsForQuiet(t) || waitsForDevice(t.run))) {
     // The run that waited goes, no second one.
     const at = new Date().toISOString()
-    t.last_run = Object.assign(t.run, { state: 'ended', result: 'finished', reason: null, fresh: 'cleared', handed_at: at, ended_at: at })
+    const went = waitsForDevice(t.run) ? {} : { reason: null, fresh: 'cleared', handed_at: at }
+    t.last_run = Object.assign(t.run, { state: 'ended', result: 'finished', ended_at: at, ...went })
     t.run = null
+    if (t.plan!.when?.kind === 'once') t.plan!.ended = { at, why: 'once' }
     return json(t.last_run, 201)
   }
   if (m[2] === 'run' && method === 'POST')

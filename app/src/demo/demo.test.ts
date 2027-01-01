@@ -442,6 +442,15 @@ describe('what shipped since 0.1.113, faked', () => {
       expect(await named(w, 'weekly-notes')).toMatchObject({ run: null, last_run: { id: notes.run!.id, fresh: 'cleared' } })
     })
 
+    it('a reminder no device took waits with its number; Run now sends that very one', async () => {
+      const { w } = world()
+      const reminder = await named(w, 'call-the-printer')
+      expect(reminder).toMatchObject({ run: { state: 'waiting', number: 1 }, plan: { next_at: null } })
+      const went = await (await call(w, 'POST', `/v1/triggers/${reminder.id}/run`)).json()
+      expect(went).toMatchObject({ id: reminder.run!.id, number: 1, state: 'ended', result: 'finished' })
+      expect(await named(w, 'call-the-printer')).toMatchObject({ run: null, plan: { ended: { why: 'once' } } })
+    })
+
     it('one waits until an hour after the owner last wrote to its session', async () => {
       const { w } = world()
       const notes = await named(w, 'weekly-notes')

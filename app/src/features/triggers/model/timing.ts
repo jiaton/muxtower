@@ -202,6 +202,11 @@ export function wroteAgo(at: string, now: number): string {
 /** Its run waits only until the owner has not written there for a while: Run now lets that very run go. */
 export const waitsForQuiet = ({ run }: Pick<Trigger, 'run'>) => run?.state === 'waiting' && run.reason === 'not_quiet'
 
+/** A reminder (a single time, only a push) that no device took yet: the one kind of run that waits with a number. The hub
+ *  tries it again for an hour from its first try, and Run now makes the next try at once. */
+export const waitsForDevice = (run: TriggerRun | null | undefined) => run?.state === 'waiting' && run.number != null && !!run.handed_at
+const TRIES_MS = 3_600_000
+
 /** What stands at a trigger's name: its next time, or why there is none. `asks`: it waits for the owner. `session`: the one
  *  it goes into. */
 export function nextSaid(t: Trigger, now: number, session?: Written): { words: string; asks: boolean } {
@@ -211,6 +216,7 @@ export function nextSaid(t: Trigger, now: number, session?: Written): { words: s
   if (t.approval.state === 'rejected') return quiet('rejected')
   if (isUnreadable(t)) return quiet('') // its line says so, and nothing about a time
   if (!t.enabled) return { words: 'paused', asks: !!pausedItself(t) }
+  if (waitsForDevice(t.run)) return quiet('no device yet')
   if (t.run) return quiet(isGoing(t.run) ? 'running' : (onceQuiet(t.run, now, session) ?? 'waiting'))
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
 }
@@ -252,7 +258,8 @@ export function clockSaid(triggers: readonly Trigger[], now: number): ClockSaid 
   const going = active.find((t) => t.run && isGoing(t.run))
   if (going) return { words: 'now', label: `Runs now: ${going.name}`, asks: false }
   const waiting = active.find((t) => t.run)
-  if (waiting) return { words: 'waits', label: `Waits: ${[waiting.name, waitsFor(waiting.run!)].filter(Boolean).join(', ')}`, asks: false }
+  if (waiting)
+    return { words: 'waits', label: `Waits: ${[waiting.name, waitsFor(waiting.run!, now)].filter(Boolean).join(', ')}`, asks: false }
   const next = active.filter((t) => t.plan!.next_at).sort((a, b) => Date.parse(a.plan!.next_at!) - Date.parse(b.plan!.next_at!))[0]
   if (next) {
     const at = next.plan!.next_at!
@@ -324,7 +331,13 @@ const REASONS: Record<Reason, [now: string, then: string]> = {
 }
 
 /** Why a run that has not gone in waits; empty when nothing says. */
-export const waitsFor = (run: TriggerRun) => (!isGoing(run) && run.reason ? REASONS[run.reason][0] : '')
+export function waitsFor(run: TriggerRun, now: number): string {
+  if (waitsForDevice(run)) {
+    const until = new Date(Date.parse(run.handed_at!) + TRIES_MS).toISOString()
+    return `no device took it yet, tries again until ${dayTime(until, now)}`
+  }
+  return !isGoing(run) && run.reason ? REASONS[run.reason][0] : ''
+}
 
 /** One line of a trigger's history: a run, or several equal ones that had nothing to say. */
 export interface HistoryLine {
@@ -338,7 +351,7 @@ export interface HistoryLine {
 }
 
 function noteOf(run: TriggerRun, now: number): string {
-  if (run.state !== 'ended') return waitsFor(run)
+  if (run.state !== 'ended') return waitsFor(run, now)
   const parts: string[] = []
   if (run.by === 'now') parts.push('Run now')
   if (run.late) parts.push(`ran late, planned ${dayTime(run.planned_at, now)}`)
