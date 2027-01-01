@@ -213,7 +213,9 @@ class PushService:
 
     def _is_next(self, session_id: str, since: datetime | None) -> bool:
         asked = self._resumes.get(session_id)
-        return asked is not None and since is not None and since - asked > TOLD_AGAIN
+        # The hub's rounds say `resumes` for as long as its row is there: the next failure may have been told before.
+        told = self._told_of.get(session_id) == since
+        return asked is not None and since is not None and not told and since - asked > TOLD_AGAIN
 
     def left_out(self, session_id: str) -> None:
         with self._lock:

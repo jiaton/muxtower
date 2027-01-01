@@ -419,6 +419,20 @@ def test_a_new_limit_after_it_is_told_once(hub: Asked) -> None:
     assert again.pending.error.kind == ErrorKind.USAGE_LIMIT
 
 
+def test_a_new_limit_is_told_once_though_the_old_row_still_stands(hub: Asked) -> None:
+    """Told of just before the row goes: the next look names the old failure once more."""
+    hub.put(stuck())
+    hub.push.notify("a")
+    hub.asks(stuck())
+    hub.to(DUE)
+    hub.becomes("typed", typed_at=DUE)
+    hub.look()
+    hub.sessions["a"] = fails_anew(hub, 3)
+    assert hub.push.notify("a") == 1
+    hub.rounds.round()
+    assert len(hub.resumes.rows()) == 1 and hub.push.notify("a") == 0
+
+
 # --- taken away, and the clock ---------------------------------------------------------------------------------
 
 
