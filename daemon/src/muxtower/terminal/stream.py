@@ -2,7 +2,10 @@
 
 Auth, in order: the stream cookie (same-origin app only), `Sec-WebSocket-Protocol: muxtower,
 bearer.<token>`, then `?access_token=` for proxies that pass nothing else. Deliberately not `?token=`:
-gates in front (e.g. a password/token gate) treat an unknown `token` parameter as a guessing attempt."""
+gates in front (e.g. a password/token gate) treat an unknown `token` parameter as a guessing attempt.
+
+A connection ends with its pairing: when the token it was opened with goes, it is sent nothing more and closed with 4401
+(`auth/connections.py`). One opened by the cookie, which holds only a name, goes by the token of that name then."""
 
 import asyncio
 import contextlib
@@ -14,9 +17,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from muxtower.auth.connections import OpenConnection
 from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, verified
-from muxtower.auth.ports import CLI_TOKEN_NAME
+from muxtower.auth.ports import CLI_TOKEN_NAME, DeviceToken
 from muxtower.auth.presented import offered_protocols, socket_token
+from muxtower.auth.service import TokenService
 from muxtower.auth.stream_cookie import COOKIE_NAME, COOKIE_PATH, MAX_AGE_SECONDS
 from muxtower.errors import Conflict, NotFound, Unavailable
 from muxtower.infra.tmux import TmuxError
@@ -28,6 +33,7 @@ from muxtower.terminal.patches import ScreenUpdate
 from muxtower.terminal.session_frames import SessionFrames, Snapshot
 
 logger = logging.getLogger("muxtower.stream")
+CLOSE_UNPAIRED = 4401
 FULL_EVERY = 200  # patches in a row before a whole screen again, to set right whatever went wrong
 LATEST = 100  # the items a conversation subscription starts with
 # A conversation that cannot be read yet (just after a restart: the session not known, its node not linked
@@ -199,8 +205,8 @@ def _refusal(ws: WebSocket) -> Mark:
     return NotAGuess.STALE_OURS if cookie else NotAGuess.NO_CREDENTIAL
 
 
-def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
-    """Blocking (the database). (device name or None, whether the client offered the muxtower subprotocol)."""
+def _authenticate(ws: WebSocket) -> tuple[DeviceToken | None, bool]:
+    """Blocking (the database). (its device's token or None, whether the client offered the muxtower subprotocol)."""
     state = ws.app.state
     offered = offered_protocols(ws)
     origin, host = ws.headers.get("origin"), ws.headers.get("host")
@@ -208,17 +214,17 @@ def _authenticate(ws: WebSocket) -> tuple[str | None, bool]:
     cookie = ws.cookies.get(COOKIE_NAME)
     if cookie and state.origins.same_origin(origin, host):
         name = state.stream_cookies.verify(cookie)
-        a_device = name is not None and name != CLI_TOKEN_NAME  # the command has no stream
-        if a_device and (name in state.tokens.extra or any(t.name == name for t in state.tokens.list())):
-            return name, WS_SUBPROTOCOL in offered
+        named = state.tokens.named(name) if name and name != CLI_TOKEN_NAME else None  # the command has no stream
+        if named is not None:
+            return named, WS_SUBPROTOCOL in offered
 
-    device = verified(ws, state.tokens, socket_token(ws))
-    return (device.name if device else None), WS_SUBPROTOCOL in offered
+    return verified(ws, state.tokens, socket_token(ws)), WS_SUBPROTOCOL in offered
 
 
 class _Connection:
-    def __init__(self, ws: WebSocket) -> None:
+    def __init__(self, ws: WebSocket, held: OpenConnection) -> None:
         self.ws = ws
+        self.held = held
         self.app = ws.app
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         # Reading a list, sending it and noting it as sent are one step: the reader (a subscribe) and the writer both do
@@ -237,7 +243,12 @@ class _Connection:
         self.pending: dict[str, tuple[asyncio.Task[None], asyncio.Queue[tuple[str, Any]]]] = {}
 
     async def send(self, frame: BaseModel) -> None:
-        await self.ws.send_text(frame.model_dump_json())
+        await self.send_text(frame.model_dump_json())
+
+    async def send_text(self, text: str) -> None:
+        """Every frame goes out here: none once its pairing ended, also before the closing gets its turn."""
+        if not self.held.ended:
+            await self.ws.send_text(text)
 
     async def send_sessions(self, always: bool = False, whole: bool = False) -> None:
         """The session list as it is now, unless it is, to the byte, what this client was sent last (`always`: also
@@ -260,7 +271,7 @@ class _Connection:
             if text is None:
                 self.owes_sessions = True  # what it was sent last stays what the next changes build on
                 return
-            await self.ws.send_text(text)
+            await self.send_text(text)
             self.sent_sessions, self.owes_sessions = (snapshot, time.monotonic()), False
 
     async def list_sessions(self, wanted: bool, changes: bool = False) -> None:
@@ -471,6 +482,7 @@ class _Connection:
         return ScreenFrame(session_id=session_id, ansi=update.ansi, seq=update.seq)
 
     def close(self) -> None:
+        """Lets go of all it follows. Twice does no harm."""
         for session_id in list(self.pending):
             self.cancel_pending(session_id)
         self.app.state.bus.unsubscribe_all(self.queue)
@@ -479,7 +491,9 @@ class _Connection:
         if listen is not None:
             for session_id in self.listening:
                 listen.unlisten(session_id)  # the phone went away: so does its target
-        for session_id, history in self.screens.items():
+            self.listening.clear()
+        while self.screens:
+            session_id, history = self.screens.popitem()
             self.app.state.directory.watch_screen(session_id, history, False)
 
 
@@ -494,21 +508,35 @@ async def stream(ws: WebSocket) -> None:
     device, wants_subprotocol = await asyncio.to_thread(_authenticate, ws)
     if device is None:
         mark(ws.scope, _refusal(ws))
-        await ws.close(code=4401)
+        await ws.close(code=CLOSE_UNPAIRED)
         return
-    await ws.accept(subprotocol=WS_SUBPROTOCOL if wants_subprotocol else None)
-    conn = _Connection(ws)
-    tasks = [asyncio.create_task(conn.reader()), asyncio.create_task(conn.writer())]
+    tokens: TokenService = ws.app.state.tokens
+    held = tokens.connections.add(device)
+    conn = _Connection(ws, held)
+    tasks: list[asyncio.Task[None]] = []
     try:
+        if not await asyncio.to_thread(tokens.still, device):  # gone since it was checked, before it was held
+            held.end()
+        await ws.accept(subprotocol=WS_SUBPROTOCOL if wants_subprotocol else None)
+        tasks += [asyncio.create_task(work) for work in (conn.reader(), conn.writer(), held.until_ended())]
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             if task.cancelled():
                 continue
             exc = task.exception()
             if exc and not isinstance(exc, WebSocketDisconnect | RuntimeError):
-                logger.error("stream for %s failed", device, exc_info=exc)
+                logger.error("stream for %s failed", device.name, exc_info=exc)
+        if held.ended:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            conn.close()
+            mark(ws.scope, NotAGuess.REMOVED)  # its token was right
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # it went away by itself
+                await ws.close(code=CLOSE_UNPAIRED, reason="no longer paired")
     finally:
         # No awaiting here: this also runs when the handler itself is being cancelled.
         for task in tasks:
             task.cancel()
         conn.close()
+        tokens.connections.remove(held)

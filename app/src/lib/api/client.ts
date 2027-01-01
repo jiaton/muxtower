@@ -9,12 +9,17 @@ export interface DaemonConnection {
   token: string | null
 }
 
+/** The token each answer was asked with: by the time it is read the daemon may have another (`ApiError.sentToken`). */
+const sentWith = new WeakMap<Response, string>()
+
 /** One typed client per daemon. `url` is the daemon's origin (the bundled UI uses its own). */
 export function createDaemonClient({ url, token }: DaemonConnection): DaemonClient {
-  return createClient<paths>({
+  const client = createClient<paths>({
     baseUrl: url.replace(/\/+$/, ''),
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   })
+  if (token) client.use({ onResponse: ({ response }) => void sentWith.set(response, token) })
+  return client
 }
 
 /** Present on every 401 the daemon itself sends; absent when a proxy or gate in front refused. */
@@ -25,6 +30,8 @@ export class ApiError extends Error {
   /** The daemon answered (rather than something in front of it). */
   readonly fromDaemon: boolean
   readonly conflict?: ConflictResponse
+  /** The token that was sent, where a daemon's client asked. */
+  sentToken?: string
   /** A 429's `Retry-After`, in seconds, when the answer said (and the browser may read it). */
   readonly retryAfter?: number
 
@@ -74,7 +81,10 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
         : (result.error as { detail?: unknown } | undefined)?.detail
     const conflict = result.response.status === 409 && typeof detail === 'string' ? (result.error as ConflictResponse) : undefined
     const wait = Number(result.response.headers.get('Retry-After') ?? NaN)
-    throw new ApiError(result.response.status, detail, kind !== 'blocked', conflict, Number.isFinite(wait) && wait >= 0 ? wait : undefined)
+    const retryAfter = Number.isFinite(wait) && wait >= 0 ? wait : undefined
+    const error = new ApiError(result.response.status, detail, kind !== 'blocked', conflict, retryAfter)
+    error.sentToken = sentWith.get(result.response)
+    throw error
   }
   return result.data as T
 }

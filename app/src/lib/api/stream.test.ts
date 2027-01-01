@@ -91,6 +91,22 @@ describe('stream reconnects', () => {
     stream.stop()
   })
 
+  it('asks once when the daemon ended it as unpaired, says so, and never connects again', async () => {
+    const onRejected = vi.fn()
+    const stream = await connected({ onRejected })
+    const refused = vi.fn(async () => new Response('{}', { status: 401, headers: { 'X-Muxtower-Auth': 'invalid-credentials' } }))
+    vi.stubGlobal('fetch', refused)
+    FakeSocket.made[0].drop()
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(onRejected).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(refused).toHaveBeenCalledTimes(1)
+    expect(FakeSocket.made).toHaveLength(1)
+    expect(statuses.at(-1)).toBe('offline')
+    stream.stop()
+  })
+
   it('connects at once when the page comes back from the back-forward cache or gets the focus', async () => {
     const stream = await connected()
     FakeSocket.made[0].drop()

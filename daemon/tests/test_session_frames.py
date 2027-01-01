@@ -6,6 +6,7 @@ import json
 import random
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,11 +15,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.auth.connections import OpenConnection
+from muxtower.auth.ports import DeviceToken
 from muxtower.infra.bus import BACKLOG, EventBus
 from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.terminal import stream
 from muxtower.terminal.session_frames import SessionFrames, Snapshot, _changes
 from muxtower.terminal.stream import SessionsChangesFrame, SessionsFrame, StreamSubscribe
+
+DEVICE = DeviceToken(id=1, name="phone", created_at=datetime(2026, 1, 1, tzinfo=UTC), last_used_at=None)
 
 
 def _some(app: FastAPI, tmp_path: Path) -> list[Session]:
@@ -145,7 +150,7 @@ async def test_a_list_published_during_a_subscribe_is_not_overtaken_by_the_older
     )
     state = SimpleNamespace(bus=bus, directory=SimpleNamespace(list=read), session_frames=frames)
     ws: Any = SimpleNamespace(app=SimpleNamespace(state=state), send_text=send_text)
-    connection = stream._Connection(ws)
+    connection = stream._Connection(ws, OpenConnection(DEVICE))
     writer = asyncio.create_task(connection.writer())
     subscribe = asyncio.create_task(connection.handle(StreamSubscribe(type="subscribe", topic="sessions")))
     try:
@@ -448,7 +453,7 @@ async def test_a_connection_keeps_no_list_once_it_wants_none() -> None:
     frames = SessionFrames()
     state = SimpleNamespace(bus=EventBus(), directory=SimpleNamespace(list=list), session_frames=frames)
     ws: Any = SimpleNamespace(app=SimpleNamespace(state=state), send_text=send_text)
-    connection = stream._Connection(ws)
+    connection = stream._Connection(ws, OpenConnection(DEVICE))
     subscribe = StreamSubscribe(type="subscribe", topic="sessions", changes=True)
     await connection.handle(subscribe)
     assert connection.sent_sessions is not None and isinstance(connection.sent_sessions[0], Snapshot)

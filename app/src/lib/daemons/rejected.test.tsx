@@ -33,3 +33,26 @@ it('a 401 from a gate in front does not mark the device revoked', async () => {
   expect(useDaemonsStore.getState().daemons[0].rejected).toBeFalsy()
   expect(useStreamStatus.getState().status[id]).toBe('blocked')
 })
+
+it('an answer to the key before says nothing of the new one of the same computer', async () => {
+  const { id } = addDaemon('hub')
+  const give = (token: string) => useDaemonsStore.getState().setDirect(id, [{ node: 'build-box', url: 'https://build-box.example', token }])
+  const direct = () => useDaemonsStore.getState().daemons.find((d) => d.via === id)!
+  give('first')
+  const asked: (string | null)[] = []
+  server.use(
+    http.get('https://build-box.example/v1/sessions', ({ request }) => {
+      const sent = request.headers.get('Authorization')
+      asked.push(sent)
+      if (sent === 'Bearer second') return HttpResponse.json([])
+      give('second') // replaced while this one is on its way
+      return HttpResponse.json({ detail: 'nope' }, { status: 401, headers: { 'X-Muxtower-Auth': 'invalid-credentials' } })
+    }),
+  )
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  const { result } = renderHook(() => useDaemonSessions(direct().id), { wrapper })
+  await waitFor(() => expect(result.current.isFetching).toBe(false))
+  expect(direct()).toMatchObject({ token: 'second', rejected: false })
+  await result.current.refetch()
+  expect(asked.at(-1)).toBe('Bearer second')
+})

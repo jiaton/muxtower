@@ -114,7 +114,8 @@ src/muxtower/
               harnesses.py), the shared event vocabulary and state (events.py), the stdlib-only relay
               for command hooks (relay.py), the ingest endpoint
   notify/     Web Push (VAPID, subscriptions, dispatcher)
-  auth/       device tokens, pairing, request/WS auth dependencies; failed.py: wrong tokens limited per address;
+  auth/       device tokens, pairing, request/WS auth dependencies; connections.py: the streams open now, each ended
+              with its token; failed.py: wrong tokens limited per address;
               limits.py: the pairing limiters; command.py: a request the command's socket marked
   command/    the `muxtower` command's Unix socket: places.py (where it is, whose it must be), listener.py (the daemon's
               end), link.py (the command's end, and how it asks a daemon from before the socket)

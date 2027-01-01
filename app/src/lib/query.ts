@@ -9,7 +9,7 @@ export const queryClient = new QueryClient({
     onError: (error, query) => {
       const [scope, daemonId] = query.queryKey
       if (!(error instanceof ApiError) || scope !== 'daemon' || typeof daemonId !== 'string') return
-      if (error.tokenRejected) markRejected(daemonId)
+      if (error.tokenRejected) markRejected(daemonId, error.sentToken)
       else if (error.blockedByGate) markBlocked(daemonId)
     },
   }),
