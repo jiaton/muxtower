@@ -72,7 +72,7 @@ class LimitsOver:
         self._lock = threading.Lock()
         self._rows = {row.session_id: row for row in store.all()}
         self._computers: dict[str | None, _Computer] = {}
-        self._looked = False
+        self._looked_at: datetime | None = None
         self.now_over: frozenset[str] = frozenset()  # at the last look
 
     def rows(self) -> list[Row]:
@@ -86,14 +86,14 @@ class LimitsOver:
 
     def is_over(self, session_id: str) -> bool:
         """Also of one that is not listed. Before the first look after a start: of each that waits, as it may be."""
-        return session_id in self.now_over or (not self._looked and session_id in self._rows)
+        return session_id in self.now_over or (self._looked_at is None and session_id in self._rows)
 
     def settled(self, computer: str, shown_at: float) -> bool:
         """Whether the one push of a computer, shown then (epoch seconds), can go. Two have its key: that of its
         absence goes once it is back, that after its return once none it told of is over any more. The second was shown
         as its rows were marked; the first at least SETTLES after any row told before."""
         with self._lock:
-            if not self._looked:
+            if self._looked_at is None:
                 return False
             known = self._computers.get(computer)
             if known is None:
@@ -110,16 +110,17 @@ class LimitsOver:
             )
 
     def next_look(self) -> datetime | None:
-        """When the clock alone changes something; None: only a list does."""
+        """When the clock alone changes something; None: only a list does. After the last look, not after now: what came
+        due since is due at once, and what that look left alone (a dialog over it) is not asked for again."""
         with self._lock:
-            now = self.clock()
+            looked_at = self._looked_at or self.clock()
             times = [row.until + GRACE for row in self._rows.values()]
             for known in self._computers.values():
                 since = known.returned if known.here else known.left
                 settled = _Is.HERE if known.here else _Is.AWAY
                 if since is not None and known.settled is not settled and self._rows:
                     times.append(since + SETTLES)
-            return min((at for at in times if at > now), default=None)
+            return min((at for at in times if at > looked_at), default=None)
 
     @staticmethod
     def _continues(session: Session, row: Row | None, now: datetime, holds: bool = False) -> Continues | None:
@@ -151,7 +152,7 @@ class LimitsOver:
                     for computer in came:
                         self._computers[computer].settled = _Is.NOT_KNOWN
                     raise
-            self.now_over, self._looked = is_over, True
+            self.now_over, self._looked_at = is_over, now
             return tells
 
     def _settle(self, here: Mapping[str | None, bool], now: datetime) -> set[str | None]:

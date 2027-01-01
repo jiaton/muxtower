@@ -11,13 +11,15 @@ from typing import Any, Protocol
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.limit_waits import LOOKED_AT
 from muxtower.sessions.limits_over import LimitsOver, Tell
 from muxtower.sessions.models import LimitWait, Session, TurnError
 
 logger = logging.getLogger("muxtower.sessions")
 
 LONGEST = 60.0  # between two looks: the clock may have been set
-PAUSE = 1.0  # after a look: lists change many times a second
+PAUSE = 5.0  # after a look: lists change many times a second
+PAUSE_READING = 1.0  # while a limit just hit holds its push back, for LOOKING at most
 # A computer reads the screen for 10 seconds at most, and ends that only when it can read one: bounded here as well.
 LOOKING = timedelta(seconds=15)
 
@@ -29,6 +31,7 @@ class Looking:
         self.clock = clock
         self._lock = threading.Lock()
         self._seen: dict[str, tuple[datetime | None, datetime]] = {}  # its failure, and when it was first seen
+        self._looked_at: datetime | None = None
 
     def still(self, session: Session) -> bool:
         error = _limit(session)
@@ -45,18 +48,25 @@ class Looking:
         for session in sessions:
             self.still(session)
         with self._lock:
+            self._looked_at = self.clock()
             self._seen = {sid: known for sid, known in self._seen.items() if sid in reading}
 
     def next_look(self) -> datetime | None:
+        """After the last look, as `LimitsOver.next_look`."""
         with self._lock:
-            now = self.clock()
-            return min((at for _, seen in self._seen.values() if (at := seen + LOOKING) > now), default=None)
+            looked_at = self._looked_at or self.clock()
+            return min((at for _, seen in self._seen.values() if (at := seen + LOOKING) > looked_at), default=None)
 
 
 def _limit(session: Session) -> TurnError | None:
     error = session.pending.error if session.pending else None
     limited = session.state == AgentState.ERROR and error is not None and error.kind == ErrorKind.USAGE_LIMIT
     return error if limited else None
+
+
+def says_wait(session: Session) -> bool:
+    """Whether its computer says something of it that is looked at here. Of a session as it came."""
+    return (error := _limit(session)) is not None and error.wait in LOOKED_AT
 
 
 class Pushes(Protocol):
@@ -80,9 +90,12 @@ class LimitRounds:
         here: Callable[[], Mapping[str | None, bool]],
         joined: Callable[[], bool],
         changed: Callable[[], None],
+        waiting: Callable[[], bool],
     ) -> None:
-        """`joined`: this daemon is a node of a hub, which does this for it. `changed`: the apps read the list again."""
+        """`joined`: this daemon is a node of a hub, which does this for it. `changed`: the apps read the list again.
+        `waiting`: whether any session says one of LOOKED_AT, asked of what is there without making the list."""
         self.over, self.sessions, self.here, self.joined, self.changed = over, sessions, here, joined, changed
+        self.waiting = waiting
         self._pushes: Pushes | None = None
         self._label: Callable[[str], str] = lambda name: name
         self.looking = Looking(lambda: over.clock())
@@ -110,7 +123,9 @@ class LimitRounds:
         """Blocking."""
         if self.joined():
             return
-        sessions = self.sessions()
+        # Most of the time no limit stands anywhere: the list is not made then. Still a look, for how long each
+        # computer has been there.
+        sessions = self.sessions() if self.over.rows() or self.waiting() else []
         self.looking.look(sessions)
         tells = self.over.look(sessions, self.here())
         now_over = self.over.now_over
@@ -144,7 +159,7 @@ class LimitRounds:
                 await asyncio.to_thread(self.round)
             except Exception:
                 logger.exception("limits that are over")
-            await asyncio.sleep(PAUSE)
+            await asyncio.sleep(self.pause())
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(queue.get(), self._rest())
             while not queue.empty():
@@ -153,6 +168,9 @@ class LimitRounds:
     def next_look(self) -> datetime | None:
         """When the clock alone changes something."""
         return min((at for at in (self.over.next_look(), self.looking.next_look()) if at is not None), default=None)
+
+    def pause(self) -> float:
+        return PAUSE if self.looking.next_look() is None else min(PAUSE, PAUSE_READING)
 
     def _rest(self) -> float:
         next_look = self.next_look()

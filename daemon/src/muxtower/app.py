@@ -712,6 +712,7 @@ def create_app(
         lambda: dict[str | None, bool]({None: True}) | nodes.reporting(),
         lambda: hub_store.load() is not None,
         lambda: bus.publish("sessions", None),
+        lambda: sessions.says_wait() or nodes.says_wait(),
     )
     limits.attach(push, machine_labels.shown)
 

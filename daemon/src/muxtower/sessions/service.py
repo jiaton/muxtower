@@ -1093,6 +1093,12 @@ class SessionService:
         finally:
             live.writing.release()
 
+    def says_wait(self) -> bool:
+        """Whether a failure here says what `LimitRounds` looks at, without making a list."""
+        return any(
+            live.failure is not None and live.failure.wait in limit_waits.LOOKED_AT for live in list(self.live.values())
+        )
+
     def look_at_sign_in(self, record: SessionRecord, live: LiveSession, login_closed: bool) -> bool:
         """Of one signed out: whether its sign-in changed since, so its owner may have mended it (a refresh of its token
         counts too): its login file, read again only once it changed, or its own login dialog closed. Told once a

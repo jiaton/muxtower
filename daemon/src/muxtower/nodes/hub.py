@@ -35,6 +35,7 @@ from muxtower.runtimes.icons import RuntimeIcons, checked_icon
 from muxtower.runtimes.models import RuntimeInfo
 from muxtower.sessions.fresh_failures import WHY_CHARS, Failed
 from muxtower.sessions.launch import AGENTS_OWN
+from muxtower.sessions.limit_rounds import says_wait
 from muxtower.sessions.models import ConversationItem, ConversationNews, Listing, Session
 from muxtower.teams.tasks import waiting_text
 from muxtower.terminal.patches import ScreenFeed
@@ -224,6 +225,12 @@ class Nodes:
         """Each node, with whether its link is up and its list of sessions came over it."""
         with self._lock:
             return {name: node.online and node.listed for name, node in self.nodes.items()}
+
+    def says_wait(self) -> bool:
+        """Whether a node says of any of its sessions what `LimitRounds` looks at; as they came, no list made."""
+        with self._lock:
+            lists = [node.sessions for node in self.nodes.values()]
+        return any(says_wait(session) for sessions in lists for session in sessions.values())
 
     def remember(self, node: Node, session: Session) -> None:
         """A session the node just started (again), listed before its node's next report comes; and kept through that

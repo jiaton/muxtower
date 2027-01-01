@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 LOOKING_SECONDS = 10.0  # its screen not read for certain for this long: no wait is known of
 GONE_SECONDS = 5.0  # its lines read as not there, and again this long after: cancelled
+LOOKED_AT = ("looking", "waits", "stale")  # the words the hub acts on by its clock (`limit_rounds.py`)
 
 
 def monotonic() -> float:

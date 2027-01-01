@@ -18,7 +18,7 @@ from muxtower.notify.repository import SqliteShownStore
 from muxtower.notify.service import PushService
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.limit_rounds import LimitRounds
+from muxtower.sessions.limit_rounds import LimitRounds, says_wait
 from muxtower.sessions.models import NotifyLevel, PendingAction, Session
 from tests.fakes import FakeTmux
 from tests.test_limit_waits import Limited, soon, waiting
@@ -36,6 +36,7 @@ class Told(Hub):
 
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch, **sub: Any) -> None:
         self.sender, self.marks, self.changes, self.joined = FakeSender(), None, 0, False
+        self.lists = 0
         self.subs = Subscriptions(Subscribe(**{**SUB, "states": ["error"], **sub}))
         monkeypatch.setattr("muxtower.notify.service.time.time", lambda: self.now.timestamp())
         super().__init__(folder)
@@ -45,10 +46,17 @@ class Told(Hub):
         kept = SqliteShownStore(self.db)
         self.push = PushService(self.subs, self.sender, self, "hub", lambda _: True, kept)  # type: ignore[arg-type]
         self.rounds = LimitRounds(
-            self.over, lambda: list(self.sessions.values()), lambda: self.here, lambda: self.joined, self.changed
+            self.over, self.listing, lambda: self.here, lambda: self.joined, self.changed, self.raw
         )
         self.push.notices = {"limit_over": lambda computer, at: self.rounds.settled(computer, at)}
         self.rounds.attach(self.push, lambda name: "Ada's laptop" if name == "mac" else name)
+
+    def listing(self) -> list[Session]:
+        self.lists += 1
+        return list(self.sessions.values())
+
+    def raw(self) -> bool:
+        return any(says_wait(s) for s in self.sessions.values())
 
     def changed(self) -> None:
         self.changes += 1
@@ -443,6 +451,101 @@ def test_when_to_look_next(hub: Told) -> None:
     hub.leaves("mac")
     hub.look()
     assert hub.over.next_look() == hub.now + 2 * MINUTE
+
+
+def test_what_came_due_since_the_last_look_is_looked_at_at_once(hub: Told) -> None:
+    """The clock passes it in the pause after a look, and no list changes."""
+    hub.put(limited(computer="mac"))
+    hub.to(AT + 10 * MINUTE - timedelta(seconds=1))
+    hub.now += timedelta(seconds=3)
+    assert hub.rounds._rest() == 0
+    hub.look()
+    assert bodies(hub) == [ALONE] and hub.rounds._rest() == 60
+    hub.leaves("mac")
+    hub.look()
+    hub.now += 2 * MINUTE + timedelta(seconds=1)  # its computer counts as offline now
+    assert hub.rounds._rest() == 0
+    hub.look()
+    assert hub.rounds._rest() == 60
+
+
+def test_the_end_of_the_15_seconds_is_not_missed_either(hub: Told) -> None:
+    fails(hub, limited(wait="looking", at=None))
+    hub.now += timedelta(seconds=16)
+    assert hub.rounds._rest() == 0 and hub.rounds.pause() == 1
+    hub.look()
+    assert told_once(hub) and hub.rounds._rest() == 60
+
+
+def test_one_a_dialog_holds_back_does_not_make_it_spin(hub: Told) -> None:
+    hub.put(limited())
+    asking = PendingAction(state=AgentState.NEEDS_PERMISSION, tool_name="Bash")
+    hub.put(limited().model_copy(update={"state": AgentState.NEEDS_PERMISSION, "pending": asking}))
+    hub.to(AT + 11 * MINUTE)
+    assert hub.sent == [] and hub.rounds._rest() == 60 and hub.rounds.pause() == 5
+
+
+# --- without a limit anywhere ---------------------------------------------------------------------------------
+
+
+def test_no_list_is_made_while_there_is_no_limit(hub: Told) -> None:
+    hub.put(working("a", "mac"), working("b"))
+    before = hub.lists
+    hub.after(60)
+    assert hub.lists == before
+    hub.put(limited("a", "mac", "stale"))  # its computer is known to be there: told at once, as one by itself
+    assert hub.lists == before + 1
+    assert [(one["kind"], one["body"]) for one in hub.sent] == [("attention", ALONE)]
+
+
+@pytest.mark.parametrize("word", ["looking", "waits", "stale"])
+def test_the_first_word_of_one_is_seen(hub: Told, word: Any) -> None:
+    hub.put(working())
+    before = hub.lists
+    hub.put(limited(wait=word, at=None if word == "looking" else AT))
+    assert hub.lists == before + 1
+
+
+def test_a_list_is_made_as_long_as_there_is_a_row(hub: Told) -> None:
+    hub.put(limited(computer="mac"))
+    hub.leaves("mac")
+    hub.sessions.clear()  # after a restart: nothing raw says it
+    hub.restart()
+    before = hub.lists
+    hub.look()
+    assert hub.lists == before + 1 and len(hub.over.rows()) == 1
+    hub.comes("mac", working("a", "mac"))
+    assert hub.over.rows() == [] and hub.lists == before + 2
+    hub.look()
+    assert hub.lists == before + 2
+
+
+def test_the_end_of_over_reaches_the_apps(hub: Told) -> None:
+    hub.put(limited())
+    hub.to(AT + 11 * MINUTE)
+    before = hub.changes
+    hub.put(working())
+    hub.look()
+    assert hub.changes == before + 1
+
+
+def test_a_first_wait_is_seen_raw_on_this_machine(
+    app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one = Limited(app, tmux, tmp_path, monkeypatch)
+    assert not app.state.limits.waiting()
+    one.shows(waiting(soon()[0]))
+    assert app.state.limits.waiting()
+
+
+def test_a_first_wait_is_seen_raw_on_a_node(tmp_path: Path) -> None:
+    hub, _, _ = nodes(tmp_path)
+    name, _ = hub.claim("mac")
+    hub.on_event(name, "sessions", [report(id="a1")])
+    assert not hub.says_wait()
+    raw = limited("a2").model_dump(mode="json")
+    hub.on_event(name, "sessions", [report(id="a1"), raw])
+    assert hub.says_wait()
 
 
 def test_through_the_app(app: FastAPI, tmux: FakeTmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
