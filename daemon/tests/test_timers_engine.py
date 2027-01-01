@@ -15,6 +15,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import PendingAction, TurnError
+from muxtower.triggers import timer_loop
 from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.models import TriggerPatch
 from muxtower.triggers.plans import Daily, EndReason, Once, PausedBy, RunBy, RunReason, RunState
@@ -81,10 +82,12 @@ def test_a_run_that_waits_does_not_hold_up_a_teammates_task(hub: Hub) -> None:
         ({"offline": True}, "offline"),
         ({"unsent": "typed"}, "draft"),
         (fail(ErrorKind.USAGE_LIMIT, datetime.now(UTC) + timedelta(hours=2)), "limit"),
-        (fail(ErrorKind.LOGIN_REQUIRED), "prompt"),
+        (fail(ErrorKind.LOGIN_REQUIRED), None),
     ],
 )
-def test_it_waits_while_its_session_is_not_quiet_and_says_why(hub: Hub, fields: dict[str, object], why: str) -> None:
+def test_it_waits_while_its_session_is_not_quiet_and_says_why(
+    hub: Hub, fields: dict[str, object], why: str | None
+) -> None:
     agent = hub.agent()
     tid = hub.timer(agent)
     hub.says(agent, **fields)
@@ -102,7 +105,7 @@ def test_after_a_failed_turn_it_goes_once_a_task_would(hub: Hub) -> None:
     tid = hub.timer(agent)
     hub.says(agent, **fail(ErrorKind.CONNECTION))
     hub.at(10)
-    assert hub.runs(tid)[0][1] == "waiting"
+    assert hub.runs(tid)[0][1:4] == ("waiting", None, None)  # no prompt is open: nothing untrue is said
     releases = hub.app.state.team_tasks.releases
     releases.now = lambda: datetime.now(UTC) + timedelta(minutes=6)
     hub.at(11)
@@ -272,10 +275,24 @@ def test_a_role_nobody_holds_skips_the_run_and_pushes_at_most_once_an_hour(hub: 
     assert hub.runs(tid) == [(None, "ended", "skipped", "no_session", 7)] and len(hub.pushes) == 2
 
 
-def test_a_role_two_hold_is_said_at_once(hub: Hub) -> None:
+def test_a_role_two_hold_for_a_moment_loses_no_single_time(hub: Hub) -> None:
+    first, second = hub.agent("a", "buyer"), hub.agent("b", "buyer")
+    passed_on = hub.timer("buyer@acme/deals", "a-single", when={"kind": "once", "at": "2027-01-04T13:10:00"})
+    hub.at(10)
+    hub.seconds = 119
+    hub.at(11)
+    assert hub.runs(passed_on) == [(None, "waiting", None, None, 1)] and hub.pushes == []
+    hub.app.state.teams.set_role(first, "keeper", None)
+    hub.at(12)
+    assert hub.held()[0].to_id == second
+
+
+def test_a_role_two_hold_for_long_skips_the_run(hub: Hub) -> None:
     hub.agent("a", "buyer"), hub.agent("b", "buyer")
     tid = hub.timer("buyer@acme/deals")
     hub.at(10)
+    hub.seconds = 121
+    hub.at(12)
     assert hub.runs(tid) == [(None, "ended", "skipped", "no_session", 1)] and len(hub.pushes) == 1
 
 
@@ -390,6 +407,37 @@ def test_a_rejected_timer_never_runs_until_it_is_approved_again(hub: Hub) -> Non
     assert hub.at(25) == NOON + 3 * TEN and hub.runs(tid) == []
 
 
+def test_rejected_while_a_run_waits_it_is_not_handed_over(hub: Hub) -> None:
+    """On an older daemon, which shows a card for it, the owner said no."""
+    agent = hub.agent()
+    tid = hub.own_timer(agent)
+    hub.says(agent, state=AgentState.BUSY)
+    hub.at(10)
+    with hub.store.db.connect() as conn:
+        conn.execute("UPDATE triggers SET approval = 'rejected' WHERE id = ?", (tid,))
+    hub.says(agent)
+    hub.at(11)
+    assert hub.held() == [] and hub.runs(tid) == [(None, "ended", "skipped", "paused", 1)]
+    assert hub.get(tid).plan.next_at is None and hub.at(20) is None  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("column", ["enabled = 0", "approval = 'rejected'"])
+def test_switched_off_between_the_look_and_the_hand_over(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch, column: str
+) -> None:
+    hub.own_timer(hub.agent())
+    look = hub.engine.look
+
+    def looks(trigger_id: str, now: datetime) -> None:
+        look(trigger_id, now)
+        with hub.store.db.connect() as conn:
+            conn.execute(f"UPDATE triggers SET {column}")  # noqa: S608
+
+    monkeypatch.setattr(hub.engine, "look", looks)
+    hub.at(10)
+    assert len(hub.store.runs.open()) == 1 and hub.held() == []
+
+
 def test_what_is_left_of_a_trigger_an_older_daemon_deleted_goes_but_for_its_number(hub: Hub) -> None:
     agent = hub.agent()
     tid = hub.timer(agent)
@@ -443,11 +491,53 @@ async def test_the_loop_acts_first_sleeps_until_the_next_time_and_wakes_on_a_cha
         hub.clock = NOON + 2 * TEN
         loop.wake()
         await until("queued")
-        assert slept[0] == 30.0  # a run is under way
+        assert slept[0] == 30.0  # a run waits
     finally:
         running.cancel()
-    loop._under_way = False
+    loop._waits = False
     assert sleep(hub.clock + timedelta(seconds=7)) == 7 and sleep(None) == 60 == sleep(hub.clock + timedelta(hours=2))
+
+
+async def test_changes_of_sessions_wake_it_only_while_a_run_waits_and_once_a_second(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(timer_loop, "GAP", 0.2)
+    agent = hub.agent()
+    tid = hub.timer(agent)
+    hub.clock = NOON + TEN
+    rounds, one = [], hub.engine.round
+
+    def counted() -> datetime | None:
+        rounds.append(1)
+        found: datetime | None = one()
+        return found
+
+    monkeypatch.setattr(hub.engine, "round", counted)
+    bus, loop = EventBus(), TimerLoop(hub.engine, lambda: True)
+
+    async def storm() -> int:
+        """Rounds in half a second of a hundred frames."""
+        await asyncio.sleep(0.3)
+        before = len(rounds)
+        for _ in range(100):
+            bus.publish("sessions", None)
+            await asyncio.sleep(0.005)
+        await asyncio.sleep(0.3)
+        return len(rounds) - before
+
+    hub.says(agent, state=AgentState.BUSY)
+    running = asyncio.create_task(loop.run_loop(bus))
+    try:
+        waiting = await storm()
+        assert 1 <= waiting <= 6, waiting
+        hub.says(agent)
+        await asyncio.to_thread(hub.engine.round)
+        hub.taken()
+        hub.store.runs.set(hub.run(tid).id, [RunState.QUEUED], state=RunState.GOING)
+        loop.wake()
+        assert await storm() == 0  # going, for hours maybe
+    finally:
+        running.cancel()
 
 
 async def test_a_node_runs_none(hub: Hub) -> None:
@@ -476,4 +566,4 @@ def test_a_single_time_is_not_lost_to_a_run_now(hub: Hub) -> None:
     hub.at(10), hub.at(11)
     assert hub.runs(tid) == [(1, "queued", None, None, 1)]
     hub.over(tid), hub.at(12)
-    assert hub.runs(tid)[-1][:2] == (2, "queued") and hub.run(tid).late
+    assert hub.runs(tid)[-1] == (2, "queued", None, "previous", 1) and hub.run(tid).late

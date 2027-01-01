@@ -42,6 +42,10 @@ _HELD = {
 }
 
 
+def _may_run(trigger: Trigger) -> bool:
+    return trigger.enabled and trigger.approval.state in APPROVED
+
+
 class TimerEngine:
     def __init__(self, service: TriggerService, tasks: TaskService) -> None:
         self.service = service
@@ -82,8 +86,8 @@ class TimerEngine:
             logger.exception("timer %s: this round failed", trigger_id)
 
     def waits(self) -> bool:
-        """Whether a run is under way, so that a change of a session matters."""
-        return bool(self.runs.open())
+        """Whether a run waits for its session, so that a change of one matters."""
+        return any(r.state is RunState.WAITING for r in self.runs.open())
 
     def _clear(self, now: datetime) -> None:
         """Once, at the start: what an older or a newer daemon left."""
@@ -112,9 +116,9 @@ class TimerEngine:
             if plan is None or plan.when is None or plan.ended is not None:
                 return
             trigger = self.store.get(trigger_id)
-            if trigger.action != action or trigger.approval.state not in APPROVED:
+            if trigger.action != action:
                 return
-            if not trigger.enabled:
+            if not _may_run(trigger):
                 self._stand_still(trigger, plan, now)
             elif to is None:  # only an older daemon can have set it
                 self._pause(trigger, plan, None, now)
@@ -145,7 +149,8 @@ class TimerEngine:
             self.runs.drop(trigger.run.id, now, reason)
 
     def _stand_still(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
-        """Not enabled: whoever switched it off, no time is told and no run waits."""
+        """Not enabled, whoever switched it off, or not approved (an older daemon's card, answered no): no time is
+        told and no run waits."""
         self._drop_waiting(trigger, now, RunReason.PAUSED)
         if plan.next_at is not None:
             self.plans.save(trigger.id, replace(plan, next_at=None))
@@ -169,9 +174,12 @@ class TimerEngine:
         planned, last_day = plan.next_at, None if isinstance(plan.when, Once) else plan.ends.on
         missed = clock.passed(plan.when, ZoneInfo(plan.zone), plan.start, planned, now, last_day)
         if under_way is None:
+            before = next(iter(self.runs.of(trigger.id, 1)), None)  # a single time waits for a Run now to be over
+            waited = before is not None and before.ended_at is not None and before.ended_at > planned
+            why = RunReason.PREVIOUS if waited else RunReason.HUB_OFF
             claimed = self.runs.claim(trigger.id, trigger.name, RunBy.PLAN, planned)
             if isinstance(claimed, TriggerRun) and now - planned >= LATE:
-                self.runs.set(claimed.id, [RunState.WAITING], reason=RunReason.HUB_OFF)
+                self.runs.set(claimed.id, [RunState.WAITING], reason=why)
             if claimed is not Taken.PLACE and missed is not None:
                 self.runs.skip(trigger.id, trigger.name, missed[0], now, RunReason.HUB_OFF, missed[1])
         else:
@@ -203,7 +211,8 @@ class TimerEngine:
                 text = f"{trigger.name}: a run was skipped, {trigger.action.to} could not be reached ({gone})"
                 self.service.push_once(trigger, "gone", text)
             return
-        if (why := self._why_waits(session)) is not None:
+        waits, why = self._waits_for(session)
+        if waits:
             if (run.reason, run.session_id) != (why, session.id):
                 self.runs.set(run.id, [RunState.WAITING], reason=why, session_id=session.id)
                 self.store.touched()
@@ -218,11 +227,13 @@ class TimerEngine:
             self.end(run, RunResult.FAILED, detail=str(exc))
             return
         with self.db.transaction():
+            if not _may_run(trigger) or self.store.get(trigger.id) != trigger:
+                return  # paused, or changed meanwhile: the next round goes by what it is now
             plan, waiting = self.plans.get(trigger.id), self.runs.get(run.id)
             if plan is None or plan.when is None or plan.ended is not None or waiting is None:
                 return
-            if waiting.state is not RunState.WAITING or self.store.get(trigger.id) != trigger:
-                return  # changed meanwhile: the next round goes by what it is now
+            if waiting.state is not RunState.WAITING:
+                return
             number = self.runs.next_number(trigger.id, trigger.name)
             if run.by is RunBy.PLAN:
                 plan = replace(plan, runs=plan.runs + 1)
@@ -251,12 +262,11 @@ class TimerEngine:
 
     def _session(self, to: str, run: TriggerRun) -> tuple[Session | None, str | None]:
         """Whom it goes to now, by the rule of a delivery; or why it cannot be told. Neither: it may come back (its
-        machine has not reported yet, a role between two holders, a Continue in terminal under way)."""
+        machine has not reported yet, a role that is passed on, which nobody or two hold for a moment, a Continue in
+        terminal under way)."""
         try:
             session = self.tasks.receiver(to, None).session
-        except Conflict as exc:
-            return None, str(exc)
-        except NotFound as exc:
+        except (NotFound, Conflict) as exc:
             since = self._missing.setdefault(run.id, self.clock())
             if self.clock() - since < MISSING_SECONDS:
                 return None, None
@@ -267,27 +277,27 @@ class TimerEngine:
             return None, None if self.continuing(session.id) else f"{session.name} is archived"
         return session, None
 
-    def _why_waits(self, session: Session) -> RunReason | None:
-        """Why it is not quiet. After a failed turn: as long as its tasks would wait too (`releases.py`), so that one
-        that failed is tried again and a limit waited for."""
+    def _waits_for(self, session: Session) -> tuple[bool, RunReason | None]:
+        """Whether it is not quiet, and why where there is a word for it. After a failed turn: as long as its tasks
+        would wait too (`releases.py`), so that one that failed is tried again and a limit waited for."""
         if session.offline:
-            return RunReason.OFFLINE
+            return True, RunReason.OFFLINE
         if session.fresh_start is not None or session.state in (AgentState.BUSY, AgentState.UNKNOWN):
-            return RunReason.BUSY
+            return True, RunReason.BUSY
         if session.state == AgentState.ERROR:
             if not self.tasks.releases.due(session):
                 error = session.pending.error if session.pending else None
                 limited = error is not None and error.kind == ErrorKind.USAGE_LIMIT
-                return RunReason.LIMIT if limited else RunReason.PROMPT
+                return True, RunReason.LIMIT if limited else None
         elif session.state != AgentState.IDLE:
-            return RunReason.PROMPT
+            return True, RunReason.PROMPT
         if session.unsent is not None:
-            return RunReason.DRAFT
+            return True, RunReason.DRAFT
         # Something else is on its way in, or stands before what keeps it out.
         held = next((t for t in self.tasks.repo.held() if t.to_id == session.id), None)
         if held is None:
-            return None
-        return _HELD.get(HeldReason(held.held_reason), RunReason.BUSY) if held.held_reason else RunReason.BUSY
+            return False, None
+        return True, _HELD.get(HeldReason(held.held_reason), RunReason.BUSY) if held.held_reason else RunReason.BUSY
 
     # --- its end -------------------------------------------------------------------------------------
 
@@ -305,7 +315,7 @@ class TimerEngine:
                                      **values)  # fmt: skip
             plan = self.plans.get(run.trigger_id)
             if done and plan is not None and plan.when is not None and plan.ended is None and plan.next_at is None:
-                if self.store.get(run.trigger_id).enabled:
+                if _may_run(self.store.get(run.trigger_id)):
                     self._go_on(run.trigger_id, plan, now)
         if done:
             self._missing.pop(run.id, None)
