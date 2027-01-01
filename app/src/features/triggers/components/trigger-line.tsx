@@ -6,7 +6,7 @@ import { MetaLine } from '@/components/ui/meta-line'
 import { cn } from '@/lib/cn'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { isEnded, type TriggerEntry } from '../model/order'
-import { lastSaid, nextSaid, scheduleText } from '../model/timing'
+import { hasTwoClocks, lastSaid, nextSaid, scheduleText } from '../model/timing'
 import { whereText } from '../model/where'
 import { ResultMark } from './result-mark'
 import { TriggerMenu } from './trigger-menu'
@@ -22,7 +22,8 @@ export interface TriggerLineProps {
 }
 
 /** A trigger in a list, two lines: its name and its next time (or why there is none); when, where and how it went
- *  last. The line opens it; its "⋯" holds what can be done with it, an ended one has Start again in its place. */
+ *  last. A schedule by another clock than this device's says both times, on a line of its own. The line opens it; its
+ *  "⋯" holds what can be done with it, an ended one has Start again in its place. */
 export function TriggerLine({ entry, now, nameOf, hub, onOpen, onEdit }: TriggerLineProps) {
   const { trigger: t, daemon } = entry
   const { actions, busy, error } = useTriggerActions(entry, onEdit)
@@ -30,6 +31,7 @@ export function TriggerLine({ entry, now, nameOf, hub, onOpen, onEdit }: Trigger
   const again = ended ? actions.find((a) => a.id === 'again') : undefined
   const next = nextSaid(t, now)
   const last = lastSaid(t, now)
+  const twoClocks = !!t.plan && hasTwoClocks(t.plan, now)
   const Source = t.plan ? AlarmClock : Webhook
   return (
     <li className={listItem({})} data-trigger={t.name}>
@@ -43,9 +45,10 @@ export function TriggerLine({ entry, now, nameOf, hub, onOpen, onEdit }: Trigger
               <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
               <span className={cn(next.asks ? ink.asking : ended ? ink.hint : ink.body, ink.count, 'shrink-0')}>{next.words}</span>
             </span>
+            {twoClocks ? <span className={ink.meta}>{scheduleText(t, now)}</span> : null}
             <span className="flex min-w-0 items-center justify-between gap-3">
               <MetaLine>
-                <span className="shrink-0">{scheduleText(t, now)}</span>
+                {twoClocks ? null : <span className="shrink-0">{scheduleText(t, now)}</span>}
                 <span className="truncate">{whereText(t, (id) => nameOf(daemon.id, id))}</span>
                 {t.origin?.kind === 'agent' ? <span className="truncate">by the agent</span> : null}
                 {hub ? <span className="truncate">{hub}</span> : null}

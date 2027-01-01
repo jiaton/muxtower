@@ -9,7 +9,7 @@ import { useNow } from '@/lib/use-now'
 import { useLayer } from '../hooks/use-layer'
 import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
 import type { TriggerEntry } from '../model/order'
-import { endsText, nextSaid, PAUSED_BY_FAILURES, runsADay, scheduleText, waitsFor } from '../model/timing'
+import { nextSaid, PAUSED_BY_FAILURES, planText, runsADay, waitsFor } from '../model/timing'
 import { whereText } from '../model/where'
 import { TriggerApprovalCard } from './approval-card'
 import { FiringLog } from './firing-log'
@@ -69,9 +69,7 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
                 </div>
               ) : null}
               <MetaLine className="flex-wrap whitespace-normal">
-                <span>
-                  {t.plan ? [scheduleText(t, now), t.plan.when ? endsText(t.plan.ends) : ''].filter(Boolean).join(', ') : 'from outside'}
-                </span>
+                <span>{planText(t, now)}</span>
                 <span className="truncate">{whereText(t, (id) => sessions.find((s) => s.id === id)?.name)}</span>
                 {often > 1 ? <span className="shrink-0">{often} runs a day</span> : null}
                 {t.origin?.kind === 'agent' ? <span className="shrink-0">by the agent</span> : null}

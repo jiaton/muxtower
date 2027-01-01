@@ -19,8 +19,9 @@ import { useRuntimes } from '@/features/sessions/api/use-session-mutations'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
 import { useLayer } from '../hooks/use-layer'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, wallClock, type FormDraft, type Opened } from '../model/form'
-import { endsText, here, zoneNote } from '../model/timing'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, type FormDraft, type Opened } from '../model/form'
+import { endsText } from '../model/timing'
+import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { StartFields } from './action-fields'
 import { FilterRows } from './filter-rows'
 import { LimitFields } from './limit-fields'
@@ -33,16 +34,6 @@ import { WhereFields } from './where-fields'
 
 const WIDE = 'sm:max-w-xl'
 const MORE = ['name', 'count', 'lastDay', 'message', 'filter', 'dedupe', 'rate'] as const
-
-/** A clock this browser can read; else its own. */
-function readable(zone: string | null | undefined): string {
-  try {
-    if (zone) return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone && zone
-  } catch {
-    // a zone this browser does not know
-  }
-  return here() ?? 'UTC'
-}
 
 /**
  * A trigger's form, for a new one and for one that is there: When, Where, What; the rest under More. What is typed is
@@ -70,7 +61,8 @@ export function TriggerEditor({
   const [daemonId, setDaemonId] = useState(hubs[0]!.id)
   const timers = useTimers(daemonId).data
   const [was] = useState<Opened | undefined>(() => trigger && { trigger, form: formOf(trigger, Date.now()) })
-  const zone = readable(was?.trigger.plan?.zone ?? timers?.zone)
+  const hubZone = was?.trigger.plan?.zone ?? timers?.zone
+  const zone = readable(hubZone)
   // Only what was typed, over what it began with: a new one's first time follows the hub's zone, known a moment later.
   const [start] = useState(Date.now)
   const [typed, setTyped] = useState<Partial<FormDraft>>({})
@@ -103,7 +95,7 @@ export function TriggerEditor({
   const { error, isPending } = was ? update : create
   // Neither the hub nor this browser could name a zone: the owner does.
   const noZone = !outside && !timers?.zone && error instanceof ApiError && error.status === 400
-  const mixed = was?.form.ends === 'mixed' ? endsText(plan!.ends) : ''
+  const mixed = was?.form.ends === 'mixed' ? endsText(plan!.ends, zoneNote(plan!.zone, now)) : ''
   const starts = !!plan?.ended || (!!plan && !plan.when)
 
   const save = () => {
@@ -114,7 +106,7 @@ export function TriggerEditor({
     }
     const browserZone = askedZone || here()
     if (was) update.mutate({ id: was.trigger.id, patch: changed(d, was, browserZone) }, { onSuccess: onClose })
-    else create.mutate(newTrigger(d, browserZone), { onSuccess: ({ secret }) => secret || onClose() })
+    else create.mutate(newTrigger(d, browserZone, hubZone), { onSuccess: ({ secret }) => secret || onClose() })
   }
 
   const made = create.data
@@ -138,7 +130,14 @@ export function TriggerEditor({
               save()
             }}
           >
-            <WhenFields draft={d} set={set} errors={errors} kinds={kinds} today={wallClock(now, zone).day} city={zoneNote(zone, now)} />
+            <WhenFields
+              draft={d}
+              set={set}
+              errors={errors}
+              kinds={kinds}
+              today={wallClock(now, zone).day}
+              city={clockNote(hubZone, d.when === 'once' ? 'moment' : 'days', now)}
+            />
             <WhereFields
               draft={d}
               set={set}

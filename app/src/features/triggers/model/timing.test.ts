@@ -24,16 +24,62 @@ describe('when a trigger goes off, in words', () => {
     [{ kind: 'daily', time: '14:00', days: ['wed'] }, 'Wed 14:00'],
     [{ kind: 'daily', time: '14:00', days: ['mon', 'thu'] }, 'Mon, Thu 14:00'],
   ] as const)('%o: %s', (when, words) => {
-    expect(whenText(when as never, here, now, here)).toBe(words)
+    expect(whenText(when as never, here, now, null, here)).toBe(words)
   })
 
   it('names the zone only where its clock is not the reader’s', () => {
     const daily = { kind: 'daily', time: '09:00', days: [] } as const
-    expect(whenText(daily as never, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every day 09:00, Tokyo')
-    expect(whenText(daily as never, 'Europe/Paris', now, 'Europe/Berlin')).toBe('every day 09:00') // the same clock all year
-    expect(whenText(daily as never, 'Africa/Lagos', now, 'Europe/Berlin')).toBe('every day 09:00, Lagos') // the same only in winter
-    expect(whenText({ kind: 'every', seconds: 600 }, 'Asia/Tokyo', now, 'Europe/Berlin')).toBe('every 10 min')
-    expect(whenText(daily as never, 'Not/AZone', now, 'Europe/Berlin')).toBe('every day 09:00, AZone')
+    const said = (zone: string, when: object = daily) => whenText(when as never, zone, now, null, 'Europe/Berlin')
+    expect(said('Asia/Tokyo')).toBe('every day 09:00 Tokyo (01:00 here)')
+    expect(said('Europe/Paris')).toBe('every day 09:00') // the same clock all year
+    expect(said('Africa/Lagos')).toBe('every day 09:00 Lagos (09:00 here)') // the same only in winter
+    expect(said('Asia/Tokyo', { kind: 'every', seconds: 600 })).toBe('every 10 min')
+    // No clock to go by: what is certain.
+    expect(said('Not/AZone')).toBe('every day 09:00 AZone')
+    expect(said('Not/AZone', { kind: 'once', at: at(16, 20).toISOString() })).toBe('once, 16:20')
+  })
+
+  const [LA, NY] = ['America/Los_Angeles', 'America/New_York']
+  // Monday 4 January 2027: 12:00 in Los Angeles, 15:00 in New York.
+  const noon = Date.parse('2027-01-04T20:00:00Z')
+  const daily = (time: string, days: string[] = []) => ({ kind: 'daily', time, days })
+  const MON_TO_FRI = ['mon', 'tue', 'wed', 'thu', 'fri']
+  it.each([
+    ['every day 02:00 Los Angeles (05:00 here)', daily('02:00'), LA, NY],
+    ['weekdays 23:45 Los Angeles (Tue-Sat 02:45 here)', daily('23:45', MON_TO_FRI), LA, NY],
+    ['every day 05:00 New York (02:00 here)', daily('05:00'), NY, LA],
+    ['weekdays 01:00 New York (Sun-Thu 22:00 here)', daily('01:00', MON_TO_FRI), NY, LA],
+    ['Mon, Wed 23:45 Los Angeles (Tue, Thu 02:45 here)', daily('23:45', ['mon', 'wed']), LA, NY],
+    ['weekends 23:45 Los Angeles (Sun, Mon 02:45 here)', daily('23:45', ['sat', 'sun']), LA, NY],
+    ['every day 23:45 Los Angeles (02:45 here)', daily('23:45'), LA, NY],
+  ])('says its own time and the time here: %s', (words, when, zone, reader) => {
+    expect(whenText(when as never, zone, noon, null, reader)).toBe(words)
+  })
+
+  it('once, with its day there', () => {
+    const once = (at: string, now = noon, zone = LA, reader = NY) => whenText({ kind: 'once', at }, zone, now, at, reader)
+    expect(once('2027-01-05T00:00:00Z')).toBe('once, 16:00 Los Angeles (19:00 here)')
+    expect(once('2027-01-05T13:00:00Z')).toBe('once, tomorrow 05:00 Los Angeles (08:00 here)')
+    expect(once('2027-01-05T07:45:00Z')).toBe('once, Mon 23:45 Los Angeles (Tue 02:45 here)')
+    expect(once('2027-01-21T07:45:00Z')).toBe('once, 20 Jan 23:45 Los Angeles (21 Jan 02:45 here)')
+    expect(once('2027-01-05T06:00:00Z', noon, NY, LA)).toBe('once, Tue 01:00 New York (Mon 22:00 here)')
+    // Already Tuesday in New York: no "tomorrow", which would be Wednesday to who reads it there.
+    const late = Date.parse('2027-01-05T07:30:00Z')
+    expect(once('2027-01-05T13:00:00Z', late)).toBe('once, Tue 05:00 Los Angeles (08:00 here)')
+  })
+
+  it('the time here is that of its next run, over a change of summer time in only one of the two', () => {
+    // Los Angeles goes to summer time on 14 March 2027, Berlin on 28 March.
+    const friday = Date.parse('2027-03-12T18:00:00Z')
+    const said = (when: object, now: number, next: string | null = null) => whenText(when as never, LA, now, next, 'Europe/Berlin')
+    expect(said(daily('09:00'), friday)).toBe('every day 09:00 Los Angeles (18:00 here)')
+    expect(said(daily('09:00', ['mon']), friday)).toBe('Mon 09:00 Los Angeles (17:00 here)')
+    expect(said(daily('09:00', ['mon']), friday, '2027-03-15T16:00:00Z')).toBe('Mon 09:00 Los Angeles (17:00 here)')
+    expect(said(daily('09:00'), Date.parse('2027-03-28T18:00:00Z'))).toBe('every day 09:00 Los Angeles (18:00 here)')
+  })
+
+  it('a last day is named with its city only where the clocks differ', () => {
+    expect(endsText({ when_done: false, on: '2027-01-31' }, 'Los Angeles')).toBe('until 31 Jan Los Angeles')
   })
 
   it('counts the runs a day', () => {

@@ -7,7 +7,7 @@ import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
 import { fakeHub, session, type FakeHub } from '../test/hub'
 import { at, NOW, outside, plan, timer } from '../test/timers'
-import { here } from '../model/timing'
+import { here } from '../model/zone'
 import { TriggerEditor } from './trigger-editor'
 
 beforeEach(() => {
@@ -151,6 +151,23 @@ it('names the clock only where it is not the reader’s', async () => {
   expect(screen.getByText(/^(Tokyo|New York) time$/)).toBeInTheDocument()
   pick('Unit', 'hours')
   expect(screen.queryByText(/^(Tokyo|New York) time$/)).toBeNull()
+})
+
+it('a zone this browser does not know: a moment by this device’s clock, one on days by the plan’s, each named', async () => {
+  const mine = `${here().split('/').at(-1)!.replaceAll('_', ' ')} time`
+  const hub = fakeHub('box', { sessions: SESSIONS })
+  const once = plan({ when: { kind: 'once', at: at(16, 20).toISOString() }, zone: 'Not/A_Zone' })
+  open([hub], { trigger: timer('a', { instruction: 'x', plan: once }) })
+  expect(screen.getByLabelText('Time')).toHaveValue('16:20')
+  expect(screen.getByText(mine)).toBeInTheDocument()
+  choose('Repeats')
+  pick('Unit', 'days')
+  expect(screen.getByText('A Zone time')).toBeInTheDocument()
+  choose('Once')
+  fireEvent.change(screen.getByLabelText('Time'), { target: { value: '17:45' } })
+  press('Save')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect((hub.sent[0]![1] as Trigger).plan).toMatchObject({ when: { kind: 'once', at: at(17, 45).toISOString() } })
 })
 
 it('no zone known to the hub, nor from this browser: it asks, and sends the one picked', async () => {

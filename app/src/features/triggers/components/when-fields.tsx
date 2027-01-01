@@ -6,8 +6,9 @@ import { ink } from '@/components/ui/intents'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
 import { cn } from '@/lib/cn'
-import { dayAfter, WEEK, type FormDraft, type FormProblems } from '../model/form'
+import { WEEK, type FormDraft, type FormProblems } from '../model/form'
 import { DAY_NAMES } from '../model/timing'
+import { dayAfter } from '../model/zone'
 import { Question, Wrong } from './question'
 
 const KINDS: { value: FormDraft['when']; label: string }[] = [

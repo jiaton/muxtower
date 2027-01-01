@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { at, NOW, outside, plan, timer } from '../test/timers'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, wallClock, type FormDraft, type Opened } from './form'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, type FormDraft, type Opened } from './form'
 import { NAME_PATTERN } from './summary'
-import { here } from './timing'
+import { here, wallClock } from './zone'
 
 const now = NOW.getTime()
 const zone = here()
@@ -102,6 +102,39 @@ describe('what is sent', () => {
     const until = (zone: string) => planAgain(timer('a', { plan: plan({ zone, ends: { when_done: false, on: '2027-01-04' }, ended: { at: at(9).toISOString(), why: 'date' } }) }), Date.parse('2027-01-05T07:30:00Z')) // prettier-ignore
     expect(until('America/Los_Angeles')).not.toBeNull() // Monday 23:30
     expect(until('America/New_York')).toBeNull() // Tuesday 02:30
+  })
+})
+
+describe('a zone this browser does not know', () => {
+  const there = (more: Parameters<typeof plan>[0]) =>
+    timer('a', { instruction: 'Look at CI.', plan: plan({ zone: 'Not/AZone', next_at: null, ...more }) })
+
+  it('an ended one with a last day: again, or over, by this browser’s day', () => {
+    const ended = { at: at(9).toISOString(), why: 'done' } as const
+    expect(planAgain(there({ ended, ends: { when_done: false, on: '2026-12-30' } }), now)).not.toBeNull()
+    expect(planAgain(there({ ended, ends: { when_done: false, on: '2026-12-29' } }), now)).toBeNull()
+  })
+
+  it('once, opened and saved unchanged: it goes back as it came', () => {
+    const t = there({ when: { kind: 'once', at: at(16, 20).toISOString() } })
+    const was = opened(t)
+    expect(was.form).toMatchObject({ day: '2026-12-30', time: '16:20' })
+    expect(formProblems(was.form, now, zone, was)).toEqual({})
+    expect(changed(was.form, was, zone).plan?.when).toEqual(t.plan!.when)
+  })
+
+  it('once, another time: the moment that was shown is sent, and what is past goes by the same clock', () => {
+    const was = opened(there({ when: { kind: 'once', at: at(16, 20).toISOString() } }))
+    expect(changed({ ...was.form, time: '17:45' }, was, zone).plan?.when).toEqual({ kind: 'once', at: at(17, 45).toISOString() })
+    expect(formProblems({ ...was.form, time: '14:19' }, now, zone, was)).toEqual({ when: 'This time is past.' })
+    expect(formProblems({ ...was.form, time: '14:21' }, now, zone, was)).toEqual({})
+    const made = newTrigger(form({ day: '2026-12-31', time: '09:00' }), zone, 'Not/AZone')
+    expect(made.plan?.when).toEqual({ kind: 'once', at: at(9, 0, 31).toISOString() })
+  })
+
+  it('on days, another time: as typed, for the hub to read by its zone', () => {
+    const was = opened(there({ when: { kind: 'daily', time: '02:00', days: [] } }))
+    expect(changed({ ...was.form, time: '03:30' }, was, zone).plan?.when).toEqual({ kind: 'daily', time: '03:30', days: [] })
   })
 })
 

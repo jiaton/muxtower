@@ -2,8 +2,10 @@
  *  place that names them (the page, a session's sheet, the conversation) says them from here. */
 import type { FiringOutcome, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 import { clock } from '@/lib/time'
+import { cityOf, dayAfter, here, isKnown, momentAt, sameClock, wallClock, zoneNote } from './zone'
 
 type When = NonNullable<TriggerPlan['when']>
+type Daily = Extract<When, { kind: 'daily' }>
 type Ends = TriggerPlan['ends']
 
 // Made once: a formatter built per call costs about a tenth of a millisecond.
@@ -19,20 +21,14 @@ const daysFrom = (now: number, at: number) => Math.round((dayStart(at) - dayStar
 export const dayTime = (iso: string, now: number) => dayOf(iso, now) + clock(new Date(iso))
 
 /** The day of it alone, with the space after it; empty for today. */
-function dayOf(iso: string, now: number): string {
-  const at = Date.parse(iso)
-  const days = daysFrom(now, at)
-  const day =
-    days === 0
-      ? ''
-      : days === 1
-        ? 'tomorrow '
-        : days === -1
-          ? 'yesterday '
-          : Math.abs(days) < 7
-            ? `${WEEKDAY.format(at)} `
-            : `${DATE.format(at)} `
-  return day
+const dayOf = (iso: string, now: number) => dayName(daysFrom(now, Date.parse(iso)), Date.parse(iso))
+
+/** A day `days` after today, `at` in it. */
+function dayName(days: number, at: number | Date): string {
+  if (days === 0) return ''
+  if (days === 1) return 'tomorrow '
+  if (days === -1) return 'yesterday '
+  return `${(Math.abs(days) < 7 ? WEEKDAY : DATE).format(at)} `
 }
 
 /** The next time: how long until then while it is near ("in 4 min", "in 1 h 40 min"), else when ("17:20"). */
@@ -44,42 +40,9 @@ export function timeUntil(iso: string, now: number): string {
   return dayTime(iso, now)
 }
 
-/** What `zone`'s clock is ahead of UTC at `at`, in minutes; null for a zone this browser does not know. */
-function offsetOf(zone: string, at: number): number | null {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(at)
-    const m = /([+-])(\d\d):(\d\d)/.exec(parts.find((p) => p.type === 'timeZoneName')?.value ?? '')
-    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0
-  } catch {
-    return null
-  }
-}
-
-const HALF_A_YEAR = 182 * 86_400_000
-const sameClocks = new Map<string, boolean>()
-/** Whether two zones' clocks say the same, now and half a year on (so summer time counts). */
-function sameClock(a: string, b: string, now: number): boolean {
-  if (a === b) return true
-  const key = `${a} ${b}`
-  let same = sameClocks.get(key)
-  if (same === undefined) {
-    same = [now, now + HALF_A_YEAR].every((at) => offsetOf(a, at) !== null && offsetOf(a, at) === offsetOf(b, at))
-    sameClocks.set(key, same)
-  }
-  return same
-}
-
-/** The reader's own zone. */
-export const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-/** "Europe/Berlin" as "Berlin". */
-const cityOf = (zone: string) => zone.split('/').at(-1)!.replaceAll('_', ' ')
-
-/** The city a form names beside its times: only where that zone's clock is not the reader's. */
-export const zoneNote = (zone: string | null | undefined, now: number, reader = here()) =>
-  zone && !sameClock(zone, reader, now) ? cityOf(zone) : null
-
 export const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' } as const
-const WEEK = Object.keys(DAY_NAMES) as (keyof typeof DAY_NAMES)[]
+type Day = keyof typeof DAY_NAMES
+const WEEK = Object.keys(DAY_NAMES) as Day[]
 
 export function daysText(days: readonly (keyof typeof DAY_NAMES)[] | undefined): string {
   const on = WEEK.filter((d) => days?.includes(d))
@@ -97,24 +60,77 @@ export function everyText(seconds: number): string {
   return `every ${seconds} s`
 }
 
-/** When it goes off: "once, 16:20", "every 10 min", "weekdays 09:00"; a clock time's zone named only where that zone's
- *  clock is not the reader's. */
-export function whenText(when: When, zone: string, now: number, reader = here()): string {
-  switch (when.kind) {
-    case 'once':
-      return `once, ${dayTime(when.at, now)}` // a moment: said in the reader's own time
-    case 'every':
-      return everyText(when.seconds)
-    case 'daily':
-      return `${daysText(when.days)} ${when.time}${sameClock(zone, reader, now) ? '' : `, ${cityOf(zone)}`}`
+const noon = (day: string) => new Date(`${day}T12:00`)
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
+
+/** A schedule's time is by another clock than the reader's, so its words say both. Not one of every so many minutes, which
+ *  is the same everywhere; and not in a zone this browser has no clock for. */
+export const hasTwoClocks = ({ when, zone }: Pick<TriggerPlan, 'when' | 'zone'>, now: number, reader = here()) =>
+  !!when && when.kind !== 'every' && isKnown(zone) && !sameClock(zone, reader, now)
+
+/** When one on days goes off next, by its zone's clock; also for one that is paused or over. */
+function nextOn({ time, days }: Daily, zone: string, now: number): number | null {
+  let { day } = wallClock(now, zone)
+  for (let n = 0; n <= 7; n++, day = dayAfter(day)) {
+    const at = momentAt(day, time, zone)
+    if (at !== null && at > now && (!days?.length || days.includes(WEEK[(noon(day).getDay() + 6) % 7]!))) return at
   }
+  return null
+}
+
+/** Chosen days, each `by` days later: "Tue-Sat", "Sun, Tue". */
+function daysMoved(days: readonly Day[], by: number): string {
+  const on = WEEK.map((_, i) => days.includes(WEEK[(i - by + 7) % 7]!))
+  const first = on.findIndex((is, i) => is && !on[(i + 6) % 7]) // the week goes round: Sunday to Thursday is one stretch
+  const moved = WEEK.map((_, i) => (first + i) % 7).filter((i) => on[i])
+  const names = moved.map((i) => DAY_NAMES[WEEK[i]!])
+  return names.length > 2 && moved.at(-1) === (first + names.length - 1) % 7 ? `${names[0]}-${names.at(-1)}` : names.join(', ')
+}
+
+/** "weekdays 23:45 Los Angeles (Tue-Sat 02:45 here)". `at`: its next run, which the time here is that of, so that it is
+ *  right over a change of summer time. */
+function dailyOnBoth(when: Daily, zone: string, at: number | null, reader: string): string {
+  const words = `${daysText(when.days)} ${when.time} ${cityOf(zone)}`
+  if (at === null) return words
+  const mine = wallClock(at, reader)
+  const by = daysBetween(wallClock(at, zone).day, mine.day)
+  const chosen = when.days?.length && when.days.length < 7 ? when.days : null // every day is every day here too
+  return `${words} (${chosen && by ? `${daysMoved(chosen, by)} ` : ''}${mine.time} here)`
+}
+
+/** "once, Mon 23:00 Los Angeles (Tue 02:00 here)". "tomorrow" only where both clocks are on one day, now and then: else
+ *  whose tomorrow would be open, and the days have their names. */
+function onceOnBoth(at: number, zone: string, now: number, reader: string): string {
+  const [there, mine] = [wallClock(at, zone), wallClock(at, reader)]
+  const [dayThere, today] = [wallClock(now, zone).day, wallClock(now, reader).day]
+  const near = Math.abs(daysBetween(dayThere, there.day)) < 7 && Math.abs(daysBetween(today, mine.day)) < 7
+  const named = (day: string) => `${(near ? WEEKDAY : DATE).format(noon(day))} `
+  const apart = there.day !== mine.day
+  const day = apart || dayThere !== today ? named(there.day) : dayName(daysBetween(today, mine.day), noon(mine.day))
+  return `once, ${day}${there.time} ${cityOf(zone)} (${apart ? named(mine.day) : ''}${mine.time} here)`
+}
+
+/** When it goes off: "once, 16:20", "every 10 min", "weekdays 09:00". Where its zone's clock is not the reader's, by that
+ *  one with its city, and the time here. In a zone this browser has no clock for, only what is certain: one on days by its
+ *  own time with the city, a moment by the time here. `next`: its next run, where the hub names one. */
+export function whenText(when: When, zone: string, now: number, next?: string | null, reader = here()): string {
+  if (when.kind === 'every') return everyText(when.seconds)
+  const both = hasTwoClocks({ when, zone }, now, reader)
+  if (when.kind === 'once') return both ? onceOnBoth(Date.parse(when.at), zone, now, reader) : `once, ${dayTime(when.at, now)}`
+  if (both) return dailyOnBoth(when, zone, next ? Date.parse(next) : nextOn(when, zone, now), reader)
+  return `${daysText(when.days)} ${when.time}${isKnown(zone) ? '' : ` ${cityOf(zone)}`}`
 }
 
 /** When a trigger goes off, as its line says it: a timer's schedule, or that it waits for events from outside. A
  *  schedule the hub cannot read (a newer muxtower wrote it, or its zone is unknown there) is said as that. */
 export function scheduleText({ plan }: Pick<Trigger, 'plan'>, now: number): string {
   if (!plan) return 'from outside'
-  return plan.when ? whenText(plan.when, plan.zone, now) : UNREADABLE
+  return plan.when ? whenText(plan.when, plan.zone, now, plan.next_at) : UNREADABLE
+}
+/** A schedule and its end: "every 10 min, until done". */
+export function planText(t: Pick<Trigger, 'plan'>, now: number): string {
+  const { plan } = t
+  return [scheduleText(t, now), plan?.when ? endsText(plan.ends, zoneNote(plan.zone, now)) : ''].filter(Boolean).join(', ')
 }
 const UNREADABLE = "This muxtower can't read its schedule"
 
@@ -129,12 +145,13 @@ export function runsADay(when: When): number {
 
 const runs = (n: number) => `${n} run${n === 1 ? '' : 's'}`
 
-/** When a repeating one stops: "until done", "50 runs", "until 31 Jan"; empty for never. */
-export function endsText(ends: Ends): string {
+/** When a repeating one stops: "until done", "50 runs", "until 31 Jan"; empty for never. Its last day is one of its zone's:
+ *  `city` names that where its clock is not the reader's (`zoneNote`). */
+export function endsText(ends: Ends, city: string | null = null): string {
   const parts: string[] = []
   if (ends.when_done) parts.push('until done')
   if (ends.runs) parts.push(runs(ends.runs))
-  if (ends.on) parts.push(`until ${DATE.format(new Date(`${ends.on}T12:00`))}`) // a day, no moment: noon is in it
+  if (ends.on) parts.push(['until', DATE.format(noon(ends.on)), city].filter(Boolean).join(' ')) // a day, no moment: noon is in it
   return parts.join(', ')
 }
 

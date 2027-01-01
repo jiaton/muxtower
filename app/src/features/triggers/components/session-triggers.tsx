@@ -15,7 +15,7 @@ import { HeaderClock } from '@/features/sessions/components/header-clock'
 import { useSessionTriggers } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { countOf, hasClock, ordered, type TriggerEntry } from '../model/order'
-import { clockSaid, endsText, nextSaid, PAUSED_BY_FAILURES, scheduleText, type ClockSaid } from '../model/timing'
+import { clockSaid, hasTwoClocks, nextSaid, PAUSED_BY_FAILURES, planText, type ClockSaid } from '../model/timing'
 import { DeleteTrigger } from './delete-trigger'
 import { TriggerEditor } from './trigger-editor'
 import { OpenedTrigger, type OpenTrigger } from './trigger-list'
@@ -26,6 +26,7 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
   const { actions, busy, error } = useTriggerActions(entry)
   const [deleting, setDeleting] = useState(false)
   const next = nextSaid(t, now)
+  const twoClocks = !!t.plan && hasTwoClocks(t.plan, now) // longer: on as many lines as it needs
   const asks = t.approval.state === 'pending'
   return (
     <li className="flex flex-col gap-2 py-3" data-trigger={t.name}>
@@ -36,8 +37,8 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
             {t.needs_owner === 'failures' ? PAUSED_BY_FAILURES : next.words}
           </span>
         </span>
-        <MetaLine>
-          <span className="truncate">{[scheduleText(t, now), t.plan?.when ? endsText(t.plan.ends) : ''].filter(Boolean).join(', ')}</span>
+        <MetaLine className={cn(twoClocks && 'whitespace-normal')}>
+          <span className={cn(!twoClocks && 'truncate')}>{planText(t, now)}</span>
           {t.origin?.kind === 'agent' ? <span className="shrink-0">by the agent</span> : null}
         </MetaLine>
       </Button>

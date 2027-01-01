@@ -41,8 +41,8 @@ test('once: day and time are by the hub’s clock, and it goes off at that momen
   await form.getByRole('button', { name: 'Create' }).click()
   await expect(form).toBeHidden()
 
-  // 05:00 there is 08:00 here: the list, the trigger opened, and the session's clock say this device's time.
-  await expect(row(page, 'water-the-plants')).toContainText('once, 08:00')
+  // 05:00 there is 08:00 here: the list, the trigger opened, and the session's clock say this device's time, the schedule both.
+  await expect(row(page, 'water-the-plants')).toContainText('once, Tue 05:00 Los Angeles (08:00 here)')
   await row(page, 'water-the-plants').getByText('water-the-plants').click()
   const opened = page.getByRole('dialog', { name: 'water-the-plants' })
   await expect(opened).toContainText('Next: 08:00')
@@ -67,7 +67,9 @@ test('once: day and time are by the hub’s clock, and it goes off at that momen
   await expect(ended).toContainText('finished 08:00')
 })
 
-test('on days: the schedule names the hub’s city; the next time and the history are this device’s', async ({ browser }) => {
+test('on days: the schedule says the hub’s time and the time here; the next time and the history are this device’s', async ({
+  browser,
+}) => {
   const page = await open(browser, 'America/Los_Angeles')
   const form = await newTimer(page, 'Read the news')
   await form.getByRole('radio', { name: 'Repeats' }).click()
@@ -79,12 +81,24 @@ test('on days: the schedule names the hub’s city; the next time and the histor
   await expect(form).toBeHidden()
   // Monday 23:45 there is Tuesday 02:45 here, a quarter of an hour away.
   await expect(row(page, 'read-the-news')).toContainText('in 15 min')
-  await expect(row(page, 'read-the-news')).toContainText('weekdays 23:45, Los Angeles')
+  await expect(row(page, 'read-the-news')).toContainText('weekdays 23:45 Los Angeles (Tue-Sat 02:45 here)')
+  // The longer words cut nothing: neither the session's name, nor the next time, nor themselves.
+  const cut = () =>
+    page
+      .locator('[data-trigger="read-the-news"]')
+      .evaluateAll((lines) =>
+        lines.flatMap((line) =>
+          [...line.querySelectorAll('span')]
+            .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+            .map((el) => el.textContent),
+        ),
+      )
+  expect(await cut()).toEqual([])
 
-  await expect(row(page, 'nightly-backup-check')).toContainText('every day 02:00, Los Angeles')
+  await expect(row(page, 'nightly-backup-check')).toContainText('every day 02:00 Los Angeles (05:00 here)')
   await row(page, 'nightly-backup-check').getByText('nightly-backup-check').click()
   const opened = page.getByRole('dialog', { name: 'nightly-backup-check' })
-  await expect(opened).toContainText('every day 02:00, Los Angeles')
+  await expect(opened).toContainText('every day 02:00 Los Angeles (05:00 here)')
   await expect(opened.getByRole('list', { name: 'Runs' }).getByRole('listitem').first()).toContainText('yesterday 05:00')
   await opened.getByRole('button', { name: 'Edit' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit nightly-backup-check' })
@@ -92,9 +106,22 @@ test('on days: the schedule names the hub’s city; the next time and the histor
   await expect(edit.getByText('Los Angeles time')).toBeVisible()
 })
 
+test('a session’s sheet has both times whole', async ({ browser }) => {
+  const page = await open(browser, 'America/Los_Angeles')
+  await page.evaluate(() => (location.hash = '#/d/demo/s/laptop~shop-api-ui'))
+  const clock = page.getByRole('button', { name: /^Next run in 4 min: check-ci/ })
+  await routeDrawn(clock)
+  await clock.click()
+  const block = page.getByRole('dialog', { name: 'Triggers' }).locator('[data-trigger="look-at-deploy"]')
+  // Two hours from now: 01:30 on Tuesday there, 04:30 here.
+  const words = block.getByText('once, Tue 01:30 Los Angeles (04:30 here)')
+  await expect(words).toBeVisible()
+  expect(await words.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+})
+
 test('two zones whose clocks say the same: no city anywhere', async ({ browser }) => {
   const page = await open(browser, 'America/Toronto')
-  await expect(row(page, 'nightly-backup-check')).toContainText(/every day 02:00(?!,)/)
+  await expect(row(page, 'nightly-backup-check')).toContainText(/every day 02:00(?! )/)
   const form = await newTimer(page, 'Water the plants')
   await expect(time(form)).toBeVisible()
   await expect(page.getByText(/Toronto|New York/)).toHaveCount(0)

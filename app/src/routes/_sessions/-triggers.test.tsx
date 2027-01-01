@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { WithTriggers } from '@/features/triggers/test/follow'
 import { fakeHub } from '@/features/triggers/test/hub'
 import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
-import { here } from '@/features/triggers/model/timing'
+import { here } from '@/features/triggers/model/zone'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { preloadRoute, testClient, wrapper } from '@/test/render'
 import { Route } from './triggers'
@@ -93,6 +93,15 @@ it('on a phone it is a sheet, New on its title’s line', async () => {
   const sheet = await screen.findByRole('dialog', { name: 'Triggers' }, { timeout: 10_000 })
   expect(within(sheet).getByRole('button', { name: 'New' })).toBeInTheDocument()
   expect(await within(sheet).findByText('check-ci')).toBeInTheDocument()
+})
+
+it('a zone this browser does not know: the page stands, its ended one too', async () => {
+  const over = { ...ENDED, plan: { ...ENDED.plan!, zone: 'Not/AZone', ends: { when_done: false, on: '2026-12-28' } } }
+  fakeHub('box', { triggers: [CI, over] })
+  openPage()
+  expect(await screen.findByText('check-ci')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Ended · 1' }))
+  expect(await row('old-build-check')).toBeInTheDocument()
 })
 
 it('no hub answers: the page stays and says so, and fills once one does', async () => {

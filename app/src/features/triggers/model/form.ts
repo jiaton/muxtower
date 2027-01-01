@@ -1,7 +1,8 @@
 /** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
 import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
 import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf, whole, type Draft } from './draft'
-import { daysText, everyText, here } from './timing'
+import { daysText, everyText } from './timing'
+import { here, isKnown, momentAt, readable, wallClock } from './zone'
 
 type When = NewPlan['when']
 type Ends = TriggerPlan['ends']
@@ -25,22 +26,6 @@ export interface FormDraft extends Draft {
   tell: NewPlan['tell']
   /** its name was typed; until then it follows the text, or the schedule */
   named: boolean
-}
-
-/** A moment as `zone`'s calendar and clock say it: "2027-01-04" and "16:20". */
-export function wallClock(at: number, zone: string): { day: string; time: string } {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(at) // prettier-ignore
-  const of = (type: string) => parts.find((p) => p.type === type)!.value
-  return { day: `${of('year')}-${of('month')}-${of('day')}`, time: `${of('hour')}:${of('minute')}` }
-}
-
-/** The day after "2027-01-04" by the calendar. */
-export function dayAfter(day: string): string {
-  const at = new Date(`${day}T12:00:00Z`)
-  at.setUTCDate(at.getUTCDate() + 1)
-  return at.toISOString().slice(0, 10)
 }
 
 /** A new trigger's form: once, at the next full hour. */
@@ -87,24 +72,22 @@ function whenFields(when: When, zone: string): Partial<FormDraft> {
 
 /** A trigger's form as it stands. A schedule the hub cannot read begins as a new one's. */
 export function formOf(t: Trigger, now: number): FormDraft {
-  const zone = t.plan?.zone ?? 'UTC'
-  let fresh: FormDraft
-  try {
-    fresh = newForm(now, zone)
-  } catch {
-    fresh = newForm(now, 'UTC') // a zone this browser does not know
-  }
-  const base = { ...fresh, ...draftOf(t), named: true }
+  const zone = readable(t.plan?.zone)
+  const base = { ...newForm(now, zone), ...draftOf(t), named: true }
   if (!t.plan) return { ...base, when: 'outside' }
   return { ...base, tell: t.plan.tell, ...endsFields(t.plan.ends), ...(t.plan.when ? whenFields(t.plan.when, zone) : {}) }
 }
 
 const SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
 
-/** Its schedule; null for one from outside. Once: that wall-clock time in the plan's zone. */
-export function whenOf(d: FormDraft): When | null {
+/** Its schedule; null for one from outside. Once: that wall-clock time in the plan's zone, for the hub to read by it; but
+ *  where this browser has no clock for that `zone`, the form showed this device's, and the moment itself is sent. */
+export function whenOf(d: FormDraft, zone?: string | null): When | null {
   if (d.when === 'outside') return null
-  if (d.when === 'once') return { kind: 'once', at: `${d.day}T${d.time}:00` }
+  if (d.when === 'once') {
+    const shown = zone && !isKnown(zone) ? momentAt(d.day, d.time, readable(zone)) : null
+    return { kind: 'once', at: shown === null ? `${d.day}T${d.time}:00` : new Date(shown).toISOString() }
+  }
   if (d.unit !== 'days') return { kind: 'every', seconds: whole(d.every) * SECONDS[d.unit] }
   return { kind: 'daily', time: d.time, days: d.days.length === WEEK.length ? [] : WEEK.filter((day) => d.days.includes(day)) }
 }
@@ -144,28 +127,28 @@ export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell'>, browserZ
  *  past): the owner picks another. */
 export function planAgain({ plan }: Trigger, now: number): NewPlan | null {
   if (!plan?.when || plan.when.kind === 'once') return null
-  if (plan.ends.on && plan.ends.on < wallClock(now, plan.zone).day) return null // a day where its clock is
+  if (plan.ends.on && plan.ends.on < wallClock(now, readable(plan.zone)).day) return null // a day where its clock is
   return sentPlan({ when: plan.when, ends: plan.ends, tell: plan.tell })
 }
 
-const planOf = (d: FormDraft, zone: string | undefined, was?: Opened): NewPlan =>
+const planOf = (d: FormDraft, browserZone: string | undefined, zone: string | null | undefined, was?: Opened): NewPlan =>
   sentPlan(
     {
-      when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d)!,
+      when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d, zone)!,
       ends: endsOf(d, was),
       tell: d.tell,
     },
-    zone,
+    browserZone,
   )
 
 /** A timer goes into a session: the choices of one from outside stay in the form, and are not sent. */
 const aimed = (d: FormDraft): Draft => (d.when === 'outside' ? d : { ...d, kind: 'deliver' })
 
-/** `browserZone`: always sent; the hub takes it only where it knows no zone of the owner's. */
-export function newTrigger(d: FormDraft, browserZone: string | undefined): TriggerSpec {
+/** `browserZone`: always sent; the hub takes it only where it knows no `zone` of the owner's. */
+export function newTrigger(d: FormDraft, browserZone: string | undefined, zone?: string | null): TriggerSpec {
   if (d.when === 'outside') return specOf(d)
   const { name, enabled, action, instruction } = specOf(aimed(d))
-  return { name, enabled, action, instruction, filter: [], rate_per_hour: null, plan: planOf(d, browserZone) }
+  return { name, enabled, action, instruction, filter: [], rate_per_hour: null, plan: planOf(d, browserZone, zone) }
 }
 
 /** A changed trigger. One that had ended, or whose schedule could not be read, runs again with what it is given. */
@@ -174,7 +157,7 @@ export function changed(d: FormDraft, was: Opened, browserZone: string | undefin
   const { name, action, instruction } = patchOf(aimed(d))
   const { plan } = was.trigger
   return {
-    name, action, instruction, plan: planOf(d, browserZone, was), clear_dedupe: false, clear_rate: false,
+    name, action, instruction, plan: planOf(d, browserZone, plan?.zone, was), clear_dedupe: false, clear_rate: false,
     ...(plan?.ended || !plan?.when ? { enabled: true } : {}),
   } // prettier-ignore
 }
