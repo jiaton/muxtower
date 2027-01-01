@@ -7,6 +7,7 @@ in the middle of its turn or answer its own prompt."""
 import asyncio
 import hashlib
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -89,6 +90,7 @@ class ConciergeService:
         self._overflow_told = False
         self._changed = False  # a setting it starts with changed: started again once they settle
         self._bus: EventBus | None = None
+        self._one_start = threading.RLock()  # its loop and the owner's Restart never start one each
 
     @property
     def session_id(self) -> str | None:
@@ -105,6 +107,10 @@ class ConciergeService:
     def ensure(self) -> bool:
         """Blocking. Starts the concierge session if it should run and does not; archives it if turned off; True
         when either happened (`lifecycle.py`)."""
+        with self._one_start:
+            return self._ensure()
+
+    def _ensure(self) -> bool:
         self.starts.pending.retry_cleanup()
         wanted = self.wanted()
         if wanted is False:
@@ -130,11 +136,30 @@ class ConciergeService:
             self._bus.publish(TOPIC, None)  # its loop wakes: started, archived or started again at once
 
     def _apply_changes(self) -> None:
-        if not self._changed:
-            return
-        self._changed = False
-        if self.wanted() and self.state.session_id and self.sessions.repo.get(self.state.session_id):
-            self.starts.relaunch("a settings change")
+        with self._one_start:
+            if not self._changed:
+                return
+            self._changed = False
+            if self.wanted() and self.state.session_id and self.sessions.repo.get(self.state.session_id):
+                self.starts.relaunch("a settings change")
+
+    def restart(self, seen: str) -> tuple[str, bool]:
+        """Blocking. The owner's Restart of the one they saw: the one that runs now, and whether this call started it.
+        Another one in its place by now is the restart they asked for, or as good as it."""
+        with self._one_start:
+            if self.wanted() is False:
+                raise Conflict("the concierge is off: switch it on in Settings")
+            running = self.state.session_id
+            if not running or self.sessions.repo.get(running) is None:
+                raise Conflict("there is no concierge to restart: none runs now")
+            if running != seen:
+                return running, False
+            pending, self._changed = self._changed, False  # what was set before this, it has; not what is set meanwhile
+            try:
+                return self.starts.restart(), True
+            except Conflict:
+                self._changed = self._changed or pending
+                raise
 
     # --- watching -----------------------------------------------------------------------------
 

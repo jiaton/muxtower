@@ -622,6 +622,9 @@ def create_app(
     terminal.submits.stuck = lambda sid: bus.publish(f"undelivered:{sid}", stuck_text(sid))
     if concierge is not None:  # events it was never told, dropped past KEEP_UNTOLD: the owner told, once an episode
         concierge.overflowed = lambda sid, dropped: bus.publish(f"undelivered:{sid or ''}", overflow_text(dropped))
+        concierge.starts.not_started = lambda sid, text: bus.publish(
+            f"undelivered:{sid}", ("Concierge not restarted", text)
+        )
     mcp = McpTools(
         directory, launcher, concierge, daemon_name, lambda: list(nodes.all()), teams, team_tasks, archiver,
         forward=hub.team_tool, watches=watches,

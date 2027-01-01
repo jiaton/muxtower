@@ -84,6 +84,9 @@ class ConciergeStarts:
         self._name_noted = False
         # The triggers of one before go on with the one started in its place (the app); safe to do twice.
         self.carry: Callable[[str, str], object] = lambda _old, _new: None
+        # Tells the owner (the app: a push) that one did not start in place of the one that runs: its session, and why.
+        self.not_started: Callable[[str, str], object] = lambda _sid, _text: None
+        self._told_not_started: str | None = None  # for what, until one starts: an upgrade's is tried again and again
         self.pending = PendingStart(sessions, archive)
 
     def ensure(self) -> bool:
@@ -215,13 +218,31 @@ class ConciergeStarts:
     def relaunch(self, why: str) -> bool:
         """Blocking. Starts a new concierge, telling it `why` so that it tells the owner; only once it runs is
         everything pointed at the new one and the one before archived (`hand_on`). One that does not start leaves the
-        running one as it is, logged. True when it started."""
+        running one as it is, logged, and the owner is told, once for each `why` until one starts. True when it
+        started."""
         try:
             self._start(restarted(why))
         except FAILED as exc:
             logger.warning("could not start the concierge again for %s; the one running stays: %s", why, exc)
+            if self._told_not_started != why:
+                self._told_not_started = why
+                self._tell(f"It could not be started again for {why}: {exc}. The one before runs on.")
             return False
         return True
+
+    def restart(self) -> str:
+        """Blocking. The owner's: as `relaunch`, but what stops it is the answer (Conflict). The new one's id."""
+        try:
+            return self._start(restarted("you")).id
+        except FAILED as exc:
+            logger.warning("could not restart the concierge; the one running stays: %s", exc)
+            raise Conflict(f"a new concierge did not start, so the one before runs on: {exc}") from exc
+
+    def _tell(self, text: str) -> None:
+        try:
+            self.not_started(self.state.session_id or "", text)
+        except Exception:
+            logger.exception("could not tell the owner that the concierge was not started again")
 
     def hand_on(self) -> None:
         """What each one before had set goes on with the one there is (`carry`), and only then is it archived, if it is
@@ -271,6 +292,7 @@ class ConciergeStarts:
             self.state.stamp, self.state.name = stamp, cfg.name
             self.state.launch, self.state.session_id = LAUNCH, session.id
             self.directory.concierge_id = session.id
+        self._told_not_started = None
         logger.info("concierge started as session %s", session.id)
         self.hand_on()
         retire_token(self.tokens, self.store, self.state)

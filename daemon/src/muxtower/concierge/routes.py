@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from muxtower.auth.deps import CurrentDevice
+from muxtower.auth.routes import Audit
 from muxtower.errors import Conflict
 
 router = APIRouter(prefix="/v1", tags=["concierge"])
@@ -26,7 +27,16 @@ class ConciergeRestarted(BaseModel):
     "/concierge/restart",
     responses={409: {"description": "it is off, none runs, or the new one did not start: the one before runs on"}},
 )
-def restart_concierge(body: RestartConcierge, request: Request, _: CurrentDevice) -> ConciergeRestarted:
+def restart_concierge(
+    body: RestartConcierge, request: Request, device: CurrentDevice, audit: Audit
+) -> ConciergeRestarted:
     """A new concierge in place of the one that runs. Once it runs, the one before is archived, its conversation kept;
     its triggers, and the sessions it watches, go on with the new one. A hub from before answers 404."""
-    raise Conflict("the concierge cannot be restarted from here yet")
+    concierge = request.app.state.concierge
+    if concierge is None:
+        raise Conflict("there is no concierge here")
+    new, started = concierge.restart(body.session_id)
+    if started:
+        audit.record(device.name, "concierge_restart", new, f"{body.session_id} → {new}")
+        request.app.state.bus.publish("sessions", None)
+    return ConciergeRestarted(session_id=new)

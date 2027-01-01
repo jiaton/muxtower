@@ -341,8 +341,8 @@ class TriggerStore:
     def reaim(self, old: str, new: str, *, typed: bool = True) -> list[Trigger]:
         """A session that goes on as another (continued in a terminal, `continuing/carry.py`; the concierge
         started again, `concierge/lifecycle.py`): the triggers its
-        agent made are the new one's, and deliver to it where they delivered to the old. So does every timer aimed
-        at it, whoever made it, with its open run. What was approved stays approved (a system carry, as
+        agent made are the new one's. Every trigger aimed at it by its id, whoever made it, delivers to the new one,
+        a timer with its open run. What was approved stays approved (a system carry, as
         `rename_project`), what waits still waits. `typed` False: a run already typed stays with
         the old one, whose conversation the new one does not hold. The triggers changed."""
         moved: list[str] = []
@@ -356,12 +356,11 @@ class TriggerStore:
                 action = spec.get("action") or {}
                 made_it = row["origin_session"] == old
                 timer = row["id"] in timers
-                if not (made_it and (timer or row["origin"] == "agent")) and not (
-                    timer and action.get("kind") == "deliver" and action.get("to") == old
-                ):
+                aimed = action.get("kind") == "deliver" and action.get("to") == old
+                if not (made_it and (timer or row["origin"] == "agent")) and not aimed:
                     continue
                 was = _content_of(_parsed(row["name"], spec))
-                if action.get("kind") == "deliver" and action.get("to") == old:
+                if aimed:
                     action["to"] = new
                 kept = row["approved_hash"]
                 if kept == was:

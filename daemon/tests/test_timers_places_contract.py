@@ -89,12 +89,6 @@ def test_a_plan_that_leaves_the_fresh_start_out_says_nothing_of_it() -> None:
     assert NewPlan.model_validate({**EVERY, "fresh": "quiet"}).fresh is Fresh.QUIET
 
 
-def test_the_concierge_is_not_restarted_yet(rig: Rig) -> None:
-    answer = rig.client.post("/v1/concierge/restart", headers=rig.auth, json={"session_id": "abc"})
-    assert answer.status_code == 409
-    assert rig.client.post("/v1/concierge/restart", json={"session_id": "abc"}).status_code == 401
-
-
 # --- peers from before ------------------------------------------------------------------------------------
 
 
