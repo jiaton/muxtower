@@ -102,6 +102,15 @@ def test_its_own_folder_by_no_spelling(hub: Proposes, monkeypatch: pytest.Monkey
     assert hub.made(cwd="~/owner").cwd == "~/owner"  # only its name begins alike
 
 
+def test_a_link_and_a_way_up_are_read_as_the_start_reads_them(hub: Proposes, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start takes `..` away in the text first: `~/link/../own` is `~/own`, wherever the link leads."""
+    monkeypatch.setenv("HOME", str(hub.folder))
+    for made in ("own", "data/own", "data/x"):
+        (hub.folder / made).mkdir(parents=True, exist_ok=True)
+    (hub.folder / "link").symlink_to(hub.folder / "data" / "x")
+    hub.refused("private to you", cwd="~/link/../own")
+
+
 def test_a_disk_that_does_not_tell_capitals_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """As a Mac's: another spelling is the same folder."""
     own, other = tmp_path / "own", tmp_path / "OWN"

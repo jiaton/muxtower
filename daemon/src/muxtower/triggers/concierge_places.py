@@ -29,10 +29,10 @@ def checked(cwd: str, node: str | None, own: str) -> str:
         raise Invalid(f"{cwd or 'an empty cwd'!r} is no folder to start in: give its whole path, from / or ~/. Never ~")
     if node is not None:
         return cwd
-    folder = Path(os.path.expanduser(cwd))
-    if not folder.is_dir():
+    folder = os.path.abspath(os.path.expanduser(cwd))  # as the start reads it: `..` goes before any link is followed
+    if not os.path.isdir(folder):
         raise Invalid(f"there is no folder {cwd} on this machine: ask the owner for the right one")
-    if _private(folder, Path(own).expanduser()):
+    if _private(Path(folder), Path(own).expanduser()):
         raise Invalid(
             f"{cwd} is in your own folder ({own}): that one is private to you, and no other session works there. "
             "Ask the owner for the project's folder"
