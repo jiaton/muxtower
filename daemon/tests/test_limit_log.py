@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.sessions.failures import FailedTurn
 from tests import screens
 from tests.fakes import FakeTmux
@@ -100,6 +101,7 @@ def test_the_lines_of_a_limit_it_waited_out(one: Limited) -> None:
     assert (told["how"], told["by"], told["fired"], told["verdict"]) == ("a turn began", "no head", "yes", "right")
     assert 55 <= int(told["from_reset"]) <= 65
     count = len(one.lines())
+    one.shows()
     one.hook("Stop")
     one.settles()
     assert len(one.lines()) == count
@@ -186,11 +188,47 @@ def test_words_no_rule_knows_and_no_reset_time(one: Limited) -> None:
 
 def test_another_failure_is_none_of_it(one: Limited) -> None:
     one.fails("API Error: 529 overloaded", code="server_error")
-    one.shows(WAITS)
+    one.shows()
     one.says("idle_prompt")
     assert one.lines() == []
     one.says(FIRED)  # of a limit nobody told of
     assert one.lines() == [f"hook session={one.sid} agent=claude-code after=unknown event=Notification:{FIRED}"]
+
+
+def test_a_wait_on_the_screen_with_no_limit_told_is_one_line_an_hour(one: Limited) -> None:
+    one.shows("Continuing with the next file\n" + MENU)  # neither says that it waits
+    assert one.lines() == []
+    for text in (WAITS, "", SHORTLY):
+        one.shows(text)
+    [line] = one.lines()
+    assert re.fullmatch(rf"screen session={one.sid} agent=claude-code after=unknown rule=\S+ trial=waits", line)
+    one.goes_on(timedelta(minutes=61))
+    one.shows(SHORTLY + "\n")
+    assert len(one.lines()) == 2 and one.lines()[1].endswith("trial=shortly") and one.log._watches == {}
+
+
+def test_a_new_quota_hook_is_written_as_it_is_and_only_fired_counts(one: Limited) -> None:
+    one.says("quota_made_up")
+    assert one.lines() == [f"hook session={one.sid} agent=claude-code after=unknown event=Notification:quota_made_up"]
+    one.fails()
+    one.shows()
+    for kind in ("quota_made_up", "quota_Made up", "quota_" + "a" * 41, "my quota_made_up"):
+        one.says(kind)
+    told = [line.rsplit("event=")[1] for line in one.lines("hook")[1:]]
+    assert told == ["Notification:quota_made_up", "Notification:other"]
+    one.to_reset(16)
+    assert one.ended()["fired"] == "no" and one.ended()["verdict"] == "right"
+
+
+def test_two_sources_of_one_failure_are_one(one: Limited) -> None:
+    svc, began = one.app.state.sessions, datetime.now(UTC)
+    for source, later in (("screen", 0), ("transcript", 20), ("transcript", 20), ("transcript", 20)):
+        failure = FailedTurn(ErrorKind.USAGE_LIMIT, 0.0, source=source, since=began + timedelta(seconds=later))
+        one.log.failure(one.sid, "claude-code", failure, svc.runtimes.get("claude-code").errors)
+    assert [line.split()[0] for line in one.lines()] == ["failed"]
+    one.ahead = timedelta(seconds=90)
+    one.says("idle_prompt")
+    assert " after=90 " in one.lines("hook")[0] or " after=89 " in one.lines("hook")[0]
 
 
 def test_each_hook_once_a_minute(one: Limited) -> None:

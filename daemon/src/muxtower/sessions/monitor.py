@@ -399,7 +399,7 @@ class Monitor(Reconciler):
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)
                 entered = svc.refresh(record, live, before.state)
                 if not live.shared:
-                    svc.limits.looked(record.id, classification.rule, text)
+                    svc.limits.looked(record.id, record.runtime, classification.rule, text)
                 after = live.effective
                 # First capture, redraws and changes of evidence alone are not turn activity.
                 # A real screen transition can be the only signal for a pane without hooks.

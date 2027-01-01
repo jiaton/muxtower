@@ -31,11 +31,12 @@ SETTLE = timedelta(seconds=30)  # after a turn began: the hook that says why may
 SAME = timedelta(minutes=1)  # two sources telling of one failure
 ASLEEP = timedelta(minutes=2)  # nothing looked at for this long: the computer slept, or muxtower was off
 EVERY = timedelta(minutes=1)  # each hook's name at most this often
+UNSEEN = timedelta(hours=1)  # a wait on the screen of a session with no limit told: at most this often
 
 LIMITS = (ErrorKind.USAGE_LIMIT, ErrorKind.RATE_LIMITED)  # the second: a plan's limit told in words no rule knows
 FIRED = "quota_auto_resume_fired"
-QUOTA = frozenset({FIRED, "quota_auto_resume_stale", "quota_auto_resume_disabled"})
-TYPES = QUOTA | {"permission_prompt", "idle_prompt", "elicitation_dialog", "agent_needs_input", "auth_success"}
+QUOTA = re.compile(r"quota_[a-z_]{1,40}")  # written as they are, a new one too
+TYPES = frozenset({"permission_prompt", "idle_prompt", "elicitation_dialog", "agent_needs_input", "auth_success"})
 EVENTS = frozenset(
     "SessionStart SessionEnd UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure PermissionRequest "
     "PermissionDenied Notification Stop StopFailure Interrupt".split()
@@ -79,6 +80,7 @@ class _Watch:
     prompt: str | None = None  # whose prompt came: "muxtower" | "no head"
     over: bool = False  # its session ended, or started anew
     slept: bool = False
+    told_since: datetime | None = None  # as `source` has it: a second source may put the same failure a little later
     began: datetime | None = None  # its failure was over
 
     @property
@@ -91,6 +93,7 @@ class LimitLog:
         self.clock = clock
         self._lock = threading.Lock()
         self._watches: dict[str, _Watch] = {}
+        self._unseen: dict[str, datetime] = {}  # session → when a wait without a limit told was last written
 
     # --- what is told -----------------------------------------------------------------------------------
 
@@ -103,7 +106,8 @@ class LimitLog:
             limit = failure if failure is not None and failure.kind in LIMITS else None
             if watch is not None:
                 if limit is not None and watch.began is None and self._same(watch, limit):
-                    watch.source, watch.reset = limit.source, limit.resets_at or watch.reset
+                    watch.source, watch.told_since = limit.source, limit.since
+                    watch.reset = limit.resets_at or watch.reset
                     return
                 if failure is None:
                     watch.began = watch.began or now
@@ -124,13 +128,15 @@ class LimitLog:
     def heard(self, session_id: str, agent: str, event: "HookEvent") -> None:
         """Before the failure it may end."""
         name = event.hook_event_name if event.hook_event_name in EVENTS else "other"
-        kind = (event.notification_type if event.notification_type in TYPES else "other") or "other"
+        kind = event.notification_type or "other"
+        quota = name == "Notification" and QUOTA.fullmatch(kind) is not None
+        kind = kind if quota or kind in TYPES else "other"
         told = f"{name}:{kind}" if name == "Notification" else name
         now = self.clock()
         with self._lock:
             watch = self._watches.get(session_id)
             if watch is None:
-                if name == "Notification" and kind in QUOTA:  # of a limit that was not seen
+                if quota:  # of a limit that was not seen
                     logger.info("hook session=%s agent=%s after=unknown event=%s", session_id, agent, told)
                 return
             watch.fired |= name == "Notification" and kind == FIRED
@@ -143,13 +149,16 @@ class LimitLog:
                 self._line("hook", session_id, watch, now, event=told)
 
     @_harmless
-    def looked(self, session_id: str, rule: str | None, text: str) -> None:
+    def looked(self, session_id: str, agent: str, rule: str | None, text: str) -> None:
         """A screen just read, and the rule that knew it."""
         with self._lock:
-            if (watch := self._watches.get(session_id)) is None or watch.began is not None:
+            if (watch := self._watches.get(session_id)) is None:
+                if "Continuing" in text:
+                    self._waits_unseen(session_id, agent, rule, text)
                 return
-            now = self.clock()
-            found = [name for name, pattern in TRIAL.items() if pattern.search(text)]
+            if watch.began is not None:
+                return
+            now, found = self.clock(), self._trial(text)
             if "waits" in found:
                 watch.waits, watch.waits_gone = True, None
             elif watch.waits:
@@ -176,13 +185,25 @@ class LimitLog:
                 elif now >= watch.until:
                     self._end(session_id, watch, "time up", now)
 
+    @staticmethod
+    def _trial(text: str) -> list[str]:
+        return [name for name, pattern in TRIAL.items() if pattern.search(text)]
+
+    def _waits_unseen(self, session_id: str, agent: str, rule: str | None, text: str) -> None:
+        """Its agent seems to wait, though no failure was told."""
+        found, now = self._trial(text), self.clock()
+        if not {"waits", "shortly"} & set(found) or now - self._unseen.get(session_id, now - UNSEEN) < UNSEEN:
+            return
+        self._unseen = {s: at for s, at in self._unseen.items() if now - at < UNSEEN} | {session_id: now}
+        said = f"rule={rule or 'none'} trial={','.join(found)}"
+        logger.info("screen session=%s agent=%s after=unknown %s", session_id, agent, said)
+
     # --- what is written --------------------------------------------------------------------------------
 
     @staticmethod
     def _same(watch: _Watch, failure: "FailedTurn") -> bool:
-        return failure.since == watch.since or (
-            failure.source != watch.source and abs(failure.since - watch.since) <= SAME
-        )
+        told = watch.told_since or watch.since
+        return failure.since == told or (failure.source != watch.source and abs(failure.since - told) <= SAME)
 
     def _end(self, session_id: str, watch: _Watch, how: str | None, now: datetime) -> None:
         """`how`: None for one whose failure was over at `began`."""
