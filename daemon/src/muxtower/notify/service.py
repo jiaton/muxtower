@@ -3,7 +3,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Container, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import count
@@ -21,12 +21,12 @@ from muxtower.notify.ports import (
     SubscriptionRepository,
 )
 from muxtower.notify.text import attention_text, done_text, interrupted_text, limits_over_text, login_expired_text
-from muxtower.runtimes.models import AgentState
+from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.security.models import FailureKind
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import episode
 from muxtower.sessions.fresh_failures import Failed
-from muxtower.sessions.models import NotifyLevel, Session, SessionRole
+from muxtower.sessions.models import LimitWait, NotifyLevel, Session, SessionRole
 
 logger = logging.getLogger("muxtower.push")
 
@@ -54,6 +54,10 @@ NoticeKind = Literal[
 NOTICES: frozenset[str] = frozenset(get_args(NoticeKind))
 # Whether a notice of the daemon's own is settled: (what it is about, after `kind:`; when it was shown, epoch s).
 NoticeSettled = Callable[[str, float], bool]
+
+
+def _failed_at(session: Session) -> datetime | None:
+    return session.pending.error.since if session.pending and session.pending.error else None
 
 
 def notice_key(
@@ -117,6 +121,10 @@ class PushService:
         self._parked: set[str] = set()
         # Whether a session's limit is over and it has not gone on, also of one that is not listed (`limits_over.py`).
         self.still_over: Callable[[str], bool] = lambda _sid: False
+        # What its computer says of a usage limit its agent may wait out (`limit_rounds.py`). None: as any failure.
+        self.limit_word: Callable[[Session], LimitWait | None] = lambda _session: None
+        self._left_out: set[str] = set()  # sessions whose failure was not told for that
+        self._told_of: dict[str, datetime | None] = {}  # the last failure told of each, by when it happened
         self._failed: dict[str, str] = {}  # the failure last told of a session, until a turn ends well (`episode`)
 
     def subscribe(self, body: Subscribe, device: str, still: Callable[[], bool]) -> Subscription:
@@ -163,22 +171,62 @@ class PushService:
                 self._parked.add(session_id)
                 return 0
         view = self.sessions.find(session_id)
-        if view is None or not view.needs_attention or view.notify == NotifyLevel.OFF:
+        if view is None or not view.needs_attention:
             return 0
-        failed = episode(view)
+        return self._tell_attention(view)
+
+    def _tell_attention(self, view: Session) -> int:
+        if view.notify == NotifyLevel.OFF:
+            return 0
+        failed, word, since = episode(view), self.limit_word(view), _failed_at(view)
+        if word in ("looking", "waits"):
+            self.left_out(view.id)
+            return 0
+        if word in ("stale", "cancelled"):
+            return 0  # told as over; the owner did it
         with self._lock:
-            if failed is not None and self._failed.get(session_id) == failed:
-                return 0  # it tried again and failed the same way
+            if word == "stopped":  # not "the same again": by whether this very failure was told
+                again = since is not None and self._told_of.get(view.id) == since
+            else:
+                again = failed is not None and self._failed.get(view.id) == failed  # it tried again and failed the same
             if failed is not None:
-                self._failed[session_id] = failed
+                self._failed[view.id], self._told_of[view.id] = failed, since
+            if again:
+                return 0
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
+
+    def left_out(self, session_id: str) -> None:
+        with self._lock:
+            self._left_out.add(session_id)
+
+    def notify_left_out(self, standing: Container[str]) -> None:
+        """Those not told of are looked at again: the word on them may have changed, or the time to wait for one is
+        over. `standing`: sessions whose wait is kept though they are not listed."""
+        with self._lock:
+            waiting = list(self._left_out)
+        for session_id in waiting:
+            view = self.sessions.find(session_id)
+            if view is None:
+                stays = session_id in standing
+            elif view.state == AgentState.ERROR:
+                stays = self.limit_word(view) in ("looking", "waits")
+            else:  # a dialog over it ends nothing (`limits_over.py`)
+                stays = view.state in APPROVABLE_STATES or view.state == AgentState.UNKNOWN
+            if stays:
+                continue
+            with self._lock:
+                self._left_out.discard(session_id)
+            if view is not None and view.state == AgentState.ERROR:
+                self._tell_attention(view)  # also of one whose computer left since
 
     def notify_over(self, session_id: str) -> int:
         """Its usage limit is over and it has not gone on by itself: as its failure is told, once (`limits_over.py`)."""
         view = self.sessions.find(session_id)
         if view is None or view.notify == NotifyLevel.OFF:
             return 0
+        with self._lock:
+            self._told_of[session_id] = _failed_at(view)
         title, body = limits_over_text([view.name], "", offline=False)
         return self._send(view, "attention", title, body, lambda sub: AgentState.ERROR in sub.states)
 
@@ -214,6 +262,7 @@ class PushService:
         if view is None or view.state != AgentState.ERROR:
             with self._lock:
                 self._failed.pop(session_id, None)
+                self._told_of.pop(session_id, None)
         if view is None or view.needs_attention or view.state == AgentState.BUSY or not self._tells_done(view, of_run):
             return 0
         title, body = done_text(view)

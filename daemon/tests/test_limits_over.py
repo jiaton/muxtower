@@ -108,7 +108,8 @@ class Hub:
 
     def leaves(self, computer: str) -> None:
         self.here[computer] = False
-        gone = {i: s.model_copy(update={"offline": True}) for i, s in self.sessions.items() if s.node == computer}
+        away = {"offline": True, "needs_attention": False}  # as `nodes/source.py` has it
+        gone = {i: s.model_copy(update=away) for i, s in self.sessions.items() if s.node == computer}
         self.sessions |= gone
 
     def comes(self, computer: str, *sessions: Session) -> None:

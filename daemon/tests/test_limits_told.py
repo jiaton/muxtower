@@ -14,13 +14,15 @@ from muxtower.infra.bus import EventBus
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello
 from muxtower.notify.models import Subscribe
+from muxtower.notify.repository import SqliteShownStore
 from muxtower.notify.service import PushService
+from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.limit_rounds import LimitRounds
-from muxtower.sessions.models import NotifyLevel, Session
+from muxtower.sessions.models import NotifyLevel, PendingAction, Session
 from tests.fakes import FakeTmux
 from tests.test_limit_waits import Limited, soon, waiting
-from tests.test_limits_over import AT, MINUTE, Hub, five, limited, working
+from tests.test_limits_over import AT, MINUTE, START, Hub, five, limited, working
 from tests.test_nodes import nodes, report
 from tests.test_push import SUB, FakeSender
 from tests.test_push_levels import Subscriptions
@@ -35,12 +37,13 @@ class Told(Hub):
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch, **sub: Any) -> None:
         self.sender, self.marks, self.changes, self.joined = FakeSender(), None, 0, False
         self.subs = Subscriptions(Subscribe(**{**SUB, "states": ["error"], **sub}))
-        self.push = PushService(self.subs, self.sender, self, "hub", lambda _: True)  # type: ignore[arg-type]
         monkeypatch.setattr("muxtower.notify.service.time.time", lambda: self.now.timestamp())
         super().__init__(folder)
 
     def restart(self) -> None:
         super().restart()
+        kept = SqliteShownStore(self.db)
+        self.push = PushService(self.subs, self.sender, self, "hub", lambda _: True, kept)  # type: ignore[arg-type]
         self.rounds = LimitRounds(
             self.over, lambda: list(self.sessions.values()), lambda: self.here, lambda: self.joined, self.changed
         )
@@ -148,6 +151,189 @@ def test_a_daemon_that_joined_a_hub_leaves_it_to_the_hub(hub: Told) -> None:
     hub.put(limited())
     hub.to(AT + 60 * MINUTE)
     assert hub.sent == [] and hub.over.rows() == []
+
+
+# --- the push for the failure itself --------------------------------------------------------------------------
+
+FAILED = "turn failed: its usage limit is reached"
+
+
+def fails(hub: Told, *sessions: Session) -> None:
+    """As a source tells of a turn that failed: the word of its new state, then the list."""
+    hub.sessions |= {s.id: s for s in sessions}
+    for one in sessions:
+        hub.push.notify(one.id)
+    hub.look()
+
+
+def bodies(hub: Told) -> list[str]:
+    return [one["body"] for one in hub.sent]
+
+
+def told_once(hub: Told) -> bool:
+    return len(hub.sent) == 1 and FAILED in hub.sent[0]["body"]
+
+
+def test_it_waits_for_the_screen_and_is_left_out_when_the_agent_goes_on(hub: Told) -> None:
+    fails(hub, limited(wait="looking", at=None))
+    hub.after(0.1)
+    assert hub.sent == []
+    hub.put(limited())
+    hub.after(5)
+    assert hub.sent == []
+
+
+@pytest.mark.parametrize("word", ["none", "stopped", None])
+def test_it_goes_with_any_other_word_once(hub: Told, word: Any) -> None:
+    fails(hub, limited(wait="looking", at=None))
+    hub.put(limited(wait=word, at=None))
+    assert told_once(hub)
+    hub.after(5)
+    assert told_once(hub)
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_it_waits_15_seconds_at_most_by_the_hubs_clock(hub: Told, left: bool) -> None:
+    fails(hub, limited(computer="mac", wait="looking", at=None))
+    hub.after(14 / 60)
+    assert hub.sent == [] and hub.rounds.next_look() == hub.now + timedelta(seconds=1)
+    if left:  # its last word, and still one push
+        hub.leaves("mac")
+    hub.after(1 / 60)
+    assert told_once(hub)
+    hub.put(limited(computer="mac"))  # read after all: it counts as told for this failure
+    hub.put(limited(computer="mac", wait="stopped", at=None))
+    assert told_once(hub)
+
+
+@pytest.mark.parametrize("word", ["none", None])
+def test_one_that_waits_for_nothing_is_told_at_once(hub: Told, word: Any) -> None:
+    fails(hub, limited(wait=word, at=None))
+    assert told_once(hub)
+
+
+def test_other_failures_go_at_once_whatever_is_said_of_them(hub: Told) -> None:
+    other = limited(wait="looking", at=None)
+    assert other.pending is not None and other.pending.error is not None
+    other.pending.error.kind = ErrorKind.CONNECTION
+    fails(hub, other)
+    assert len(hub.sent) == 1
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.parametrize(("word", "goes"), [("stopped", True), ("cancelled", False)])
+def test_when_it_will_not_go_on_after_all(hub: Told, word: Any, goes: bool, restarted: bool) -> None:
+    """Cancelled: the owner did it. Stopped: nobody was told of this failure yet."""
+    fails(hub, limited())
+    hub.after(5)
+    if restarted:
+        hub.restart()
+    hub.put(limited(wait=word, at=None))
+    hub.after(1)
+    assert told_once(hub) if goes else hub.sent == []
+
+
+def test_stopped_after_it_was_told_as_over_says_no_more(hub: Told) -> None:
+    fails(hub, limited())
+    hub.to(AT + 11 * MINUTE)
+    assert bodies(hub) == [ALONE]
+    hub.put(limited(wait="stopped", at=None))
+    assert bodies(hub) == [ALONE]
+
+
+def test_a_second_failure_that_stops_is_told_though_the_first_was(hub: Told) -> None:
+    """By when it failed, not by "the same again"."""
+    fails(hub, limited(wait="none", at=None))
+    again = {"since": START + 30 * MINUTE, "at": None}
+    fails(hub, limited(wait="looking", **again))  # type: ignore[arg-type]
+    hub.put(limited(wait="stopped", **again))  # type: ignore[arg-type]
+    assert [FAILED in body for body in bodies(hub)] == [True, True]
+
+
+def test_one_told_by_another_word_first_counts_as_told(hub: Told) -> None:
+    """Said to be rate limited, and told at once; then the lines are read."""
+    first = limited(wait=None, at=None)
+    assert first.pending is not None and first.pending.error is not None
+    first.pending.error.kind = ErrorKind.RATE_LIMITED
+    fails(hub, first)
+    assert len(hub.sent) == 1
+    hub.put(limited())
+    hub.put(limited(wait="stopped", at=None))
+    assert len(hub.sent) == 1
+
+
+def test_stale_is_told_as_over_alone(hub: Told) -> None:
+    fails(hub, limited(wait="stale"))
+    hub.after(5)
+    assert bodies(hub) == [ALONE]
+
+
+def test_each_failure_has_its_own_15_seconds(hub: Told) -> None:
+    fails(hub, limited(wait="looking", at=None))
+    hub.after(14 / 60)
+    fails(hub, limited(wait="looking", at=None, since=START + 30 * MINUTE))
+    hub.after(14 / 60)
+    assert hub.sent == []
+    hub.after(1 / 60)
+    assert told_once(hub)
+
+
+def test_a_new_failure_in_the_place_of_one_held_is_told_once(hub: Told) -> None:
+    """Between two looks: the source sees no new state, so it says no word of it."""
+    fails(hub, limited())
+    hub.put(limited(wait="none", at=None, since=START + 30 * MINUTE))
+    hub.push.notify("a")
+    assert told_once(hub)
+
+
+def test_over_was_told_before_a_restart(hub: Told) -> None:
+    fails(hub, limited())
+    hub.to(AT + 11 * MINUTE)
+    hub.restart()
+    hub.put(limited(wait="stopped", at=None))
+    assert bodies(hub) == [ALONE]
+
+
+def test_one_not_listed_yet_after_a_restart_is_not_forgotten(hub: Told) -> None:
+    fails(hub, limited(computer="mac"))
+    hub.restart()
+    hub.here["mac"] = False
+    hub.sessions.clear()
+    hub.look()
+    hub.comes("mac", limited(computer="mac", wait="stopped", at=None))
+    assert told_once(hub)
+
+
+def test_a_turn_that_began_meanwhile_ends_what_was_held(hub: Told) -> None:
+    fails(hub, limited(wait="looking", at=None))
+    hub.put(working())
+    hub.after(1)
+    assert hub.sent == []
+
+
+def test_a_dialog_over_it_neither_tells_nor_forgets_it(hub: Told) -> None:
+    fails(hub, limited())
+    asking = PendingAction(state=AgentState.NEEDS_PERMISSION, tool_name="Bash")
+    dialog = limited().model_copy(update={"state": AgentState.NEEDS_PERMISSION, "pending": asking})
+    hub.put(dialog)
+    assert hub.sent == []  # its own word tells of it, not this
+    hub.put(limited(wait="stopped", at=None))
+    assert told_once(hub)
+
+
+def test_a_daemon_that_joined_a_hub_tells_its_own_devices_as_before(hub: Told) -> None:
+    hub.joined = True
+    fails(hub, limited(wait="looking", at=None))
+    assert told_once(hub)
+
+
+@pytest.mark.parametrize("word", ["looking", "waits"])
+def test_pushes_turned_off_send_none(hub: Told, word: Any) -> None:
+    quiet = {"notify": NotifyLevel.OFF}
+    fails(hub, limited(wait=word, at=AT if word == "waits" else None).model_copy(update=quiet))
+    hub.put(limited(wait="stopped", at=None).model_copy(update=quiet))
+    hub.after(1)
+    assert hub.sent == []
 
 
 # --- when it is taken away ------------------------------------------------------------------------------------
