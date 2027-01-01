@@ -378,12 +378,12 @@ class TimerEngine:
         self.service.push_once(trigger, "mode", f"{trigger.name} paused: {why}")
 
     def _has_timer(self, session_id: str) -> bool:
-        """One that will go off there again: one that ended, or that anyone paused, has no next time."""
+        """One that still goes to it: a timer that will go off again (one that ended, or that anyone paused, has no
+        next time), or one for events from outside that is on and approved."""
         return any(
             isinstance(t.action, DeliverAction)
             and t.action.to == session_id
-            and t.plan is not None
-            and t.plan.next_at is not None
+            and (t.enabled and t.approval.state == "approved" if t.plan is None else t.plan.next_at is not None)
             for t in self.store.all()
         )
 

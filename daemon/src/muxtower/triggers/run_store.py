@@ -380,8 +380,7 @@ class RunStore:
         return known, moment(self._kept(run_id, "fresh_at"))
 
     def seen_wrote(self, run_id: int) -> datetime | None:
-        """When the owner last wrote in its session, as they saw it when they pressed Run now: cleared all the same. Of
-        a session the run started: as it was told then, so that any other time is their word since."""
+        """When the owner last wrote in its session, as they saw it when they pressed Run now: cleared all the same."""
         return moment(self._kept(run_id, "seen_wrote_at"))
 
     def clears(self) -> dict[int, tuple[str, Clear, datetime]]:

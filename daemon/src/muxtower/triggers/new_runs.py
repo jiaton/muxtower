@@ -6,8 +6,8 @@ session may be there: it is never started twice. Only where nothing was started 
 
 The last three of its sessions that are over stay, the ones before are archived. Never one that is at work or needs
 the owner, that they pinned or wrote in, or that anything else waits for: those are looked at again after the trigger's
-next run. One with a timer still to run there is at work too. Three at work or waiting for the owner: the next run is
-skipped and names them, with one push until a run went in again.
+next run. One that a timer or events from outside still go to is at work too. Three at work or waiting for the owner:
+the next run is skipped and names them, with one push until a run went in again.
 
 Known limits. An older machine does not tell the owner's words: there, anything that happened in a session after its run
 counts as theirs, by that machine's clock. What they type in a node's own terminal in the moment it is archived is lost,
@@ -59,14 +59,14 @@ class NewRuns:
         self.failed: Callable[[TriggerRun, str], object] = lambda _run, _why: None
         self.not_known: Callable[[TriggerRun], object] = lambda _run: None
         self.no_mode: Callable[[str, str], object] = lambda _trigger_id, _why: None
-        self.has_timer: Callable[[str], bool] = lambda _sid: False  # a timer goes off there again
+        self.has_timer: Callable[[str], bool] = lambda _sid: False  # a trigger still goes to it
         self.busy: Callable[[str], bool] = lambda _sid: False  # something else goes there, or waits to
         # Set by the app:
         self.start: Callable[[StartArgs, str, str], str] = self._cannot
         self.online: Callable[[str | None], bool] = lambda _machine: True
         self.has_tools: Callable[[StartAction], bool] = lambda _action: False
         self.lacks_mode: Callable[[str | None, str, str | None], bool] = lambda _machine, _runtime, _mode: False
-        self.archive: Callable[[str, Callable[[], bool]], object] = lambda _sid, _may: None
+        self.archive: Callable[[str, Callable[[], bool], str], object] = lambda _sid, _may, _actor: None
         self.box: Callable[[str], BoxState] = lambda _sid: BoxState.EMPTY
         self.aside: Callable[[Callable[[], None]], None] = _aside
         self._starting: set[int] = set()  # being started by this very process
@@ -132,10 +132,7 @@ class NewRuns:
             else:
                 self.failed(run, str(exc))
         else:
-            session = self.find(session_id)
-            wrote = session.owner_wrote_at if session is not None else None
-            if not self.runs.set(run.id, [RunState.TYPING], state=RunState.GOING, session_id=session_id, made=1,
-                                 seen_wrote_at=wrote):  # fmt: skip
+            if not self.runs.set(run.id, [RunState.TYPING], state=RunState.GOING, session_id=session_id, made=1):
                 logger.warning("%s was deleted as its run started session %s: it stays", trigger.name, session_id)
 
     # --- the ones before -----------------------------------------------------------------------------
@@ -153,7 +150,8 @@ class NewRuns:
             for run, session in over[KEPT:]:
                 try:
                     if self._may_archive(run, session.id):
-                        self.archive(session.id, partial(self._may_archive, run, session.id))
+                        actor = f"trigger {self.store.get(trigger_id).name}"
+                        self.archive(session.id, partial(self._may_archive, run, session.id), actor)
                 except Exception as exc:  # noqa: BLE001 - it stays, until after the next run
                     logger.info("session %s of an earlier run stays: %s", session.id, exc)
 
@@ -165,10 +163,11 @@ class NewRuns:
         return not self._theirs(run, session) and self.box(session_id) not in (BoxState.TAKEN, BoxState.SHELL)
 
     def _theirs(self, run: TriggerRun, session: Session) -> bool:
-        """Whether the owner wrote there since it was started. In doubt they did."""
+        """Whether the owner wrote there, also while its start was under way: both times are its own machine's. In
+        doubt they did."""
         if session.owner_wrote_at is None:
             return run.ended_at is None or session.updated_at > run.ended_at
-        return session.owner_wrote_at != self.runs.seen_wrote(run.id)
+        return session.owner_wrote_at > session.created_at
 
     def ended(self, run: TriggerRun) -> None:
         """A run is over: one of its trigger's sessions may be one too many."""

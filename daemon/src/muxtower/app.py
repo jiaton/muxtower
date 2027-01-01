@@ -4,7 +4,7 @@ import asyncio
 import logging
 import socket
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -888,7 +888,12 @@ def create_app(
 
     timer_engine.new.start, timer_engine.new.has_tools = mcp.session_tools.start_approved, new_has_tools
     timer_engine.new.online, timer_engine.new.lacks_mode = is_online, mcp.session_tools.lacks_mode
-    timer_engine.new.archive = lambda sid, still: archiver.archive(sid, by_agent=True, still=still)
+
+    def archive_made(session_id: str, still: Callable[[], bool], actor: str) -> None:
+        archiver.archive(session_id, by_agent=True, still=still)
+        audit.record(actor, "archive", session_id)
+
+    timer_engine.new.archive = archive_made
     timer_engine.new.box = directory.box_state
     timer_engine.fresh.clear = lambda sid: directory.fresh_start(sid, check_only=False)
     push.runs_fresh_failed = timer_engine.fresh.failed

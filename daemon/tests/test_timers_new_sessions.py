@@ -361,7 +361,8 @@ IN_USE: dict[str, dict[str, Any]] = {
 }
 
 
-ALL = [*IN_USE, "the owner wrote", "text in its box", "a task waits", "a timer of its own", "a run that waits"]
+ALL = [*IN_USE, "the owner wrote", "text in its box", "a task waits", "a timer of its own", "a run that waits",
+       "events from outside"]  # fmt: skip
 
 
 @pytest.mark.parametrize("why", ALL)
@@ -385,6 +386,8 @@ def _comes_in_use(hub: Starter, sid: str, why: str) -> None:
         hub.app.state.team_tasks.add_run(sid, "Look", "label", 0)
     elif why == "a timer of its own":
         _timer_there(hub, sid)
+    elif why == "events from outside":
+        hub.make(name="outside", action={"kind": "deliver", "to": sid})
     else:
         aimed = hub.timer(sid, "aimed")
         _next(hub, aimed, None)  # it will not go off again by itself
@@ -399,11 +402,11 @@ def test_what_keeps_it_is_asked_again_in_the_moment_it_is_archived(hub: Starter,
     made = hub.several(tid, 3)
     archive, archiver, chosen = hub.new.archive, hub.app.state.archiver, []
 
-    def in_between(sid: str, still: Any) -> None:
+    def in_between(sid: str, still: Any, actor: str) -> None:
         chosen.append(sid)
         if not last:
             _comes_in_use(hub, sid, why)
-        archive(sid, still)
+        archive(sid, still, actor)
 
     hub.new.archive = in_between
     if last:
@@ -417,6 +420,45 @@ def test_what_keeps_it_is_asked_again_in_the_moment_it_is_archived(hub: Starter,
         archiver.directory.input_lock = locked
     hub.one(tid, 40)
     assert chosen == [made[0]] and set(made) <= set(hub.live())
+
+
+def test_what_the_owner_writes_while_it_is_still_being_started_counts(hub: Starter) -> None:
+    tid = hub.starts()
+    start = hub.new.start
+
+    def slow(args: StartArgs, actor: str, approved: str) -> str:
+        sid = start(args, actor, approved)
+        hub.app.state.directory.owner_wrote(sid)
+        return sid
+
+    hub.new.start = slow
+    first = hub.one(tid, 10)
+    hub.new.start = start
+    for n in range(2, 7):
+        hub.one(tid, 10 * n)
+    assert first in hub.live() and len(hub.live()) == 4
+
+
+@pytest.mark.parametrize("over", [{"enabled": False}, None])
+def test_events_from_outside_that_no_longer_come_keep_nothing(hub: Starter, over: dict[str, Any] | None) -> None:
+    tid = hub.starts()
+    first = hub.one(tid, 10)
+    outside, _ = hub.make(name="outside", action={"kind": "deliver", "to": first})
+    assert hub.new.has_timer(first)
+    if over is None:
+        with hub.store.db.connect() as conn:
+            conn.execute("UPDATE triggers SET approval = 'pending' WHERE id = ?", (outside,))
+    else:
+        hub.patch(outside, **over)
+    assert not hub.new.has_timer(first)
+
+
+def test_an_archive_is_written_down_as_the_triggers_own(hub: Starter) -> None:
+    tid = hub.starts()
+    made = hub.several(tid, 4)
+    with hub.store.db.connect() as conn:
+        rows = conn.execute("SELECT actor, session_id FROM audit_log WHERE action = 'archive'").fetchall()
+    assert [tuple(r) for r in rows] == [("trigger morning", made[0])]
 
 
 def test_on_an_older_machine_anything_after_its_run_counts_as_the_owners(hub: Starter) -> None:
@@ -434,7 +476,7 @@ def test_a_stop_while_it_is_archived_leaves_it_for_the_next_time(hub: Starter) -
     made = hub.several(tid, 3)
     archive = hub.new.archive
 
-    def stops(_sid: str, _still: Any) -> None:
+    def stops(*_: Any) -> None:
         raise RuntimeError("stopped")
 
     hub.new.archive = stops
