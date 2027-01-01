@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request
 from muxtower.auth.deps import CurrentDevice, get_token_service, require_device
 from muxtower.auth.routes import Audit
 from muxtower.auth.service import TokenService
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, ConflictResponse, Invalid, NotFound
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import parse_session_token
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
@@ -36,7 +36,7 @@ from muxtower.triggers.models import (
     TriggerSecret,
 )  # fmt: skip
 from muxtower.triggers.modes import StartMode
-from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, Timers, TriggerRun
+from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, RunNow, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import NO_MESSAGE, TriggerStore
 from muxtower.triggers.tools import may_fire
@@ -286,12 +286,17 @@ def trigger_runs(
 
 @router.post(
     "/triggers/{trigger_id}/run", status_code=201,
-    responses={409: {"description": "not a timer, paused or ended, or a run of it waits or goes already"}},
+    responses={409: {"model": ConflictResponse, "description": "not a timer, paused or ended, or a run of it waits or "
+                     "goes already; code `owner_wrote`: it starts its session fresh, and the owner wrote there within "
+                     "the hour. Nothing was done: ask them, then send that time back"}},
 )  # fmt: skip
-def run_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> TriggerRun:
-    """Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and
-    the run does not count for its end."""
-    run = _service(request).planner.run_now(trigger_id)
+def run_trigger(
+    trigger_id: str, request: Request, device: CurrentDevice, audit: Audit, body: RunNow | None = None
+) -> TriggerRun:
+    """Run now: a timer's run as its plan would make one, once its session is idle. The plan does not move, and
+    the run does not count for its end. With a fresh start first it does not wait for an hour of quiet, but asks (409
+    `owner_wrote`). One that waits for that hour already goes now, once confirmed."""
+    run = _service(request).planner.run_now(trigger_id, body.owner_wrote_at if body else None)
     audit.record(device.name, "trigger_run", trigger_id, run.name)
     return run
 

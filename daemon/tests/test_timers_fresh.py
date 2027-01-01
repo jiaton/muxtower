@@ -157,6 +157,141 @@ def test_it_still_waits_after_a_restart_of_the_hub(hub: Fresher) -> None:
     assert (row["reason"], row["waits"]) == (None, "not_quiet")  # a daemon from before ends one with a new `reason`
 
 
+# --- Run now -----------------------------------------------------------------------------------------------
+
+
+def test_run_now_asks_first_and_goes_once_what_was_shown_comes_back(hub: Fresher) -> None:
+    tid = hub.fresh_timer()
+    hub.wrote = NOON - timedelta(minutes=10, microseconds=-123457)
+    hub.idle()
+    told = hub.press(tid, 409)  # an old page sends nothing, and reads the words
+    assert told["code"] == "owner_wrote" and told["session_id"] == hub.sid and "nothing was done" in told["detail"]
+    assert (
+        told["only_activity"] is False
+        and told["owner_wrote_at"] == hub.app.state.directory.find(hub.sid).model_dump(mode="json")["owner_wrote_at"]
+    )
+    assert hub.runs(tid) == [] and hub.cleared == []
+    for wrong in (hub.wrote + timedelta(microseconds=1), hub.wrote - timedelta(seconds=1), NOON + timedelta(days=1)):
+        assert hub.press(tid, 409, owner_wrote_at=wrong.isoformat())["owner_wrote_at"] == told["owner_wrote_at"]
+    assert hub.runs(tid) == []
+    hub.press(tid, owner_wrote_at=told["owner_wrote_at"])
+    hub.at(0)
+    assert hub.cleared == [hub.sid]
+
+
+def test_written_again_since_it_asks_again(hub: Fresher) -> None:
+    tid = hub.fresh_timer()
+    hub.wrote = NOON - timedelta(minutes=10)
+    hub.idle()
+    told = hub.press(tid, 409)
+    hub.wrote = NOON - timedelta(seconds=5)
+    hub.idle()
+    again = hub.press(tid, 409, owner_wrote_at=told["owner_wrote_at"])
+    assert again["owner_wrote_at"] > told["owner_wrote_at"]
+    hub.press(tid, owner_wrote_at=again["owner_wrote_at"])
+
+
+def test_words_written_after_it_was_confirmed_are_not_cleared_away(hub: Fresher) -> None:
+    """It waits while its session works, and the owner writes there meanwhile."""
+    tid = hub.fresh_timer()
+    hub.wrote = NOON - timedelta(minutes=10)
+    hub.idle()
+    told = hub.press(tid, 409)
+    hub.shows(state=AgentState.BUSY)
+    hub.press(tid, owner_wrote_at=told["owner_wrote_at"])
+    hub.at(1)
+    hub.wrote = NOON + timedelta(minutes=2)
+    hub.idle()
+    hub.at(3)
+    assert hub.cleared == [] and hub.run(tid).reason is RunReason.NOT_QUIET
+
+
+def test_what_was_confirmed_is_compared_as_it_is_marked(hub: Fresher) -> None:
+    """The owner writes once the round has read its session, a moment before the clear."""
+    tid = hub.fresh_timer()
+    ready = hub.engine.fresh.ready
+
+    def writes(run: Any, trigger: Any, plan: Any, session: Any, now: Any) -> bool:
+        hub.wrote = NOON + timedelta(minutes=10)
+        hub.idle()
+        return bool(ready(run, trigger, plan, session, now))
+
+    hub.engine.fresh.ready = writes
+    hub.at(10)
+    assert hub.cleared == []
+    hub.at(10.1)
+    assert hub.cleared == [] and hub.run(tid).reason is RunReason.NOT_QUIET
+
+
+def test_a_run_that_waits_for_anything_else_is_not_let_go(hub: Fresher) -> None:
+    tid = hub.fresh_timer()
+    hub.wrote = NOON
+    hub.shows(state=AgentState.BUSY)
+    hub.at(10)
+    assert hub.run(tid).reason is RunReason.BUSY
+    told = hub.press(tid, 409, owner_wrote_at=hub.wrote.isoformat())
+    assert "code" not in told and "waits or goes already" in told["detail"]
+
+
+def test_a_run_that_waits_for_the_quiet_goes_by_a_run_now(hub: Fresher) -> None:
+    tid = hub.fresh_timer()
+    hub.wrote = NOON + timedelta(minutes=5)
+    hub.idle()
+    hub.at(10)
+    waits = hub.run(tid)
+    told = hub.press(tid, 409)
+    assert told["code"] == "owner_wrote" and hub.run(tid) == waits
+    assert hub.press(tid, owner_wrote_at=told["owner_wrote_at"])["id"] == waits.id
+    hub.at(10.1)
+    assert hub.cleared == [hub.sid] and len(hub.runs(tid)) == 1
+    assert "code" not in hub.press(tid, 409)  # under way: there is nothing to confirm
+
+
+@pytest.mark.parametrize("why", ["long ago", "always", "off", "cannot"])
+def test_run_now_asks_nothing_where_there_is_nothing_to_ask(hub: Fresher, why: str) -> None:
+    hub.wrote = NOON - timedelta(minutes=61 if why == "long ago" else 10)
+    hub.shows(capabilities=CANNOT if why == "cannot" else CAN)
+    tid = hub.fresh_timer(fresh=why if why in ("always", "off") else "quiet")
+    hub.press(tid)
+    hub.at(0)
+    assert hub.cleared == ([hub.sid] if why in ("long ago", "always") else [])
+    assert hub.run(tid).reason is not RunReason.NOT_QUIET
+
+
+def test_where_only_activity_is_known_the_question_does_not_go_round_in_circles(hub: Fresher) -> None:
+    tid = hub.fresh_timer()
+
+    def active(seconds: int, **more: Any) -> None:
+        hub.shows(owner_wrote_at=None, updated_at=NOON + timedelta(seconds=seconds), **more)
+
+    active(-20)
+    told = hub.press(tid, 409)
+    assert told["only_activity"] is True and told["detail"].startswith("something happened in")
+    active(-10, state=AgentState.BUSY)
+    later = (NOON - timedelta(seconds=9)).isoformat()
+    assert hub.press(tid, 409, owner_wrote_at=later)["code"] == "owner_wrote"
+    long_ago = (NOON - timedelta(hours=2)).isoformat()
+    assert hub.press(tid, 409, owner_wrote_at=long_ago)["code"] == "owner_wrote"
+    hub.press(tid, owner_wrote_at=told["owner_wrote_at"])
+    hub.at(1)
+    active(90)  # its turn ended
+    hub.at(2)
+    assert hub.cleared == [hub.sid]
+
+
+def test_aimed_elsewhere_what_was_confirmed_counts_no_more(hub: Fresher) -> None:
+    tid, other = hub.fresh_timer(), hub.agent("mate")
+    hub.wrote = NOON - timedelta(minutes=10)
+    hub.idle()
+    told = hub.press(tid, 409)
+    hub.press(tid, owner_wrote_at=told["owner_wrote_at"])
+    hub.wrote = NOON - timedelta(minutes=30)
+    hub.shows(other)
+    hub.patch(tid, action={"kind": "deliver", "to": other})
+    hub.at(1)
+    assert hub.cleared == [] and hub.run(tid).reason is RunReason.NOT_QUIET
+
+
 # --- cleared once, then the run ----------------------------------------------------------------------------
 
 
@@ -236,7 +371,26 @@ def test_refused_for_long_the_run_goes_in_without_but_never_past_a_draft(hub: Fr
     assert hub.held() == [] and hub.word(tid) is None
     hub.fails = Conflict("nothing to clear yet")
     hub.at(12)
+    assert hub.held() == []  # counted from here: a draft stood there before
+    hub.seconds += 121
+    hub.at(13)
     assert NOT_FRESH in hub.text() and hub.run(tid).fresh is RunFresh.FAILED
+
+
+@pytest.mark.parametrize("why", ["busy", "not quiet"])
+def test_refused_once_and_again_after_it_waited_for_something_else_is_not_refused_for_long(
+    hub: Fresher, why: str
+) -> None:
+    tid, hub.fails = hub.fresh_timer(), Conflict("it is at work")
+    hub.at(10)
+    hub.seconds += 60
+    hub.wrote = NOON + timedelta(minutes=10) if why == "not quiet" else hub.wrote
+    hub.shows(state=AgentState.BUSY if why == "busy" else AgentState.IDLE)
+    hub.at(11)
+    hub.seconds += 3600
+    hub.idle()
+    hub.at(71)
+    assert len(hub.cleared) == 2 and hub.held() == [] and hub.word(tid) is None
 
 
 def test_one_that_cannot_start_fresh_gets_its_run_at_once_and_hears_of_it(hub: Fresher) -> None:

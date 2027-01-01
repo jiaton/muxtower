@@ -78,6 +78,8 @@ class TimerEngine:
         self.results.continuing = lambda sid: self.continuing(sid)
         self.fresh = FreshRuns(self.runs, lambda: self.clock(), self._as_it_was)
         self.fresh.changed = self.store.touched
+        self.fresh.find = lambda sid: directory.find(sid)
+        service.planner.session = self._reached
         self.settling: Callable[[str], bool] = lambda _sid: False  # idle, its last turn not told yet (`turns.py`)
 
     # --- a round -------------------------------------------------------------------------------------
@@ -257,6 +259,7 @@ class TimerEngine:
         clear = self.fresh.looked_at(run, session)
         waits, why = self._waits_for(session)
         if waits:
+            self.fresh.waits_for_it(run.id)
             if clear is not None and why is RunReason.BUSY and run.reason is not None:
                 return  # at work on its fresh start: what it waited for before says more
             if (run.reason, run.session_id) != (why, session.id):
@@ -338,6 +341,12 @@ class TimerEngine:
         if session.archived_at is not None:
             return None, None if self.continuing(session.id) else f"{session.name} is archived"
         return session, None
+
+    def _reached(self, to: str) -> Session | None:
+        try:
+            return self.tasks.receiver(to, None).session
+        except (NotFound, Conflict):
+            return None
 
     def _waits_for(self, session: Session) -> tuple[bool, RunReason | None]:
         """Whether it is not quiet, and why where there is a word for it. After a failed turn: as long as its tasks

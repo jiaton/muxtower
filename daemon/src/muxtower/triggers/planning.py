@@ -6,8 +6,10 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, Invalid, NotFound, OwnerWrote
+from muxtower.sessions.models import Session
 from muxtower.triggers import clock
+from muxtower.triggers.fresh_runs import recent, seen
 from muxtower.triggers.models import (
     Action,
     DeliverAction,
@@ -28,6 +30,7 @@ from muxtower.triggers.plans import (
     PausedBy,
     RunBy,
     RunReason,
+    RunState,
     Tell,
     TriggerRun,
     When,
@@ -102,6 +105,7 @@ class Planner:
         self.now = now
         self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
         self.system: Callable[[], str | None] = clock.system_zone
+        self.session: Callable[[str], Session | None] = lambda _to: None  # whom a delivery reaches now; set by the app
 
     def owners_zone(self) -> str | None:
         return clock.owners_zone(self.setting(), self.system())
@@ -327,8 +331,12 @@ class Planner:
                 raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
         return again
 
-    def run_now(self, trigger_id: str) -> TriggerRun:
-        """The owner's Run now: waits for its session as any run does. Its plan stays as it is."""
+    def run_now(self, trigger_id: str, shown: datetime | None = None) -> TriggerRun:
+        """The owner's Run now: waits for its session as any run does. Its plan stays as it is. Where it would clear
+        a session they wrote in within the hour, it asks first (`OwnerWrote`): `shown`, the time they were told of.
+        Confirmed, a run of it that waits for the quiet goes now."""
+        action = self.store.get(trigger_id).action
+        session = self.session(action.to) if isinstance(action, DeliverAction) else None  # before the transaction
         with self.store.db.transaction():
             trigger, plan = self.store.get(trigger_id), self.store.plans.get(trigger_id)
             if plan is None:
@@ -339,7 +347,32 @@ class Planner:
                 raise Conflict(f"{trigger.name} is paused")
             if trigger.approval.state not in ("approved", "not_needed"):
                 raise Conflict(f"{trigger.name} is not approved")
-            run = self.store.runs.claim(trigger_id, trigger.name, RunBy.NOW, self.now())
+            if trigger.action != action:
+                raise Conflict(f"{trigger.name} changed just now: look at it again")
+            # Only for the quiet, and not marked yet: once its hour is over and it is, that round has it.
+            waits = (
+                trigger.run is not None
+                and trigger.run.reason is RunReason.NOT_QUIET
+                and self.store.runs.clear_of(trigger.run.id)[0] is None
+            )
+            if trigger.run is not None and not waits:
+                raise Conflict(f"a run of {trigger.name} waits or goes already")
+            at = recent(session, self.now()) if session is not None else None
+            clears = plan.fresh is Fresh.QUIET and session is not None and session.capabilities.fresh_start
+            if clears and session is not None and at is not None and not seen(session, at, shown):
+                what = "you wrote to" if session.owner_wrote_at else "something happened in"
+                raise OwnerWrote(
+                    f"{what} {session.name} within the last hour, and {trigger.name} starts it fresh: nothing was "
+                    "done. Confirm it in the app, or wait until it is quiet",
+                    session.id, at, session.owner_wrote_at is None,
+                )  # fmt: skip
+            if trigger.run is not None:
+                run: TriggerRun | Taken = trigger.run
+            else:
+                to = session.id if session is not None else None
+                run = self.store.runs.claim(trigger_id, trigger.name, RunBy.NOW, self.now(), session_id=to)
+            if clears and at is not None and isinstance(run, TriggerRun):
+                self.store.runs.set(run.id, [RunState.WAITING], seen_wrote_at=at)
             if isinstance(run, Taken):
                 raise Conflict(f"a run of {trigger.name} waits or goes already")
         self.store.touched()

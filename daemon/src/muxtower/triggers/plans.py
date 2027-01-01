@@ -230,6 +230,16 @@ class TriggerRun(BaseModel):
     fresh: RunFresh | None = Field(default=None, description="its fresh start, once tried; null: none, or not yet")
 
 
+class RunNow(BaseModel):
+    """What the owner has seen before a Run now."""
+
+    owner_wrote_at: AwareDatetime | None = Field(
+        default=None,
+        description="of a 409 `owner_wrote`, exactly as it was told: start it fresh all the same. Written there again "
+        "since, or a time the hub did not tell: 409 once more, with the time it is now",
+    )
+
+
 class Timers(BaseModel):
     """Whether this hub has timers, and the zone a new one's times are in."""
 

@@ -243,7 +243,7 @@ class RunStore:
         columns = ", ".join(f"{name} = ?" for name in texts)  # names from this code alone, checked below
         assert texts.keys() <= {"number", "name", "session_id", "state", "result", "handed_at", "ended_at", "late",
                                 "reason", "waits", "detail", "said", "unread", "held_push", "fresh",
-                                "fresh_at"}  # fmt: skip
+                                "fresh_at", "seen_wrote_at"}  # fmt: skip
         with self.db.connect() as conn:
             cur = conn.execute(
                 f"UPDATE trigger_runs SET {columns} WHERE id = ? AND state IN ({','.join('?' * len(states))})",  # noqa: S608
@@ -335,6 +335,10 @@ class RunStore:
         word = self._kept(run_id, "fresh")
         known = Clear(word) if word in set(Clear) else Clear.FAILED if word else None
         return known, moment(self._kept(run_id, "fresh_at"))
+
+    def seen_wrote(self, run_id: int) -> datetime | None:
+        """What the owner last wrote in its session, as they saw it when they pressed Run now: cleared all the same."""
+        return moment(self._kept(run_id, "seen_wrote_at"))
 
     def clears(self) -> dict[int, tuple[str, Clear, datetime]]:
         """Of the open runs: whose session starts fresh for it, or did, how far that is, and since when."""

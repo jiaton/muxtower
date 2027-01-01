@@ -33,11 +33,26 @@ SAME = timedelta(minutes=2)  # its machine is a while in answering: typed this l
 REFUSED = 120.0  # seconds it is refused, for anything but a draft: the run goes in without
 
 
+def recent(session: Session, now: datetime) -> datetime | None:
+    """When the owner last wrote there, if that is within the hour."""
+    at = session.owner_wrote_at or session.updated_at
+    return at if at + QUIET > now else None
+
+
+def seen(session: Session, at: datetime, shown: datetime | None) -> bool:
+    """Whether the owner was shown `shown` and goes ahead: the very time of their last words. Activity moves by itself,
+    so there any time shown within the hour stands. A later one than is known was never shown."""
+    if shown is None:
+        return False
+    return shown == at if session.owner_wrote_at is not None else at - QUIET < shown <= at
+
+
 class FreshRuns:
     def __init__(self, runs: RunStore, clock: Callable[[], float], may_go: Callable[[Trigger], bool]) -> None:
         self.runs, self.clock, self.may_go = runs, clock, may_go
         # Set by the app: types the clear command into a session; `SessionDirectory.fresh_start`.
         self.clear: Callable[[str], object] = self._cannot
+        self.find: Callable[[str], Session | None] = lambda _sid: None
         self.changed: Callable[[], object] = lambda: None
         self.again: list[datetime] = []  # when to look again, of this round
         self._idle: dict[int, float] = {}  # by run: since when it has been idle after its clear
@@ -51,9 +66,10 @@ class FreshRuns:
         """Each round, before anything is decided: its mark. Of another session than it goes to now, it counts for
         nothing; and a clear seen under way has begun, whatever became of the call."""
         word, _ = self.runs.clear_of(run.id)
-        if word is not None and run.session_id != session.id:
+        if run.session_id not in (None, session.id):
             self._forget(run.id)
-            self.runs.set(run.id, [RunState.WAITING], fresh=None, fresh_at=None, session_id=session.id)
+            self.runs.set(run.id, [RunState.WAITING], fresh=None, fresh_at=None, seen_wrote_at=None,
+                          session_id=session.id)  # fmt: skip
             return None
         if word is Clear.CLEARING and session.fresh_start is not None:
             self.runs.set(run.id, [RunState.WAITING], fresh=Clear.STARTED)
@@ -69,11 +85,11 @@ class FreshRuns:
             if plan.fresh is Fresh.OFF:
                 return True
             if plan.fresh is Fresh.QUIET and session.capabilities.fresh_start:
-                quiet = (session.owner_wrote_at or session.updated_at) + QUIET
-                if quiet > now:
-                    self.again.append(quiet)
+                if (at := self._in_use(run, session, now)) is not None:
+                    self._refused.pop(run.id, None)
+                    self.again.append(at + QUIET)
                     return self._waits(run, session, RunReason.NOT_QUIET)
-            return self._clear(run, trigger, session, now)
+            return self._clear(run, trigger, plan, session, now)
         if word is Clear.STARTED:
             since = self._idle.setdefault(run.id, self.clock())
             if self.clock() - since < SETTLED:
@@ -88,6 +104,19 @@ class FreshRuns:
             return self._is(run, Clear.FAILED)
         return True
 
+    def _in_use(self, run: TriggerRun, session: Session, now: datetime) -> datetime | None:
+        """When the owner wrote there, if it is too short ago to clear it. A Run now is asked before it is made, and is
+        then held to what was seen: words written since keep it waiting as any run. (So would one of an agent's, if
+        agents ever have a Run now: it could confirm nothing.)"""
+        at, shown = recent(session, now), self.runs.seen_wrote(run.id)
+        if at is None or (shown is not None and (at <= shown or session.owner_wrote_at is None)):
+            return None
+        return at
+
+    def waits_for_it(self, run_id: int) -> None:
+        """It waits for its session: what refused the clear before is over, and its time is counted anew."""
+        self._refused.pop(run_id, None)
+
     def _waits(self, run: TriggerRun, session: Session, why: RunReason) -> bool:
         if (run.reason, run.session_id) != (why, session.id):
             self.runs.set(run.id, [RunState.WAITING], reason=why, session_id=session.id)
@@ -98,11 +127,15 @@ class FreshRuns:
         self._forget(run.id)
         return self.runs.set(run.id, [RunState.WAITING], fresh=word)
 
-    def _clear(self, run: TriggerRun, trigger: Trigger, session: Session, now: datetime) -> bool:
+    def _clear(self, run: TriggerRun, trigger: Trigger, plan: PlanRow, session: Session, now: datetime) -> bool:
+        session = self.find(session.id) or session  # as it is now: the round may have read it a while ago
         can = session.capabilities.fresh_start
         with self.runs.db.transaction():
             if not self.may_go(trigger) or self.runs.clear_of(run.id)[0] is not None:
                 return False  # paused, changed or marked meanwhile: the next round goes by what it is now
+            if can and plan.fresh is Fresh.QUIET and self._in_use(run, session, now) is not None:
+                self.again.append(now)  # written to just now: that round says so
+                return False
             word = Clear.CLEARING if can else Clear.FAILED
             if not self.runs.set(run.id, [RunState.WAITING], fresh=word, fresh_at=now, session_id=session.id,
                                  unread=int(session.unread)):  # fmt: skip
@@ -128,6 +161,8 @@ class FreshRuns:
             logger.info("run %s: its session was not cleared: %s", run.id, exc)
             return self._is(run, Clear.FAILED)
         self.runs.set(run.id, [RunState.WAITING], fresh=None, fresh_at=None)
+        if isinstance(exc, NotSent) or box_taken(exc):
+            self._refused.pop(run.id, None)
         why = RunReason.OFFLINE if isinstance(exc, NotSent) else RunReason.DRAFT if box_taken(exc) else RunReason.BUSY
         return self._waits(run, session, why)
 

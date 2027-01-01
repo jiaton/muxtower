@@ -9,3 +9,5 @@ ALTER TABLE trigger_runs ADD COLUMN fresh_at TEXT;
 -- Why it waits or was skipped, where a daemon from before has no word for it: such a word in `reason` would end the run
 -- there. `reason` is NULL then.
 ALTER TABLE trigger_runs ADD COLUMN waits TEXT;
+-- Run now: when the owner had last written in its session, as they saw it before they confirmed.
+ALTER TABLE trigger_runs ADD COLUMN seen_wrote_at TEXT;

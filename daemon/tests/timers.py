@@ -112,9 +112,9 @@ class Hub(Rig):
         answer: dict[str, Any] = said.json()
         return answer
 
-    def press(self, trigger_id: str, status: int = 201) -> dict[str, Any]:
+    def press(self, trigger_id: str, status: int = 201, **body: Any) -> dict[str, Any]:
         """Run now."""
-        said = self.client.post(f"/v1/triggers/{trigger_id}/run", headers=self.auth)
+        said = self.client.post(f"/v1/triggers/{trigger_id}/run", headers=self.auth, json=body or None)
         assert said.status_code == status, said.text
         answer: dict[str, Any] = said.json()
         return answer

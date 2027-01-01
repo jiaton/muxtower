@@ -1084,6 +1084,7 @@
           "input_box_shell",
           "directory_missing",
           "terminal_server_missing",
+          "owner_wrote",
           "files_elsewhere"
         ],
         "title": "ConflictCode",
@@ -1148,6 +1149,31 @@
               }
             ]
           },
+          "only_activity": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of `owner_wrote`: true where its machine does not keep the owner's words: say \"was last active\", not \"you wrote\"",
+            "title": "Only Activity"
+          },
+          "owner_wrote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of `owner_wrote`: when the owner last wrote there, or with `only_activity` the session's last activity. Sent back as the very text it is, it confirms",
+            "title": "Owner Wrote At"
+          },
           "recovery": {
             "anyOf": [
               {
@@ -1157,6 +1183,18 @@
                 "type": "null"
               }
             ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of `owner_wrote`: the session",
+            "title": "Session Id"
           }
         },
         "required": [
@@ -6791,6 +6829,26 @@
         ],
         "title": "RunFresh",
         "type": "string"
+      },
+      "RunNow": {
+        "description": "What the owner has seen before a Run now.",
+        "properties": {
+          "owner_wrote_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "of a 409 `owner_wrote`, exactly as it was told: start it fresh all the same. Written there again since, or a time the hub did not tell: 409 once more, with the time it is now",
+            "title": "Owner Wrote At"
+          }
+        },
+        "title": "RunNow",
+        "type": "object"
       },
       "RunReason": {
         "description": "Why a run waits, ran late, was skipped or failed.",
@@ -19062,7 +19120,7 @@
     },
     "/v1/triggers/{trigger_id}/run": {
       "post": {
-        "description": "Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and\nthe run does not count for its end.",
+        "description": "Run now: a timer's run as its plan would make one, once its session is idle. The plan does not move, and\nthe run does not count for its end. With a fresh start first it does not wait for an hour of quiet, but asks (409\n`owner_wrote`). One that waits for that hour already goes now, once confirmed.",
         "operationId": "run_trigger_v1_triggers__trigger_id__run_post",
         "parameters": [
           {
@@ -19075,6 +19133,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunNow"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "content": {
@@ -19087,7 +19162,14 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "not a timer, paused or ended, or a run of it waits or goes already"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "not a timer, paused or ended, or a run of it waits or goes already; code `owner_wrote`: it starts its session fresh, and the owner wrote there within the hour. Nothing was done: ask them, then send that time back"
           },
           "422": {
             "content": {

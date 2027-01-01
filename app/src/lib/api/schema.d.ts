@@ -2623,8 +2623,9 @@ export interface paths {
         put?: never;
         /**
          * Run Trigger
-         * @description Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and
-         *     the run does not count for its end.
+         * @description Run now: a timer's run as its plan would make one, once its session is idle. The plan does not move, and
+         *     the run does not count for its end. With a fresh start first it does not wait for an hour of quiet, but asks (409
+         *     `owner_wrote`). One that waits for that hour already goes now, once confirmed.
          */
         post: operations["run_trigger_v1_triggers__trigger_id__run_post"];
         delete?: never;
@@ -3432,7 +3433,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "files_elsewhere";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "owner_wrote" | "files_elsewhere";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3446,7 +3447,22 @@ export interface components {
             /** Detail */
             detail: string;
             login?: components["schemas"]["LoginConflict"] | null;
+            /**
+             * Only Activity
+             * @description of `owner_wrote`: true where its machine does not keep the owner's words: say "was last active", not "you wrote"
+             */
+            only_activity?: boolean | null;
+            /**
+             * Owner Wrote At
+             * @description of `owner_wrote`: when the owner last wrote there, or with `only_activity` the session's last activity. Sent back as the very text it is, it confirms
+             */
+            owner_wrote_at?: string | null;
             recovery?: components["schemas"]["RecoveryConflict"] | null;
+            /**
+             * Session Id
+             * @description of `owner_wrote`: the session
+             */
+            session_id?: string | null;
         };
         /** ConnectionPath */
         ConnectionPath: {
@@ -6013,6 +6029,17 @@ export interface components {
          * @enum {string}
          */
         RunFresh: "cleared" | "failed";
+        /**
+         * RunNow
+         * @description What the owner has seen before a Run now.
+         */
+        RunNow: {
+            /**
+             * Owner Wrote At
+             * @description of a 409 `owner_wrote`, exactly as it was told: start it fresh all the same. Written there again since, or a time the hub did not tell: 409 once more, with the time it is now
+             */
+            owner_wrote_at?: string | null;
+        };
         /**
          * RunReason
          * @description Why a run waits, ran late, was skipped or failed.
@@ -13612,7 +13639,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RunNow"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             201: {
@@ -13623,12 +13654,14 @@ export interface operations {
                     "application/json": components["schemas"]["TriggerRun"];
                 };
             };
-            /** @description not a timer, paused or ended, or a run of it waits or goes already */
+            /** @description not a timer, paused or ended, or a run of it waits or goes already; code `owner_wrote`: it starts its session fresh, and the owner wrote there within the hour. Nothing was done: ask them, then send that time back */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ConflictResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
