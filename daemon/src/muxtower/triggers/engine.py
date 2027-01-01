@@ -28,13 +28,14 @@ from muxtower.triggers.messages import run_message
 from muxtower.triggers.models import DeliverAction, NotifyAction, StartAction, Trigger, TriggerPatch
 from muxtower.triggers.new_runs import NewRuns, skipped_text
 from muxtower.triggers.plan_store import Place, PlanRow, place_of
-from muxtower.triggers.planning import following
+from muxtower.triggers.planning import following, over
 from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, Tell, TriggerRun
 from muxtower.triggers.reminders import Reminders
 from muxtower.triggers.results import ITEMS as RESULT_ITEMS
 from muxtower.triggers.results import Results
 from muxtower.triggers.run_store import Clear, Taken, waits_again
 from muxtower.triggers.service import TriggerService
+from muxtower.triggers.session_events import SessionEvents
 
 logger = logging.getLogger("muxtower.triggers")
 
@@ -225,6 +226,10 @@ class TimerEngine:
         has come, all in the caller's transaction."""
         assert plan.when is not None
         under_way = self.runs.open_of(trigger.id)
+        if isinstance(plan.when, SessionEvents):  # it never has a next time
+            if under_way is None:
+                self._go_on(trigger.id, plan, now)
+            return
         if plan.next_at is None:  # its last run is under way or over, or an older daemon left none
             if under_way is None:
                 self._go_on(trigger.id, plan, now)
@@ -248,7 +253,12 @@ class TimerEngine:
         self.plans.save(trigger.id, replace(plan, next_at=following(plan, now)))
 
     def _go_on(self, trigger_id: str, plan: PlanRow, now: datetime) -> None:
-        """No run and no next time: its next one from now on, or its end."""
+        """No run and no next time: its next one from now on, or its end. One that goes by what sessions do never has a
+        next time, and goes on until its end is reached."""
+        if isinstance(plan.when, SessionEvents):
+            if (why := over(plan, now)) is not None:
+                self.plans.end(trigger_id, now, why)
+            return
         later = following(plan, now)
         if later is not None:
             self.plans.save(trigger_id, replace(plan, next_at=later))
@@ -351,7 +361,8 @@ class TimerEngine:
         late = run.by is RunBy.PLAN and now - run.planned_at >= LATE
         self.runs.set(run.id, [RunState.WAITING], number=number, name=trigger.name, handed_at=now, late=int(late),
                       reason=waiting.reason if late else None, **values)  # fmt: skip
-        return plan, number, run.by is RunBy.PLAN and plan.next_at is None
+        none_after = over(plan, now) is not None if isinstance(plan.when, SessionEvents) else plan.next_at is None
+        return plan, number, run.by is RunBy.PLAN and none_after
 
     def _not_sent(self, run: TriggerRun, why: str) -> None:
         """It failed before its agent had it. A single time has no next one, nor a task whose push would tell."""
@@ -428,13 +439,20 @@ class TimerEngine:
 
     def _has_timer(self, session_id: str) -> bool:
         """One that still goes to it: a timer that will go off again (one that ended, or that anyone paused, has no
-        next time), or one for events from outside that is on and approved."""
+        next time), or one for events from outside, or for what sessions do, that is on and approved."""
+        plans = self.plans.all()
         return any(
-            isinstance(t.action, DeliverAction)
-            and t.action.to == session_id
-            and (t.enabled and t.approval.state == "approved" if t.plan is None else t.plan.next_at is not None)
+            isinstance(t.action, DeliverAction) and t.action.to == session_id and self._goes_off(t, plans.get(t.id))
             for t in self.store.all()
         )
+
+    @staticmethod
+    def _goes_off(trigger: Trigger, plan: PlanRow | None) -> bool:
+        if plan is None:
+            return trigger.enabled and trigger.approval.state == "approved"
+        if isinstance(plan.when, SessionEvents):
+            return _may_run(trigger) and plan.ended is None
+        return plan.next_at is not None
 
     def _busy(self, session_id: str) -> bool:
         """Something goes there, waits to, or takes its place."""

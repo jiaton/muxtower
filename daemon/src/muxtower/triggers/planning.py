@@ -22,8 +22,9 @@ from muxtower.triggers.models import (
     TriggerSpec,
 )
 from muxtower.triggers.modes import StartModes
-from muxtower.triggers.plan_store import Place, PlanRow, Whose, place_of
+from muxtower.triggers.plan_store import Cause, Place, PlanRow, Whose, place_of
 from muxtower.triggers.plans import (
+    EndReason,
     Ends,
     Every,
     Fresh,
@@ -38,6 +39,7 @@ from muxtower.triggers.plans import (
     When,
 )
 from muxtower.triggers.run_store import Taken, waits_again
+from muxtower.triggers.session_events import SessionEvents
 from muxtower.triggers.store import TriggerStore
 
 YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
@@ -53,15 +55,35 @@ OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent na
 
 
 def following(plan: PlanRow, after: datetime) -> datetime | None:
-    """Its first time after `after`; None: none comes any more, by its `when`, its last day or its number of runs."""
+    """Its first time after `after`; None: none comes any more, by its `when`, its last day or its number of runs. One
+    that goes by what sessions do never has one, and is not over for that (`over`)."""
     assert plan.when is not None
+    if isinstance(plan.when, SessionEvents):
+        return None
     if plan.ends.runs is not None and plan.runs >= plan.ends.runs and not isinstance(plan.when, Once):
         return None
     last_day = None if isinstance(plan.when, Once) else plan.ends.on
     return clock.next_time(plan.when, ZoneInfo(plan.zone), plan.start, after, last_day)
 
 
-def _same(one: When | None, other: When) -> bool:
+def over(plan: PlanRow, now: datetime) -> EndReason | None:
+    """Of one that goes by what sessions do: why it goes off no more, by its number of runs or its last day."""
+    if plan.ends.runs is not None and plan.runs >= plan.ends.runs:
+        return EndReason.RUNS
+    past = plan.ends.on is not None and now.astimezone(ZoneInfo(plan.zone)).date() > plan.ends.on
+    return EndReason.DATE if past else None
+
+
+def _from_now(plan: PlanRow, now: datetime) -> PlanRow | None:
+    """It is let go: with its next time; or, where sessions set it off, from now on, and nothing from before. None: it
+    goes off no more."""
+    if isinstance(plan.when, SessionEvents):
+        return None if over(plan, now) is not None else replace(plan, start=now, next_at=None)
+    later = following(plan, now)
+    return None if later is None else replace(plan, next_at=later)
+
+
+def _same(one: Cause | None, other: Cause) -> bool:
     if isinstance(one, Once) and isinstance(other, Once):
         return one.at == other.at  # the moment, however its offset is written
     return one == other
@@ -299,10 +321,10 @@ class Planner:
         with self.store.db.transaction():
             trigger, row = self.store.decide(trigger_id, "approved", device, content), self.store.plans.get(trigger_id)
             if row is not None and row.whose == "asked" and row.when is not None and row.ended is None:
-                later = following(row, self.now())
-                if later is None:
+                let_go = _from_now(row, self.now())
+                if let_go is None:
                     raise Conflict(f"{trigger.name}: its time has passed. Give it a new one, then approve it")
-                self.store.plans.save(trigger_id, replace(row, next_at=later if trigger.enabled else None))
+                self.store.plans.save(trigger_id, let_go if trigger.enabled else replace(let_go, next_at=None))
         self.store.touched()
         return self.store.get(trigger_id)
 
@@ -436,11 +458,12 @@ class Planner:
         if was.enabled and plan.paused_by is None:
             return plan
         again = replace(plan, paused_by=None, failures=0)
-        if plan.next_at is None:
-            again = replace(again, next_at=following(again, now))
-            if again.next_at is None:
-                raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
-        return again
+        if plan.next_at is not None:
+            return again
+        let_go = _from_now(again, now)
+        if let_go is None:
+            raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
+        return let_go
 
     def run_now(self, trigger_id: str, shown: datetime | None = None) -> TriggerRun:
         """The owner's Run now: waits for its session as any run does. Its plan stays as it is. Where it would clear

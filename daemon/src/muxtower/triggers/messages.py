@@ -1,15 +1,33 @@
 """What a timer's run says to its session. Its first line is today's head, so that everything that reads heads goes on
 working, then the run's number and time: by this line a run is found again in a conversation."""
 
+from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from muxtower.teams.heads import strip_brought, trigger_head
-from muxtower.triggers.plan_store import PlanRow, Whose
-from muxtower.triggers.plans import Every, Once, Plan, RunBy, When
+from muxtower.triggers.plan_store import Cause, PlanRow, Whose
+from muxtower.triggers.plans import Daily, Every, Once, Plan, RunBy
+from muxtower.triggers.session_events import SessionEvent, SessionEvents
+
+NAMED = 3  # sessions a trigger goes by, said one by one
+_DOES = {
+    SessionEvent.FINISHED: "finishes", SessionEvent.NEEDS_OWNER: "needs the owner", SessionEvent.FAILED: "fails"
+}  # fmt: skip
 
 
-def how_often(when: When) -> str:
+def _what_sessions_do(events: SessionEvents, name: Callable[[str], str]) -> str:
+    named = events.sessions
+    who = f"a session of {events.project}" if events.project else f"one of {len(named)} sessions"
+    if 0 < len(named) <= NAMED:
+        who = " or ".join(name(s) for s in named)
+    return f"when {who} {' or '.join(_DOES[e] for e in events.on)}"
+
+
+def how_often(when: Cause, name: Callable[[str], str] = str) -> str:
+    """`name`: what a session is called; its id where nobody says."""
+    if isinstance(when, SessionEvents):
+        return _what_sessions_do(when, name)
     if isinstance(when, Once):
         return "once"
     if isinstance(when, Every):
@@ -17,6 +35,7 @@ def how_often(when: When) -> str:
             if when.seconds % size == 0:
                 return f"every {when.seconds // size} {unit}"
         return f"every {when.seconds} s"
+    assert isinstance(when, Daily)
     days = ", ".join(d.value.capitalize() for d in when.days) or "daily"
     return f"{days} at {when.time}"
 

@@ -10,16 +10,20 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from muxtower.infra.db import Database
 from muxtower.triggers.clock import known_zone
 from muxtower.triggers.models import Action, DeliverAction, StartAction
-from muxtower.triggers.plans import Ended, EndReason, Ends, Fresh, PausedBy, Plan, Tell, When
+from muxtower.triggers.plans import Daily, Ended, EndReason, Ends, Every, Fresh, Once, PausedBy, Plan, Tell, When
+from muxtower.triggers.session_events import SessionEvents
 
 logger = logging.getLogger("muxtower.triggers")
+
+# What a plan goes by: the clock, or what sessions do. Whoever takes one tells the two apart.
+Cause = When | SessionEvents
 
 
 class Place(StrEnum):
@@ -43,8 +47,14 @@ Whose = Literal["owner", "agent", "asked", "concierge"]
 _WHOSE: tuple[Whose, ...] = get_args(Whose)
 
 
+class _BySessions(SessionEvents):
+    """How a plan that goes by what sessions do is kept: a fourth kind, which a daemon from before cannot read."""
+
+    kind: Literal["session"] = "session"
+
+
 class _Spec(BaseModel):
-    when: When
+    when: Annotated[Once | Every | Daily | _BySessions, Field(discriminator="kind")]
     ends: Ends
     tell: Tell
     # Each kept only where it is not the plain one: a daemon from before runs no plan with a key it does not know, and
@@ -59,6 +69,10 @@ class _Spec(BaseModel):
 _PLAIN = {"fresh": Fresh.OFF, "place": Place.SESSION}
 
 
+def _as_kept(cause: Cause) -> Once | Every | Daily | _BySessions:
+    return _BySessions(**cause.model_dump()) if isinstance(cause, SessionEvents) else cause
+
+
 def _all_read(kept: Any, read: Any) -> bool:
     """Whether everything in the kept JSON is in what was read of it. A key a later version added would otherwise be
     left out unsaid, and the timer go off by half its plan."""
@@ -69,7 +83,7 @@ def _all_read(kept: Any, read: Any) -> bool:
 
 @dataclass(frozen=True)
 class PlanRow:
-    when: When | None  # None: not readable here
+    when: Cause | None  # None: not readable here
     zone: str
     ends: Ends
     tell: Tell
@@ -88,13 +102,15 @@ class PlanRow:
         if self.whose != "asked" or self.when is None:
             return None
         return {
-            "when": self.when.model_dump(mode="json"), "zone": self.zone, "ends": self.ends.model_dump(mode="json"),
-            "fresh": self.fresh.value,
+            "when": _as_kept(self.when).model_dump(mode="json"), "zone": self.zone,
+            "ends": self.ends.model_dump(mode="json"), "fresh": self.fresh.value,
         }  # fmt: skip
 
     def shown(self) -> Plan:
+        # The API has no word yet for one that goes by what sessions do.
+        when = None if isinstance(self.when, SessionEvents) else self.when
         return Plan(
-            when=self.when, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at, runs=self.runs,
+            when=when, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at, runs=self.runs,
             ended=self.ended, fresh=self.fresh,
         )  # fmt: skip
 
@@ -116,8 +132,11 @@ def _row(r: sqlite3.Row) -> PlanRow:
     if r["whose"] not in _WHOSE or known_zone(r["zone"]) is None:
         raise ValueError("an unknown word")
     ended_at = moment(r["ended_at"])
+    cause: Cause = spec.when
+    if isinstance(cause, _BySessions):
+        cause = SessionEvents(**cause.model_dump(exclude={"kind"}))
     return PlanRow(
-        when=spec.when, zone=r["zone"], ends=spec.ends, tell=spec.tell, whose=r["whose"],
+        when=cause, zone=r["zone"], ends=spec.ends, tell=spec.tell, whose=r["whose"],
         start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
         paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
@@ -153,7 +172,9 @@ class PlanStore:
     def save(self, trigger_id: str, plan: PlanRow) -> None:
         """The whole row: only inside the transaction `plan` was read in, or for a new one."""
         assert plan.when is not None, "a plan that cannot be read is never written back"
-        spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell, fresh=plan.fresh, place=plan.place).kept()
+        spec = _Spec(
+            when=_as_kept(plan.when), ends=plan.ends, tell=plan.tell, fresh=plan.fresh, place=plan.place
+        ).kept()
         with self.db.connect() as conn:
             conn.execute(
                 # never REPLACE: it would empty a column a later version adds

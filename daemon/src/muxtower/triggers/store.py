@@ -27,6 +27,7 @@ from muxtower.triggers.models import (
 from muxtower.triggers.plan_store import Place, PlanRow, PlanStore
 from muxtower.triggers.plans import PausedBy, RunState, TriggerRun
 from muxtower.triggers.run_store import RunStore
+from muxtower.triggers.session_events import SessionEvents
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
 KEPT_FIRINGS = 500  # per trigger, in the table (the audit log keeps them all)
@@ -70,6 +71,34 @@ def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:
     if isinstance(found.action, StartAction) and found.action.message == NO_MESSAGE:
         found.action.message = None
     return found
+
+
+def _renamed(action: dict[str, Any], old: str, new: str) -> bool:
+    """A kept action of project `old`, changed in place to `new`; whether it was one."""
+    if action.get("kind") == "deliver" and "@" in action.get("to", ""):
+        role, project = action["to"].rsplit("@", 1)
+        if " ".join(project.split()).lower() != old.lower():
+            return False
+        action["to"] = f"{role}@{new}"
+        return True
+    if action.get("kind") == "start" and action.get("project") == old:
+        action["project"] = new
+        return True
+    return False
+
+
+def _watching(plan: PlanRow | None, was: str, now: str, project: bool) -> PlanRow | None:
+    """Its plan with that session, or project, under its new name; None: it goes by none of that name."""
+    if plan is None or not isinstance(plan.when, SessionEvents):
+        return None
+    events = plan.when
+    if project:
+        if events.project is None or " ".join(events.project.split()).lower() != was.lower():
+            return None
+        return replace(plan, when=SessionEvents(project=now, on=events.on))
+    if was not in events.sessions:
+        return None
+    return replace(plan, when=SessionEvents(sessions=[now if s == was else s for s in events.sessions], on=events.on))
 
 
 class TriggerStore:
@@ -350,27 +379,23 @@ class TriggerStore:
     def rename_project(self, old: str, new: str) -> list[str]:
         """A project renamed (`teams/renaming.py`): a trigger delivering to `role@old` delivers to `role@new`
         (the project compared as `send_task` does, without regard to case), and one starting sessions in
-        `old` starts them in `new`. The names of the triggers changed."""
+        `old` starts them in `new`; one that goes by what its sessions do goes by those of `new`. The names of the
+        triggers changed."""
         changed: list[str] = []
-        plans = self.plans.all()
-        with self.db.connect() as conn:
+        with self.db.transaction() as conn:
+            plans = self.plans.all()
             for row in conn.execute("SELECT id, name, spec, approved_hash FROM triggers ORDER BY name").fetchall():
                 spec = json.loads(row["spec"])
                 was = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
-                action = spec.get("action") or {}
-                if action.get("kind") == "deliver" and "@" in action.get("to", ""):
-                    role, project = action["to"].rsplit("@", 1)
-                    if " ".join(project.split()).lower() != old.lower():
-                        continue
-                    action["to"] = f"{role}@{new}"
-                elif action.get("kind") == "start" and action.get("project") == old:
-                    action["project"] = new
-                else:
+                plan = _watching(plans.get(row["id"]), old, new, project=True)
+                if not _renamed(spec.get("action") or {}, old, new) and plan is None:
                     continue
+                if plan is not None:
+                    self.plans.save(row["id"], plan)
                 # The same target under its new name: what was approved stays approved.
                 kept = row["approved_hash"]
                 if kept == was:
-                    kept = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
+                    kept = _content_of(_parsed(row["name"], spec), plan or plans.get(row["id"]))
                 conn.execute(
                     "UPDATE triggers SET spec = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), kept, _now().isoformat(), row["id"]),
@@ -384,9 +409,9 @@ class TriggerStore:
         """A session that goes on as another (continued in a terminal, `continuing/carry.py`; the concierge
         started again, `concierge/lifecycle.py`): the triggers its
         agent made are the new one's. Every trigger aimed at it by its id, whoever made it, delivers to the new one,
-        a timer with its open run. What was approved stays approved (a system carry, as
-        `rename_project`), what waits still waits. `typed` False: a run already typed stays with
-        the old one, whose conversation the new one does not hold. The triggers changed."""
+        a timer with its open run, and one that goes by what it does goes by the new one. What was approved stays
+        approved (a system carry, as `rename_project`), what waits still waits. `typed` False: a run already typed
+        stays with the old one, whose conversation the new one does not hold. The triggers changed."""
         moved: list[str] = []
         with self.db.transaction() as conn:
             plans = self.plans.all()
@@ -399,19 +424,24 @@ class TriggerStore:
                 made_it = row["origin_session"] == old
                 timer = row["id"] in plans
                 aimed = action.get("kind") == "deliver" and action.get("to") == old
-                if not (made_it and (timer or row["origin"] == "agent")) and not aimed:
+                goes_along = (made_it and (timer or row["origin"] == "agent")) or aimed
+                plan = _watching(plans.get(row["id"]), old, new, project=False)
+                if not goes_along and plan is None:
                     continue
                 was = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
                 if aimed:
                     action["to"] = new
+                if plan is not None:
+                    self.plans.save(row["id"], plan)
                 kept = row["approved_hash"]
                 if kept == was:
-                    kept = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
+                    kept = _content_of(_parsed(row["name"], spec), plan or plans.get(row["id"]))
                 conn.execute(
                     "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), new if made_it else row["origin_session"], kept, _now().isoformat(), row["id"]),
                 )
-                self.runs.carry(row["id"], old, new, typed)
+                if goes_along:
+                    self.runs.carry(row["id"], old, new, typed)
                 moved.append(row["id"])
             along = self.runs.taken_along(old, new)
         if moved or along:
