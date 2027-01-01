@@ -141,7 +141,7 @@ class McpTools:
         # Tools for the concierge alone (the Inbox): no other caller lists or calls them. Set by the app.
         self.local_tools: dict[str, Tool] = {}  # never available to node dispatch
         self.concierge_tools: dict[str, Tool] = {}
-        self.concierge_sees: dict[str, Tool] = {}  # everyone's tools it is shown otherwise: same name, its own words
+        self.concierge_sees: dict[str, Tool] = {}  # everyone's tools as it has them: its own words, its own fields
         self.standalone: Callable[[], bool] = lambda: False  # local tools need a confirmed absence of membership
         self.is_node: Callable[[], bool] = lambda: False
         # This daemon's version and its nodes' (set by the app; a node's is asked of its hub: `versions`).
@@ -188,7 +188,7 @@ class McpTools:
         if tool := self.tools.get(name):
             if tool.sessions_only and (not caller.session_id or self.is_concierge(caller)):
                 return None
-            return tool
+            return self.concierge_sees.get(name, tool) if self.is_concierge(caller) else tool
         return self.concierge_tools.get(name) if self.is_concierge(caller) else None
 
     def _target(self, session_id: str) -> Session:

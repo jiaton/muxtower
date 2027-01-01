@@ -1,7 +1,6 @@
 """The timers the concierge sets for other sessions, as the owner asked it to: at once, told as what they are, within
 bounds, and managed by whichever concierge there is. Made-up data only."""
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -172,7 +171,7 @@ def test_what_is_refused_says_what_to_give_instead(hub: Setter) -> None:
     hub.refused("twin is archived", to=twin)
     hub.refused("For events from outside: create_trigger", every=None)
     hub.refused("is the owner's to set, in Triggers", fresh=True)
-    hub.refused("Tell the owner: they make it in the form under Triggers", new_session=True)
+    hub.refused("a new session each time: create_trigger with `new_session`", new_session=True)
     hub.refused("is the owner's to set, in Triggers", only_push=True)
     hub.refused("every 30 seconds at most", every=0.2)
     hub.refused("give `until` an end", until="never")
@@ -343,21 +342,6 @@ def test_a_daemon_from_before_cannot_read_its_plan(hub: Setter) -> None:
     hub.sets()
     with hub.store.db.connect() as conn:
         assert conn.execute("SELECT whose FROM trigger_plans").fetchone()["whose"] == "concierge"
-
-
-def test_a_new_session_each_time_is_neither_promised_nor_set(hub: Setter) -> None:
-    """Refused with what to tell the owner. No word of it where the concierge reads what it can do."""
-    told = hub.calls("create_trigger", name="nightly", instruction="Look", every=60, new_session=True)
-    assert "Tell the owner: they make it in the form under Triggers, or an agent of that project proposes it" in told
-    assert hub.store.all() == [] and len(hub.tmux.panes) == 2
-    tools = {t["name"]: t for t in hub.rpc("tools/list")["result"]["tools"]}
-    for name in ("create_trigger", "set_timer_for", "list_triggers", "change_trigger"):
-        assert "new_session" not in json.dumps(tools[name]) and "new session" not in json.dumps(tools[name])
-    assert "to" not in tools["create_trigger"]["inputSchema"]["properties"]
-    [rule] = [r for r in INSTRUCTIONS.split("\n- ") if r.startswith("Make a timer")]
-    assert "new session" not in rule and "What a tool refuses you, tell the\n  owner" in rule
-    ordinary = hub.app.state.mcp.tools["create_trigger"]
-    assert "new_session" in ordinary.description  # an ordinary session is still told of it
 
 
 def test_its_prompt_keeps_them_to_the_owners_asking() -> None:

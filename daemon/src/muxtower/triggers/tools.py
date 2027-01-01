@@ -23,11 +23,12 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.team_tools import Forward
 from muxtower.mcp.tool import Tool
-from muxtower.sessions.models import SessionRole
+from muxtower.sessions.models import Session, SessionRole
 from muxtower.teams.heads import trigger_head, trigger_label
 from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers.aim import aimed
+from muxtower.triggers.concierge_places import NEEDS_A_PLACE, checked, of_project
 from muxtower.triggers.framing import preview
 from muxtower.triggers.messages import clock_time, how_often, its_end, next_time
 from muxtower.triggers.models import (
@@ -202,12 +203,6 @@ class CreateArgs(TimerArgs):
         return self
 
 
-NOT_THE_CONCIERGES = (
-    "a new session each time is not yours to set. Tell the owner: they make it in the form under Triggers, or an agent "
-    "of that project proposes it. Set nothing else in its place"
-)
-
-
 class ForOtherArgs(TimerArgs):
     to: str = Field(description="a session's id, or role@project")
 
@@ -222,19 +217,39 @@ class ForOtherArgs(TimerArgs):
     def no_more(cls, data: Any) -> Any:
         named = [n for n in ("fresh", "new_session", "only_push") if isinstance(data, dict) and data.get(n)]
         if "new_session" in named:
-            raise ValueError(NOT_THE_CONCIERGES)
+            raise ValueError("a new session each time: create_trigger with `new_session`")
         if named:
             raise ValueError(f"`{named[0]}` is the owner's to set, in Triggers: this timer goes to a session as it is")
         return data
 
 
+# In few words: what is missing or wrong its refusal says, and the card shows where.
+PLACE_FIELDS = {
+    "new_session": {"type": "boolean", "description": "a new session each time, in `project` or `cwd`"},
+    "project": {"type": "string"},
+    "cwd": {"type": "string"},
+    "machine": {"type": "string"},
+}
+
+
 class ConciergesArgs(CreateArgs):
-    """As the concierge is shown it: without what it is refused."""
+    """The concierge's: without what it is refused, and with the place of a new session, which is never its own."""
+
+    project: str | None = None
+    cwd: str | None = None
+    machine: str | None = None
+
+    @model_validator(mode="after")
+    def of_new_ones(self) -> Self:
+        if not self.new_session and (named := [n for n in ("project", "cwd", "machine") if getattr(self, n)]):
+            raise ValueError(f"`{named[0]}` is for `new_session`")
+        return self
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
         schema = super().__get_pydantic_json_schema__(core, handler)
-        schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in ("to", "new_session")}
+        schema.pop("description", None)  # the words above are not for it
+        schema["properties"] = {k: v for k, v in schema["properties"].items() if k != "to"} | PLACE_FIELDS
         return schema
 
 
@@ -274,6 +289,9 @@ class TriggerTools:
         self.is_concierge: Callable[[str], bool] = lambda _sid: False  # set by the app: the one there is, on the hub
         # Set by the app: Conflict for a first prompt an agent may not give a new session of that runtime.
         self.refuse_prompt: Callable[[str, str], None] = lambda _text, _runtime: None
+        # Set by the app, for the concierge's new sessions: the node a machine's name means, and every session there is.
+        self.machine_node: Callable[[str | None], str | None] = lambda _machine: None
+        self.members: Callable[[], list[Member]] = list
         self.forward = forward  # on a node: the hub answers (it keeps the triggers)
 
     def tools(self) -> list[Tool]:
@@ -357,15 +375,16 @@ class TriggerTools:
 
     def _elsewhere(self, me: Member, args: CreateArgs) -> Action | None:
         """Where a timer goes that is not for the agent itself; None: it is. A new session is as the agent's own: its
-        folder, machine, agent and project. What could not be handed over there is refused now, not at its first run."""
+        folder, machine, agent and project; the concierge's, where the owner named (`concierge_places.py`). What could
+        not be handed over there is refused now, not at its first run."""
         text = f"{trigger_head(args.name)}\n{args.instruction}"
         if args.only_push:
             return NotifyAction()
         if args.new_session:
             session = me.session
-            if session.role is SessionRole.CONCIERGE:
-                raise Invalid(NOT_THE_CONCIERGES)
             self.refuse_prompt(text, session.runtime)
+            if session.role is SessionRole.CONCIERGE:
+                return self._named(args, session)
             return StartAction(cwd=session.folder, machine=session.node, runtime=session.runtime, project=_project(me))
         if args.to is None:
             return None
@@ -381,6 +400,18 @@ class TriggerTools:
         by_id = " ".join(args.to.split()).lower() == target.session.id.lower()
         return DeliverAction(to=target.session.id if by_id else f"{target.role}@{target.project}")
 
+    def _named(self, args: CreateArgs, own: Session) -> StartAction:
+        """The concierge's new session: in the folder it was given, else in the one of the project it was given."""
+        if not isinstance(args, ConciergesArgs):
+            raise Invalid(NEEDS_A_PLACE)
+        cwd, project, machine = ((said or "").strip() or None for said in (args.cwd, args.project, args.machine))
+        if cwd is None and project is None:
+            raise Invalid(NEEDS_A_PLACE)
+        node = self.machine_node(machine)
+        if cwd is None:
+            project, node, cwd = of_project(project or "", self.members(), node, machine is not None)
+        return StartAction(cwd=checked(cwd, node, own.cwd), machine=node, runtime=own.runtime, project=project)
+
     def for_concierge(self) -> Tool:
         """The concierge's alone (`McpTools.concierge_tools`)."""
         return Tool(
@@ -395,7 +426,8 @@ class TriggerTools:
     def concierges_create(self) -> Tool:
         """`create_trigger` as the concierge's list shows it (`McpTools.concierge_sees`)."""
         text = (
-            f"{_SETS} Both reach you; `only_push` waits for the owner's approval. For another session: set_timer_for."
+            f"{_SETS} Both reach you; `new_session` and `only_push` wait for the owner's approval. For another "
+            "session: set_timer_for."
         )
         return Tool("create_trigger", text, ConciergesArgs, self.create)
 

@@ -956,6 +956,7 @@ def create_app(
         triggers, team_tasks, audit, ask_owner, trigger_service.planner, results, hub.team_tool
     )
     trigger_tools.refuse_prompt = mcp.session_tools.refuse_prompt
+    trigger_tools.machine_node, trigger_tools.members = mcp.session_tools.machine_node, teams.members
     trigger_tools.is_concierge = lambda sid: mcp.is_concierge(Caller("session", sid))
     mcp.concierge_tools["set_timer_for"] = trigger_tools.for_concierge()
     mcp.concierge_sees["create_trigger"] = trigger_tools.concierges_create()
