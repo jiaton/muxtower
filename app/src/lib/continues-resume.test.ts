@@ -20,7 +20,7 @@ const LOUD: Row[] = [
   ['blocked by a draft', { state: 'blocked', why: 'draft', taps: ['cancel'] }, 'The limit is over', 'There is unsent text in the terminal: send or clear it, then it continues.', 'Limit over, unsent text in the terminal', 'Limit over, unsent text', 'Needs you'],
   ['blocked by a menu', { state: 'blocked', why: 'menu', taps: ['cancel'] }, 'The limit is over', 'A menu is open in the terminal. Answer what it asks there, then it continues.', 'Limit over, a menu is open in the terminal', 'Limit over, a menu is open', 'Needs you'],
   ['blocked, the box not seen', { state: 'blocked', why: 'unseen', taps: ['cancel'] }, 'The limit is over', 'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.', 'Limit over, its input box is not showing', 'Limit over, no input box', 'Needs you'],
-  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, 'The limit is over', 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.', 'Limit over, a message of yours waits to be sent', 'Limit over, your message waits', 'Needs you'],
+  ['blocked by a message held for it', { state: 'blocked', why: 'held', taps: ['cancel'] }, 'The limit is over', 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.', 'Limit over, a message of yours waits to be sent', 'Limit over, message waits', 'Needs you'],
   ['not known', { state: 'not_known' }, 'The limit is over', 'It may have continued. Open the terminal to see.', 'Limit over, may have continued', 'It may have continued', 'Needs you'],
   ['over', { state: 'over', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
   ['over, its computer offline, still set', { state: 'over', unseen: true, taps: ['cancel'] }, 'The limit is over', 'Its computer is offline, so it may have continued or not.', 'Limit over, its computer is offline', 'Limit over, computer offline', 'Needs you'],
@@ -31,7 +31,7 @@ const LOUD: Row[] = [
 
 it.each(LOUD)('needs the owner: %s', (_, of, title, then, line, short, header) => {
   const c = { ...ours, ...of }
-  expect(cardOf(c, now)).toEqual({ title, then })
+  expect(cardOf(c, now, true)).toEqual({ title, then })
   expect(rowLine(c, now)).toEqual({ whole: line, short })
   expect(quietLine(c, now)).toBeNull()
   expect(shownState(session(c))).toEqual({ label: header, tone: 'needs_permission' })
@@ -52,7 +52,7 @@ it.each([
   ],
 ] as [string, Partial<Continues>, string, string, string][])('nobody is needed: %s', (_, of, said, whole, short) => {
   const c = { ...ours, ...of }
-  expect(cardOf(c, now)).toBeNull()
+  expect(cardOf(c, now, true)).toBeNull()
   expect(quietLine(c, now)).toBe(said)
   expect(rowLine(c, now)).toEqual({ whole, short })
   expect(shownState(session(c, { needs_you: false }))).toEqual({ label: 'Usage limit', tone: 'idle' })
@@ -81,11 +81,11 @@ it('a state, or who makes it go on, that is not known here, or not of the two to
 
 it('a reason not known here: its state’s card without it', () => {
   const newer = { ...ours, why: 'moon' } as unknown as Continues
-  expect(cardOf({ ...newer, state: 'over' }, now)).toEqual(cardOf({ ...ours, state: 'over' }, now))
+  expect(cardOf({ ...newer, state: 'over' }, now, true)).toEqual(cardOf({ ...ours, state: 'over' }, now, true))
   for (const c of [newer, ours]) {
     const blocked = { ...c, state: 'blocked' } as const
     const then = 'It has not continued yet. Open the terminal to see why.'
-    expect(cardOf(blocked, now)).toEqual({ title: 'The limit is over', then })
+    expect(cardOf(blocked, now, true)).toEqual({ title: 'The limit is over', then })
     expect(rowLine(blocked, now)).toEqual({ whole: 'Limit over, not continued', short: 'Limit over, not continued' })
     expect(asksForTerminal(blocked)).toBe(true)
   }
@@ -98,9 +98,17 @@ it('offers what the hub names and nothing else: no word not known here, and noth
   expect(tapsOf({ ...ours, taps: undefined })).toEqual([])
 })
 
+it.each([
+  ['not_known', null, 'It may have continued.'],
+  ['blocked', null, 'It has not continued yet.'],
+  ['blocked', 'unseen', 'The terminal’s input box is not showing. It continues once the box is back.'],
+] as const)('a card that cannot open a terminal sends nobody there: %s, %s', (state, why, then) => {
+  expect(cardOf({ ...ours, state, why }, now, false)).toEqual({ title: 'The limit is over', then })
+})
+
 it('a day that is not today is said, without "at"', () => {
   const at = lifts(7, 9, 0)
-  expect(cardOf({ ...ours, at, state: 'offered', taps: ['at'] }, now)?.then).toBe('Resets tomorrow 09:00.')
+  expect(cardOf({ ...ours, at, state: 'offered', taps: ['at'] }, now, true)?.then).toBe('Resets tomorrow 09:00.')
   expect(tapLabel('at', { ...ours, at }, now)).toBe('Resume tomorrow 09:00')
   expect(tapLabel('at', { ...ours, at: lifts(8, 9, 0) }, now)).toBe('Resume Fri 09:00')
   expect(tapLabel('at', ours, now)).toBe('Resume at 15:45')

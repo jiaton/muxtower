@@ -56,42 +56,61 @@ export function quietLine(c: Continues, now: number): string | null {
   return `Usage limit. Continues ${c.by === 'agent' ? 'by itself ' : ''}${atTime(c, now)}.`
 }
 
-/** What stands in the way: on its card, in a list's row, and in a narrow one. */
-const BLOCKED = {
-  draft: ['There is unsent text in the terminal: send or clear it, then it continues.', 'unsent text in the terminal', 'unsent text'],
-  menu: [
-    'A menu is open in the terminal. Answer what it asks there, then it continues.',
-    'a menu is open in the terminal',
-    'a menu is open',
-  ],
-  unseen: [
-    'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.',
-    'its input box is not showing',
-    'no input box',
-  ],
-  held: [
-    'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.',
-    'a message of yours waits to be sent',
-    'your message waits',
-  ],
-} as const
-const NO_REASON = ['It has not continued yet. Open the terminal to see why.', 'not continued', 'not continued'] as const
+/** What stands in the way: on its card (`bare`: where that cannot open its terminal), in a list's row, and in a narrow one. */
+interface Reason {
+  card: string
+  bare?: string
+  row: string
+  short: string
+}
+const BLOCKED: Partial<Record<string, Reason>> = {
+  draft: {
+    card: 'There is unsent text in the terminal: send or clear it, then it continues.',
+    row: 'unsent text in the terminal',
+    short: 'unsent text',
+  },
+  menu: {
+    card: 'A menu is open in the terminal. Answer what it asks there, then it continues.',
+    row: 'a menu is open in the terminal',
+    short: 'a menu is open',
+  },
+  unseen: {
+    card: 'The terminal’s input box is not showing. Open the terminal to see why; it continues once the box is back.',
+    bare: 'The terminal’s input box is not showing. It continues once the box is back.',
+    row: 'its input box is not showing',
+    short: 'no input box',
+  },
+  held: {
+    card: 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.',
+    row: 'a message of yours waits to be sent',
+    short: 'message waits',
+  },
+}
+const NO_REASON: Reason = {
+  card: 'It has not continued yet. Open the terminal to see why.',
+  bare: 'It has not continued yet.',
+  row: 'not continued',
+  short: 'not continued',
+}
 /** A reason not known here is none. */
-const blockedBy = ({ why }: Continues) => BLOCKED[why as keyof typeof BLOCKED] ?? NO_REASON
+const blockedBy = ({ why }: Continues) => BLOCKED[why ?? ''] ?? NO_REASON
 
 /** The limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => tapsOf(c).includes('at')
 
-/** Where the owner is needed: the card's title and what it says; null: nobody is (`quietLine`). */
-export function cardOf(c: Continues, now: number): { title: string; then: string } | null {
+/** Where the owner is needed: the card's title and what it says; null: nobody is (`quietLine`). `opens`: the card can open
+ *  the session's terminal; else it sends nobody there. */
+export function cardOf(c: Continues, now: number, opens: boolean): { title: string; then: string } | null {
   const over = (then: string) => ({ title: 'The limit is over', then })
   switch (c.state) {
     case 'offered':
       return isAhead(c) ? { title: 'Usage limit', then: `Resets ${atTime(c, now)}.` } : over('It has not continued.')
-    case 'blocked':
-      return over(blockedBy(c)[0])
+    case 'blocked': {
+      const { card, bare = card } = blockedBy(c)
+      return over(opens ? card : bare)
+    }
     case 'not_known':
-      return over('It may have continued. Open the terminal to see.')
+      return over(`It may have continued.${opens ? ' Open the terminal to see.' : ''}`)
     case 'over':
       if (c.why === 'late') return over('The limit was over long ago, so it did not continue by itself.')
       if (c.unseen) return over('Its computer is offline, so it may have continued or not.')
@@ -113,7 +132,7 @@ export function rowLine(c: Continues, now: number): { whole: string; short: stri
     case 'offered':
       return isAhead(c) ? one(`Usage limit. Resets ${timeOf(c, now)}`) : stopped
     case 'blocked':
-      return { whole: `Limit over, ${blockedBy(c)[1]}`, short: `Limit over, ${blockedBy(c)[2]}` }
+      return { whole: `Limit over, ${blockedBy(c).row}`, short: `Limit over, ${blockedBy(c).short}` }
     case 'not_known':
       return { whole: 'Limit over, may have continued', short: 'It may have continued' }
     case 'over':

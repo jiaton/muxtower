@@ -12,7 +12,7 @@ import { PendingActionCard } from './pending-action-card'
 
 /** What a prompt asks, in a few words, for its "Needs you" line (cut there, never wrapped). `continues`: its session's. */
 export function promptTitle(pending: PendingAction, agent?: string, continues?: Continues | null): string {
-  const card = pending.state === 'error' && continues ? cardOf(continues, 0) : null // its title names no time
+  const card = pending.state === 'error' && continues ? cardOf(continues, 0, false) : null // its title names no time, and no terminal
   if (card) return card.title
   if (pending.state === 'error') return errorWords(pending).title
   const questions = pending.questions ?? []

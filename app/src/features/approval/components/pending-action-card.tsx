@@ -214,7 +214,7 @@ function FailedTurn({
   const size = useControlSize()
   const retry = useRetry(daemonId, sessionId)
   const now = useNow()
-  const card = continues ? cardOf(continues, now) : null
+  const card = continues ? cardOf(continues, now, !!onTerminal) : null
   const { title, then } = card ?? errorWords(pending)
   const again = card ? canTryAgain(continues!) : !!pending.error
   return (

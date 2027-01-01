@@ -51,9 +51,14 @@ const BLOCKED = {
   held: 'A message of yours waits to be sent. Send it, or drop it and the session continues by itself.',
 }
 
+/** The same where there is no terminal to look at. */
+const BARE = { ...BLOCKED, unseen: "The terminal's input box is not showing. It continues once the box is back." }
+
 /** In the session, in place of why its turn failed; null: nothing of the kind. */
 export function limitLine(session: Session, now: number): string | null {
   const c = continuesOf(session)
+  const { screen } = session.capabilities
+  const open = (why: string) => (screen ? ` Open the terminal to see${why}.` : '')
   switch (c?.state) {
     case undefined:
       return null
@@ -64,9 +69,9 @@ export function limitLine(session: Session, now: number): string | null {
     case 'offered':
       return isAhead(c!) ? `Usage limit. Resets ${atTime(c!.at, now)}.` : 'The limit is over. It has not continued.'
     case 'blocked':
-      return `The limit is over. ${BLOCKED[c!.why as keyof typeof BLOCKED] ?? 'It has not continued yet. Open the terminal to see why.'}`
+      return `The limit is over. ${(screen ? BLOCKED : BARE)[c!.why as keyof typeof BLOCKED] ?? `It has not continued yet.${open(' why')}`}`
     case 'not_known':
-      return 'The limit is over. It may have continued. Open the terminal to see.'
+      return `The limit is over. It may have continued.${open('')}`
     case 'over':
       if (c!.why === 'late') return 'The limit was over long ago, so it did not continue by itself.'
       return `The limit is over. ${c!.unseen ? 'Its computer is offline, so it may have continued or not.' : 'It has not continued. Send a message to go on.'}`

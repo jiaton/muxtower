@@ -732,11 +732,13 @@ describe('a usage limit muxtower resumes', () => {
     },
   )
 
-  it('with a terminal alone, the offer can be tapped there', async () => {
+  it('with a terminal alone, all can be tapped there', async () => {
     const { ask } = open('limit bare', { bare: true })
     await screen.findByRole('heading', { name: 'Tidy the tests' })
     await ask(failed, null, { continues: { ...ours, state: 'offered', why: null, taps: ['now'] } })
     expect(within(card()).getByRole('button', { name: 'Resume now' })).toBeEnabled()
+    await ask(failed, null, { continues: { ...ours, taps: [...ours.taps] } }) // no conversation to go back to for it
+    expect(within(card()).getByRole('button', { name: 'Don’t continue' })).toBeEnabled()
   })
 
   it.each([
@@ -768,7 +770,7 @@ describe('a usage limit muxtower resumes', () => {
     },
   )
 
-  it('a session without a terminal has no button for one', async () => {
+  it('a session without a terminal is not sent to one', async () => {
     const { ask } = open('limit no terminal')
     await screen.findByRole('heading', { name: 'Tidy the tests' })
     const { capabilities } = wholeSession({ id: 'x', name: 'x', cwd: '/' })
@@ -776,8 +778,15 @@ describe('a usage limit muxtower resumes', () => {
       capabilities: { ...capabilities, screen: false },
       continues: { ...ours, state: 'not_known' as const, why: null, taps: [] },
     }
-    await ask(failed, null, more)
-    expect(card()).toHaveTextContent('It may have continued. Open the terminal to see.')
+    for (const [state, why, then] of [
+      ['not_known', null, 'It may have continued.'],
+      ['blocked', null, 'It has not continued yet.'],
+      ['blocked', 'unseen', 'The terminal’s input box is not showing. It continues once the box is back.'],
+    ] as const) {
+      await ask(failed, null, { ...more, continues: { ...more.continues, state, why } })
+      expect(within(card()).getByText(then)).toBeInTheDocument()
+      expect(card()).not.toHaveTextContent('Open the terminal')
+    }
     expect(within(card()).queryByRole('button')).toBeNull()
   })
 })

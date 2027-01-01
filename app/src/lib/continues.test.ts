@@ -22,9 +22,9 @@ it.each([
 
 it('over, and not gone on; where its computer is offline, that it may have', () => {
   const over = { ...waits, state: 'over' } as const
-  expect(cardOf(over, now)?.then).toBe('It has not continued. Send a message to go on.')
+  expect(cardOf(over, now, true)?.then).toBe('It has not continued. Send a message to go on.')
   expect(rowLine(over, now).whole).toBe('Limit over, not continued')
-  expect(cardOf({ ...over, unseen: true }, now)?.then).toBe('Its computer is offline, so it may have continued or not.')
+  expect(cardOf({ ...over, unseen: true }, now, true)?.then).toBe('Its computer is offline, so it may have continued or not.')
 })
 
 it('the header goes by what the daemon says alone: a usage limit without it is an error as before', () => {

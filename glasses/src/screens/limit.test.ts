@@ -81,8 +81,9 @@ it('without it, or with a word not known here: as before', () => {
   }
 })
 
-const ours = (state: string, more: object = {}) =>
+const ours = (state: string, more: object = {}, screen = true) =>
   limited('api', 'over', {
+    capabilities: { ...limited('api', null).capabilities, screen },
     needs_you: state !== 'waits' && state !== 'typing',
     continues: {
       state,
@@ -130,6 +131,16 @@ it.each([
   expect(inGroup(ours(state, more))).toEqual([row])
   expect(said(ours(state, more)).replace(/\s+/g, ' ')).toContain(says)
   expect(said(ours(state, more))).not.toContain('Limit hit')
+})
+
+it.each([
+  ['not_known', null, 'It may have continued.'],
+  ['blocked', null, 'It has not continued yet.'],
+  ['blocked', 'unseen', "The terminal's input box is not showing. It continues once the box is back."],
+])('without a terminal nobody is sent to one: %s, %s', (state, why, says) => {
+  const words = said(ours(state, { why }, false)).replace(/\s+/g, ' ')
+  expect(words).toContain(`${blocked} ${says}`)
+  expect(words).not.toContain('Open the terminal')
 })
 
 it('nothing of it is cut: every row and header fits its width', () => {
