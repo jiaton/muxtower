@@ -16,7 +16,9 @@ from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Session
 from muxtower.teams.ports import Release, TaskRepository
 
-AFTER_RESET = timedelta(minutes=1)
+# An agent may go on by itself when its limit resets (Claude Code does, by its documents, since 2.1.234): a message sent
+# before that would take its place.
+AFTER_RESET = timedelta(minutes=3)
 WAITS = tuple(timedelta(minutes=m) for m in (5, 10, 20, 40, 60))  # the last one again and again
 # A task just let through takes this long to show as a turn (or as a new failure, which ends the wait).
 TAKING = timedelta(seconds=30)

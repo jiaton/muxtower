@@ -152,11 +152,11 @@ class Team:
         self.app, self.client, self.tasks = app, client, app.state.team_tasks
         _tool(client, self.token, "set_role", role="worker", session_id=self.worker.id)
 
-    def fails(self, kind: ErrorKind, ago: float = 0) -> None:
+    def fails(self, kind: ErrorKind, ago: float = 0, resets_at: datetime | None = None) -> None:
         svc = self.app.state.sessions
         live, record = svc.live_of(self.worker.id), svc.record(self.worker.id)
         since = datetime.now(UTC) - minutes(ago)
-        live.failure = FailedTurn(kind, time.monotonic() - ago * 60, "Slow down.", since=since)
+        live.failure = FailedTurn(kind, time.monotonic() - ago * 60, "Slow down.", None, resets_at, since=since)
         svc.refresh(record, live, S.IDLE)
 
     def works(self) -> None:
@@ -190,6 +190,16 @@ def test_its_tasks_wait_and_say_why_and_one_goes_when_due(team: Team, auth: dict
     assert team.typed() == ["one"]  # the rest wait for how it ends
     team.works()
     assert team.typed() == ["one", "two"]
+
+
+def test_an_agent_that_goes_on_by_itself_at_the_reset_is_not_cut_in_on(team: Team) -> None:
+    resets = datetime.now(UTC) + minutes(90)
+    team.fails(ErrorKind.USAGE_LIMIT, resets_at=resets)
+    team.sends("one")
+    team.tasks.releases.now = lambda: resets + minutes(2)
+    assert team.typed() == []
+    team.works()  # by itself, and that turn is over
+    assert team.typed() == ["one"]
 
 
 @pytest.mark.parametrize(
