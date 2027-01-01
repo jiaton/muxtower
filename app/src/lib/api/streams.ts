@@ -13,6 +13,7 @@ import { onResume } from '../resume'
 
 const streams = new Map<string, { stream: DaemonStream; signature: string; stop: () => void }>()
 const opened = new Set<string>() // daemons whose stream was open before
+const tokens = new Map<string, string | null>() // the token each daemon was last asked with
 
 /** A conversation subscription the daemon refused (an error frame naming it: it could not read it yet) is
  *  sent again after these waits, the last repeating, until its items come. The daemon keeps trying too;
@@ -44,6 +45,10 @@ export function useDaemonStreams() {
       }
     }
     for (const daemon of wanted.values()) {
+      // Paired anew, the entry keeps its id: what the daemon said of the token before is asked again.
+      if ((tokens.get(daemon.id) ?? daemon.token) !== daemon.token)
+        for (const what of ['me', 'devices']) void queryClient.invalidateQueries({ queryKey: daemonKey(daemon.id, what) })
+      tokens.set(daemon.id, daemon.token)
       if (streams.has(daemon.id)) continue
       const bases = new ScreenBases() // what screen patches build on (`screen-patch.ts`)
       const listed = new SessionsBase() // what session changes build on

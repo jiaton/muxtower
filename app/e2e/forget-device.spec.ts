@@ -129,6 +129,7 @@ test('paired again: the device before is ended with its own token, and the new p
   const { made, pages } = await setUp(context, { windows: 2 })
   const page = pages[0]!
   await page.getByRole('button', { name: 'Add a daemon' }).click()
+  await page.getByRole('tab', { name: 'Code' }).click()
   await page.getByLabel('Daemon URL').fill('https://box.invalid')
   await page.getByLabel('Pairing code').fill('TEST-CODE')
   await page.getByRole('button', { name: 'Continue' }).click()
