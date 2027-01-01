@@ -51,7 +51,7 @@ def joined(make_app: Callable[..., FastAPI], tmp_path: Path) -> FastAPI:
 
 def test_the_hub_says_which_timers_it_has(rig: Rig) -> None:
     told = rig.client.get("/v1/triggers/timers", headers=rig.auth).json()
-    assert told["level"] == 1  # 2 once they are all there
+    assert told["level"] == 2
 
 
 def asked(rig: Rig, **more: Any) -> tuple[int, str]:

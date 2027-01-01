@@ -43,6 +43,9 @@ from muxtower.triggers.store import TriggerStore
 YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
 # An agent's timers for itself, which need no approval.
 OWN_ACTIVE = 10  # per session, paused ones too
+# What the concierge sets for other sessions, all together and for one of them: a guard against a mistake, for the owner
+# asked for each.
+FOR_OTHERS, FOR_ONE = 20, 5
 MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
@@ -69,6 +72,12 @@ def _owners_no(timer: Trigger) -> str | None:
     if timer.approval.state == "rejected":
         return "rejected"
     return "paused" if timer.paused_by is PausedBy.OWNER else None
+
+
+def _not_endless(when: When, ends: Ends) -> None:
+    apart = when.seconds if isinstance(when, Every) else 86400
+    if apart < OWN_ENDLESS and ends == Ends():
+        raise Invalid("only one that goes off once an hour or less often may go on for ever: give `until` an end")
 
 
 def too_many_wait() -> str:
@@ -190,9 +199,7 @@ class Planner:
         is the same one with a new plan. `ends` None: it named no end. `fresh`: it starts fresh before each run, by
         quiet."""
         ends = self._agents_end(when, ends)
-        apart = when.seconds if isinstance(when, Every) else 86400
-        if apart < OWN_ENDLESS and ends == Ends():
-            raise Invalid("only one that goes off once an hour or less often may go on for ever: give `until` an end")
+        _not_endless(when, ends)
         spec = TriggerSpec(
             name=name, instruction=instruction.strip(), action=DeliverAction(to=session_id), rate_per_hour=None
         )
@@ -211,6 +218,30 @@ class Planner:
         )  # fmt: skip
         return self._agents(session_id, spec, when, ends, Fresh.OFF, "asked")
 
+    def for_other(
+        self, concierge: str, name: str, instruction: str, to: DeliverAction, when: When, ends: Ends | None,
+        target: str, means: Callable[[Trigger], str | None],
+    ) -> Trigger:  # fmt: skip
+        """A timer the concierge sets for another session, as the owner asked it to: at once, within bounds of its own.
+        Under a name it or a concierge before it gave one already, that one with a new plan. `target`: the session `to`
+        means now; `means`: the one a trigger is aimed at."""
+        ends = self._agents_end(when, ends)
+        _not_endless(when, ends)
+        if not isinstance(when, Once) and ends != Ends():
+            ends = ends.model_copy(update={"when_done": True})
+        spec = TriggerSpec(name=name, instruction=instruction.strip(), action=to, rate_per_hour=None)
+        return self._agents(concierge, spec, when, ends, Fresh.OFF, "concierge", target, means)
+
+    @staticmethod
+    def _room_for_others(mine: list[Trigger], to: str | None, means: Callable[[Trigger], str | None]) -> None:
+        """Never those the owner stopped: the concierge cannot clear them away."""
+        on = [t for t in mine if _owners_no(t) is None and not (t.plan and t.plan.ended)]
+        there = [t for t in on if to is not None and means(t) == to]
+        for found, most, where in ((there, FOR_ONE, "for that session"), (on, FOR_OTHERS, "in all")):
+            if len(found) >= most:
+                names = ", ".join(sorted(t.name for t in found))
+                raise Invalid(f"{most} timers of yours are set {where} already: {names}. Ask the owner which one goes")
+
     def _agents_end(self, when: When, ends: Ends | None) -> Ends:
         """What an agent's timer ends with; None: it named none."""
         if isinstance(when, Every) and when.seconds < OWN_APART:
@@ -221,8 +252,9 @@ class Planner:
         return ends or Ends()
 
     def _agents(
-        self, session_id: str, spec: TriggerSpec, when: When, ends: Ends, fresh: Fresh, whose: Whose
-    ) -> Trigger:
+        self, session_id: str, spec: TriggerSpec, when: When, ends: Ends, fresh: Fresh, whose: Whose,
+        target: str | None = None, means: Callable[[Trigger], str | None] = lambda _: None,
+    ) -> Trigger:  # fmt: skip
         """Made, or made again under its name, in one transaction with what it is allowed by."""
         zone, now, name = self.zone_for(None), self.now(), spec.name
         self._fits(spec)
@@ -235,7 +267,9 @@ class Planner:
             row = replace(row, next_at=None)  # worked out as it is approved
         with self.store.db.transaction():
             made = [t for t in self.store.all() if t.origin.kind == "agent" and t.origin.session_id == session_id]
-            mine = [t for t in made if t.plan]
+            mine = [t for t in made if t.plan and not t.origin.concierge]
+            if whose == "concierge":  # whichever concierge set them
+                mine = [t for t in self.store.all() if t.origin.concierge]
             was = next((t for t in mine if t.name == name), None)
             if was is None:
                 self._name_is_free(name, session_id)
@@ -249,6 +283,8 @@ class Planner:
             others = [t for t in own if t is not was and not (t.plan and t.plan.ended)]
             if whose == "agent" and len(others) >= OWN_ACTIVE:
                 raise Invalid(f"you have {OWN_ACTIVE} timers already: change_trigger delete one you no longer need")
+            if whose == "concierge":
+                self._room_for_others([t for t in mine if t is not was], target, means)
             if was is None:
                 return self.store.create(spec, Origin(kind="agent", session_id=session_id), plan=row)[0]
             if was.run is not None:
@@ -274,7 +310,7 @@ class Planner:
             taken = self.store.by_name(name)
         except NotFound:
             return
-        if taken.plan is not None and taken.origin.session_id == session_id:
+        if taken.plan is not None and taken.origin.kind == "owner" and taken.origin.session_id == session_id:
             raise Conflict(f"the owner changed {name}, and it is theirs now: it stays as it is. Use another name")
         raise Conflict(f"a trigger is already named {name!r}")
 

@@ -30,6 +30,7 @@ from muxtower.triggers.run_store import RunStore
 
 SHOWN_FIRINGS = 50  # per trigger, in its log
 KEPT_FIRINGS = 500  # per trigger, in the table (the audit log keeps them all)
+NEEDS_NONE = ("agent", "concierge")  # whose timers run without the owner's approval (`plan_store.Whose`)
 ARCHIVED_BY = "archived"  # who rejected an agent's trigger whose session was archived before the owner answered
 
 
@@ -120,7 +121,7 @@ class TriggerStore:
         enabled = bool(row["enabled"])
         if plan is not None:
             # Stored pending (see `create`). One the owner rejected while an older daemon ran stays rejected.
-            own = plan.whose == "agent" and approval.state != "rejected"
+            own = plan.whose in NEEDS_NONE and approval.state != "rejected"
             if own or (plan.when is None and approval.state == "pending"):
                 approval = Approval(state="not_needed")
             enabled = enabled and plan.when is not None  # a plan not readable here does not run
@@ -136,7 +137,10 @@ class TriggerStore:
             run=run,
             last_run=last_run,
             id=row["id"], enabled=enabled, **{k: getattr(spec, k) for k in TriggerSpec.model_fields if k != "enabled"},
-            origin=Origin(kind=row["origin"], session_id=row["origin_session"]), approval=approval, content=content,
+            origin=Origin(
+                kind=row["origin"], session_id=row["origin_session"],
+                concierge=plan is not None and plan.whose == "concierge",
+            ), approval=approval, content=content,
             created_at=datetime.fromisoformat(row["created_at"]), updated_at=datetime.fromisoformat(row["updated_at"]),
             last_fired_at=datetime.fromisoformat(last["at"]) if last else None,
             last_outcome=last["outcome"] if last else None,
@@ -272,9 +276,9 @@ class TriggerStore:
         with self.db.transaction() as conn:  # read and decided under one lock: nothing changes it in between
             current = self.get(trigger_id)
             if current.approval.state == "not_needed":
-                raise Conflict(f"{current.name} is its agent's own timer: it needs no approval")
+                raise Conflict(f"{current.name} is a timer that needs no approval")
             row = self.plans.get(trigger_id)
-            if row is not None and row.whose == "agent" and state == "approved":
+            if row is not None and row.whose in NEEDS_NONE and state == "approved":
                 # An agent's timer rejected while an older daemon ran: free again, and kept as it was made, pending.
                 conn.execute(
                     "UPDATE triggers SET approval = 'pending', approval_by = NULL, approval_at = NULL,"

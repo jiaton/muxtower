@@ -34,8 +34,9 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # agent's own, and how it ends: 337 more, and 51 on the instructions' line about it.
 # Its `fresh` (started fresh before each run) raised both by 75.
 # Its `to`, `new_session` and `only_push`, and that they wait for the owner's approval, raised both by 341.
+# The concierge is shown create_trigger without `to` and `new_session`; its own set_timer_for raised its by 970 in all.
 EVERYONES_BUDGET = 13787
-CONCIERGES_BUDGET = 19416
+CONCIERGES_BUDGET = 20386
 INSTRUCTIONS_BUDGET = 2691
 START_SESSION_BUDGET = 1930
 LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub

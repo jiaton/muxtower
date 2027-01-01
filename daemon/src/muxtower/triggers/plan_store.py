@@ -37,8 +37,9 @@ def place_of(action: Action) -> Place:
 
 
 # Whose a timer is, which decides what it may do. "asked": an agent proposed it, and it runs only once the owner has
-# approved it, as it is then. A word of its own: a daemon from before would take it for one that needs no approval.
-Whose = Literal["owner", "agent", "asked"]
+# approved it, as it is then. "concierge": the concierge set it for another session, as the owner asked it to. Words of
+# their own: a daemon from before runs no plan with one it does not know.
+Whose = Literal["owner", "agent", "asked", "concierge"]
 _WHOSE: tuple[Whose, ...] = get_args(Whose)
 
 

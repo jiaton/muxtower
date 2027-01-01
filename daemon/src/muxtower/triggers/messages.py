@@ -62,6 +62,7 @@ NOT_FRESH = (
 
 _WHOSE: dict[Whose, str] = {
     "agent": "Your own timer", "owner": "The owner's trigger", "asked": "A trigger the owner approved",
+    "concierge": "Set by the Concierge for the owner",
 }  # fmt: skip
 
 
@@ -90,7 +91,9 @@ def run_message(
     if last:
         counted = plan.ends.runs is not None and plan.runs >= plan.ends.runs
         why = f"{plan.runs} of {plan.ends.runs}" if counted else f"its last day is {plan.ends.on:%Y-%m-%d}"
-        if not own:
+        if plan.whose == "concierge":
+            end.append(f"This is the last run ({why}).")
+        elif not own:
             end.append(f"This is the last run ({why}): the owner's end.")
         else:
             again = f" To go on, call create_trigger with the same name ({name})." if tools else ""

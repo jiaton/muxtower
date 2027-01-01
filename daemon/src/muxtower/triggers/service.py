@@ -26,6 +26,7 @@ from muxtower.triggers.store import TriggerStore
 
 logger = logging.getLogger("muxtower.triggers")
 
+LEVEL = 2  # what timers can do here (`Timers.level`)
 PASSED: tuple[str, ...] = ("delivered", "started", "notified", "failed")  # what counts toward the rate
 MAX_STARTED = 3  # sessions one trigger started that may be alive at once
 PUSH_GAP = timedelta(hours=1)  # between two pushes of one kind about one trigger
@@ -54,7 +55,7 @@ class TriggerService:
 
     def timers(self) -> Timers:
         """Whether there are timers here, and the zone a new one's times are in."""
-        return Timers(available=True, zone=self.planner.owners_zone())
+        return Timers(available=True, zone=self.planner.owners_zone(), level=LEVEL)
 
     def runs_in(self, session_id: str, limit: int, before: int | None) -> list[TriggerRun]:
         """The timers' runs that went to this session, newest first."""

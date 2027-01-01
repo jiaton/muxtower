@@ -86,6 +86,7 @@ from muxtower.infra.tmux import TmuxCli
 from muxtower.infra.watchdog import LoopWatchdog
 from muxtower.lan.service import LanService
 from muxtower.listen.service import ListenService
+from muxtower.mcp.caller import Caller
 from muxtower.mcp.flag_tools import FlagTools
 from muxtower.mcp.service import McpTools
 from muxtower.net import ClientAddress
@@ -953,6 +954,9 @@ def create_app(
         triggers, team_tasks, audit, ask_owner, trigger_service.planner, results, hub.team_tool
     )
     trigger_tools.refuse_prompt = mcp.session_tools.refuse_prompt
+    trigger_tools.is_concierge = lambda sid: mcp.is_concierge(Caller("session", sid))
+    mcp.concierge_tools["set_timer_for"] = trigger_tools.for_concierge()
+    mcp.concierge_sees["create_trigger"] = trigger_tools.concierges_create()
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook

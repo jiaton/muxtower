@@ -197,6 +197,44 @@ def test_a_session_continued_in_a_terminal_still_takes_its_typed_run_along(hub: 
     assert hub.run(tid).state is RunState.GOING and hub.run(tid).session_id == new
 
 
+@pytest.mark.parametrize("to", ["its id", "concierge"])
+def test_the_owners_trigger_for_outside_events_still_reaches_it(
+    hub: Assistant, make_app: Callable[..., FastAPI], tmp_path: Path, to: str
+) -> None:
+    """The model changed, the concierge restarted, then muxtower itself: each time an event comes to the one there is,
+    and the owner is not asked again."""
+    spec = {
+        "name": "mail",
+        "instruction": "Read it",
+        "action": {"kind": "deliver", "to": hub.sid if to == "its id" else to},
+    }
+    answer = hub.client.post("/v1/triggers", headers=hub.auth, json=spec)
+    assert answer.status_code == 201, answer.text
+    tid, concierge, app = answer.json()["trigger"]["id"], hub.app.state.concierge, hub.app
+
+    def reaches_it(key: str) -> None:
+        sent = len(hub.keys)
+        event = {"name": "mail", "payload": {"id": key}}
+        fired = TestClient(app).post("/v1/triggers/fire-by-name", headers=hub.auth, json=event)
+        assert fired.json()["outcome"] == "delivered", fired.text
+        app.state.team_tasks.deliver()
+        assert len(hub.keys) == sent + 1 and key in hub.keys[-1] and "[trigger mail]" in hub.keys[-1]
+        assert hub.to[-1] == app.state.concierge.session_id
+        assert app.state.triggers.get(tid).approval.state == "approved"
+
+    reaches_it("first")
+    concierge.setting_changed("concierge.model", "opus")
+    concierge._apply_changes()
+    _takes_over(hub)
+    reaches_it("after the model")
+    assert concierge.restart(hub.sid)[1]
+    _takes_over(hub)
+    reaches_it("after its restart")
+    app = _start_again(make_app, Table(), tmp_path, enabled=True)
+    app.state.directory.send_if_no_dialog = hub.send
+    reaches_it("after muxtower's")
+
+
 # --- muxtower killed while one is archived (`Archiver.undo_cut_off`) -----------------------------------------
 
 
