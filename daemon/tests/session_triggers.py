@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 from muxtower.triggers.models import Action, DeliverAction, NotifyAction, Origin, TriggerSpec
-from muxtower.triggers.plan_store import PlanRow, Whose, place_of
+from muxtower.triggers.plan_store import PlanRow, Whose, place_of, stamp
 from muxtower.triggers.plans import Ends, RunBy, RunResult, Tell, TriggerRun
 from muxtower.triggers.session_events import SessionEvents
 from tests.timers import Hub
@@ -44,6 +44,8 @@ def row_of(hub: Hub, trigger_id: str) -> PlanRow:
 def waiting(hub: Hub, trigger_id: str) -> TriggerRun:
     """A run of it that an event set off, and that waits."""
     hub.clock += timedelta(seconds=1)  # one a moment, as anywhere
+    did = ("made-up-session", "finished", stamp(hub.clock), "writer", 'session_id="made-up-session" writer finished')
+    hub.store.runs.events.add(trigger_id, *did)
     run = hub.store.runs.claim(trigger_id, hub.get(trigger_id).name, RunBy.EVENT, hub.clock)
     assert isinstance(run, TriggerRun)
     return run

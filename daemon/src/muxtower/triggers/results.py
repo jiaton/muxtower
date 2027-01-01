@@ -223,7 +223,8 @@ class Results:
             if not (worked if turn is None else turn.there and (worked or turn.answered)):
                 return False
         there = turn is None or turn.there or not turn.others
-        self._over(run, session, RunResult.FINISHED, others=turn is not None and turn.others, tell=there)
+        self._over(run, session, RunResult.FINISHED, others=turn is not None and turn.others, tell=there,
+                   seen=turn is not None)  # fmt: skip
         return True
 
     def _failed(self, run: TriggerRun, session: Session, turn: _Turn | None) -> bool:
@@ -258,9 +259,10 @@ class Results:
 
     def _over(
         self, run: TriggerRun, session: Session | None, result: RunResult, *, others: bool = False, tell: bool = True,
-        reason: RunReason | None = None, detail: str | None = None,
+        reason: RunReason | None = None, detail: str | None = None, seen: bool = True,
     ) -> None:  # fmt: skip
-        """`others`: another message came into its turn, so its end is told as any turn's."""
+        """`others`: another message came into its turn, so its end is told as any turn's. `seen`: whether that could be
+        looked at."""
         word, plan, now = self.runs.said(run.id), self.plans.get(run.trigger_id), self.service.now()
         trigger = self.store.get(run.trigger_id)
         if result is RunResult.FINISHED and word == RunResult.NOTHING_NEW:
@@ -275,7 +277,8 @@ class Results:
             if pushes and at_once:
                 self._pushing.add(run.id)
         try:
-            if self.end(run, result, reason=reason, detail=detail, was=[RunState.GOING], held_push=int(pushes)):
+            if self.end(run, result, reason=reason, detail=detail, was=[RunState.GOING], held_push=int(pushes),
+                        others=(others or not tell) if seen else None):  # fmt: skip
                 self._told(run, session, result, trigger, plan, now, others, tell, pushes and at_once)
         finally:
             with self._lock:

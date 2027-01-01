@@ -13,7 +13,7 @@ another one it starts again, silently unless that log holds a reply written sinc
 time, by the replies themselves."""
 
 import hashlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -184,6 +184,23 @@ class Turns:
                 break
             after = more.items[-1].seq
         return _Log(log, read.latest_seq, [_reply(items[s]) for s in sorted(items) if _is_reply(items[s])])
+
+    def not_of(self, session: Session, told: Told, heads: Sequence[str]) -> tuple[bool, str | None]:
+        """Of a session that finished since `told`: what it said last in a turn that none of the messages opening with
+        `heads` began. None: every new reply answers one of those. First whether that could be looked at."""
+        if not session.capabilities.conversation:
+            return True, None
+        read = self._read(session, 0, ALL)
+        if read is None:
+            return False, None
+        log = _Log(_log_id(session, read), read.latest_seq, [_reply(i) for i in read.items if _is_reply(i)])
+        new, theirs, found = {r.seq for r in _new(told, log)}, False, None
+        for item in read.items:
+            if item.kind == ConversationItemKind.PROMPT:
+                theirs = (item.text or "").lstrip().startswith(tuple(heads))
+            elif item.seq in new and not theirs:
+                found = item.text or found
+        return True, found
 
     # --- what is new --------------------------------------------------------------------------
 

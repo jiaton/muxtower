@@ -54,6 +54,7 @@ READERS: dict[str, int] = {
     "sources/remote_control/service.py:RemoteControlSource.tick": 1,
     "sources/remote_control/view.py:RcSession.waiting": 1,
     "sources/remote_control/view.py:to_session": 1,
+    "triggers/events.py:Finder._look_at": 1,  # a failed turn is told as one at once, never as needing the owner
     # a failed turn: still open, so its session is not archived and counts among the three at work until it is seen to
     "triggers/new_runs.py:_open": 2,
 }

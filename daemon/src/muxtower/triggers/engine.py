@@ -6,15 +6,17 @@ Every read, decision and write of a plan is one transaction, and sessions are lo
 have locks of their own). Blocking; the loop (`timer_loop.py`) calls `round` in a thread. Two at once are safe: a time
 is claimed in the database, with the move of the plan's next time."""
 
+import json
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Set
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from zoneinfo import ZoneInfo
 
 from muxtower.errors import Conflict, NotFound
+from muxtower.notify.models import MAX_PUSHED
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Session
@@ -22,12 +24,13 @@ from muxtower.teams.heads import trigger_label
 from muxtower.teams.ports import HeldReason
 from muxtower.teams.tasks import MISSING_SECONDS, TaskService
 from muxtower.triggers import clock
+from muxtower.triggers.event_store import KeptEvent
 from muxtower.triggers.fresh_runs import FreshRuns
 from muxtower.triggers.last_metre import ITEMS, LOOK_AGAIN, LastMetre
-from muxtower.triggers.messages import run_message
+from muxtower.triggers.messages import pushed, run_message
 from muxtower.triggers.models import DeliverAction, NotifyAction, StartAction, Trigger, TriggerPatch
 from muxtower.triggers.new_runs import NewRuns, skipped_text
-from muxtower.triggers.plan_store import Place, PlanRow, place_of
+from muxtower.triggers.plan_store import OURS, Place, PlanRow, place_of
 from muxtower.triggers.planning import following, over
 from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, Tell, TriggerRun
 from muxtower.triggers.reminders import Reminders
@@ -183,7 +186,7 @@ class TimerEngine:
                 self._pause(trigger, plan, None, now)
                 say = f"{trigger.name} paused: where it goes was changed by an older muxtower. Look at it"
             elif archived and plan.whose == "agent":
-                self._without_run(trigger, plan, now, RunReason.ENDED)
+                self._without_run(trigger, plan, now, False, RunReason.ENDED)
                 self.plans.end(trigger_id, now, EndReason.ARCHIVED)
             elif archived:
                 self._pause(trigger, plan, PausedBy.ARCHIVED, now)
@@ -204,22 +207,26 @@ class TimerEngine:
         session = self.tasks.directory.find(to)
         return session is not None and session.archived_at is not None and not self.continuing(session.id)
 
-    def _without_run(self, trigger: Trigger, plan: PlanRow, now: datetime, reason: RunReason) -> PlanRow:
-        """Its run dropped, if it is not typed yet; the plan as it stands then."""
-        if trigger.run is not None and self.runs.drop(trigger.run.id, now, reason):
+    def _without_run(self, trigger: Trigger, plan: PlanRow, now: datetime, keep: bool, reason: RunReason) -> PlanRow:
+        """Its run dropped, if it is not typed yet; the plan as it stands then. Without `keep`, all that waits to be
+        told too."""
+        dropped = trigger.run is not None and self.runs.drop(trigger.run.id, now, reason, keep=keep)
+        if not keep:
+            self.runs.events.drop(trigger.id)
+        if dropped:
             return self.plans.get(trigger.id) or plan
         return plan
 
     def _stand_still(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
         """Not enabled, whoever switched it off, or not approved (an older daemon's card, answered no): no time is
         told and no run waits."""
-        plan = self._without_run(trigger, plan, now, RunReason.PAUSED)
+        plan = self._without_run(trigger, plan, now, plan.paused_by in OURS, RunReason.PAUSED)
         if plan.next_at is not None:
             self.plans.save(trigger.id, replace(plan, next_at=None))
 
     def _pause(self, trigger: Trigger, plan: PlanRow, by: PausedBy | None, now: datetime) -> None:
         self.store.update(trigger.id, TriggerPatch(enabled=False), owner=False)
-        plan = self._without_run(trigger, plan, now, RunReason.PAUSED)
+        plan = self._without_run(trigger, plan, now, by in OURS, RunReason.PAUSED)
         self.plans.save(trigger.id, replace(plan, next_at=None, paused_by=by))
 
     def _move(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
@@ -229,7 +236,7 @@ class TimerEngine:
         under_way = self.runs.open_of(trigger.id)
         if isinstance(plan.when, SessionEvents):  # it never has a next time
             if under_way is None:
-                self._go_on(trigger.id, plan, now)
+                self._take_up(trigger, plan, now)
             return
         if plan.next_at is None:  # its last run is under way or over, or an older daemon left none
             if under_way is None:
@@ -253,12 +260,31 @@ class TimerEngine:
             self.runs.skip(trigger.id, trigger.name, planned, now, RunReason.PREVIOUS, times)
         self.plans.save(trigger.id, replace(plan, next_at=following(plan, now)))
 
+    def _take_up(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
+        """What its sessions did and no run tells of yet: one run for all of it. Asked first whether it is over, which
+        nothing else may have noticed yet: what waits goes with its end."""
+        self._go_on(trigger.id, plan, now)
+        if kept := self.runs.events.waiting(trigger.id):
+            self.runs.claim(trigger.id, trigger.name, RunBy.EVENT, now, self._chain(trigger.id, kept))
+
+    @staticmethod
+    def _chain(trigger_id: str, kept: list[KeptEvent]) -> list[str]:
+        """The triggers that led to these, each once, without this one."""
+        return [t for t in dict.fromkeys(t for e in kept for t in e.chain) if t != trigger_id]
+
+    def _none_left(self, trigger_id: str, plan: PlanRow) -> bool:
+        """Every session it names is gone, and that was told."""
+        named = plan.when.sessions if isinstance(plan.when, SessionEvents) else []
+        return self.runs.events.gone(named) and not self.runs.events.waiting(trigger_id)
+
     def _go_on(self, trigger_id: str, plan: PlanRow, now: datetime) -> None:
         """No run and no next time: its next one from now on, or its end. One that goes by what sessions do never has a
         next time, and goes on until its end is reached."""
         if isinstance(plan.when, SessionEvents):
             if (why := over(plan, now)) is not None:
                 self.plans.end(trigger_id, now, why)
+            elif self._none_left(trigger_id, plan):
+                self.plans.end(trigger_id, now, EndReason.ARCHIVED)
             return
         later = following(plan, now)
         if later is not None:
@@ -308,6 +334,7 @@ class TimerEngine:
         label, tools = trigger_label(trigger.name), self.has_tools(session)
         says = tools and trigger.plan is not None and trigger.plan.tell is Tell.ALWAYS
         never_says = says and self.results.never_says(trigger)
+        can_go = self._readable(run, session)
         try:  # before the transaction: it looks at the session. The number changes nothing of it
             text = self._text(trigger, plan, run, 1, now, False, tools, never_says, not_fresh)
             self.tasks.check_run(session, text, label)
@@ -317,7 +344,10 @@ class TimerEngine:
         with self.db.transaction():
             # As it was before its fresh start, whose own turn is no news.
             unread = {} if clear is not None else {"unread": int(session.unread)}
-            numbered = self._numbered(trigger, run, now, state=RunState.QUEUED, session_id=session.id, **unread)
+            numbered = self._numbered(
+                trigger, run, now, {trigger.action.to, session.id}, can_go,
+                state=RunState.QUEUED, session_id=session.id, **unread,
+            )  # fmt: skip
             if numbered is None:
                 return
             plan, number, last = numbered
@@ -327,6 +357,34 @@ class TimerEngine:
         self.tasks.wake()
         self.tasks.changed()
         self.store.touched()
+
+    def _readable(self, run: TriggerRun, session: Session) -> set[int]:
+        """What may be typed there of what this run would tell: one refused is left out, as for a watcher."""
+        found = set()
+        for kept in self.runs.events.waiting(run.trigger_id, run.id) if run.by is RunBy.EVENT else []:
+            try:
+                self.tasks.directory.refuse_unowned_text(session, kept.line)
+                found.add(kept.id)
+            except Conflict as exc:
+                logger.warning("trigger %s: an event is not told to %s: %s", run.trigger_id, session.id, exc)
+                self.runs.events.delete([kept.id])
+        return found
+
+    def _take(self, run: TriggerRun, own: Set[str], only: set[int] | None) -> bool:
+        """In the caller's transaction: all that no run told yet goes in with this one, but what the session it goes to
+        did itself. `only`: those that were looked at. False: nothing is left, and the run is gone."""
+        events = self.runs.events
+        kept = events.waiting(run.trigger_id, run.id)
+        events.delete(e.id for e in kept if e.session_id in own)
+        kept = [e for e in kept if e.session_id not in own]
+        taken = [e for e in kept if only is None or e.id in only]
+        if not taken:
+            self.runs.unclaim(run.id)
+            return False
+        events.take(run.id, (e.id for e in taken))
+        chain = json.dumps([*self._chain(run.trigger_id, taken), run.trigger_id])
+        self.runs.set(run.id, [RunState.WAITING], chain=chain)
+        return True
 
     def _may_go(self, trigger: Trigger, run: TriggerRun) -> tuple[PlanRow, TriggerRun] | None:
         """In the caller's transaction: its plan and the run as they are, if it still waits and nothing changed."""
@@ -346,13 +404,21 @@ class TimerEngine:
             return found[0]
 
     def _numbered(
-        self, trigger: Trigger, run: TriggerRun, now: datetime, **values: object
+        self,
+        trigger: Trigger,
+        run: TriggerRun,
+        now: datetime,
+        own: Set[str] = frozenset(),
+        only: set[int] | None = None,
+        **values: object,
     ) -> tuple[PlanRow, int, bool] | None:
         """It goes now, in the caller's transaction: counted, and given its number. Its plan then, the number, and
         whether none comes after it. None: paused, or changed meanwhile: the next round goes by what it is now."""
         if (found := self._may_go(trigger, run)) is None:
             return None
         plan, waiting = found
+        if run.by is RunBy.EVENT and not self._take(run, own, only):
+            return None
         number = self.runs.next_number(trigger.id, trigger.name)
         if counts(run):
             plan = replace(plan, runs=plan.runs + 1)
@@ -362,7 +428,9 @@ class TimerEngine:
         late = counts(run) and now - run.planned_at >= LATE
         self.runs.set(run.id, [RunState.WAITING], number=number, name=trigger.name, handed_at=now, late=int(late),
                       reason=waiting.reason if late else None, **values)  # fmt: skip
-        none_after = over(plan, now) is not None if isinstance(plan.when, SessionEvents) else plan.next_at is None
+        none_after = plan.next_at is None
+        if isinstance(plan.when, SessionEvents):
+            none_after = over(plan, now) is not None or self._none_left(trigger.id, plan)
         return plan, number, counts(run) and none_after
 
     def _not_sent(self, run: TriggerRun, why: str) -> None:
@@ -386,8 +454,10 @@ class TimerEngine:
         with self.db.transaction():
             if self._numbered(trigger, run, now, state=RunState.TYPING, session_id=None) is None:
                 return
+            told, text = self.runs.events.of(run.id), trigger.instruction or ""
         try:
-            failed = None if self.service.push(trigger.name, trigger.instruction or "") else "no device took the push"
+            text = pushed(told, text, MAX_PUSHED) if told else text
+            failed = None if self.service.push(trigger.name, text) else "no device took the push"
         except Exception:
             logger.exception("timer %s: could not push", trigger.id)
             failed = "it could not be pushed"
@@ -419,7 +489,8 @@ class TimerEngine:
         never_says = tools and trigger.plan is not None and trigger.plan.tell is Tell.ALWAYS
         never_says = never_says and self.results.never_says(trigger)
         with self.db.transaction():
-            numbered = self._numbered(trigger, run, now, state=RunState.TYPING, session_id=None, unread=0)
+            made = {r.session_id for r in self.runs.made(trigger.id) if r.session_id}
+            numbered = self._numbered(trigger, run, now, made, state=RunState.TYPING, session_id=None, unread=0)
             if numbered is None:
                 return None
             plan, number, last = numbered
@@ -453,7 +524,7 @@ class TimerEngine:
             return trigger.enabled and trigger.approval.state == "approved"
         if isinstance(plan.when, SessionEvents):
             # Paused by itself for running so much without the owner, it goes on with one tap.
-            on = trigger.enabled or plan.paused_by in (PausedBy.ROUNDS, PausedBy.AWAY)
+            on = trigger.enabled or plan.paused_by in OURS
             return on and trigger.approval.state in APPROVED and plan.ended is None
         return plan.next_at is not None
 
@@ -472,12 +543,13 @@ class TimerEngine:
     ) -> str:  # fmt: skip
         return run_message(
             trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools,
-            never_says=never_says, not_fresh=not_fresh, name_of=self._name_of,
+            never_says=never_says, not_fresh=not_fresh,
+            name_of=partial(self._name_of, trigger.id), told=self.runs.events.of(run.id),
         )  # fmt: skip
 
-    def _name_of(self, session_id: str) -> str:
+    def _name_of(self, trigger_id: str, session_id: str) -> str:
         session = self.tasks.directory.find(session_id)
-        return session.name if session is not None else session_id
+        return session.name if session is not None else self.runs.events.names(trigger_id).get(session_id, session_id)
 
     def _session(self, to: str, run: TriggerRun) -> tuple[Session | None, str | None]:
         """Whom it goes to now, by the rule of a delivery; or why it cannot be told. Neither: it may come back (its
@@ -569,15 +641,18 @@ class TimerEngine:
 
     def end(
         self, run: TriggerRun, result: RunResult, reason: RunReason | None = None, detail: str | None = None,
-        was: Iterable[RunState] = OPEN, held_push: int = 0,
+        was: Iterable[RunState] = OPEN, held_push: int = 0, others: bool | None = None,
     ) -> bool:  # fmt: skip
-        """A run is over, and its timer goes on, or ends with it. False: it had ended already, or is none of `was`."""
+        """A run is over, and its timer goes on, or ends with it. `others`: another message came into its turn. False:
+        it had ended already, or is none of `was`."""
         now, say = self.service.now(), None
         with self.db.transaction():
             if result is RunResult.SKIPPED and reason is not None:
                 done = self.runs.drop(run.id, now, reason, detail)
             else:
-                values = {"reason": reason} if reason is not None else {}
+                values: dict[str, object] = {"reason": reason} if reason is not None else {}
+                if others is not None:
+                    values["others"] = int(others)
                 done = self.runs.set(run.id, was, state=RunState.ENDED, result=result, ended_at=now, detail=detail,
                                      held_push=held_push, **values)  # fmt: skip
             plan = self.plans.get(run.trigger_id)

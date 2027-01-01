@@ -341,6 +341,7 @@ class Planner:
                 return self.store.create(spec, Origin(kind="agent", session_id=session_id), plan=row)[0]
             if was.run is not None:
                 self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it is not typed yet
+            self.store.runs.events.drop(was.id)
             kept = self.store.plans.get(was.id)
             return self.store.remake(was.id, spec, replace(row, tell=kept.tell) if kept else row)
 
@@ -434,6 +435,8 @@ class Planner:
                 patch = patch.model_copy(update={"enabled": True})  # it starts anew
             if plan.start != row.start and was.run is not None and counts(was.run):
                 self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it still waits
+            if plan.start != row.start:
+                self.store.runs.events.drop(was.id)
         elif patch.enabled and row.ended is not None:
             raise Conflict(f"{was.name} has ended: give it a new time to start it again")
         elif patch.enabled and row.when is None:
@@ -487,6 +490,7 @@ class Planner:
         if not on:
             if was.run is not None:
                 self.store.runs.drop(was.run.id, now, RunReason.PAUSED)
+            self.store.runs.events.drop(was.id)
             return replace(
                 plan, next_at=None, paused_by=by if was.enabled or plan.paused_by is None else plan.paused_by
             )

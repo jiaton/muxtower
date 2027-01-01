@@ -1,26 +1,31 @@
 """What a timer's run says to its session. Its first line is today's head, so that everything that reads heads goes on
 working, then the run's number and time: by this line a run is found again in a conversation."""
 
-from collections.abc import Callable
-from datetime import datetime
+from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from muxtower.teams.heads import strip_brought, trigger_head
+from muxtower.triggers.event_store import KeptEvent
 from muxtower.triggers.plan_store import Cause, PlanRow, Whose
 from muxtower.triggers.plans import Daily, Every, Once, Plan, RunBy
 from muxtower.triggers.session_events import SessionEvent, SessionEvents
 
 NAME_CHARS = 60
+LATE = timedelta(minutes=1)  # what set a run off this long before it is not "just now"
+LINES = 20  # of what sessions did, in one message
+MIN_NAME = 12  # characters of one in a push, however long the instruction
 NAMED = 3  # sessions a trigger goes by, said one by one
 _DOES = {
     SessionEvent.FINISHED: "finishes", SessionEvent.NEEDS_OWNER: "needs the owner", SessionEvent.FAILED: "fails"
 }  # fmt: skip
 
 
-def _on_one_line(name: str) -> str:
+def _on_one_line(name: str, most: int = NAME_CHARS) -> str:
     """A session's name, which its agent may have given it, inside a line of muxtower's own."""
     flat = " ".join(name.split())
-    return flat if len(flat) <= NAME_CHARS else flat[: NAME_CHARS - 1] + "…"
+    most = min(most, NAME_CHARS)
+    return flat if len(flat) <= most else flat[: most - 1] + "…"
 
 
 def _what_sessions_do(events: SessionEvents, name: Callable[[str], str]) -> str:
@@ -92,6 +97,21 @@ _WHOSE: dict[Whose, str] = {
 }  # fmt: skip
 
 
+_DID = {"finished": "finished", "needs_owner": "needs the owner", "failed": "failed", "ended": "ended"}
+
+
+def pushed(told: Sequence[KeptEvent], instruction: str, most: int) -> str:
+    """Of a trigger that is only a push: who did what, and nothing of what was said there, then the instruction. The
+    names give way, so that it still fits."""
+    did = {e.session_id: (e.name, e.what) for e in told}  # of each its last
+    whats = {what for _, what in did.values()}
+    head = f"{len(did)} sessions" + (f" {_DID[whats.pop()]}" if len(whats) == 1 else " did something")
+    if len(did) <= NAMED:
+        room = max(MIN_NAME, (most - len(instruction) - 20 * len(did)) // max(1, len(did)))
+        head = ", ".join(f"{_on_one_line(name, room)} {_DID[what]}" for name, what in did.values())
+    return f"{head}. {instruction}"
+
+
 def first_line(name: str, number: int) -> str:
     """How a run's message opens, whatever follows on its line."""
     return f"{trigger_head(name)} Run {number},"
@@ -100,21 +120,25 @@ def first_line(name: str, number: int) -> str:
 def run_message(
     name: str, instruction: str, plan: PlanRow, number: int, by: RunBy, planned: datetime, now: datetime, *,
     last: bool, tools: bool, never_says: bool = False, not_fresh: bool = False,
-    name_of: Callable[[str], str] = str,
+    name_of: Callable[[str], str] = str, told: Sequence[KeptEvent] = (),
 ) -> str:  # fmt: skip
     """`plan` as it stands once this run is counted. `last`: none comes after it. `tools`: its agent can call
     muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour.
     `not_fresh`: its session was to start fresh before it, and did not, as far as can be told. `name_of`: what a session
-    is called, for one that goes by what sessions do."""
+    is called, for one that goes by what sessions do. `told`: what set it off."""
     assert plan.when is not None
     own = plan.whose == "agent"
-    what = {RunBy.NOW: "asked for now", RunBy.EVENT: "set off just now"}.get(by)
-    what = what or f"planned {clock_time(planned, plan.zone, now)}"
+    since = min([planned, *(e.at for e in told)])  # what waited through a pause is older than its run
+    what = {RunBy.NOW: "asked for now", RunBy.PLAN: f"planned {clock_time(planned, plan.zone, now)}"}.get(by)
+    what = what or ("set off just now" if now - since < LATE else f"set off at {clock_time(since, plan.zone, now)}")
     whose = "Your own" if own and isinstance(plan.when, SessionEvents) else _WHOSE[plan.whose]
     lines = [
         f"{first_line(name, number)} {what}. {whose}, {how_often(plan.when, name_of)}.",
         strip_brought(instruction).strip(),
     ]
+    if told:
+        more = sum(e.times for e in told) - len(told[:LINES])
+        lines += ["", *(e.line for e in told[:LINES]), *([f"and {more} more"] if more > 0 else [])]
     if not_fresh:
         lines += ["", NOT_FRESH]
     if isinstance(plan.when, Once):
@@ -122,16 +146,24 @@ def run_message(
     end = []
     if last:
         counted = plan.ends.runs is not None and plan.runs >= plan.ends.runs
-        why = f"{plan.runs} of {plan.ends.runs}" if counted else f"its last day is {plan.ends.on:%Y-%m-%d}"
+        past = plan.ends.on is not None and now.astimezone(ZoneInfo(plan.zone)).date() >= plan.ends.on
+        if counted:
+            why = f"{plan.runs} of {plan.ends.runs}"
+        elif isinstance(plan.when, SessionEvents) and not past:
+            why = "no session it names is left"
+        else:
+            why = f"its last day is {plan.ends.on:%Y-%m-%d}"
         if plan.whose == "concierge":
             end.append(f"This is the last run ({why}).")
         elif not own:
-            end.append(f"This is the last run ({why}): the owner's end.")
+            whose_end = "" if why.startswith("no session") else ": the owner's end"
+            end.append(f"This is the last run ({why}){whose_end}.")
         else:
             again = f" To go on, call create_trigger with the same name ({name})." if tools else ""
             end.append(f"This is the last run ({why}).{again}")
     if tools:
-        hint = f"Nothing new? Call change_trigger {name} nothing_new and end without a report."
+        nothing = "Nothing to do?" if isinstance(plan.when, SessionEvents) else "Nothing new?"
+        hint = f"{nothing} Call change_trigger {name} nothing_new and end without a report."
         end.append(hint if last else f"{hint} All done? Call it with done.")
         if never_says:
             end.append(

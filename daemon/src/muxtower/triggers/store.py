@@ -441,6 +441,8 @@ class TriggerStore:
                     "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), new if made_it else row["origin_session"], kept, _now().isoformat(), row["id"]),
                 )
+                if plan is not None:
+                    self.runs.events.carry(old, new)
                 if goes_along:
                     self.runs.carry(row["id"], old, new, typed)
                 moved.append(row["id"])

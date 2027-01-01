@@ -196,6 +196,7 @@ from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
 from muxtower.triggers.timer_loop import TimerLoop
 from muxtower.triggers.tools import TriggerTools
+from muxtower.triggers.wiring import event_loop
 from muxtower.tts.service import TtsService
 from muxtower.updates.versions import newer
 from muxtower.updates.wiring import wire_hub_installer, wire_update_check
@@ -562,6 +563,7 @@ def create_app(
                 "shared": shared.run_loop(),
                 "inbox": inbox_schedule.run_loop(),
                 "timers": timer_loop.run_loop(bus),
+                "trigger-events": trigger_events.run_loop(bus),
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
@@ -688,6 +690,7 @@ def create_app(
     def triggers_changed() -> None:
         bus.publish("sessions", None)
         timer_loop.wake()
+        trigger_events.wake()
 
     triggers.changed = triggers_changed
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
@@ -978,6 +981,7 @@ def create_app(
     turn_watcher = TurnWatcher(directory.turn_finished, results)
     timer_engine.settling = turn_watcher.settling
     timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
+    trigger_events = event_loop(timer_engine, nodes.reporting, goes_on, lambda: hub_store.load() is None)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
     def ask_owner(trigger: Trigger, who: str) -> None:
@@ -1058,7 +1062,7 @@ def create_app(
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
         triggers=triggers, trigger_service=trigger_service, timer_engine=timer_engine, turn_watcher=turn_watcher,
-        fresh_failures=fresh_failures,
+        fresh_failures=fresh_failures, trigger_events=trigger_events,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
         terminal=terminal, approvals=approvals, audit=audit, push=push, limits=limits,

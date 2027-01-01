@@ -25,6 +25,10 @@ logger = logging.getLogger("muxtower.triggers")
 # What a plan goes by: the clock, or what sessions do. Whoever takes one tells the two apart.
 Cause = When | SessionEvents
 
+# Paused by itself for running so much without the owner: what its sessions do meanwhile is kept, and goes with the tap
+# that lets it go on.
+OURS = (PausedBy.ROUNDS, PausedBy.AWAY)
+
 
 class Place(StrEnum):
     """Where its runs go, as its action says. In the plan too: a daemon from before new sessions is not to run one."""
@@ -193,10 +197,12 @@ class PlanStore:
             )  # fmt: skip
 
     def end(self, trigger_id: str, at: datetime, why: EndReason) -> None:
-        with self.db.transaction():
+        with self.db.transaction() as conn:
             plan = self.get(trigger_id)
             if plan is not None and plan.when is not None and plan.ended is None:
                 self.save(trigger_id, replace(plan, next_at=None, paused_by=None, ended=Ended(at=at, why=why)))
+                # what its sessions did and no run took up
+                conn.execute("DELETE FROM trigger_events WHERE trigger_id = ? AND run_id IS NULL", (trigger_id,))
 
     def pushed(self, trigger_id: str, at: datetime) -> None:
         with self.db.connect() as conn:

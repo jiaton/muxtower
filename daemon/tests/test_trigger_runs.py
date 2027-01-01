@@ -28,7 +28,7 @@ def test_a_runs_first_line_is_the_one_the_app_knows(case: dict[str, Any]) -> Non
         case["number"],
         RunBy(case["by"]),
         PLANNED,
-        PLANNED,
+        PLANNED + timedelta(hours=2 if "set off at" in case["line"] else 0),
         last=False,
         tools=True,
         name_of={"s1": "writer"}.__getitem__,

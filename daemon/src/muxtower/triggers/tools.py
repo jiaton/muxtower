@@ -12,6 +12,7 @@ asked of the hub, which keeps the triggers (`nodes/asked.py`)."""
 import logging
 from collections.abc import Callable
 from datetime import date, datetime
+from functools import partial
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, GetJsonSchemaHandler, model_validator
@@ -496,9 +497,12 @@ class TriggerTools:
             )
         )
 
-    def _name_of(self, session_id: str) -> str:
+    def _name_of(self, trigger_id: str, session_id: str) -> str:
+        """One that is gone: as it was last called."""
         session = self.tasks.directory.find(session_id)
-        return session.name if session is not None else session_id
+        if session is not None:
+            return session.name
+        return self.store.runs.events.names(trigger_id).get(session_id, session_id)
 
     def _timer_line(self, t: Trigger, plan: Plan, me: str) -> str:
         if plan.ended is not None:
@@ -520,7 +524,7 @@ class TriggerTools:
             at = f" {clock_time(run.ended_at, plan.zone, self.planner.now())}" if run.ended_at else ""
             last = f"Run {run.number} {(run.result or '').replace('_', ' ')}{at}"
         cause = plan.when or plan.events
-        often = how_often(cause, self._name_of) if cause else "not readable here"
+        often = how_often(cause, partial(self._name_of, t.id)) if cause else "not readable here"
         whose = "" if t.origin.kind == "agent" else " · the owner's now"
         ends = "" if plan.ended or cause is None else f" · {its_end(plan)}"
         where = "a new session" if isinstance(t.action, StartAction) else "only a push"

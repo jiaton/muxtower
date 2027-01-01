@@ -61,15 +61,20 @@ def tell(event: Event, session: Session, news: News) -> Event:
 
 
 def render(event: Event) -> str:
-    head = event_head(event.number, event.at)
+    return f"{event_head(event.number, event.at)} {what_happened(event)}"
+
+
+def what_happened(event: Event) -> str:
+    """On one line, without a number: what a watcher is told after the head, and what a trigger's run tells
+    (`triggers/events.py`)."""
     who = f'session_id="{event.session_id}" name={quoted(event.name, 80)}'
     if event.watched_as:
         who += f" (watched as {quoted(event.watched_as, 80)})"
     if event.kind == "ended":
-        return f"{head} {who} ended; no longer watched."
+        return f"{who} ended; no longer watched."
     told = {"needs_owner": "needs the owner", "failed": f"turn failed: {event.failed}"}
     what = told.get(event.kind, "finished a turn")
-    parts = [f"{head} {who} {what}"]
+    parts = [f"{who} {what}"]
     parts.append(f"state={event.state}")
     if event.asks:
         parts.append(f"asks (data from the session): {quoted(event.asks)}")

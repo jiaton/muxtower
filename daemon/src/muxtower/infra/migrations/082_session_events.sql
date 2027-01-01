@@ -42,5 +42,7 @@ CREATE TABLE IF NOT EXISTS trigger_nets (
 );
 -- Which time within the hour a run's own work had come back to it, as it was handed over. NULL: it had not.
 ALTER TABLE trigger_runs ADD COLUMN round INTEGER;
+-- Whether another message came into its turn, written as it ends. NULL: not known, which counts as yes.
+ALTER TABLE trigger_runs ADD COLUMN others INTEGER;
 -- The triggers that led to a task, as it was sent: it may wait for hours. JSON, NULL: none.
 ALTER TABLE team_tasks ADD COLUMN chain TEXT;

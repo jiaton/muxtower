@@ -18,6 +18,10 @@ class SessionEvent(StrEnum):
     FAILED = "failed"  # a turn, and its agent does not try again by itself
 
 
+# Told of a session, never asked for: one that a trigger names was archived, or is gone.
+What = SessionEvent | Literal["ended"]
+
+
 class SessionEvents(BaseModel):
     """Whose doing sets it off, and which. Never the session the trigger itself goes to."""
 
@@ -70,7 +74,7 @@ class Told(BaseModel):
     """What set a run off."""
 
     count: int = Field(ge=1, description="how many sessions its message tells of, not how many events")
-    what: SessionEvent | Literal["ended"] | None = Field(
+    what: What | None = Field(
         default=None,
         description="what they did; ended: named one by one, and archived or gone. null: not all the same",
     )

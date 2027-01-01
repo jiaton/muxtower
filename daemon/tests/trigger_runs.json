@@ -32,6 +32,11 @@
       "number": 39
     },
     {
+      "by": "event",
+      "line": "Run 41, set off at 14:10. The owner's trigger, when writer finishes.",
+      "number": 41
+    },
+    {
       "by": "now",
       "line": "Run 40, asked for now. The owner's trigger, when writer finishes.",
       "number": 40
