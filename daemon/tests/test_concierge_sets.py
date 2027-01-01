@@ -286,6 +286,53 @@ def test_its_session_archived_it_pauses_with_one_push(hub: Setter) -> None:
     assert [body for _, body in hub.pushes] == ["check-ci paused: its session was archived"]
 
 
+def test_nothing_new_in_its_run_stays_silent(hub: Setter) -> None:
+    tid = hub.sets()
+    hub.goes_there(tid, 10)
+    mine, hub.sid = hub.sid, hub.other
+    hub.shows(AgentState.BUSY, 6)
+    hub.asks("change_trigger", hub.other, name="check-ci", action="nothing_new")
+    hub.shows(AgentState.IDLE, 100)
+    hub.sid = mine
+    assert hub.result(tid) == "nothing_new" and hub.pushes == [] and hub.other not in hub.announced
+    assert hub.get(tid).enabled
+
+
+def test_its_role_lost_later_the_run_is_skipped_with_one_push(hub: Setter) -> None:
+    tid = hub.sets(to=f"writer@{PROJECT}")
+    hub.app.state.teams.set_role(hub.other, "keeper", None)
+    hub.at(10)
+    hub.seconds = 121
+    hub.at(12)
+    assert hub.runs(tid) == [(None, "ended", "skipped", "no_session", 1)] and len(hub.pushes) == 1
+    assert hub.get(tid).enabled  # as the owner's: the next time it looks again
+
+
+def test_one_that_has_ended_does_not_count(hub: Setter) -> None:
+    for n in range(5):
+        hub.sets(f"t{n}")
+    hub.goes_there(hub.store.by_name("t0").id, 10)
+    hub.refused("5 timers of yours are set for that session already")
+    hub.asks("change_trigger", hub.other, name="t0", action="done")
+    assert hub.plan("t0").ended is not None
+    hub.sets("t5")
+
+
+def test_one_the_owner_rejected_on_an_older_muxtower_stays_so(hub: Setter) -> None:
+    """There it asks like any trigger of an agent's (0.1.413), and the owner can say no."""
+    tid = hub.sets()
+    with hub.store.db.connect() as conn:
+        conn.execute("UPDATE triggers SET approval = 'rejected' WHERE id = ?", (tid,))
+    assert hub.app.state.concierge.starts.relaunch("its new name")
+    _takes_over(hub)
+    for action in ("resume", "delete"):
+        assert "the owner rejected check-ci" in hub.calls("change_trigger", name="check-ci", action=action)
+    said = hub.calls("set_timer_for", name="check-ci", instruction="Again", to=hub.other, every=10)
+    assert "the owner rejected check-ci" in said
+    hub.at(10)
+    assert hub.get(tid).approval.state == "rejected" and hub.runs(tid) == []
+
+
 def test_its_session_goes_on_as_another(hub: Setter) -> None:
     tid, pane = hub.sets(), hub.agent("pane")
     hub.store.reaim(hub.other, pane)
