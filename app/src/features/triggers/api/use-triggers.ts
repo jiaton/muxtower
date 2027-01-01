@@ -27,24 +27,35 @@ export function useTriggers(daemonId: string) {
   return useQuery(triggersQuery(daemonId, useDaemonClient(daemonId)))
 }
 
-const TIMERS_MS = 5 * 60_000
-/** Whether the hub has timers, and the owner's zone; null from one before them (it has no such address, or is a node
- *  of a hub before them). Asked again now and then: a hub is updated while the app stays open. */
-const timersQuery = (daemonId: string, client: DaemonClient | null) => ({
-  queryKey: daemonKey(daemonId, 'trigger-timers'),
+const ROLE_MS = 5 * 60_000
+const ROLE_RETRY_MS = 30_000
+/** What a daemon is to triggers. */
+interface Role {
+  /** It is joined to a hub, which keeps the triggers: the node's lists are the hub's, but what would change one goes
+   *  to the node's own store. It is no source of them. */
+  node: boolean
+  /** it has timers, and the owner's zone; null from one before them (or a node of such a hub) */
+  timers: Timers | null
+}
+/** Asked again now and then: a hub is updated, and a daemon joins one, while the app stays open; sooner while it has
+ *  not answered. */
+const roleQuery = (daemonId: string, client: DaemonClient | null) => ({
+  queryKey: daemonKey(daemonId, 'trigger-role'),
   enabled: client !== null,
-  staleTime: TIMERS_MS,
-  refetchInterval: TIMERS_MS,
-  queryFn: async (): Promise<Timers | null> => {
-    const result = await client!.GET('/v1/triggers/timers')
-    if (result.response.status === 404) return null
-    const timers = unwrap(result)
-    return timers.available ? timers : null
+  retry: false as const,
+  staleTime: ROLE_MS,
+  refetchInterval: (query: { state: { data: Role | undefined } }) => (query.state.data ? ROLE_MS : ROLE_RETRY_MS),
+  queryFn: async (): Promise<Role> => {
+    const [hub, timers] = await Promise.all([client!.GET('/v1/hub'), client!.GET('/v1/triggers/timers')])
+    const has = timers.response.status === 404 ? null : unwrap(timers)
+    return { node: hub.response.status !== 404 && !!unwrap(hub).url, timers: has?.available ? has : null }
   },
 })
 
+const timersOf = (role: Role) => role.timers
+/** Whether the hub has timers, and the owner's zone; null without. */
 export function useTimers(daemonId: string) {
-  return useQuery(timersQuery(daemonId, useDaemonClient(daemonId)))
+  return useQuery({ ...roleQuery(daemonId, useDaemonClient(daemonId)), select: timersOf })
 }
 
 /** The hubs this device paired with itself and can ask. */
@@ -63,8 +74,9 @@ export interface HubState {
 
 export interface AllTriggers {
   shown: boolean
-  /** every hub said whether it has timers */
+  /** every daemon said what it is, or could not be asked (its `error`) */
   known: boolean
+  /** without the nodes of a hub paired on their own: they are no source of triggers (`Role`) */
   hubs: HubState[]
   entries: TriggerEntry[]
   index: ReadonlyMap<string, TriggerEntry[]>
@@ -76,13 +88,16 @@ export interface AllTriggers {
 export function useAllTriggers(): AllTriggers {
   const daemons = useHubs()
   const clients = useMemo(() => daemons.map((d) => createDaemonClient(d)), [daemons])
-  const has = useQueries({
-    queries: daemons.map((d, i) => timersQuery(d.id, clients[i]!)),
-    combine: useCallback((results: { data?: Timers | null }[]) => results.map((r) => (r.data === undefined ? null : !!r.data)), []),
+  const roles = useQueries({
+    queries: daemons.map((d, i) => roleQuery(d.id, clients[i]!)),
+    combine: useCallback(
+      (results: { data?: Role; error: Error | null }[]) => results.map(({ data, error }) => ({ role: data, error: data ? null : error })),
+      [],
+    ),
   })
-  const shown = has.some(Boolean)
+  const shown = roles.some(({ role }) => role && !role.node && role.timers)
   const lists = useQueries({
-    queries: daemons.map((d, i) => ({ ...triggersQuery(d.id, clients[i]!), enabled: shown })),
+    queries: daemons.map((d, i) => ({ ...triggersQuery(d.id, clients[i]!), enabled: shown && roles[i]?.role?.node === false })),
     combine: useCallback(
       (results: { data?: Trigger[]; error: Error | null; isPending: boolean }[]) =>
         // A hub from before triggers has none: no error to show.
@@ -95,24 +110,36 @@ export function useAllTriggers(): AllTriggers {
     ),
   })
   return useMemo(() => {
-    const hubs = daemons.map((daemon, i) => ({
-      daemon, timers: !!has[i], isPending: !!lists[i]?.isPending, error: lists[i]?.error ?? null, triggers: lists[i]?.data ?? [],
-    })) // prettier-ignore
+    const hubs = daemons.flatMap((daemon, i) => {
+      const { role, error } = roles[i] ?? { role: undefined, error: null }
+      if (role?.node) return []
+      const list = role && lists[i]
+      return [
+        {
+          daemon,
+          timers: !!role?.timers,
+          isPending: !error && !!(list?.isPending ?? true),
+          error: error ?? list?.error ?? null,
+          triggers: list?.data ?? [],
+        },
+      ]
+    })
     const entries = shown ? entriesOf(hubs) : []
-    return { shown, known: !has.includes(null), hubs, entries, index: bySession(entries) }
-  }, [daemons, has, lists, shown])
+    return { shown, known: roles.every(({ role, error }) => role || error), hubs, entries, index: bySession(entries) }
+  }, [daemons, roles, lists, shown])
 }
 
 /** How many runs the history asks for at once. */
 export const RUNS_PAGE = 50
 
-/** A timer's runs, newest first, skipped ones too; polled while shown, older ones asked for. */
+/** A timer's runs, newest first, skipped ones too; polled while its first page is all that is shown, older ones asked for. */
 export function useRuns(daemonId: string, triggerId: string) {
   const client = useDaemonClient(daemonId)
   return useInfiniteQuery({
     queryKey: daemonKey(daemonId, 'triggers', triggerId, 'runs'),
     enabled: client !== null,
-    refetchInterval: 15_000,
+    // Only while one page is shown: each reading again takes every page loaded.
+    refetchInterval: (query: { state: { data?: { pages: unknown[] } } }) => ((query.state.data?.pages.length ?? 0) > 1 ? false : 15_000),
     initialPageParam: undefined as number | undefined,
     queryFn: async ({ pageParam }) =>
       unwrap(

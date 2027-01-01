@@ -19,8 +19,8 @@ export interface HubTriggers {
   timers: boolean
 }
 
-/** Every hub's. A node paired on its own beside its hub answers with the hub's list: those count once, as the first
- *  of the two has them. */
+/** Every hub's. The same trigger from two daemons (one hub paired at two addresses; a node that did not say it is
+ *  one) counts once, as the first of the two has it. */
 export function entriesOf(hubs: readonly HubTriggers[]): TriggerEntry[] {
   const seen = new Set<string>()
   const entries: TriggerEntry[] = []

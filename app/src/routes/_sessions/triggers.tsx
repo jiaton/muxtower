@@ -23,8 +23,7 @@ function TriggersPage() {
   const [open, setOpen] = useState<OpenTrigger | null>(null)
   const [making, setMaking] = useState(false)
   // No hub has timers: its triggers are in its settings, as before this page.
-  if (known && !shown && hubs.length)
-    return <Navigate to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} replace />
+  if (known && !shown) return <Navigate to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} replace />
   const maker = hubs.find((h) => h.timers)?.daemon
 
   const list = (

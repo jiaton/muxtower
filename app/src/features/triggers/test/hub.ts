@@ -17,7 +17,7 @@ export interface FakeHub {
 }
 
 /** A paired hub at `http://<name>.test` with these triggers. `timers: false`: one from before timers, which has no such
- *  address. */
+ *  address; `node`: it is joined to a hub, whose lists it gives; `down`: it cannot be reached. */
 export function fakeHub(
   name: string,
   {
@@ -25,7 +25,9 @@ export function fakeHub(
     sessions = [session('builder')],
     runs = [],
     timers = true,
-  }: Partial<Pick<FakeHub, 'triggers' | 'sessions'>> & { runs?: TriggerRun[]; timers?: boolean } = {},
+    node = false,
+    down = false,
+  }: Partial<Pick<FakeHub, 'triggers' | 'sessions'>> & { runs?: TriggerRun[]; timers?: boolean; node?: boolean; down?: boolean } = {},
 ): FakeHub {
   const url = `http://${name}.test`
   let reads = 0
@@ -36,6 +38,7 @@ export function fakeHub(
   const none = () => HttpResponse.json({ detail: 'Not Found' }, { status: 404 })
   server.use(
     http.get(`${url}/v1/sessions`, () => HttpResponse.json(hub.sessions)),
+    http.get(`${url}/v1/hub`, () => HttpResponse.json({ url: node ? 'http://hub.test' : null, connected: node })),
     http.get(`${url}/v1/triggers/timers`, () => (timers ? HttpResponse.json({ available: true, zone: 'Europe/Berlin' }) : none())),
     http.get(`${url}/v1/triggers/start-modes`, () => HttpResponse.json([])),
     http.get(`${url}/v1/runtimes`, () => HttpResponse.json([])),
@@ -50,6 +53,13 @@ export function fakeHub(
       await note(request)
       return HttpResponse.json(hub.triggers.find((t) => t.id === params.id))
     }),
+    http.post(`${url}/v1/triggers`, async ({ request }) => {
+      await note(request)
+      const spec = hub.sent.at(-1)![1] as Trigger
+      const made = { ...spec, id: spec.name, created_at: '', updated_at: '', content: '', approval: { state: 'approved' } } as Trigger
+      hub.triggers = [...hub.triggers, made]
+      return HttpResponse.json({ trigger: made, secret: spec.plan ? null : 'made-up-secret-1' }, { status: 201 })
+    }),
     http.post(`${url}/v1/triggers/:id/run`, async ({ request }) => {
       await note(request)
       return HttpResponse.json({ detail: 'a run is already waiting' }, { status: 409 })
@@ -60,5 +70,6 @@ export function fakeHub(
       return new HttpResponse(null, { status: 204 })
     }),
   )
+  if (down) server.use(http.all(`${url}/*`, () => HttpResponse.error()))
   return hub
 }

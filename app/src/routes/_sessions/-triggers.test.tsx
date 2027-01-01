@@ -179,6 +179,41 @@ it('Start again sends an ended one its own plan', async () => {
   )
 })
 
+it('a computer paired before its hub: one line, and what is done goes to the hub', async () => {
+  const node = fakeHub('laptop', { triggers: [CI], node: true })
+  const hub = fakeHub('box', { triggers: [CI] })
+  openPage()
+  const list = await screen.findByRole('list', { name: 'Triggers' }, { timeout: 10_000 })
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+  expect(list).not.toHaveTextContent('box') // one hub: no line names it
+  openMenu(within(list).getByRole('button', { name: /^More/ }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Pause/ }))
+  await waitFor(() => expect(hub.sent.map(([what]) => what)).toEqual(['PATCH /v1/triggers/check-ci']))
+  fireEvent.click(screen.getByRole('button', { name: 'New' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: /^Name/ }), { target: { value: 'deals' } })
+  fireEvent.change(screen.getByRole('combobox', { name: /^To/ }), { target: { value: 'builder' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(hub.sent.at(-1)![0]).toBe('POST /v1/triggers'))
+  expect(node.sent).toEqual([])
+  expect(node.reads()).toBe(0)
+})
+
+it('a hub from before timers and one that cannot be reached: the page leads to the settings', async () => {
+  fakeHub('old', { triggers: [outside('deals')], timers: false })
+  fakeHub('gone', { down: true })
+  openPage()
+  expect(await screen.findByText('its settings')).toBeInTheDocument()
+})
+
+it('a hub that cannot be reached beside one with timers: its error, and the other’s triggers', async () => {
+  fakeHub('gone', { down: true })
+  fakeHub('box', { triggers: [CI] })
+  openPage()
+  expect(await row('check-ci')).toBeInTheDocument()
+  expect(await screen.findByText(/^gone: /)).toBeInTheDocument()
+  expect(screen.queryByText(/Loading/)).toBeNull()
+})
+
 it('no hub has timers: the page leads to its settings', async () => {
   fakeHub('old', { triggers: [outside('deals')], timers: false })
   openPage()

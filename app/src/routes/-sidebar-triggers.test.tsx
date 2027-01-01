@@ -48,6 +48,20 @@ it('no count where nothing needs them', async () => {
   expect(screen.getByRole('link', { name: 'Triggers' })).toBeInTheDocument()
 })
 
+it('a computer paired beside its hub, before it: each trigger counted once', async () => {
+  fakeHub('laptop', { triggers: [WAITING], node: true })
+  fakeHub('box', { triggers: [WAITING] })
+  await openSidebar()
+  expect(await screen.findByRole('link', { name: 'Triggers (1 needs you)' })).toBeInTheDocument()
+})
+
+it('only a computer of a hub: no entry', async () => {
+  const node = fakeHub('laptop', { triggers: [WAITING], node: true })
+  await openSidebar()
+  expect(screen.queryByRole('link', { name: /Triggers/ })).toBeNull()
+  expect(node.reads()).toBe(0)
+})
+
 it('no hub with timers: no entry, and the triggers are not asked for', async () => {
   const hub = fakeHub('old', { triggers: [WAITING], timers: false })
   await openSidebar()
