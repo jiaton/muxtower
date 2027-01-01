@@ -98,7 +98,7 @@ const ROWS: Row[] = [
     'now',
     { 'claude-code': 'auto', codex: 'on-request' },
     {
-      help: 'Per agent; never above its New sessions default unless agents may start sessions above it',
+      help: 'Per agent: for events from outside, and the preset for new timers; never above its New sessions default unless agents may start sessions above it',
       runtime_choices: {
         'claude-code': ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'],
         codex: ['untrusted', 'on-request', 'full-auto', 'approve-for-me', 'full-access'],
@@ -110,6 +110,11 @@ const ROWS: Row[] = [
 /** What the demo daemon keeps: changes from the page, over the defaults; the file's stay. */
 export class DemoSettings {
   private readonly changed = new Map<string, unknown>()
+
+  /** `concierge`: it is switched on. */
+  constructor(concierge = false) {
+    if (concierge) this.changed.set('concierge.enabled', true)
+  }
 
   list(machine: string): MachineSettings {
     const settings = ROWS.map(({ file, value, ...r }): SettingView => {

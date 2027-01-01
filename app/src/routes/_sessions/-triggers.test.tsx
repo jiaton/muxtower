@@ -2,7 +2,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRoute, crea
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { WithTriggers } from '@/features/triggers/test/follow'
-import { fakeHub } from '@/features/triggers/test/hub'
+import { fakeHub, session } from '@/features/triggers/test/hub'
 import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
 import { here } from '@/features/triggers/model/zone'
 import { useDaemonsStore } from '@/lib/daemons/store'
@@ -84,6 +84,25 @@ it('lists every trigger, what needs the owner first, the ended folded', async ()
   expect(screen.queryByText('old-build-check')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Ended · 1' }))
   expect((await row('old-build-check')).textContent).toBe('old-build-checkended, 50 runsevery 30 min·builderfinished Mon 16:30')
+})
+
+it('names the Concierge once: in its own timer’s line by where that goes, and who made it once opened', async () => {
+  const by = (session_id: string, concierge = false) => ({ kind: 'agent' as const, session_id, concierge })
+  fakeHub('box', {
+    sessions: [session('helper', { name: 'Concierge', role: 'concierge' }), session('builder')],
+    triggers: [
+      timer('own', { session_id: 'helper', action: { kind: 'deliver', to: 'helper' }, origin: by('helper') }),
+      timer('for-it', { session_id: 'helper', action: { kind: 'deliver', to: 'helper' }, origin: by('builder') }),
+      timer('for-another', { session_id: 'builder', origin: by('helper', true) }),
+    ],
+  })
+  openPage()
+  await waitFor(async () => expect(await row('for-another')).toHaveTextContent('builder·by the Concierge'))
+  expect(await row('for-it')).toHaveTextContent('Concierge·by the agent')
+  expect(await row('own')).toHaveTextContent('Concierge')
+  expect(await row('own')).not.toHaveTextContent('by the')
+  fireEvent.click(screen.getByText('own'))
+  expect(await screen.findByText('by the Concierge', { selector: '[role="dialog"] *' })).toBeInTheDocument()
 })
 
 it('on a phone it is a sheet, New on its title’s line', async () => {

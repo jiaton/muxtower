@@ -1,7 +1,19 @@
 /** The demo's triggers: made-up examples (never anyone's own), their firings, kept for the visit. */
-import type { Firing, Trigger, TriggerAsk, TriggerAction, TriggerCondition, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
-import { NODE, ago } from './scenes/session'
-import { Runs, ZONE, nextTime, planned } from './timers'
+import type {
+  Firing,
+  StartMode,
+  Trigger,
+  TriggerAsk,
+  TriggerAction,
+  TriggerCondition,
+  TriggerPatch,
+  TriggerPlan,
+  TriggerSpec,
+} from '@/lib/api/types'
+import { waitsForQuiet } from '@/features/triggers/model/timing'
+import { WITH_CONCIERGE } from './scenes/concierge'
+import { DEMO_DAEMON, HOME, NODE, ago } from './scenes/session'
+import { Runs, ZONE, nextTime, planned, weeklyAt } from './timers'
 import type { World } from './world'
 
 type Store = { triggers: Trigger[]; firings: Firing[]; next: number; runs: Runs }
@@ -25,6 +37,43 @@ const trigger = (name: string, action: TriggerAction, more: Partial<Trigger>): T
   instruction: null, origin: { kind: 'owner', session_id: null, concierge: false }, approval: { state: 'approved', by: 'Pixel', at: ago(9 * 1440) },
   created_at: ago(9 * 1440), updated_at: ago(3 * 1440), last_fired_at: null, last_outcome: null, content: '', ...more,
 }) // prettier-ignore
+
+/** What a trigger's started session runs in, per agent (made up, as the demo's settings say): the default there. */
+const START_MODES: StartMode[] = [
+  { runtime: 'claude-code', mode: 'auto', label: 'Auto', configured: 'auto', held: null },
+  { runtime: 'codex', mode: 'on-request', label: 'Ask for approval', configured: 'on-request', held: null },
+]
+/** The modes above it, as the agents name them. */
+const ABOVE: Record<string, string> = {
+  bypassPermissions: 'Bypass permissions', 'full-auto': 'Sandboxed, never ask', 'approve-for-me': 'Approve for me', 'full-access': 'Full access, no sandbox',
+} // prettier-ignore
+const BELOW: Record<string, string> = {
+  plan: 'Plan first', default: 'Ask before acting', acceptEdits: 'Accept edits', untrusted: 'Ask for all but safe reads', agent: "the agent's own",
+} // prettier-ignore
+
+/** Its start action with the mode written in it, as the hub keeps a timer's: one that names none keeps `old`'s. */
+function withMode(action: TriggerAction, old?: TriggerAction): TriggerAction {
+  if (action.kind !== 'start' || action.permission_mode) return action
+  const kept = old?.kind === 'start' && old.runtime === action.runtime ? old.permission_mode : null
+  return { ...action, permission_mode: kept ?? START_MODES.find((m) => m.runtime === action.runtime)?.mode ?? 'agent' }
+}
+
+/** What its new sessions run in, as the hub tells it. */
+function startedOf(t: Trigger): Trigger['started'] {
+  if (t.action.kind !== 'start') return null
+  const usual = START_MODES.find((m) => m.runtime === (t.action as { runtime: string }).runtime)
+  const mode = t.action.permission_mode ?? usual?.mode ?? 'agent'
+  return {
+    machine: t.action.machine ?? DEMO_DAEMON.name, folder: t.action.cwd?.replace(/^~/, HOME) ?? null, mode,
+    mode_label: mode === usual?.mode ? usual.label : (ABOVE[mode] ?? BELOW[mode] ?? mode), above_default: mode in ABOVE, mode_there: true,
+  } // prettier-ignore
+}
+
+/** Who asks for a new session each time, for a look at the card: `?asks=default` in the usual mode, `?asks=above` above it. */
+const ASKS = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('asks')
+
+/** A timer's start action: its text is the instruction, and it has no message. */
+const starts = (more: Partial<Extract<TriggerAction, { kind: 'start' }>>) => withMode({ kind: 'start', runtime: 'claude-code', ...more })
 
 function withContent(t: Trigger): Trigger {
   t.content = contentOf(t)
@@ -56,6 +105,10 @@ function store(world: object): Store {
   const minutes = (n: number) => now + n * 60_000
   const nightly = { kind: 'daily', time: '02:00', days: [] } satisfies TriggerPlan['when']
   const lastNight = nextTime(nightly, now - 86_400_000)!
+  const came = Math.floor(minutes(-20) / 300_000) * 300_000 // since then the owner wrote there (`docs-site`)
+  const weekly = weeklyAt(came)
+  const onWeekdays = { kind: 'daily', time: '09:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] } satisfies TriggerPlan['when']
+  const noon = { kind: 'daily', time: '12:00', days: [] } satisfies TriggerPlan['when']
   const deploy = new Date(minutes(120)).toISOString()
 
   const ci = trigger('check-ci', builder, {
@@ -69,6 +122,23 @@ function store(world: object): Store {
   const old = trigger('old-build-check', builder, {
     instruction: 'Is the build of the old checkout still green? If not, say which commit broke it.',
     plan: plan({ kind: 'every', seconds: 1800 }, null, { ends: { when_done: false, runs: 50 } }), rate_per_hour: null,
+  }) // prettier-ignore
+  const review = trigger('morning-review', starts({ cwd: '~/code/shop-api', project: 'acme/shop-api' }), {
+    instruction: 'Read what was merged since yesterday morning and list what needs a second look.',
+    plan: plan(onWeekdays, nextTime(onWeekdays, now)), rate_per_hour: null,
+  }) // prettier-ignore
+  const notes = trigger('weekly-notes', { kind: 'deliver', to: 'docs-site' }, {
+    instruction: 'Write the notes of this week from what was merged, and put them in the changelog.',
+    plan: plan(weekly, nextTime(weekly, now), { fresh: 'quiet' }), rate_per_hour: null,
+  }) // prettier-ignore
+  const stretch = trigger('stretch', { kind: 'notify' }, {
+    instruction: 'Time to stand up for a minute.', plan: plan(noon, nextTime(noon, now), { tell: 'always' }), rate_per_hour: null,
+  }) // prettier-ignore
+  // Set by the concierge for another session, as the owner asked it to.
+  const release = trigger('watch-the-release', { kind: 'deliver', to: 'web-app' }, {
+    instruction: 'Look whether the release went out. When it did, check the billing page on it and say what you found.',
+    origin: { kind: 'agent', session_id: 'concierge', concierge: true }, approval: { state: 'not_needed', by: null, at: null },
+    plan: plan({ kind: 'every', seconds: 1800 }, minutes(11), { ends: { when_done: true } }), rate_per_hour: null,
   }) // prettier-ignore
   found = {
     next: 1,
@@ -94,8 +164,31 @@ function store(world: object): Store {
         filter: [{ field: 'deal.price', op: 'regex', value: '^[0-9]{1,2}\\.' }], dedupe: { field: 'deal.id', days: 7 }, rate_per_hour: 6,
       }), // prettier-ignore
       old,
+      review,
+      notes,
+      stretch,
+      release,
     ],
   }
+  if (ASKS === 'default' || ASKS === 'above')
+    found.triggers.push(
+      trigger('evening-review', starts({ cwd: '~/code/shop-api', project: 'acme/shop-api', ...(ASKS === 'above' ? { permission_mode: 'bypassPermissions' } : {}) }), {
+        instruction: 'Read what was merged today and list what needs a second look tomorrow.',
+        origin: { kind: 'agent', session_id: builder.to, concierge: false }, approval: { state: 'pending', by: null, at: null }, needs_owner: 'approval',
+        plan: plan({ kind: 'daily', time: '18:00', days: onWeekdays.days }, null), rate_per_hour: null, created_at: ago(5), updated_at: ago(5),
+      }), // prettier-ignore
+    )
+  if (WITH_CONCIERGE)
+    found.triggers.push(
+      ...(['todo-review', 'inbox-check'] as const).map(
+        (name) =>
+        trigger(name, { kind: 'deliver', to: 'concierge' }, {
+          instruction: 'Go through what is open and say what can be closed.',
+          origin: { kind: 'agent', session_id: 'concierge', concierge: false }, approval: { state: 'not_needed', by: null, at: null },
+          plan: plan(onWeekdays, nextTime(onWeekdays, now)), rate_per_hour: null,
+        }), // prettier-ignore
+      ),
+    )
   seed(found, 'price-alert', [
     [1900, 'delivered', 'webhook', 'docs', null],
     [1620, 'filtered', 'test', null, 'deal.price "120.00" does not match ^[0-9]{1,2}\\.'],
@@ -118,6 +211,12 @@ function store(world: object): Store {
   runs.add(ci, minutes(-6), { by: 'now' })
   for (const night of [2, 1, 0])
     runs.add(backup, lastNight - night * 86_400_000, { result: 'failed', detail: 'the turn failed: no connection' })
+  // The session it started last is done and archived.
+  const lastReview = [1, 2, 3, 4].map((days) => nextTime(onWeekdays, now - days * 86_400_000)!).find((at) => at <= now)!
+  runs.add(review, lastReview, { result: 'finished', session_id: 'old-1' })
+  const lastWeek = runs.add(notes, came - 7 * 86_400_000, { result: 'finished', fresh: 'cleared' })
+  notes.run = runs.add(notes, came, { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null, ended_at: null })
+  notes.last_run = lastWeek
   for (const t of found.triggers) note(found, t.id)
   STORES.set(world, found)
   return found
@@ -225,6 +324,7 @@ const json = (data: unknown, status = 200) =>
 /** Whom it is aimed at now, by the hub's rule: a session by its id, or the one session with that role. */
 function aim(world: World, t: Trigger) {
   t.session_id = t.no_session = null
+  t.started = startedOf(t)
   if (t.action.kind !== 'deliver') return
   const { to } = t.action
   if (!to.includes('@')) {
@@ -254,7 +354,7 @@ export function triggers(
   }
   const limit = Number(query.get('limit') ?? 50)
   const before = query.has('before') ? Number(query.get('before')) : null
-  if (method === 'GET' && pathname === '/v1/triggers/timers') return json({ available: true, zone: ZONE })
+  if (method === 'GET' && pathname === '/v1/triggers/timers') return json({ available: true, level: 2, zone: ZONE })
   if (method === 'GET' && pathname === '/v1/triggers/runs')
     return json(s.runs.page((r) => r.session_id === query.get('session_id'), limit, before))
   const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test|approve|reject|runs|run))?)?$/.exec(pathname)
@@ -269,6 +369,7 @@ export function triggers(
     const made: Trigger = withContent({
       ...trigger(spec.name, spec.action, {}),
       ...spec,
+      ...(plan ? { action: withMode(spec.action) } : {}),
       id: idOf(spec.name),
       approval: { state: 'approved', by: 'this device', at: now },
       created_at: now,
@@ -279,16 +380,32 @@ export function triggers(
     s.triggers.push(made)
     return json({ trigger: made, secret: plan ? null : secret() }, 201)
   }
-  // What a trigger's started session runs in, per agent (made up, as the demo's settings say).
-  if (id === 'start-modes' && method === 'GET' && !m[2])
-    return json([
-      { runtime: 'claude-code', mode: 'auto', label: 'Auto', configured: 'auto', held: null },
-      { runtime: 'codex', mode: 'on-request', label: 'On request', configured: 'on-request', held: null },
-    ])
+  if (id === 'start-modes' && method === 'GET' && !m[2]) return json(START_MODES)
   const t = s.triggers.find((x) => x.id === id)
   if (!t) return json({ detail: 'no such trigger' }, 404)
   if (m[2] === 'firings' && method === 'GET') return json(s.firings.filter((f) => f.trigger_id === id).reverse())
   if (m[2] === 'runs' && method === 'GET') return json(s.runs.page((r) => r.trigger_id === id, limit, before))
+  // It would start its session fresh, and the owner wrote there within the hour: nothing is done until they say so.
+  const there = m[2] === 'run' && t.plan && t.plan.fresh !== 'off' && t.session_id ? world.session(t.session_id) : undefined
+  const wrote = there?.owner_wrote_at
+  if (there && wrote && Date.now() - Date.parse(wrote) < 3_600_000 && body.owner_wrote_at !== wrote)
+    return json(
+      {
+        detail: `you wrote to ${there.name} a short while ago`,
+        code: 'owner_wrote',
+        session_id: there.id,
+        owner_wrote_at: wrote,
+        only_activity: false,
+      },
+      409,
+    )
+  if (m[2] === 'run' && method === 'POST' && t.run && waitsForQuiet(t)) {
+    // The run that waited goes, no second one.
+    const at = new Date().toISOString()
+    t.last_run = Object.assign(t.run, { state: 'ended', result: 'finished', reason: null, fresh: 'cleared', handed_at: at, ended_at: at })
+    t.run = null
+    return json(t.last_run, 201)
+  }
   if (m[2] === 'run' && method === 'POST')
     return t.plan && t.enabled && !t.plan.ended
       ? json(s.runs.add(t, Date.now(), { by: 'now', result: 'finished' }), 201)
@@ -311,6 +428,7 @@ export function triggers(
   }
   if (method !== 'PATCH') return null
   const { clear_dedupe, clear_rate, instruction, plan, ...patch } = body as unknown as TriggerPatch
+  if (patch.action && t.plan) patch.action = withMode(patch.action, t.action)
   for (const [k, v] of Object.entries(patch)) if (v !== null && v !== undefined) Object.assign(t, { [k]: v })
   if (instruction !== null && instruction !== undefined) t.instruction = instruction.trim() || null
   if (clear_dedupe) t.dedupe = null

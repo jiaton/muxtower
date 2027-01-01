@@ -150,12 +150,35 @@ export function useRuns(daemonId: string, triggerId: string) {
   })
 }
 
-/** The owner's Run now: its plan does not move. */
+/** The owner wrote in the session a short while ago that Run now would start fresh, and the hub has done nothing yet. */
+export interface WroteThere {
+  sessionId: string
+  /** when, as the hub wrote it: sent back as that very text to confirm */
+  wroteAt: string
+  /** its machine does not keep when the owner wrote: this is when the session was last active */
+  onlyActive: boolean
+}
+
+/** What the hub said of it, where that is why Run now was refused. */
+export function wroteThere(error: unknown): WroteThere | null {
+  const told = error instanceof ApiError ? error.conflict : undefined
+  if (told?.code !== 'owner_wrote' || !told.session_id || !told.owner_wrote_at) return null
+  return { sessionId: told.session_id, wroteAt: told.owner_wrote_at, onlyActive: !!told.only_activity }
+}
+
+/** The owner's Run now: its plan does not move. `seen`: what the hub said of the owner's writing there (`wroteThere`), and
+ *  the owner goes on; written again since, it is refused once more with the newer time. */
 export function useRunNow(daemonId: string) {
   const client = useDaemonClient(daemonId)
   const refresh = useRefresh(daemonId)
   return useMutation({
-    mutationFn: async (id: string) => unwrap(await client!.POST('/v1/triggers/{trigger_id}/run', { params: { path: { trigger_id: id } } })),
+    mutationFn: async ({ id, seen }: { id: string; seen?: string }) =>
+      unwrap(
+        await client!.POST('/v1/triggers/{trigger_id}/run', {
+          params: { path: { trigger_id: id } },
+          ...(seen === undefined ? {} : { body: { owner_wrote_at: seen } }),
+        }),
+      ),
     onSettled: refresh,
   })
 }

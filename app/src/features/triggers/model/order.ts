@@ -2,6 +2,7 @@
  *  aimed at. */
 import type { Trigger } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
+import { pausedItself } from './timing'
 
 /** A trigger and the hub that keeps it. */
 export interface TriggerEntry {
@@ -38,8 +39,8 @@ export const isEnded = (t: Trigger) => !!t.plan?.ended
 
 export const isRejected = (t: Trigger) => t.approval.state === 'rejected'
 
-/** It waits for the owner: for their approval (all a hub from before timers can say), or paused itself after failed
- *  runs. */
+/** It waits for the owner: for their approval (all a hub from before timers can say), or paused itself
+ *  (`pausedItself`). */
 export const needsOwner = (t: Trigger) => !isEnded(t) && !isRejected(t) && (!!t.needs_owner || t.approval.state === 'pending')
 
 const isActiveTimer = (t: Trigger) => !!t.plan && t.enabled && !isEnded(t) && !isRejected(t)
@@ -96,7 +97,7 @@ export const countOf = (entries: readonly TriggerEntry[] | undefined) =>
 
 /** A session's header has the clock: a timer will go off, or paused itself and waits for the owner. */
 export const hasClock = (entries: readonly TriggerEntry[]) =>
-  entries.some(({ trigger: t }) => isActiveTimer(t) || (!!t.plan && !isEnded(t) && t.needs_owner === 'failures'))
+  entries.some(({ trigger: t }) => isActiveTimer(t) || (!!t.plan && !isEnded(t) && !!pausedItself(t)))
 
 /** A session's row has the clock: it has a timer that will go off. */
 export const hasActiveTimer = (entries: readonly TriggerEntry[] | undefined) => !!entries?.some((e) => isActiveTimer(e.trigger))

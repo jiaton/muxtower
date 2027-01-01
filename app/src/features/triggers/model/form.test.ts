@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { at, NOW, outside, plan, timer } from '../test/timers'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, timeHere, type FormDraft, type Opened } from './form'
+import {
+  changed,
+  fitted,
+  formOf,
+  formProblems,
+  nameFrom,
+  newForm,
+  newTrigger,
+  planAgain,
+  timeHere,
+  type FormDraft,
+  type Opened,
+} from './form'
+import { lengthOf } from './draft'
 import { NAME_PATTERN } from './summary'
 import { here, wallClock } from './zone'
 
@@ -23,16 +36,17 @@ describe('a timer opened and saved unchanged is the same', () => {
     ['ends after runs', { ends: { when_done: false, runs: 3 } }],
     ['ends on a day', { ends: { when_done: false, on: '2027-01-31' } }],
     ['tells only on need', { tell: 'needs' }],
+    ['a fresh start first', { fresh: 'quiet' }],
   ] as [string, Parameters<typeof plan>[0]][])('%s', (_, more) => {
     const t = timer('check-ci', { instruction: 'Look at CI.', plan: plan(more) })
     const was = opened(t)
     expect(formProblems(was.form, now, zone, was)).toEqual({})
-    const { when, ends, tell } = t.plan!
+    const { when, ends, tell, fresh } = t.plan!
     expect(changed(was.form, was, zone)).toEqual({
       name: 'check-ci',
       action: t.action,
       instruction: 'Look at CI.',
-      plan: { when, ends, tell, browser_zone: zone },
+      plan: { when, ends, tell, fresh, browser_zone: zone },
       clear_dedupe: false,
       clear_rate: false,
     })
@@ -62,8 +76,8 @@ it('one from outside with everything it can have, opened and saved unchanged, is
 })
 
 describe('what is sent', () => {
-  it('a new timer: into a session, its time without an offset, nothing that is only for events, and this browser’s zone', () => {
-    const d = form({ kind: 'notify', day: '2026-12-31', time: '16:20', dedupe: true, filter: [{ field: 'a', op: 'equals', value: 'b' }] })
+  it('a new timer of a hub that has them only for a session: its time without an offset, nothing that is only for events, and this browser’s zone', () => {
+    const d = fitted(form({ kind: 'notify', fresh: 'quiet', day: '2026-12-31', time: '16:20', dedupe: true, filter: [{ field: 'a', op: 'equals', value: 'b' }] }), { places: false, fresh: true, mode: 'auto' }) // prettier-ignore
     expect(newTrigger(d, 'Europe/Berlin')).toEqual({
       name: 'check-ci', enabled: true, action: { kind: 'deliver', to: 'builder' }, instruction: 'Look at CI.', filter: [], rate_per_hour: null,
       plan: { when: { kind: 'once', at: '2026-12-31T16:20:00' }, ends: { when_done: false }, tell: 'always', browser_zone: 'Europe/Berlin' },
@@ -102,6 +116,68 @@ describe('what is sent', () => {
     const until = (zone: string) => planAgain(timer('a', { plan: plan({ zone, ends: { when_done: false, on: '2027-01-04' }, ended: { at: at(9).toISOString(), why: 'date' } }) }), Date.parse('2027-01-05T07:30:00Z')) // prettier-ignore
     expect(until('America/Los_Angeles')).not.toBeNull() // Monday 23:30
     expect(until('America/New_York')).toBeNull() // Tuesday 02:30
+  })
+})
+
+describe('where a timer goes, on a hub that has more than a session', () => {
+  const HUB = { places: true, fresh: true, mode: 'auto' }
+  const sent = (more: Partial<FormDraft>, hub = HUB) => newTrigger(fitted(form(more), hub), zone)
+
+  it('a fresh start first, only into a session that can', () => {
+    expect(sent({ fresh: 'quiet' }).plan).toMatchObject({ fresh: 'quiet' })
+    expect(sent({ fresh: 'always' }, { ...HUB, fresh: false }).plan).toMatchObject({ fresh: 'off' })
+  })
+
+  it('a new session: its text is the instruction, with no message, in the mode the form showed', () => {
+    const start = { kind: 'start', cwd: '~/code/shop', role: 'reviewer', fresh: 'quiet' } as const
+    const { action, instruction, plan: sentPlan } = sent(start)
+    expect(action).toEqual({
+      kind: 'start', machine: null, cwd: '~/code/shop', role: 'reviewer', project: null, runtime: 'claude-code', permission_mode: 'auto',
+    }) // prettier-ignore
+    expect(instruction).toBe('Look at CI.')
+    expect(sentPlan).toMatchObject({ fresh: 'off' })
+    expect(sent({ ...start, mode: 'plan' }).action).toMatchObject({ permission_mode: 'plan' })
+  })
+
+  it('only a push: what it says is the instruction, and must be there', () => {
+    const push = { kind: 'notify', to: '', instruction: 'Time to stretch.' } as const
+    expect(sent(push)).toMatchObject({ action: { kind: 'notify' }, instruction: 'Time to stretch.' })
+    expect(formProblems(form({ ...push, day: '2026-12-31' }), now, zone)).toEqual({})
+    expect(formProblems(form({ ...push, day: '2026-12-31', instruction: ' ' }), now, zone)).toEqual({
+      instruction: 'Say what the push says.',
+    })
+    const long = (length: number) => formProblems(form({ ...push, day: '2026-12-31', instruction: '🔔'.repeat(length) }), now, zone)
+    expect(long(300)).toEqual({})
+    expect(lengthOf('👨‍👩‍👧')).toBe(5) // as the hub counts and cuts: by code point, so a joined emoji is several
+    expect(long(301)).toEqual({ instruction: 'A push shows at most 300 characters.' })
+  })
+
+  it('a push does not end when done; one that did keeps that in a change', () => {
+    const push = { kind: 'notify', to: '', when: 'repeats', ends: 'done' } as const
+    expect(sent(push).plan?.ends).toEqual({ when_done: false })
+    const was = opened(timer('a', { action: { kind: 'notify' }, instruction: 'Time.', plan: plan({ ends: { when_done: true } }) }))
+    expect(changed(fitted(was.form, { ...HUB, keepsDone: true }), was, zone).plan?.ends).toEqual({ when_done: true })
+  })
+
+  it('a changed one keeps the mode the hub told, also when the default is another by now', () => {
+    const action = { kind: 'start', message: '', runtime: 'claude-code', permission_mode: 'plan' } as const
+    const was = opened(timer('a', { action, instruction: 'Look at CI.', session_id: null }))
+    expect(changed(fitted(was.form, HUB), was, zone).action).toMatchObject({ kind: 'start', permission_mode: 'plan' })
+    expect(formProblems(was.form, now, zone, was)).toEqual({})
+  })
+
+  it('a hub that says nothing of a fresh start is told nothing of it', () => {
+    const t = timer('a', { instruction: 'Look at CI.' })
+    delete (t.plan as { fresh?: string }).fresh
+    const was = opened(t)
+    expect(changed(was.form, was, zone).plan).not.toHaveProperty('fresh')
+  })
+
+  it('one from outside is left as it is', () => {
+    const d = form({ when: 'outside', kind: 'start' })
+    expect(fitted(d, { places: false, fresh: false, mode: 'auto' })).toBe(d)
+    expect(newTrigger(d, zone).action).toMatchObject({ message: 'Something came in:\n\n{payload}' })
+    expect(newTrigger(d, zone).action).not.toHaveProperty('permission_mode')
   })
 })
 

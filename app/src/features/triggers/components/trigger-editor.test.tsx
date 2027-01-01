@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Trigger } from '@/lib/api/types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RuntimeInfo, Session, Trigger } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
 import { server } from '@/test/server'
@@ -62,7 +62,7 @@ it('a new timer: three questions, its name from the text, and it is made', async
   await screen.findByRole('option', { name: 'builder · shop' })
   pick('Session', 'builder')
   expect(screen.getByText('144 runs a day. Each sends this whole conversation again: 180,000 tokens now.')).toBeInTheDocument()
-  // not in this step, and not drawn as switched off either
+  // a hub whose timers are for a session alone: nothing of the other places
   expect(screen.queryByText(/Fresh start|New session/)).toBeNull()
   type('What', 'Look at CI on the open pull request.')
   expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('look-at-ci')
@@ -241,4 +241,102 @@ it('one from outside keeps all it had under More: conditions, repeats, limit, te
       { name: 'deals', action: t.action, instruction: 'Read it.', filter: t.filter, dedupe: t.dedupe, clear_dedupe: false, rate_per_hour: 5, clear_rate: false },
     ],
   ]) // prettier-ignore
+})
+
+describe('a hub whose timers can do more than go into a session', () => {
+  const MODES = [
+    { id: 'plan', label: 'Plan first', dangerous: false },
+    { id: 'auto', label: 'Auto', dangerous: false },
+    { id: 'bypass', label: 'Bypass permissions', dangerous: true },
+  ]
+  const fresh = (can: boolean) => ({ capabilities: { fresh_start: can } as Session['capabilities'] })
+  const more = {
+    level: 2,
+    sessions: [session('builder', fresh(true)), session('remote', fresh(false))],
+    modes: [{ runtime: 'claude-code', mode: 'auto', label: 'Auto', configured: 'auto', held: null }],
+    runtimes: [
+      { name: 'claude-code', label: 'Claude Code', available: true, default_mode: 'auto', permission_modes: MODES },
+    ] as unknown as RuntimeInfo[],
+  }
+  const sentBy = (hub: FakeHub) => hub.sent[0]![1] as Trigger
+
+  it('a fresh start first: offered where the session can, and at a schedule’s cost; how much quiet is under More', async () => {
+    const hub = fakeHub('box', more)
+    open([hub], { to: 'remote' })
+    await screen.findByRole('option', { name: 'builder · shop' })
+    expect(screen.queryByRole('switch', { name: 'Fresh start first' })).toBeNull()
+    pick('Session', 'builder')
+    expect(screen.getByRole('switch', { name: 'Fresh start first' })).not.toBeChecked()
+    choose('Repeats')
+    press('Fresh start first')
+    expect(screen.queryByText(/runs a day/)).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Fresh start first' })).toBeChecked()
+    press(/^More/)
+    expect(screen.getByRole('radio', { name: 'After an hour of quiet' })).toBeChecked()
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Start fresh' })).getByRole('radio', { name: 'Always' }))
+    type('What', 'Look at CI.')
+    press('Create')
+    await waitFor(() => expect(hub.sent).toHaveLength(1))
+    expect(sentBy(hub)).toMatchObject({ action: { kind: 'deliver', to: 'builder' }, plan: { fresh: 'always' } })
+  })
+
+  it('only New session is offered at the cost of a session that cannot start fresh', async () => {
+    open([fakeHub('box', more)], { to: 'remote' })
+    await screen.findByRole('option', { name: 'builder · shop' })
+    choose('Repeats')
+    expect(screen.queryByRole('button', { name: 'Fresh start first' })).toBeNull()
+    press('New session')
+    expect(screen.getByRole('textbox', { name: /^Folder/ })).toBeInTheDocument()
+  })
+
+  it('a new session: in the mode the hub tells; one above the default is said without opening More', async () => {
+    const hub = fakeHub('box', more)
+    open([hub])
+    choose(await screen.findByRole('radio', { name: 'New session' }).then(() => 'New session'))
+    type(/^Folder/, '~/code/shop')
+    type('What', 'Read what was merged.')
+    press(/^More/)
+    const mode = () => screen.getByRole('combobox', { name: 'Permission mode' })
+    await waitFor(() => expect(mode()).toHaveValue('auto'))
+    expect(screen.queryByRole('textbox', { name: /^Message/ })).toBeNull()
+    expect(screen.queryByText(/above your default/)).toBeNull()
+    pick('Permission mode', 'bypass')
+    press(/^More/)
+    expect(screen.getByText('Permission mode: Bypass permissions, above your default')).toBeInTheDocument()
+    press('Create')
+    await waitFor(() => expect(hub.sent).toHaveLength(1))
+    expect(sentBy(hub)).toMatchObject({
+      action: { kind: 'start', cwd: '~/code/shop', runtime: 'claude-code', permission_mode: 'bypass' },
+      instruction: 'Read what was merged.',
+    })
+    expect(sentBy(hub).action).not.toHaveProperty('message')
+  })
+
+  it('only a push: it asks what the push says, and nothing about an agent', async () => {
+    const hub = fakeHub('box', more)
+    open([hub])
+    choose(await screen.findByRole('radio', { name: 'Only a push' }).then(() => 'Only a push'))
+    press('Create')
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain('Say what the push says.')
+    type('What the push says', 'a'.repeat(301))
+    expect(screen.getByText('301 of 300 characters')).toBeInTheDocument()
+    expect(screen.getByText('A push shows at most 300 characters.')).toBeInTheDocument()
+    press('Create')
+    expect(hub.sent).toEqual([])
+    type('What the push says', 'Time to stand up.')
+    expect(screen.queryByRole('radiogroup', { name: 'Tell me' })).toBeNull()
+    press('Create')
+    await waitFor(() => expect(hub.sent).toHaveLength(1))
+    expect(sentBy(hub)).toMatchObject({ action: { kind: 'notify' }, instruction: 'Time to stand up.' })
+  })
+
+  it('a changed one keeps its fresh start while its session is not there', async () => {
+    const t = timer('notes', { instruction: 'Write.', action: { kind: 'deliver', to: 'gone' }, plan: plan({ fresh: 'quiet' }) })
+    const hub = fakeHub('box', { ...more, triggers: [t] })
+    open([hub], { trigger: t })
+    await screen.findByRole('option', { name: 'builder · shop' })
+    press('Save')
+    await waitFor(() => expect(hub.sent).toHaveLength(1))
+    expect(sentBy(hub)).toMatchObject({ plan: { fresh: 'quiet' } })
+  })
 })

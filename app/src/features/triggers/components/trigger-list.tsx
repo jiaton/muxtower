@@ -35,14 +35,14 @@ export function TriggerList({
   const now = useNow()
   const [showEnded, setShowEnded] = useState(false)
   const sessions = useSessionEntries().entries
-  const names = useMemo(() => new Map(sessions.map((e) => [e.key, e.session.name])), [sessions])
+  const byKey = useMemo(() => new Map(sessions.map((e) => [e.key, e.session])), [sessions])
   const { open, ended } = useMemo(() => ordered(entries), [entries])
   const line = (entry: TriggerEntry) => (
     <TriggerLine
       key={entry.key}
       entry={entry}
       now={now}
-      nameOf={(daemonId, id) => names.get(entryKey(daemonId, id))}
+      sessionOf={(id) => byKey.get(entryKey(entry.daemon.id, id))}
       hub={hubs > 1 ? entry.daemon.name : undefined}
       onOpen={() => onOpen({ key: entry.key, editing: null })}
       onEdit={() => onOpen({ key: entry.key, editing: entry })}

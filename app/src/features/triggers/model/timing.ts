@@ -1,6 +1,6 @@
 /** A trigger's times and results in a few words: when it goes off, its next time, its last run, its history. Every
  *  place that names them (the page, a session's sheet, the conversation) says them from here. */
-import type { FiringOutcome, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
+import type { FiringOutcome, Session, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 import { clock } from '@/lib/time'
 import { cityOf, dayAfter, here, isKnown, momentAt, sameClock, wallClock, zoneNote } from './zone'
 
@@ -173,20 +173,51 @@ function endedText(plan: TriggerPlan): string {
 /** A run's text is in its session and the agent is on it. */
 const isGoing = (run: TriggerRun) => run.state === 'typing' || run.state === 'going'
 
-/** What stands at a trigger's name: its next time, or why there is none. `asks`: it waits for the owner. */
-export function nextSaid(t: Trigger, now: number): { words: string; asks: boolean } {
+/** A session, and when its owner last wrote there. */
+type Written = Pick<Session, 'name' | 'owner_wrote_at'>
+/** So long after the owner wrote in a session, a fresh start takes its conversation for done (the hub's rule). */
+const QUIET_MS = 3_600_000
+/** "15:05, once writer is quiet": when a run that waits for quiet can go at the earliest, and for whom. Null: it waits for
+ *  something else, or the session is not known here. */
+function onceQuiet(run: TriggerRun, now: number, session?: Written): string | null {
+  if (run.reason !== 'not_quiet' || !session) return null
+  const from = session.owner_wrote_at ? Date.parse(session.owner_wrote_at) + QUIET_MS : 0
+  const words = `once ${session.name} is quiet`
+  return from > now ? `${dayTime(new Date(from).toISOString(), now)}, ${words}` : words
+}
+
+/** How long ago the owner wrote, in whole words: "10 minutes ago", "just now". A clock a little ahead is no future. */
+export function wroteAgo(at: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`
+  return `at ${dayTime(at, now)}`
+}
+
+/** Its run waits only until the owner has not written there for a while: Run now lets that very run go. */
+export const waitsForQuiet = ({ run }: Pick<Trigger, 'run'>) => run?.state === 'waiting' && run.reason === 'not_quiet'
+
+/** What stands at a trigger's name: its next time, or why there is none. `asks`: it waits for the owner. `session`: the one
+ *  it goes into. */
+export function nextSaid(t: Trigger, now: number, session?: Written): { words: string; asks: boolean } {
   const quiet = (words: string) => ({ words, asks: false })
   if (t.plan?.ended) return quiet(endedText(t.plan))
   if (t.approval.state === 'pending') return { words: 'waits for your approval', asks: true }
   if (t.approval.state === 'rejected') return quiet('rejected')
   if (isUnreadable(t)) return quiet('') // its line says so, and nothing about a time
-  if (!t.enabled) return { words: 'paused', asks: t.needs_owner === 'failures' }
-  if (t.run) return quiet(isGoing(t.run) ? 'running' : 'waiting')
+  if (!t.enabled) return { words: 'paused', asks: !!pausedItself(t) }
+  if (t.run) return quiet(isGoing(t.run) ? 'running' : (onceQuiet(t.run, now, session) ?? 'waiting'))
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
 }
 
-/** Its last runs failed: the hub's rule is three in a row. */
-export const PAUSED_BY_FAILURES = 'Paused after 3 failures'
+const PAUSED_ITSELF = {
+  failures: 'Paused after 3 failures', // the hub's rule: three in a row
+  mode: 'Paused: its permission mode is gone',
+} as const
+
+/** Why it paused itself and waits for the owner; null: it did not. */
+export const pausedItself = ({ needs_owner: why }: Pick<Trigger, 'needs_owner'>): string | null =>
+  why === 'failures' || why === 'mode' ? PAUSED_ITSELF[why] : null
 
 /** The clock in a session's header. */
 export interface ClockSaid {
@@ -223,8 +254,8 @@ export function clockSaid(triggers: readonly Trigger[], now: number): ClockSaid 
     return { words: clockWord(Date.parse(at), now), label: `Next run ${timeUntil(at, now)}: ${next.name}`, asks: false }
   }
   if (active.length) return null
-  const failed = triggers.find((t) => t.needs_owner === 'failures' && !t.plan?.ended)
-  return failed ? { words: 'paused', label: `${PAUSED_BY_FAILURES}: ${failed.name}`, asks: true } : null
+  const paused = triggers.find((t) => pausedItself(t) && !t.plan?.ended)
+  return paused ? { words: 'paused', label: `${pausedItself(paused)}: ${paused.name}`, asks: true } : null
 }
 
 export type Result = NonNullable<TriggerRun['result']>
@@ -297,6 +328,8 @@ export interface HistoryLine {
   words: string
   note: string
   time: string
+  /** the session that run started or went into */
+  sessionId: string | null
 }
 
 function noteOf(run: TriggerRun, now: number): string {
@@ -304,19 +337,22 @@ function noteOf(run: TriggerRun, now: number): string {
   const parts: string[] = []
   if (run.by === 'now') parts.push('Run now')
   if (run.late) parts.push(`ran late, planned ${dayTime(run.planned_at, now)}`)
+  else if (run.reason === 'sessions' && run.detail)
+    parts.push(`${REASONS.sessions[1]}: ${run.detail}`) // their names
   else if (run.reason) parts.push(REASONS[run.reason][1])
-  if (run.detail) parts.push(run.detail)
+  if (run.fresh === 'failed') parts.push('no fresh start')
+  if (run.detail && (run.late || run.reason !== 'sessions')) parts.push(run.detail)
   return parts.join(' · ')
 }
 
 /** Its runs (newest first) as lines: equal ones in a row that had nothing to say (nothing new, skipped for the same
- *  reason) fold into one with their number; every finding and every failure keeps its own. */
+ *  reason, in one session) fold into one with their number; every finding and every failure keeps its own. */
 export function historyLines(newestFirst: readonly TriggerRun[], now: number): HistoryLine[] {
   const lines: (HistoryLine & { fold: string | null; count: number; newest: string; oldest: string })[] = []
   for (const run of newestFirst) {
     const { from, to } = spanOf(run)
     const note = noteOf(run, now)
-    const fold = run.result === 'nothing_new' || run.result === 'skipped' ? `${run.result} ${note}` : null
+    const fold = run.result === 'nothing_new' || run.result === 'skipped' ? `${run.result} ${note} ${run.session_id ?? ''}` : null
     const last = lines.at(-1)
     if (fold && last?.fold === fold) {
       last.count += run.times
@@ -324,10 +360,21 @@ export function historyLines(newestFirst: readonly TriggerRun[], now: number): H
       continue
     }
     const words = run.result ? RESULT_WORDS[run.result] : isGoing(run) ? 'running' : 'waiting'
-    lines.push({ key: run.id, result: run.result ?? null, words, note, time: '', fold, count: run.times, newest: to, oldest: from })
+    lines.push({
+      key: run.id,
+      result: run.result ?? null,
+      words,
+      note,
+      time: '',
+      sessionId: run.session_id ?? null,
+      fold,
+      count: run.times,
+      newest: to,
+      oldest: from,
+    })
   }
-  return lines.map(({ key, result, words, note, count, newest, oldest }) => {
+  return lines.map(({ key, result, words, note, sessionId, count, newest, oldest }) => {
     const [from, to] = [dayTime(oldest, now), dayTime(newest, now)]
-    return { key, result, note, words: count > 1 ? `${words} ×${count}` : words, time: from === to ? to : `${from}–${to}` }
+    return { key, result, note, sessionId, words: count > 1 ? `${words} ×${count}` : words, time: from === to ? to : `${from}–${to}` }
   })
 }

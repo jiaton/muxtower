@@ -10,6 +10,7 @@ import { deviceRow } from '../model/device-rows'
 import { SETTINGS_SLIDE } from '../model/slide'
 import { rowKey, rowLabel, type PageGroup, type PageRow } from '../model/page-model'
 import { panel, type Panel, type PanelProps } from '../panels/registry'
+import { CONCIERGE_KEY, ConciergeRow } from '../panels/concierge-row'
 import { SettingControl, isWide } from './setting-control'
 
 /** How a group changes a hub's setting: the change (null: back to the default) and whether one is on its way. */
@@ -40,8 +41,17 @@ export function ServerRow({ view: s, change, scope }: { view: SettingView; chang
   )
 }
 
-function Row({ row, change, mixed }: { row: PageRow; change: Changer; mixed: boolean }) {
-  if (row.kind === 'server') return <ServerRow view={row.view} change={change} scope={mixed ? 'all' : undefined} />
+/** `hub`: whose setting it is. */
+function Row({ row, change, mixed, hub }: { row: PageRow; change: Changer; mixed: boolean; hub?: string }) {
+  if (row.kind === 'server') {
+    const draw = (by: Changer) => <ServerRow view={row.view} change={by} scope={mixed ? 'all' : undefined} />
+    if (row.view.key !== CONCIERGE_KEY || !hub) return draw(change)
+    return (
+      <ConciergeRow daemonId={hub} view={row.view} change={change}>
+        {draw}
+      </ConciergeRow>
+    )
+  }
   const Device = deviceRow(row.row.key)?.Row
   return Device ? <Device scope={mixed ? 'device' : undefined} /> : null
 }
@@ -132,7 +142,7 @@ export function GroupView({
           // Open, and opened again, for a landing on a row in it.
           <SettingMore key={opened ?? 'more'} labels={g.more.map(rowLabel)} defaultOpen={opened !== undefined}>
             {g.more.map((r) => (
-              <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
+              <Row key={rowKey(r)} row={r} change={change} mixed={mixed} hub={panelProps.hub?.id} />
             ))}
           </SettingMore>
         ) : undefined
@@ -142,7 +152,7 @@ export function GroupView({
       after={all.length ? blocks : undefined}
     >
       {g.rows.map((r) => (
-        <Row key={rowKey(r)} row={r} change={change} mixed={mixed} />
+        <Row key={rowKey(r)} row={r} change={change} mixed={mixed} hub={panelProps.hub?.id} />
       ))}
       {pages.map((p) => (
         <PanelLink key={p.id} panel={p} category={category} hub={hubParam} />

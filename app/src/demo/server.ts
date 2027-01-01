@@ -2,6 +2,7 @@ import { playbook, save, versions } from './playbook'
 import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
 import type { SideChatMessage, MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
+import { WITH_CONCIERGE } from './scenes/concierge'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { foldersThere, missingFolder, startedScene } from './scenes/started'
@@ -36,7 +37,7 @@ const json = (data: unknown, status = 200) =>
 const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
-const SETTINGS = new DemoSettings()
+const SETTINGS = new DemoSettings(WITH_CONCIERGE)
 /** When this visit began: the security history's times are as of it, as the Todo item's incident. */
 const VISIT_START = Date.now()
 /** The demo's update state: current, looked on PyPI a minute ago. */
@@ -501,6 +502,10 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'GET /v1/asr/dictionary': () => json(dictionary()),
   'PUT /v1/asr/dictionary': (_, body) => json(saveDictionary(body)),
   'GET /v1/recovery': (world) => json({ mode: 'ask', sessions: world.sessions().filter((s) => s.interrupted_at) }),
+  'POST /v1/concierge/restart': (world, body) =>
+    world.session(String(body.session_id))
+      ? json({ session_id: body.session_id }) // nothing really runs: it stays the one it was
+      : refuse(409, 'no concierge runs'),
   'POST /v1/recovery': (world, body) =>
     json(world.recover(Array.isArray(body.session_ids) ? body.session_ids.filter((id) => typeof id === 'string') : [])),
 }

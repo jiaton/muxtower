@@ -1,6 +1,6 @@
 /** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
 import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
-import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf, whole, type Draft } from './draft'
+import { draftOf, EMPTY_DRAFT, lengthOf, MAX_PUSHED, patchOf, problems, specOf, timerAction, whole, type Draft } from './draft'
 import { daysText, everyText, whenText } from './timing'
 import { here, isKnown, momentAt, readable, wallClock } from './zone'
 
@@ -24,6 +24,8 @@ export interface FormDraft extends Draft {
   count: string
   lastDay: string
   tell: NewPlan['tell']
+  /** its session starts fresh before each run; null: its hub knows no such thing, and is told nothing of it */
+  fresh: TriggerPlan['fresh'] | null
   /** its name was typed; until then it follows the text, or the schedule */
   named: boolean
 }
@@ -44,6 +46,7 @@ export function newForm(now: number, zone: string, to = ''): FormDraft {
     count: '50',
     lastDay: day,
     tell: 'always',
+    fresh: 'off',
     named: false,
   }
 }
@@ -75,7 +78,30 @@ export function formOf(t: Trigger, now: number): FormDraft {
   const zone = readable(t.plan?.zone)
   const base = { ...newForm(now, zone), ...draftOf(t), named: true }
   if (!t.plan) return { ...base, when: 'outside' }
-  return { ...base, tell: t.plan.tell, ...endsFields(t.plan.ends), ...(t.plan.when ? whenFields(t.plan.when, zone) : {}) }
+  return {
+    ...base,
+    tell: t.plan.tell,
+    fresh: t.plan.fresh ?? null,
+    ...endsFields(t.plan.ends),
+    ...(t.plan.when ? whenFields(t.plan.when, zone) : {}),
+  }
+}
+
+/** The form as its hub can take it. `places`: its timers can do more than go into a session (`hasPlaces`). `fresh`: the
+ *  session it goes into can start fresh. `mode`: what its new sessions run in where nothing is chosen. `keepsDone`: it
+ *  ended when done before, and keeps that: else a push does not, as nobody says it is done. */
+export function fitted(
+  d: FormDraft,
+  { places, fresh, mode, keepsDone = false }: { places: boolean; fresh: boolean; mode: string; keepsDone?: boolean },
+): FormDraft {
+  if (d.when === 'outside') return d
+  if (!places) return { ...d, kind: 'deliver', fresh: null }
+  return {
+    ...d,
+    fresh: d.kind === 'deliver' && fresh ? (d.fresh ?? 'off') : 'off',
+    mode: d.mode || mode,
+    ends: d.kind === 'notify' && d.ends === 'done' && !keepsDone ? 'never' : d.ends,
+  }
 }
 
 const SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
@@ -126,10 +152,11 @@ function endsOf(d: FormDraft, was?: Opened): Ends {
 
 /** Every plan goes out through here, with this browser's zone: where the hub knows none of the owner's, "weekdays
  *  09:00" would else be read by its computer's clock. */
-export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell'>, browserZone: string | undefined = here()): NewPlan => ({
+export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell' | 'fresh'>, browserZone: string | undefined = here()): NewPlan => ({
   when: plan.when,
   ends: plan.ends,
   tell: plan.tell,
+  ...(plan.fresh ? { fresh: plan.fresh } : {}), // left out, it stays as it is
   browser_zone: browserZone ?? null,
 })
 
@@ -147,27 +174,33 @@ const planOf = (d: FormDraft, browserZone: string | undefined, zone: string | nu
       when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d, zone)!,
       ends: endsOf(d, was),
       tell: d.tell,
+      fresh: d.fresh,
     },
     browserZone,
   )
 
-/** A timer goes into a session: the choices of one from outside stay in the form, and are not sent. */
-const aimed = (d: FormDraft): Draft => (d.when === 'outside' ? d : { ...d, kind: 'deliver' })
-
 /** `browserZone`: always sent; the hub takes it only where it knows no `zone` of the owner's. */
 export function newTrigger(d: FormDraft, browserZone: string | undefined, zone?: string | null): TriggerSpec {
   if (d.when === 'outside') return specOf(d)
-  const { name, enabled, action, instruction } = specOf(aimed(d))
-  return { name, enabled, action, instruction, filter: [], rate_per_hour: null, plan: planOf(d, browserZone, zone) }
+  const { name, enabled } = specOf(d)
+  return {
+    name,
+    enabled,
+    action: timerAction(d),
+    instruction: d.instruction.trim(),
+    filter: [],
+    rate_per_hour: null,
+    plan: planOf(d, browserZone, zone),
+  }
 }
 
 /** A changed trigger. One that had ended, or whose schedule could not be read, runs again with what it is given. */
 export function changed(d: FormDraft, was: Opened, browserZone: string | undefined): TriggerPatch {
   if (d.when === 'outside') return patchOf(d)
-  const { name, action, instruction } = patchOf(aimed(d))
+  const { name } = patchOf(d)
   const { plan } = was.trigger
   return {
-    name, action, instruction, plan: planOf(d, browserZone, plan?.zone, was), clear_dedupe: false, clear_rate: false,
+    name, action: timerAction(d), instruction: d.instruction.trim(), plan: planOf(d, browserZone, plan?.zone, was), clear_dedupe: false, clear_rate: false,
     ...(plan?.ended || !plan?.when ? { enabled: true } : {}),
   } // prettier-ignore
 }
@@ -178,11 +211,12 @@ const YEAR = 366 * 86_400
 
 /** What is wrong with it, said for the field it is about. `zone`: whose clock its times are by. */
 export function formProblems(d: FormDraft, now: number, zone: string, was?: Opened): FormProblems {
-  const found = problems(aimed(d))
+  const found = problems(d)
   const out: FormProblems = d.when === 'outside' ? found : { name: found.name, to: found.to, instruction: found.instruction }
   if (found.to) out.to = 'Pick a session.'
   if (d.when !== 'outside') {
-    if (!d.instruction.trim()) out.instruction = 'Say what the agent should do.'
+    if (!d.instruction.trim()) out.instruction = d.kind === 'notify' ? 'Say what the push says.' : 'Say what the agent should do.'
+    else if (d.kind === 'notify' && lengthOf(d.instruction) > MAX_PUSHED) out.instruction = `A push shows at most ${MAX_PUSHED} characters.`
     const today = wallClock(now, zone)
     // A time left as it was is no mistake, unless the timer is over: then it needs another.
     const keeps = untouchedWhen(d, was) && !was!.trigger.plan!.ended

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { at, outside, plan, run, timer } from '../test/timers'
-import { bySession, countOf, entriesOf, hasActiveTimer, needsOwner, ordered } from './order'
+import { bySession, countOf, entriesOf, hasActiveTimer, hasClock, needsOwner, ordered } from './order'
 
 const hub = (id: string) => ({ id, name: id, url: `http://${id}.test`, token: 't' }) as Daemon
 const ended = (why: 'done' | 'runs', hour: number) => plan({ next_at: null, ended: { at: at(hour).toISOString(), why } })
@@ -47,12 +47,17 @@ describe('what needs the owner', () => {
     expect(needsOwner(outside('a', { needs_owner: 'approval', approval: { state: 'pending' } }))).toBe(true)
     expect(needsOwner(outside('a', { approval: { state: 'pending' } }))).toBe(true)
     expect(needsOwner(timer('a', { needs_owner: 'failures', enabled: false }))).toBe(true)
+    expect(needsOwner(timer('a', { needs_owner: 'mode', enabled: false }))).toBe(true)
     expect(needsOwner(timer('a', { approval: { state: 'not_needed' } }))).toBe(false)
     expect(needsOwner(outside('a', { approval: { state: 'rejected' } }))).toBe(false)
     expect(needsOwner(timer('a', { approval: { state: 'rejected' }, needs_owner: 'failures' }))).toBe(false)
     expect(needsOwner(timer('a', { enabled: false, paused_by: 'owner' }))).toBe(false)
     expect(needsOwner(timer('a', { needs_owner: 'failures', plan: ended('done', 9) }))).toBe(false)
   })
+})
+
+it.each(['failures', 'mode'] as const)('a session keeps its clock for a timer that paused itself: %s', (why) => {
+  expect(hasClock(entries(timer('a', { enabled: false, paused_by: why, needs_owner: why })))).toBe(true)
 })
 
 describe('the triggers aimed at a session', () => {

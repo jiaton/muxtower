@@ -13,18 +13,21 @@ import { look } from './intents'
  *   its action, and Enter confirms.
  * - `destructive`: what cannot be undone, what discards data (Delete). It opens on Cancel, Enter does not
  *   confirm (on Cancel, Enter cancels), and ⌘↵ (Ctrl+Enter off a Mac) does.
- * Esc cancels both.
+ * - `ending`: what can be got back but ends or clears something now (Restart the Concierge, a fresh start the owner did
+ *   not expect). It opens on Cancel, as `destructive`, and no key confirms: its action is pressed, and looks as any other.
+ * Esc cancels each.
  */
-export type ConfirmWeight = 'normal' | 'destructive'
+export type ConfirmWeight = 'normal' | 'ending' | 'destructive'
 
-/** What each weight does: its key (`lib/shortcuts.ts`), its action's look, where focus goes on open, and
+/** What each weight does: its key (`lib/shortcuts.ts`; null: none), its action's look, where focus goes on open, and
  *  whether plain Enter confirms. */
 const WEIGHT = {
   normal: { key: 'confirm', variant: 'primary', focus: 'action', enterConfirms: true },
+  ending: { key: null, variant: 'primary', focus: 'cancel', enterConfirms: false },
   destructive: { key: 'confirmDestructive', variant: 'danger', focus: 'cancel', enterConfirms: false },
 } as const satisfies Record<
   ConfirmWeight,
-  { key: ShortcutId; variant: ButtonProps['variant']; focus: 'action' | 'cancel'; enterConfirms: boolean }
+  { key: ShortcutId | null; variant: ButtonProps['variant']; focus: 'action' | 'cancel'; enterConfirms: boolean }
 >
 
 /** What takes Enter itself: Enter on it is its own (a button presses, a link follows). */
@@ -121,8 +124,8 @@ export function ConfirmDialog({
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return
     if (matches('confirmDestructive', e)) {
-      e.preventDefault() // ⌘↵ confirms either weight, from anywhere in it
-      confirm()
+      e.preventDefault() // ⌘↵ confirms from anywhere in it, where the weight has a key at all
+      if (w.key) confirm()
       return
     }
     if (plainEnter(e.target, e.currentTarget, actionRef.current) === 'own') return
@@ -157,11 +160,11 @@ export function ConfirmDialog({
             ref={actionRef}
             variant={w.variant}
             disabled={pending || disabled}
-            aria-keyshortcuts={ariaKeysOf(w.key)}
+            aria-keyshortcuts={w.key ? ariaKeysOf(w.key) : undefined}
             onClick={confirm}
           >
             {action}
-            {hints ? (
+            {hints && w.key ? (
               <kbd data-hint aria-hidden className={look.buttonKeys}>
                 {keysOf(w.key)}
               </kbd>

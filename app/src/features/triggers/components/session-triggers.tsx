@@ -15,33 +15,36 @@ import { HeaderClock } from '@/features/sessions/components/header-clock'
 import { useSession } from '@/features/sessions/api/use-sessions'
 import { useHasTimers, useSessionTriggers } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
+import { makerText } from '../model/maker'
 import { countOf, hasClock, ordered, type TriggerEntry } from '../model/order'
-import { clockSaid, hasTwoClocks, nextSaid, PAUSED_BY_FAILURES, planText, type ClockSaid } from '../model/timing'
+import { clockSaid, hasTwoClocks, nextSaid, pausedItself, planText, type ClockSaid } from '../model/timing'
 import { AskAgent } from './ask-agent'
 import { DeleteTrigger } from './delete-trigger'
+import { FreshNow } from './fresh-now'
 import { TriggerEditor } from './trigger-editor'
 import { OpenedTrigger, type OpenTrigger } from './trigger-list'
 
 /** One of a session's triggers: what it does next, when it goes off, and its actions as buttons. Its name opens it. */
 function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpen: () => void }) {
   const { trigger: t } = entry
-  const { actions, busy, error } = useTriggerActions(entry)
+  const { actions, busy, error, question } = useTriggerActions(entry)
   const [deleting, setDeleting] = useState(false)
-  const next = nextSaid(t, now)
+  const { session } = useSession(entry.daemon.id, t.session_id ?? '')
+  const next = nextSaid(t, now, session)
   const twoClocks = !!t.plan && hasTwoClocks(t.plan, now) // longer: on as many lines as it needs
   const asks = t.approval.state === 'pending'
+  const { session: made } = useSession(entry.daemon.id, t.origin?.session_id ?? '')
+  const maker = makerText(t, () => made)
   return (
     <li className="flex flex-col gap-2 py-3" data-trigger={t.name}>
       <Button variant="plain" onClick={onOpen} className="flex min-w-0 flex-col gap-0.5 text-left">
         <span className="flex w-full min-w-0 items-baseline justify-between gap-3">
           <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
-          <span className={cn(next.asks ? ink.asking : ink.body, ink.count, 'shrink-0')}>
-            {t.needs_owner === 'failures' ? PAUSED_BY_FAILURES : next.words}
-          </span>
+          <span className={cn(next.asks ? ink.asking : ink.body, ink.count, 'shrink-0')}>{pausedItself(t) ?? next.words}</span>
         </span>
         <MetaLine className={cn(twoClocks && 'whitespace-normal')}>
           <span className={cn(!twoClocks && 'truncate')}>{planText(t, now)}</span>
-          {t.origin?.kind === 'agent' ? <span className="shrink-0">by the agent</span> : null}
+          {maker ? <span className="shrink-0">{maker}</span> : null}
         </MetaLine>
       </Button>
       <div className="flex flex-wrap gap-2">
@@ -60,6 +63,7 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
           <Trash2 /> Delete
         </Button>
       </div>
+      {question ? <FreshNow trigger={t.name} daemonId={entry.daemon.id} {...question} /> : null}
       {error ? <Banner tone="error">{error.message}</Banner> : null}
       {deleting ? <DeleteTrigger entry={entry} onClose={() => setDeleting(false)} /> : null}
     </li>

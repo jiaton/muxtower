@@ -13,13 +13,16 @@ import { cn } from '@/lib/cn'
 import { ApiError } from '@/lib/api/client'
 import type { Trigger } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
-import { useNodeNames } from '@/lib/daemons/use-nodes'
+import { useNodeNames, useNodes } from '@/lib/daemons/use-nodes'
 import { useNow } from '@/lib/use-now'
 import { useRuntimes } from '@/features/sessions/api/use-session-mutations'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
 import { useLayer } from '../hooks/use-layer'
-import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, timeHere, type FormDraft, type Opened } from '../model/form'
+import { lengthOf, MAX_PUSHED } from '../model/draft'
+import { changed, fitted, formOf, formProblems, nameFrom, newForm, newTrigger, timeHere, type FormDraft, type Opened } from '../model/form'
+import { canStartFresh, hasPlaces } from '../model/places'
+import { sessionsFor } from '../model/targets'
 import { endsText } from '../model/timing'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { AskAgent } from './ask-agent'
@@ -79,6 +82,7 @@ export function TriggerEditor({
   const runtimes = useRuntimes(daemonId).data ?? []
   const modes = useStartModes(daemonId).data ?? []
   const machines = useNodeNames(daemonId)
+  const nodes = useNodes(daemonId).data
   const others = useTriggers(daemonId).data
   const create = useCreateTrigger(daemonId)
   const update = useUpdateTrigger(daemonId)
@@ -89,8 +93,22 @@ export function TriggerEditor({
   const kinds = was ? (plan ? (['once', 'repeats'] as const) : (['outside'] as const)) : timers === null ? (['outside'] as const) : (['once', 'repeats', 'outside'] as const) // prettier-ignore
   const taken = useMemo(() => (others ?? []).map((t) => t.name), [others])
   const asked = { ...draft, when: (kinds as readonly string[]).includes(draft.when) ? draft.when : kinds[0] }
-  const d: FormDraft = asked.named ? asked : { ...asked, name: nameFrom(asked, taken) }
+  // One that has such a place keeps it, also while the hub has not said yet what its timers can do.
+  const places = hasPlaces(timers) || (!!plan && was?.trigger.action.kind !== 'deliver')
+  const into = sessionsFor(asked.to, sessions)
+  const fit = fitted(asked, {
+    places,
+    fresh: !into.length || canStartFresh(into), // with nobody there now, what it was set to stays
+    keepsDone: was?.form.ends === 'done',
+    mode: modes.find((m) => m.runtime === asked.runtime)?.mode ?? '',
+  })
+  const d: FormDraft = fit.named ? fit : { ...fit, name: nameFrom(fit, taken) }
   const outside = d.when === 'outside'
+  // What the chosen machine has, by its own word; one that is away says nothing.
+  const there = d.machine ? nodes?.find((n) => n.name === d.machine && n.online)?.runtimes : runtimes
+  const pushes = !outside && d.kind === 'notify'
+  const length = lengthOf(d.instruction)
+  const what = pushes ? 'What the push says' : 'What'
   const found = formProblems(d, now, zone, was)
   const errors = tried ? found : {}
   const { error, isPending } = was ? update : create
@@ -145,8 +163,10 @@ export function TriggerEditor({
               draft={d}
               set={set}
               errors={errors}
+              places={places}
               sessions={sessions}
               runtimes={runtimes}
+              there={there}
               hubs={hubs}
               hub={daemonId}
               onHub={(id) => {
@@ -155,15 +175,20 @@ export function TriggerEditor({
               }}
             />
             {outside && d.kind === 'notify' ? null : (
-              <Question title="What">
+              <Question title={what}>
                 <Textarea
-                  aria-label="What"
+                  aria-label={what}
                   rows={3}
-                  placeholder="What the agent should do"
+                  placeholder={pushes ? 'Time to stand up for a minute' : 'What the agent should do'}
                   value={d.instruction}
                   onChange={(e) => set({ instruction: e.target.value })}
                   aria-invalid={!!errors.instruction}
                 />
+                {pushes ? (
+                  <span className={cn(length > MAX_PUSHED ? ink.noteDanger : ink.meta, ink.count, 'self-end')}>
+                    {length} of {MAX_PUSHED} characters
+                  </span>
+                ) : null}
                 <Wrong>{errors.instruction}</Wrong>
               </Question>
             )}
@@ -176,22 +201,23 @@ export function TriggerEditor({
               aside={more ? null : <span className={cn(ink.meta, 'min-w-0 truncate')}>{moreText(d, d.name, mixed)}</span>}
             >
               <MoreFields draft={d} name={d.name} set={set} errors={errors} mixed={mixed} today={wallClock(now, zone).day}>
+                {d.kind === 'start' ? (
+                  <StartFields
+                    draft={d}
+                    set={set}
+                    errors={errors}
+                    sessions={sessions}
+                    runtimes={there ?? runtimes}
+                    machines={machines}
+                    hub={hubs.find((h) => h.id === daemonId)?.name ?? 'hub'}
+                    modes={modes}
+                    onShowSetting={onShowSetting && (() => onShowSetting(daemonId))}
+                    folder={false}
+                    timer={!outside}
+                  />
+                ) : null}
                 {outside ? (
                   <>
-                    {d.kind === 'start' ? (
-                      <StartFields
-                        draft={d}
-                        set={set}
-                        errors={errors}
-                        sessions={sessions}
-                        runtimes={runtimes}
-                        machines={machines}
-                        hub={hubs.find((h) => h.id === daemonId)?.name ?? 'hub'}
-                        modes={modes}
-                        onShowSetting={onShowSetting && (() => onShowSetting(daemonId))}
-                        folder={false}
-                      />
-                    ) : null}
                     <FilterRows value={d.filter} onChange={(filter) => set({ filter })} />
                     <Wrong>{errors.filter}</Wrong>
                     <LimitFields draft={d} set={set} errors={errors} />

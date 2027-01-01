@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 
 import type { ConversationItem, ServerFrame, Session, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 import { groupEntries } from '@/features/sessions/model/query'
 import { scenes } from './scenes'
-import { DEMO_ANSWER, DEMO_DAEMON, demoSession } from './scenes/session'
+import { DEMO_ANSWER, DEMO_DAEMON, ago, demoSession } from './scenes/session'
 import { WIDTH, plain } from './scenes/terminal'
 import { respond } from './server'
 import { applyChanges } from '@/lib/api/sessions-base'
@@ -413,6 +413,40 @@ describe('what shipped since 0.1.113, faked', () => {
       const { when, ends, tell } = old.plan
       await call(w, 'PATCH', `/v1/triggers/${old.id}`, { plan: { when, ends, tell } })
       expect((await named(w, 'old-build-check')).plan).toMatchObject({ ended: null, runs: 0, next_at: expect.any(String) })
+    })
+
+    it('one that starts a new session each time has its mode written down, and keeps it in a change that names none', async () => {
+      const { w } = world()
+      const plan = { when: { kind: 'daily', time: '09:00', days: [] }, tell: 'always' }
+      const start = { kind: 'start', runtime: 'claude-code', cwd: '~/code/shop-api' }
+      const { trigger } = await (await call(w, 'POST', '/v1/triggers', { name: 'new', action: start, instruction: 'Look', plan })).json()
+      expect(trigger.action).toMatchObject({ permission_mode: 'auto' })
+      const patch = (action: object) => call(w, 'PATCH', `/v1/triggers/${trigger.id}`, { action })
+      await patch({ ...start, permission_mode: 'bypassPermissions' })
+      await patch({ ...start, cwd: null })
+      const { action, started } = await named(w, 'new')
+      expect(action).toMatchObject({ permission_mode: 'bypassPermissions', cwd: null })
+      expect(started).toMatchObject({ mode_label: 'Bypass permissions', above_default: true, folder: null })
+    })
+
+    it('Run now that would start a session fresh in which the owner just wrote is done only once they say so', async () => {
+      const { w } = world()
+      const notes = await named(w, 'weekly-notes')
+      const runNow = (body?: object) => call(w, 'POST', `/v1/triggers/${notes.id}/run`, body)
+      const asked = await runNow()
+      expect(asked.status).toBe(409)
+      const { owner_wrote_at } = await asked.json()
+      expect(owner_wrote_at).toBe(w.session(notes.session_id!)!.owner_wrote_at)
+      expect((await runNow({ owner_wrote_at: ago(30) })).status).toBe(409) // written again since
+      expect((await (await runNow({ owner_wrote_at })).json()).id).toBe(notes.run!.id) // the one that waited, no second
+      expect(await named(w, 'weekly-notes')).toMatchObject({ run: null, last_run: { id: notes.run!.id, fresh: 'cleared' } })
+    })
+
+    it('one waits until an hour after the owner last wrote to its session', async () => {
+      const { w } = world()
+      const notes = await named(w, 'weekly-notes')
+      expect(notes).toMatchObject({ run: { state: 'waiting', reason: 'not_quiet' }, last_run: { result: 'finished', fresh: 'cleared' } })
+      expect(Date.parse(w.session(notes.session_id!)!.owner_wrote_at!)).toBeGreaterThan(Date.parse(notes.run!.planned_at))
     })
   })
 

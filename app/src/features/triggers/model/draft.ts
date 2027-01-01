@@ -3,6 +3,10 @@ import { NAME_PATTERN } from './summary'
 
 export const MAX_FILTERS = 8
 export const MAX_INSTRUCTION = 4000
+/** The hub cuts a push's text after so many characters (`triggers/models.py` MAX_PUSHED). */
+export const MAX_PUSHED = 300
+/** A text's characters as the hub counts and cuts them: its code points, so a joined emoji is several. */
+export const lengthOf = (text: string) => [...text.trim()].length
 /** A new trigger's limit, the daemon's own default (`triggers/models.py` RATE_PER_HOUR); emptied: no limit. */
 export const RATE_PER_HOUR = 60
 
@@ -18,6 +22,8 @@ export interface Draft {
   role: string
   project: string
   message: string
+  /** start, by a timer: the permission mode its sessions run in; '' until the hub has said which (`fitted`) */
+  mode: string
   /** what to do when it fires, sent before the event's data (an agent's trigger has one) */
   instruction: string
   runtime: string
@@ -39,6 +45,7 @@ export const EMPTY_DRAFT: Draft = {
   role: '',
   project: '',
   message: 'Something came in:\n\n{payload}',
+  mode: '',
   instruction: '',
   runtime: 'claude-code',
   filter: [],
@@ -58,13 +65,9 @@ export function draftOf(t: Trigger): Draft {
     to: a.kind === 'deliver' ? a.to : '',
     ...(a.kind === 'start'
       ? {
-          machine: a.machine ?? '',
-          cwd: a.cwd ?? '',
-          role: a.role ?? '',
-          project: a.project ?? '',
-          message: a.message ?? '',
-          runtime: a.runtime,
-        }
+          machine: a.machine ?? '', cwd: a.cwd ?? '', role: a.role ?? '', project: a.project ?? '', runtime: a.runtime, mode: a.permission_mode ?? '',
+          message: a.message || EMPTY_DRAFT.message, // a timer's has none
+        } // prettier-ignore
       : {}),
     instruction: t.instruction ?? '',
     filter: t.filter ?? [],
@@ -96,6 +99,7 @@ export function problems(d: Draft): Partial<Record<'name' | 'to' | 'message' | '
   return out
 }
 
+/** What one from outside does. A timer's: `timerAction`. */
 function actionOf(d: Draft): TriggerAction {
   if (d.kind === 'deliver') return { kind: 'deliver', to: d.to.trim() }
   if (d.kind === 'notify') return { kind: 'notify' }
@@ -108,6 +112,14 @@ function actionOf(d: Draft): TriggerAction {
     message: d.message,
     runtime: d.runtime || 'claude-code',
   }
+}
+
+/** What a timer does: its one text is the instruction, so a new session is given no message; and its mode is its own. */
+export function timerAction(d: Draft): TriggerAction {
+  const action = actionOf(d)
+  if (action.kind !== 'start') return action
+  const { message: _, ...start } = action
+  return { ...start, permission_mode: orNull(d.mode) }
 }
 
 const filterOf = (d: Draft): TriggerCondition[] => d.filter.map((c) => ({ ...c, field: c.field.trim() }))

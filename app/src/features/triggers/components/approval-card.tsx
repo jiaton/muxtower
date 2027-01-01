@@ -8,8 +8,11 @@ import { ink, look } from '@/components/ui/intents'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import type { Session, Trigger } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
+import { folderLabelForPath } from '@/lib/folder-paths'
+import { useNow } from '@/lib/use-now'
 import { TriggerChangedError, useDecideTrigger, useTriggers } from '../api/use-triggers'
 import { fireCommand, limitsSummary } from '../model/summary'
+import { planText, scheduleText } from '../model/timing'
 import { sessionsFor } from '../model/targets'
 import { EditTrigger } from './edit-trigger'
 
@@ -29,6 +32,19 @@ export function reachesText(to: string, sessions: Session[]): string {
   return now ? `${to} (currently: ${now})` : `${to} (nobody holds it now)`
 }
 
+/** What a timer's new sessions run in, as the owner must see it before they approve: a mode above their default stands
+ *  out, and so does one its agent no longer has. */
+function ModeSaid({ started }: { started: NonNullable<Trigger['started']> }) {
+  const { mode_label: label, above_default: above, mode_there: there } = started
+  if (there && !above) return <>{label}</>
+  return (
+    <span className={ink.asking}>
+      {label}
+      {there ? ', above your default' : ': its agent has no such mode now'}
+    </span>
+  )
+}
+
 /** The hub's sessions, to name who made a trigger and whom it reaches. */
 function useHubSessions(daemonId: string): Session[] {
   const { entries } = useSessionEntries()
@@ -39,7 +55,8 @@ function useHubSessions(daemonId: string): Session[] {
  * One trigger an agent made, waiting for the owner: its instruction (what the agent will do with each event),
  * whom it reaches, which session made it, its limits and the command its watcher fires it with; Approve (after a
  * word of what it means), Reject, or Edit (the trigger's form: the owner's fix keeps its approval, given next).
- * Until approved its events are logged and dropped.
+ * Until approved its events are logged and dropped. A timer with new sessions says when, where and in which mode
+ * instead: nothing comes in from outside, and no command fires it.
  */
 export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId: string; trigger: Trigger; sessions: Session[] }) {
   const decide = useDecideTrigger(daemonId)
@@ -48,6 +65,9 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
   const to = trigger.action.kind === 'deliver' ? trigger.action.to : null
   const target = to ? reachesText(to, sessions) : trigger.action.kind === 'start' ? 'A new session' : 'You (a notification)'
   const limits = limitsSummary(trigger)
+  const now = useNow()
+  const { plan, started } = trigger
+  const folder = started?.folder ? (folderLabelForPath(started.folder) ?? started.folder) : 'its default folder'
   const maker = trigger.origin?.session_id
   const madeBy = maker
     ? said(
@@ -62,15 +82,30 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
         <ShieldQuestionMark aria-hidden className="size-4" />
         <span className={ink.strong}>Approve trigger {trigger.name}?</span>
       </div>
-      <p className={ink.hint}>An agent made it. Until you approve it, its events are logged and dropped.</p>
+      <p className={ink.hint}>
+        An agent made it. {plan ? 'It does not run until you approve it.' : 'Until you approve it, its events are logged and dropped.'}
+      </p>
       {trigger.instruction ? <p className={`${look.panel} ${ink.body} p-2 whitespace-pre-wrap`}>{trigger.instruction}</p> : null}
       <DetailList>
-        <DetailItem label="Reaches">{target}</DetailItem>
+        {plan ? <DetailItem label="When">{planText(trigger, now)}</DetailItem> : null}
+        <DetailItem label={plan && started ? 'Starts' : 'Reaches'}>{plan && started ? `A new session in ${folder}` : target}</DetailItem>
+        {plan && started ? (
+          <>
+            <DetailItem label="Machine">{started.machine}</DetailItem>
+            <DetailItem label="Permission mode">
+              <ModeSaid started={started} />
+            </DetailItem>
+          </>
+        ) : null}
         <DetailItem label="Made by">{madeBy}</DetailItem>
-        <DetailItem label="Limits">{limits || 'none'}</DetailItem>
-        <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
-          {fireCommand(trigger.name)}
-        </DetailItem>
+        {plan ? null : (
+          <>
+            <DetailItem label="Limits">{limits || 'none'}</DetailItem>
+            <DetailItem label="Fired by" code copy={fireCommand(trigger.name)} copyLabel="Copy the command">
+              {fireCommand(trigger.name)}
+            </DetailItem>
+          </>
+        )}
       </DetailList>
       {decide.error && !confirming ? <Banner tone="error">{decide.error.message}</Banner> : null}
       <div className="flex justify-end gap-2">
@@ -89,7 +124,18 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
           // it can be undone: rejected or paused at any time
           weight="normal"
           title={`Approve ${trigger.name}?`}
-          description={`Each event its watcher sends reaches ${target} with this instruction. You can pause or reject it later.`}
+          description={
+            plan && started ? (
+              <>
+                A new session starts {scheduleText(trigger, now)} in {folder} on {started.machine}, in the mode{' '}
+                <ModeSaid started={started} />. You can pause or reject it later.
+              </>
+            ) : plan ? (
+              `It runs ${scheduleText(trigger, now)} and reaches ${target}. You can pause or reject it later.`
+            ) : (
+              `Each event its watcher sends reaches ${target} with this instruction. You can pause or reject it later.`
+            )
+          }
           action={
             <>
               <Check /> Approve

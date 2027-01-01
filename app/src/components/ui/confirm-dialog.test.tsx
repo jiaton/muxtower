@@ -62,8 +62,21 @@ it('a destructive one opens on Cancel; Enter does not confirm, Ctrl+Enter does',
   expect(action()).toHaveAttribute('aria-keyshortcuts', 'Control+Enter')
 })
 
-it('Escape cancels, either weight', () => {
-  for (const weight of ['normal', 'destructive'] as const) {
+it('an ending one opens on Cancel; no Enter confirms it, nor does it show a key: its action is pressed', () => {
+  pointer(true)
+  const { onConfirm, dialog } = open('ending')
+  expect(cancel()).toHaveFocus()
+  for (const from of [dialog, cancel(), action()])
+    for (const more of [{}, { ctrlKey: true }, { metaKey: true }]) fireEvent.keyDown(from, { key: 'Enter', code: 'Enter', ...more })
+  expect(onConfirm).not.toHaveBeenCalled()
+  expect(action()).toHaveTextContent(/^Archive$/)
+  expect(action()).not.toHaveAttribute('aria-keyshortcuts')
+  fireEvent.click(action())
+  expect(onConfirm).toHaveBeenCalledTimes(1)
+})
+
+it('Escape cancels, whatever the weight', () => {
+  for (const weight of ['normal', 'ending', 'destructive'] as const) {
     const { onConfirm, onCancel, dialog } = open(weight)
     fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
     expect(onCancel).toHaveBeenCalledTimes(1)

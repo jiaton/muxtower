@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
 import { ink } from '@/components/ui/intents'
 import { Input } from '@/components/ui/input'
 import { Segmented } from '@/components/ui/segmented'
 import { Select } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import type { RuntimeInfo, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { whenOf, type FormDraft, type FormProblems } from '../model/form'
+import { canStartFresh, modeNote } from '../model/places'
 import { resolvedText, runsUnguarded, sessionsFor, targetsOf } from '../model/targets'
 import { runsADay } from '../model/timing'
 import { BYPASS_WARNING, FolderField, NotifyFields } from './action-fields'
@@ -23,6 +26,7 @@ const OFTEN = 24
 
 /** What a schedule costs, as far as it is known: how often, and the session's own last known context. */
 function costText(draft: FormDraft, found: Session[]): string | null {
+  if (draft.when !== 'outside' && draft.fresh && draft.fresh !== 'off') return null // each begins anew
   const when = whenOf(draft)
   const runs = when ? runsADay(when) : 0
   if (!(runs >= OFTEN)) return null
@@ -31,14 +35,16 @@ function costText(draft: FormDraft, found: Session[]): string | null {
   return `${runs.toLocaleString('en-US')} runs a day. ${each}${tokens ? `: ${tokens.toLocaleString('en-US')} tokens now.` : '.'}`
 }
 
-/** Where it goes: into a session, by itself or by its role; from outside also a new one, or only a push. `hubs`: to
- *  choose from, where there are several. */
+/** Where it goes: into a session, by itself or by its role; a new one each time; or only a push. `places`: this hub's
+ *  timers have all three (`hasPlaces`), as those from outside always do. `hubs`: to choose from, where there are several. */
 export function WhereFields({
   draft: d,
   set,
   errors,
+  places,
   sessions,
   runtimes,
+  there,
   hubs,
   hub,
   onHub,
@@ -46,14 +52,18 @@ export function WhereFields({
   draft: FormDraft
   set: (patch: Partial<FormDraft>) => void
   errors: FormProblems
+  places: boolean
   sessions: Session[]
   runtimes: RuntimeInfo[]
+  /** the chosen machine's own; none: not known now */
+  there?: RuntimeInfo[]
   hubs: readonly Daemon[]
   hub: string
   onHub: (id: string) => void
 }) {
   const outside = d.when === 'outside'
-  const kind = outside ? d.kind : 'deliver'
+  const all = outside || places
+  const kind = all ? d.kind : 'deliver'
   const { roles, byProject, values } = useMemo(() => {
     const targets = targetsOf(sessions)
     const projects = new Map(sessions.map((s) => [s.id, s.project ?? '']))
@@ -71,6 +81,17 @@ export function WhereFields({
   const [typing, setTyping] = useState(() => to.includes('@') && !values.has(to))
   const found = sessionsFor(to, sessions)
   const cost = costText(d, found)
+  const timers = places && !outside
+  const fresh = canStartFresh(found)
+  const isFresh = !!d.fresh && d.fresh !== 'off'
+  const mode =
+    timers && kind === 'start'
+      ? modeNote(
+          (there ?? runtimes).find((r) => r.name === d.runtime),
+          !!there,
+          d.mode,
+        )
+      : null
   return (
     <Question title="Where">
       {hubs.length > 1 ? (
@@ -82,11 +103,19 @@ export function WhereFields({
           ))}
         </Select>
       ) : null}
-      {outside ? <Segmented aria-label="Where" value={d.kind} options={KINDS} onChange={(next) => set({ kind: next })} /> : null}
+      {all ? <Segmented aria-label="Where" value={d.kind} options={KINDS} onChange={(next) => set({ kind: next })} /> : null}
       {kind === 'start' ? (
-        <FolderField draft={d} set={set} />
+        <>
+          <FolderField draft={d} set={set} />
+          {mode ? (
+            <p className={mode.stands ? ink.noteWarning : ink.meta}>
+              Permission mode: {mode.label}
+              {mode.above ? ', above your default' : ''}
+            </p>
+          ) : null}
+        </>
       ) : kind === 'notify' ? (
-        <NotifyFields />
+        <NotifyFields timer={timers} />
       ) : (
         <>
           <Select
@@ -136,6 +165,27 @@ export function WhereFields({
           {to.includes('@') && found.length ? <p className={ink.meta}>{resolvedText(found)}</p> : null}
           {outside && found.some((s) => runsUnguarded(s, runtimes)) ? <Banner tone="warning">{BYPASS_WARNING}</Banner> : null}
           {cost ? <p className={ink.noteWarning}>{cost}</p> : null}
+          {cost && timers ? (
+            <div className="flex flex-wrap gap-2">
+              {fresh ? (
+                <Button variant="outline" size="sm" onClick={() => set({ fresh: 'quiet' })}>
+                  Fresh start first
+                </Button>
+              ) : null}
+              <Button variant="outline" size="sm" onClick={() => set({ kind: 'start' })}>
+                New session
+              </Button>
+            </div>
+          ) : null}
+          {timers && !cost && (fresh || isFresh) ? (
+            <label className={`${ink.label} flex items-center justify-between gap-3`}>
+              <span className="flex flex-col">
+                Fresh start first
+                <span className={ink.aside}>A new conversation each time, in the same session</span>
+              </span>
+              <Switch checked={isFresh} onCheckedChange={(on) => set({ fresh: on ? 'quiet' : 'off' })} aria-label="Fresh start first" />
+            </label>
+          ) : null}
         </>
       )}
     </Question>

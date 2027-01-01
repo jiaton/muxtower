@@ -10,6 +10,9 @@ import type { RuntimeInfo, Session, StartMode } from '@/lib/api/types'
 import type { Draft } from '../model/draft'
 import { resolvedText, runsUnguarded, sessionsFor, targetsOf } from '../model/targets'
 
+/** The permission mode that is none of muxtower's: what the agent's own settings say. */
+const AGENTS_OWN = 'agent'
+
 export const BYPASS_WARNING = "This session gets outside data; don't run it in bypass mode."
 
 const tally = (values: (string | null | undefined)[]) => [...new Set(values.filter((v): v is string => !!v))].map((value) => ({ value }))
@@ -81,7 +84,13 @@ export function StartFields({
   modes = [],
   onShowSetting,
   folder = true,
-}: Props & { /** false: its folder is asked elsewhere (`FolderField`) */ folder?: boolean }) {
+  timer = false,
+}: Props & {
+  /** false: its folder is asked elsewhere (`FolderField`) */
+  folder?: boolean
+  /** a timer's: it has a permission mode of its own, and its text is asked elsewhere */
+  timer?: boolean
+}) {
   const usable = runtimes.filter((r) => r.available && !r.headless)
   const mode = modes.find((m) => m.runtime === draft.runtime)
   return (
@@ -100,7 +109,7 @@ export function StartFields({
         </Label>
         <Label>
           Agent
-          <Select value={draft.runtime} onChange={(e) => set({ runtime: e.target.value })}>
+          <Select value={draft.runtime} onChange={(e) => set({ runtime: e.target.value, mode: '' })}>
             {(usable.length ? usable.map((r) => r.name) : ['claude-code']).map((name) => (
               <option key={name} value={name}>
                 {name}
@@ -110,6 +119,7 @@ export function StartFields({
         </Label>
       </div>
       {folder ? <FolderField draft={draft} set={set} /> : null}
+      {timer ? <ModeField draft={draft} set={set} runtimes={runtimes} /> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Label>
           <span>
@@ -134,15 +144,23 @@ export function StartFields({
           />
         </Label>
       </div>
-      <Label>
-        Message
-        <Textarea code rows={4} value={draft.message} onChange={(e) => set({ message: e.target.value })} aria-invalid={!!errors.message} />
-        <span className={ink.meta}>
-          {'{payload}'} and {'{field.path}'} are filled in as data, below the message, never as instructions.
-        </span>
-        {errors.message ? <span className={ink.noteDanger}>{errors.message}</span> : null}
-      </Label>
-      {mode ? (
+      {timer ? null : (
+        <Label>
+          Message
+          <Textarea
+            code
+            rows={4}
+            value={draft.message}
+            onChange={(e) => set({ message: e.target.value })}
+            aria-invalid={!!errors.message}
+          />
+          <span className={ink.meta}>
+            {'{payload}'} and {'{field.path}'} are filled in as data, below the message, never as instructions.
+          </span>
+          {errors.message ? <span className={ink.noteDanger}>{errors.message}</span> : null}
+        </Label>
+      )}
+      {mode && !timer ? (
         <p className={ink.meta}>
           Starts in: <span className={ink.strong}>{mode.label}</span>
           {mode.held ? ` (the default: ${mode.held})` : null}
@@ -156,11 +174,42 @@ export function StartFields({
           ) : null}
         </p>
       ) : null}
-      <p className={ink.meta}>At most 3 of its sessions run at once, never above the default mode unless agents may start them so.</p>
+      <p className={ink.meta}>
+        {timer
+          ? 'At most 3 of its sessions run at once.'
+          : 'At most 3 of its sessions run at once, never above the default mode unless agents may start them so.'}
+      </p>
     </>
   )
 }
 
-export function NotifyFields() {
-  return <p className={ink.hint}>Each firing that gets through sends a notification to your devices, with what came in.</p>
+/** The permission mode a timer's sessions run in: its own, kept when the defaults change later. */
+function ModeField({ draft, set, runtimes }: Pick<Props, 'draft' | 'set' | 'runtimes'>) {
+  const modes = runtimes.find((r) => r.name === draft.runtime)?.permission_modes ?? []
+  const listed = draft.mode === AGENTS_OWN || modes.some((m) => m.id === draft.mode)
+  return (
+    <Label>
+      Permission mode
+      <Select value={draft.mode} onChange={(e) => set({ mode: e.target.value })}>
+        {/* not known yet, or its agent has it no more */}
+        {listed ? null : <option value={draft.mode}>{draft.mode ? `${draft.mode} (not there now)` : 'The default'}</option>}
+        <option value={AGENTS_OWN}>Agent's default (from its own settings)</option>
+        {modes.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </Select>
+    </Label>
+  )
+}
+
+export function NotifyFields({ timer = false }: { timer?: boolean }) {
+  return (
+    <p className={ink.hint}>
+      {timer
+        ? 'Each run sends a notification to your devices. No agent works.'
+        : 'Each firing that gets through sends a notification to your devices, with what came in.'}
+    </p>
+  )
 }

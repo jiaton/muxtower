@@ -33,7 +33,7 @@ function plain(id: string, name: string, project: string, asked: string, answer:
 
 export const moreProjects = (): Scene[] => [
   plain('docs-site', 'API reference pages', 'acme/docs', 'Generate the reference pages for the v2 endpoints.', 'Twelve pages written, one per endpoint.', {
-    team_role: 'writer', created_at: ago(120), updated_at: ago(12), unread: true,
+    team_role: 'writer', created_at: ago(120), updated_at: ago(12), owner_wrote_at: ago(15), unread: true,
   }),
   plain('docs-links', 'Fix broken links', 'acme/docs', 'Find and fix the broken links.', 'Fixed 7; 2 point to pages that no longer exist.', {
     node: NODE, created_at: ago(200), updated_at: ago(55),

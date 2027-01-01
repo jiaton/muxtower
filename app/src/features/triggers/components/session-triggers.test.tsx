@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session, Trigger } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
+import { server } from '@/test/server'
 import { useFollowSessions } from '../api/use-follow-sessions'
 import { useSession } from '@/features/sessions/api/use-sessions'
 import { fakeHub, session } from '../test/hub'
@@ -28,6 +30,11 @@ const DEPLOY = timer('look-at-deploy', {
 })
 const REVIEWS = outside('watch-reviews', { approval: { state: 'pending' }, needs_owner: 'approval' })
 const BACKUP = timer('backup', { enabled: false, paused_by: 'failures', needs_owner: 'failures', plan: plan({ next_at: null }) })
+/** Its run waits until the owner has not written there for an hour. */
+const NOTES = timer('notes', {
+  plan: plan({ fresh: 'quiet' }),
+  run: run(1, at(14), { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null, ended_at: null }),
+})
 const OVER = timer('old', { plan: plan({ next_at: null, ended: { at: at(9).toISOString(), why: 'done' } }) })
 
 function Badge({ daemonId }: { daemonId: string }) {
@@ -65,6 +72,78 @@ describe.each(['badge', 'menu'] as const)('a session’s triggers, from its %s',
       'look-at-deployin 2 honce, 16:20·by the agent Run now Pause Delete',
     ]) // prettier-ignore
     expect(within(box).getByRole('button', { name: 'Ended · 1' })).toBeInTheDocument()
+  })
+
+  it('Run now that would clear what the owner just wrote asks first, again when they wrote since, and sends the hub’s own time', async () => {
+    const hub = show(way, [NOTES])
+    // as the hub writes it: finer than a Date holds, so one made from it would be another text
+    const first = at(14, 10).toISOString().replace('.000Z', '.123456+00:00')
+    const second = at(14, 18).toISOString().replace('.000Z', '.654321+00:00')
+    const answers = [first, second, null]
+    const sent: unknown[] = []
+    server.use(
+      http.post('http://box.test/v1/triggers/notes/run', async ({ request }) => {
+        const text = await request.text()
+        sent.push(text ? JSON.parse(text) : null)
+        const wrote = answers.shift()
+        return wrote
+          ? HttpResponse.json(
+              { detail: 'you wrote there', code: 'owner_wrote', session_id: 'builder', owner_wrote_at: wrote, only_activity: false },
+              { status: 409 },
+            )
+          : HttpResponse.json(run(1, at(14, 20), { state: 'queued' }), { status: 201 })
+      }),
+    )
+    const box = await sheet(way)
+    fireEvent.click(await within(box).findByRole('button', { name: 'Run now' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Run notes now?' })
+    expect(ask).toHaveTextContent('You wrote to builder 9 minutes ago. Start it fresh now?')
+    expect(sent).toEqual([null])
+    fireEvent.click(within(ask).getByRole('button', { name: /Start fresh/ }))
+    expect(await within(ask).findByText('You wrote to builder 1 minute ago. Start it fresh now?')).toBeInTheDocument()
+    expect(within(ask).queryByText('you wrote there')).toBeNull() // asked, not an error
+    fireEvent.click(within(ask).getByRole('button', { name: /Start fresh/ }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(sent).toEqual([null, { owner_wrote_at: first }, { owner_wrote_at: second }])
+    expect(hub.sent).toEqual([])
+  })
+
+  it('a run that waits for something else, or is under way, leaves no Run now', async () => {
+    const busy = timer('busy', { run: run(1, at(14), { state: 'waiting', result: null, reason: 'busy' }) })
+    const going = timer('going', { run: run(1, at(14), { state: 'going', result: null }) })
+    show(way, [busy, going])
+    const box = await sheet(way)
+    await within(box).findByText('going')
+    expect(within(box).queryByRole('button', { name: 'Run now' })).toBeNull()
+  })
+
+  it('another refusal, with no code, is no question: the hub’s words stand in the sheet', async () => {
+    show(way, [NOTES]) // its Run now is refused (`fakeHub`)
+    const box = await sheet(way)
+    fireEvent.click(await within(box).findByRole('button', { name: 'Run now' }))
+    expect(await within(box).findByText('a run is already waiting')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('Cancel leaves the session as it is', async () => {
+    show(way, [NOTES])
+    let asked = 0
+    server.use(
+      http.post('http://box.test/v1/triggers/notes/run', () => {
+        asked++
+        return HttpResponse.json(
+          { detail: 'x', code: 'owner_wrote', session_id: 'builder', owner_wrote_at: at(14, 10).toISOString(), only_activity: true },
+          { status: 409 },
+        )
+      }),
+    )
+    const box = await sheet(way)
+    fireEvent.click(await within(box).findByRole('button', { name: 'Run now' }))
+    const ask = await screen.findByRole('alertdialog')
+    expect(ask).toHaveTextContent('builder was last active 10 minutes ago. Start it fresh now?')
+    fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(asked).toBe(1)
   })
 
   it('Pause goes to its hub; New has this session chosen', async () => {

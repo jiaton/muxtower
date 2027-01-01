@@ -1,10 +1,10 @@
 import { http, HttpResponse } from 'msw'
-import type { Session, Trigger, TriggerRun } from '@/lib/api/types'
+import type { RuntimeInfo, Session, StartMode, Trigger, TriggerRun } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { server } from '@/test/server'
 
 export const session = (id: string, more: Partial<Session> = {}) =>
-  ({ id, name: id, state: 'idle', project: 'acme/shop', team_role: null, trigger_approvals: [], needs_you: false, needs_attention: false, ...more }) as Session // prettier-ignore
+  ({ id, name: id, state: 'idle', project: 'acme/shop', team_role: null, trigger_approvals: [], needs_you: false, needs_attention: false, capabilities: { fresh_start: false }, ...more }) as Session // prettier-ignore
 
 export interface FakeHub {
   id: string
@@ -19,7 +19,7 @@ export interface FakeHub {
 }
 
 /** A paired hub at `http://<name>.test` with these triggers. `timers: false`: one from before timers, which has no such
- *  address; `node`: it is joined to a hub, whose lists it gives; `down`: it cannot be reached. */
+ *  address; `level`: what its timers can do; `node`: it is joined to a hub, whose lists it gives; `down`: it cannot be reached. */
 export function fakeHub(
   name: string,
   {
@@ -27,9 +27,20 @@ export function fakeHub(
     sessions = [session('builder')],
     runs = [],
     timers = true,
+    level = 1,
+    modes = [],
+    runtimes = [],
     node = false,
     down = false,
-  }: Partial<Pick<FakeHub, 'triggers' | 'sessions'>> & { runs?: TriggerRun[]; timers?: boolean; node?: boolean; down?: boolean } = {},
+  }: Partial<Pick<FakeHub, 'triggers' | 'sessions'>> & {
+    runs?: TriggerRun[]
+    timers?: boolean
+    level?: number
+    modes?: StartMode[]
+    runtimes?: RuntimeInfo[]
+    node?: boolean
+    down?: boolean
+  } = {},
 ): FakeHub {
   const url = `http://${name}.test`
   let reads = 0
@@ -42,9 +53,9 @@ export function fakeHub(
   server.use(
     http.get(`${url}/v1/sessions`, () => HttpResponse.json(hub.sessions)),
     http.get(`${url}/v1/hub`, () => HttpResponse.json({ url: node ? 'http://hub.test' : null, connected: node })),
-    http.get(`${url}/v1/triggers/timers`, () => (timers ? HttpResponse.json({ available: true, zone: 'Europe/Berlin' }) : none())),
-    http.get(`${url}/v1/triggers/start-modes`, () => HttpResponse.json([])),
-    http.get(`${url}/v1/runtimes`, () => HttpResponse.json([])),
+    http.get(`${url}/v1/triggers/timers`, () => (timers ? HttpResponse.json({ available: true, level, zone: 'Europe/Berlin' }) : none())),
+    http.get(`${url}/v1/triggers/start-modes`, () => HttpResponse.json(modes)),
+    http.get(`${url}/v1/runtimes`, () => HttpResponse.json(runtimes)),
     http.get(`${url}/v1/nodes`, () => HttpResponse.json([])),
     http.get(`${url}/v1/triggers`, () => {
       reads++

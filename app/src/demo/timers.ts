@@ -40,6 +40,12 @@ export function nextTime(when: NewPlan['when'], now: number, from = now): number
   return null
 }
 
+/** The weekly time that came at `at`, by the hub's clock. */
+export function weeklyAt(at: number): NewPlan['when'] {
+  const said = new Date(wall(at))
+  return { kind: 'daily', time: said.toISOString().slice(11, 16), days: [DAYS[said.getUTCDay()]!] }
+}
+
 /** "2027-01-04T09:00:00", with no zone of its own, is by the hub's clock; kept as the moment it is. */
 const placed = (when: NewPlan['when']): NewPlan['when'] =>
   when.kind === 'once' && !/(Z|[+-]\d\d:\d\d)$/.test(when.at)

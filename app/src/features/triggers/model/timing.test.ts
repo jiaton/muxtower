@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { NOW, at, outside, plan, run, timer } from '../test/timers'
-import { clockSaid, dayTime, endsText, historyLines, lastSaid, nextSaid, runsADay, scheduleText, timeUntil, whenText } from './timing'
+import {
+  clockSaid,
+  dayTime,
+  endsText,
+  historyLines,
+  lastSaid,
+  nextSaid,
+  runsADay,
+  scheduleText,
+  timeUntil,
+  whenText,
+  wroteAgo,
+} from './timing'
 
 const now = NOW.getTime()
 const here = plan().zone
@@ -118,6 +130,7 @@ describe('the next time', () => {
     ['waits for approval, on an older hub', outside('a', { approval: { state: 'pending' } }), 'waits for your approval', true],
     ['rejected', outside('a', { approval: { state: 'rejected' } }), 'rejected', false],
     ['paused itself', timer('a', { enabled: false, paused_by: 'failures', needs_owner: 'failures' }), 'paused', true],
+    ['its mode is gone', timer('a', { enabled: false, paused_by: 'mode', needs_owner: 'mode' }), 'paused', true],
     ['paused by hand', timer('a', { enabled: false, paused_by: 'owner' }), 'paused', false],
     ['from outside', outside('a'), '', false],
     ['from outside, paused', outside('a', { enabled: false }), 'paused', false],
@@ -150,6 +163,26 @@ it('says that a schedule cannot be read, and nothing about a time', () => {
   expect(scheduleText(t, now)).toBe("This muxtower can't read its schedule")
   expect(lastSaid(t, now)).toBeNull()
   expect(scheduleText(outside('a'), now)).toBe('from outside')
+})
+
+it.each([
+  [at(14, 5), '15:05, once writer is quiet'],
+  [at(13, 10), 'once writer is quiet'], // an hour ago and more: the hub looks again in a moment
+  [null, 'once writer is quiet'],
+])('a run that waits until the owner has not written for an hour: %s', (wrote, words) => {
+  const t = timer('notes', { run: run(2, at(14), { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null }) })
+  expect(nextSaid(t, now, { name: 'writer', owner_wrote_at: wrote?.toISOString() ?? null }).words).toBe(words)
+  expect(nextSaid(t, now).words).toBe('waiting')
+})
+
+it.each([
+  [at(14, 10), '10 minutes ago'],
+  [at(14, 19), '1 minute ago'],
+  [at(14, 20), 'just now'],
+  [at(14, 21), 'just now'], // the hub's clock is ahead
+  [at(13, 15), 'at 13:15'],
+])('how long ago the owner wrote: %s', (wrote, words) => {
+  expect(wroteAgo(wrote.toISOString(), now)).toBe(words)
 })
 
 describe('the clock in a session’s header', () => {
@@ -253,6 +286,21 @@ describe('the history', () => {
       times: 14,
     })
     expect(historyLines([missed], now).map((l) => [l.words, l.time])).toEqual([['skipped ×14', '12:00–14:10']])
+  })
+
+  it('runs that each started a session of their own keep a line each', () => {
+    const lines = historyLines([run(2, at(14), { session_id: 's-2' }), run(1, at(13), { session_id: 's-1' })], now)
+    expect(lines.map((l) => l.sessionId)).toEqual(['s-2', 's-1'])
+  })
+
+  it('says that its session could not start fresh, and names the session of each run', () => {
+    const lines = historyLines([run(2, at(14, 3), { result: 'finished', fresh: 'failed', session_id: 's-2' }), run(1, at(13, 3), { result: 'finished', fresh: 'cleared' })], now) // prettier-ignore
+    expect(lines.map((l) => [l.note, l.sessionId])).toEqual([['no fresh start', 's-2'], ['', 'builder']]) // prettier-ignore
+  })
+
+  it('names the three sessions that kept a new one from starting', () => {
+    const skipped = run(0, at(14), { number: null, result: 'skipped', reason: 'sessions', handed_at: null, session_id: null, detail: 'notes 1, notes 2, notes 3' }) // prettier-ignore
+    expect(historyLines([skipped], now).map((l) => [l.words, l.note])).toEqual([['skipped', 'three of its sessions were still open: notes 1, notes 2, notes 3']]) // prettier-ignore
   })
 
   it('says what a run that has not ended waits for', () => {

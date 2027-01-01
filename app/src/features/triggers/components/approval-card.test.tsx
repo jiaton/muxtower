@@ -4,8 +4,9 @@ import { http, HttpResponse } from 'msw'
 import { addDaemon, wrapper } from '@/test/render'
 import { DAEMON_URL, server } from '@/test/server'
 import { wholeSession } from '@/fixtures/session'
-import type { Session } from '@/lib/api/types'
+import type { Session, Trigger } from '@/lib/api/types'
 import { PENDING, serveTriggers, SESSIONS, TRIGGER } from '../test/daemon'
+import { plan } from '../test/timers'
 import { reachesText, SessionTriggerApprovals } from './approval-card'
 import { TriggersSettings } from './triggers-settings'
 
@@ -149,4 +150,45 @@ it('reads the triggers again once, not without end, when the session names one t
   await new Promise((r) => setTimeout(r, 300))
   expect(reads).toBe(2)
   expect(screen.queryByRole('listitem')).toBeNull()
+})
+
+/** A timer an agent proposes, with a new session each time. */
+const PROPOSED: Trigger = {
+  ...PENDING,
+  action: { kind: 'start', cwd: '~/code/shop', runtime: 'claude-code', permission_mode: 'auto', message: '' },
+  plan: plan({ when: { kind: 'daily', time: '09:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, next_at: null }),
+  started: { machine: 'box', folder: '/home/dev/code/shop', mode: 'auto', mode_label: 'Auto', above_default: false, mode_there: true },
+}
+
+it('a timer with new sessions: when, in which folder, on which machine and in which mode, and nothing of events', async () => {
+  const sent = serveTriggers([PROPOSED])
+  show()
+  const shown = await card()
+  expect(shown).toHaveTextContent('It does not run until you approve it.')
+  expect(shown).toHaveTextContent('Whenweekdays 09:00')
+  expect(shown).toHaveTextContent(/StartsA new session in .*code\/shop/)
+  expect(shown).toHaveTextContent('Machinebox')
+  expect(shown).toHaveTextContent('Permission modeAuto')
+  expect(shown).not.toHaveTextContent(/above your default|event|Fired by/)
+  fireEvent.click(within(shown).getByRole('button', { name: 'Approve' }))
+  const ask = screen.getByRole('alertdialog')
+  expect(ask).toHaveTextContent(/A new session starts weekdays 09:00 in .*code\/shop on box, in the mode Auto\./)
+  fireEvent.click(within(ask).getByRole('button', { name: /Approve/ }))
+  await waitFor(() => expect(sent).toContainEqual(['POST acme-web approve', { content: 'c-acme-web' }]))
+})
+
+it.each([
+  [{ mode_label: 'Bypass permissions', above_default: true }, 'Bypass permissions, above your default'],
+  [{ mode_label: 'Old mode', mode_there: false }, 'Old mode: its agent has no such mode now'],
+])('its mode stands out: %o', async (more, words) => {
+  serveTriggers([{ ...PROPOSED, started: { ...PROPOSED.started!, ...more } }])
+  show()
+  const shown = await card()
+  expect(shown).toHaveTextContent(`Permission mode${words}`)
+  const look = within(shown).getByText(words).className
+  // and so it does in the question: it is the reason for asking again
+  fireEvent.click(within(shown).getByRole('button', { name: 'Approve' }))
+  const ask = screen.getByRole('alertdialog')
+  expect(ask).toHaveTextContent(`in the mode ${words}. You can pause or reject it later.`)
+  expect(within(ask).getByText(words)).toHaveClass(look)
 })

@@ -23,7 +23,13 @@ export function moreText(d: FormDraft, name: string, mixed: string): string {
     never: 'never ends',
     mixed: `ends: ${mixed}`,
   }
-  return [name, d.when === 'repeats' ? ends[d.ends] : null, d.when !== 'outside' && d.tell === 'needs' ? 'tells on failure or need' : null]
+  const timer = d.when !== 'outside'
+  return [
+    name,
+    d.when === 'repeats' ? ends[d.ends] : null,
+    timer && d.kind === 'deliver' && d.fresh === 'quiet' ? 'after an hour of quiet' : null,
+    timer && d.kind !== 'notify' && d.tell === 'needs' ? 'tells on failure or need' : null,
+  ]
     .filter(Boolean)
     .join(' · ')
 }
@@ -66,11 +72,13 @@ export function MoreFields({
             Ends
             <Select value={d.ends} onChange={(e) => set({ ends: e.target.value as FormDraft['ends'] })}>
               {mixed ? <option value="mixed">{mixed}</option> : null}
-              {ENDS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
+              {ENDS.filter(([value]) => value !== 'done' || d.kind !== 'notify' || d.when === 'outside' || d.ends === 'done').map(
+                ([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ),
+              )}
             </Select>
           </Label>
           {d.ends === 'count' ? (
@@ -99,7 +107,22 @@ export function MoreFields({
           <Wrong>{errors.count ?? errors.lastDay}</Wrong>
         </div>
       ) : null}
-      {d.when === 'outside' ? null : (
+      {d.when !== 'outside' && d.kind === 'deliver' && d.fresh && d.fresh !== 'off' ? (
+        <div className="flex flex-col gap-1.5">
+          <span className={ink.label}>Start fresh</span>
+          <Segmented
+            aria-label="Start fresh"
+            value={d.fresh}
+            options={[
+              { value: 'quiet', label: 'After an hour of quiet' },
+              { value: 'always', label: 'Always' },
+            ]}
+            onChange={(fresh) => set({ fresh })}
+          />
+          <p className={ink.meta}>Quiet: you have not written in the session for an hour. Until then the run waits.</p>
+        </div>
+      ) : null}
+      {d.when === 'outside' || d.kind === 'notify' ? null : (
         <div className="flex flex-col gap-1.5">
           <span className={ink.label}>Tell me</span>
           <Segmented

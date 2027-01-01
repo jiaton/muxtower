@@ -16,12 +16,12 @@ async function open(browser: Browser, zone: string): Promise<Page> {
 const row = (page: Page, name: string) => page.getByRole('list', { name: 'Triggers' }).getByRole('listitem').filter({ hasText: name })
 const time = (form: ReturnType<Page['getByRole']>) => form.getByLabel('Time', { exact: true })
 
-/** New's form, with where and what filled in. */
+/** New's form, with where and what filled in: a session that has no timer yet, so its clock is this one's. */
 async function newTimer(page: Page, what: string) {
   await page.getByRole('button', { name: 'New', exact: true }).click()
   const form = page.getByRole('dialog', { name: 'New trigger' })
-  await expect(form.getByRole('option', { name: /^web-app/ })).toBeAttached()
-  await form.getByRole('combobox', { name: 'Session' }).selectOption('web-app')
+  await expect(form.getByRole('option', { name: /^shop-api/ })).toBeAttached()
+  await form.getByRole('combobox', { name: 'Session' }).selectOption('shop-api')
   await form.getByRole('textbox', { name: 'What' }).fill(what)
   return form
 }
@@ -51,7 +51,7 @@ test('once: day and time are by the hub’s clock, and it goes off at that momen
   await expect(time(edit)).toHaveValue('05:00')
   await expect(edit.getByRole('combobox', { name: 'Day' })).toHaveValue('tomorrow')
   await expect(edit.getByText('Los Angeles time (08:00 here)')).toBeVisible()
-  await page.evaluate(() => (location.hash = '#/d/demo/s/web-app'))
+  await page.evaluate(() => (location.hash = '#/d/demo/s/shop-api'))
   const clock = page.getByRole('button', { name: 'Next run 08:00: water-the-plants' })
   await routeDrawn(clock)
   await expect(clock).toHaveText('08:00')
