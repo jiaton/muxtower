@@ -311,7 +311,7 @@ class NodeSource(PaneInputSource):
         params: dict[str, Any] = {"owner": True} if by_owner else {}
         if expected is not None:
             params["expected"] = expected
-        return ApprovalResult.model_validate(self._call(session_id, "deny", params)).state
+        return ApprovalResult.model_validate(self._call(session_id, "deny", params or None)).state
 
     def send_input(
         self, session_id: str, body: SendInput, sender: Sender = Sender.OWNER, *, restricted: bool = False
