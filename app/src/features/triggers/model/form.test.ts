@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest'
+import type { Trigger } from '@/lib/api/types'
+import { at, NOW, outside, plan, timer } from '../test/timers'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, planAgain, wallClock, type FormDraft, type Opened } from './form'
+import { here } from './timing'
+
+const now = NOW.getTime()
+const zone = here()
+const opened = (trigger: Trigger): Opened => ({ trigger, form: formOf(trigger, now) })
+const WRITTEN = { instruction: 'Look at CI.', to: 'builder', name: 'check-ci', named: true }
+const form = (more: Partial<FormDraft> = {}): FormDraft => ({ ...newForm(now, zone), ...WRITTEN, ...more })
+
+describe('a timer opened and saved unchanged is the same', () => {
+  it.each([
+    ['every 10 min', { when: { kind: 'every', seconds: 600 } }],
+    ['every 2 h', { when: { kind: 'every', seconds: 7200 } }],
+    ['every 90 s', { when: { kind: 'every', seconds: 90 } }],
+    ['every day', { when: { kind: 'daily', time: '02:00', days: [] } }],
+    ['days out of order', { when: { kind: 'daily', time: '09:00', days: ['fri', 'mon'] } }],
+    ['once', { when: { kind: 'once', at: at(9, 0, 31).toISOString() } }],
+    ['several ends at once', { ends: { when_done: true, runs: 50, on: '2027-01-31' } }],
+    ['ends after runs', { ends: { when_done: false, runs: 3 } }],
+    ['ends on a day', { ends: { when_done: false, on: '2027-01-31' } }],
+    ['tells only on need', { tell: 'needs' }],
+  ] as [string, Parameters<typeof plan>[0]][])('%s', (_, more) => {
+    const t = timer('check-ci', { instruction: 'Look at CI.', plan: plan(more) })
+    const was = opened(t)
+    expect(formProblems(was.form, now, zone, was)).toEqual({})
+    const { when, ends, tell } = t.plan!
+    expect(changed(was.form, was, zone)).toEqual({
+      name: 'check-ci',
+      action: t.action,
+      instruction: 'Look at CI.',
+      plan: { when, ends, tell, browser_zone: zone },
+      clear_dedupe: false,
+      clear_rate: false,
+    })
+  })
+})
+
+it('one from outside with everything it can have, opened and saved unchanged, is the same', () => {
+  const t = outside('deals', {
+    action: {
+      kind: 'start',
+      cwd: '/srv',
+      machine: 'laptop',
+      role: 'triage',
+      project: 'acme/app',
+      message: 'm {payload}',
+      runtime: 'codex',
+    },
+    instruction: 'Read it.',
+    filter: [{ field: 'a.b', op: 'regex', value: '^x' }],
+    dedupe: { days: 3, field: 'id' },
+    rate_per_hour: 5,
+  })
+  const was = opened(t)
+  expect(changed(was.form, was, zone)).toEqual({
+    name: t.name, action: t.action, instruction: t.instruction, filter: t.filter, dedupe: t.dedupe, clear_dedupe: false, rate_per_hour: 5, clear_rate: false,
+  }) // prettier-ignore
+})
+
+describe('what is sent', () => {
+  it('a new timer: into a session, its time without an offset, nothing that is only for events, and this browser’s zone', () => {
+    const d = form({ kind: 'notify', day: '2026-12-31', time: '16:20', dedupe: true, filter: [{ field: 'a', op: 'equals', value: 'b' }] })
+    expect(newTrigger(d, 'Europe/Berlin')).toEqual({
+      name: 'check-ci', enabled: true, action: { kind: 'deliver', to: 'builder' }, instruction: 'Look at CI.', filter: [], rate_per_hour: null,
+      plan: { when: { kind: 'once', at: '2026-12-31T16:20:00' }, ends: { when_done: false }, tell: 'always', browser_zone: 'Europe/Berlin' },
+    }) // prettier-ignore
+  })
+
+  it('repeating ones, and their ends', () => {
+    const of = (more: Partial<FormDraft>) => newTrigger(form({ when: 'repeats', ...more }), zone).plan
+    expect(of({ every: '2', unit: 'hours', ends: 'done' })).toMatchObject({ when: { kind: 'every', seconds: 7200 }, ends: { when_done: true } }) // prettier-ignore
+    expect(of({ unit: 'days', time: '09:00', days: ['wed', 'mon'], ends: 'count', count: '5' })).toMatchObject({
+      when: { kind: 'daily', time: '09:00', days: ['mon', 'wed'] },
+      ends: { when_done: false, runs: 5 },
+    })
+    expect(of({ ends: 'date', lastDay: '2027-01-31' })?.ends).toEqual({ when_done: false, on: '2027-01-31' })
+  })
+
+  it('an ended one, and one whose schedule could not be read, runs again; a paused one stays paused', () => {
+    const ended = opened(timer('a', { plan: plan({ ended: { at: at(9).toISOString(), why: 'done' } }) }))
+    expect(changed(ended.form, ended, zone).enabled).toBe(true)
+    const unread = opened(timer('a', { enabled: false, plan: plan({ when: null, next_at: null }) }))
+    expect(changed(unread.form, unread, zone)).toMatchObject({ enabled: true, plan: { when: { kind: 'once' } } })
+    const paused = opened(timer('a', { enabled: false, paused_by: 'owner' }))
+    expect(changed(paused.form, paused, zone)).not.toHaveProperty('enabled')
+  })
+
+  it('started again as it is, with this browser’s zone too', () => {
+    const daily = { kind: 'daily', time: '09:00', days: [] } as const
+    const ended = { at: at(9).toISOString(), why: 'done' } as const
+    const t = timer('a', { plan: plan({ when: { ...daily, days: [] }, ended }) })
+    expect(planAgain(t, now)).toEqual({ when: daily, ends: { when_done: false }, tell: 'always', browser_zone: zone })
+    expect(planAgain(timer('a', { plan: plan({ when: { kind: 'once', at: at(9).toISOString() }, ended }) }), now)).toBeNull()
+    expect(planAgain(timer('a', { plan: plan({ ends: { when_done: false, on: '2026-12-29' }, ended }) }), now)).toBeNull()
+  })
+})
+
+describe('what is wrong', () => {
+  const wrong = (more: Partial<FormDraft>, was?: Opened) => formProblems(form(more), now, zone, was)
+  it('says it for its field', () => {
+    expect(wrong({ day: '2026-12-31' })).toEqual({})
+    expect(wrong({ day: '2026-12-30', time: '14:20' })).toEqual({ when: 'This time is past.' })
+    expect(wrong({ day: '', time: '14:20' }).when).toBeTruthy()
+    expect(wrong({ when: 'repeats', every: '0' }).when).toBeTruthy()
+    expect(wrong({ when: 'repeats', every: '1.5' }).when).toBeTruthy()
+    expect(wrong({ when: 'repeats', unit: 'days', days: [] })).toEqual({ days: 'Pick a day.' })
+    expect(wrong({ when: 'repeats', ends: 'count', count: 'x' }).count).toBeTruthy()
+    expect(wrong({ when: 'repeats', ends: 'date', lastDay: '2026-12-29' }).lastDay).toBe('This day is past.')
+    expect(wrong({ when: 'repeats', instruction: ' ', to: '' })).toMatchObject({ instruction: expect.any(String), to: 'Pick a session.' })
+    // what is only for events from outside is not asked of a timer
+    expect(wrong({ when: 'repeats', rate: '0', dedupe: true })).toEqual({})
+    expect(wrong({ when: 'outside', rate: '0', instruction: '' })).toEqual({ rate: expect.any(String) })
+  })
+
+  it('a once time that has come is no mistake while its run waits; of one that ended it is', () => {
+    const once = plan({ when: { kind: 'once', at: at(14).toISOString() }, next_at: null })
+    const waits = opened(timer('check-ci', { instruction: 'x', plan: once }))
+    expect(formProblems(waits.form, now, zone, waits)).toEqual({})
+    const over = opened(timer('check-ci', { instruction: 'x', plan: { ...once, ended: { at: at(14).toISOString(), why: 'once' } } }))
+    expect(formProblems(over.form, now, zone, over)).toEqual({ when: 'This time is past.' })
+  })
+})
+
+it('reads a moment by another zone’s clock, over midnight', () => {
+  expect(wallClock(Date.parse('2026-12-30T23:30:00Z'), 'Asia/Tokyo')).toEqual({ day: '2026-12-31', time: '08:30' })
+  const t = timer('a', { plan: plan({ when: { kind: 'once', at: '2026-12-30T23:30:00Z' }, zone: 'Asia/Tokyo' }) })
+  expect(formOf(t, now)).toMatchObject({ day: '2026-12-31', time: '08:30' })
+})
+
+it('names it after its first words, never like one that is there', () => {
+  expect(nameFrom('Look at CI on the open pull request.', [])).toBe('look-at-ci')
+  expect(nameFrom('Look at CI', ['look-at-ci', 'look-at-ci-2'])).toBe('look-at-ci-3')
+  expect(nameFrom("L'été à Paris", [])).toBe('lete-a-paris')
+  expect(nameFrom('部署', [])).toBe('trigger')
+  expect(nameFrom(' ', [])).toBe('')
+})

@@ -6,6 +6,7 @@ import { MetaLine } from '@/components/ui/meta-line'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { cn } from '@/lib/cn'
 import { useNow } from '@/lib/use-now'
+import { useLayer } from '../hooks/use-layer'
 import { useTriggerActions, type TriggerAction } from '../hooks/use-trigger-actions'
 import type { TriggerEntry } from '../model/order'
 import { endsText, nextSaid, runsADay, scheduleText, waitsFor } from '../model/timing'
@@ -31,6 +32,7 @@ function headline({ trigger: t }: TriggerEntry, now: number): string {
 export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry; onClose: () => void; onEdit?: () => void }) {
   const { trigger: t, daemon } = entry
   const now = useNow()
+  const layer = useLayer()
   const { entries } = useSessionEntries()
   const sessions = entries.filter((e) => e.daemon.id === daemon.id).map((e) => e.session)
   const { actions, busy, error } = useTriggerActions(entry, onEdit)
@@ -51,7 +53,7 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
     </Button>
   )
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog key={layer} open onOpenChange={(open) => !open && onClose()}>
       <DialogContent title={t.name} className="sm:max-w-xl" actions={<TriggerMenu entry={entry} actions={actions} />}>
         {asks ? (
           <ul>

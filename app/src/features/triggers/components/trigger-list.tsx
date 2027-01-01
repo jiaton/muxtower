@@ -8,6 +8,7 @@ import { entryKey } from '@/features/sessions/model/facets'
 import { useNow } from '@/lib/use-now'
 import { ordered, type TriggerEntry } from '../model/order'
 import { TriggerDialog } from './trigger-dialog'
+import { TriggerEditor } from './trigger-editor'
 import { TriggerLine } from './trigger-line'
 import { TriggerOpened } from './trigger-opened'
 
@@ -15,7 +16,8 @@ import { TriggerOpened } from './trigger-opened'
  *  stays open when the page is folded or unfolded. */
 export interface OpenTrigger {
   key: string
-  editing: boolean
+  /** its form is open, on the trigger as it was then: what is typed outlives a list read again without it */
+  editing: TriggerEntry | null
 }
 
 /** Triggers as a list, in the page's order, the ended folded under it. */
@@ -44,8 +46,8 @@ export function TriggerList({
       nameOf={(daemonId, id) => names.get(entryKey(daemonId, id))}
       hub={hubs > 1 ? entry.daemon.name : undefined}
       here={here}
-      onOpen={() => onOpen({ key: entry.key, editing: false })}
-      onEdit={entry.trigger.plan ? undefined : () => onOpen({ key: entry.key, editing: true })}
+      onOpen={() => onOpen({ key: entry.key, editing: null })}
+      onEdit={() => onOpen({ key: entry.key, editing: entry })}
     />
   )
   if (!entries.length)
@@ -86,16 +88,19 @@ export function OpenedTrigger({
   entries,
   open,
   onChange,
+  onShowSetting,
 }: {
   entries: readonly TriggerEntry[]
   open: OpenTrigger | null
   onChange: (open: OpenTrigger | null) => void
+  onShowSetting?: () => void
 }) {
+  const close = () => onChange(null)
+  if (open?.editing?.timers)
+    return <TriggerEditor hubs={[open.editing.daemon]} trigger={open.editing.trigger} onClose={close} onShowSetting={onShowSetting} />
   const entry = open && entries.find((e) => e.key === open.key)
   if (!entry) return null
-  const close = () => onChange(null)
-  if (open.editing || !entry.timers) return <TriggerDialog daemonId={entry.daemon.id} trigger={entry.trigger} onClose={close} />
-  return (
-    <TriggerOpened entry={entry} onClose={close} onEdit={entry.trigger.plan ? undefined : () => onChange({ ...open, editing: true })} />
-  )
+  if (!entry.timers)
+    return <TriggerDialog daemonId={entry.daemon.id} trigger={entry.trigger} onClose={close} onShowSetting={onShowSetting} />
+  return <TriggerOpened entry={entry} onClose={close} onEdit={() => onChange({ ...open, editing: entry })} />
 }

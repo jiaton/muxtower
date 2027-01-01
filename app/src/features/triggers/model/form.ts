@@ -1,0 +1,226 @@
+/** What the form holds: today's draft of a trigger from outside (`draft.ts`), and a timer's schedule as typed. */
+import type { NewPlan, Trigger, TriggerPatch, TriggerPlan, TriggerSpec } from '@/lib/api/types'
+import { draftOf, EMPTY_DRAFT, patchOf, problems, specOf, whole, type Draft } from './draft'
+import { here } from './timing'
+
+type When = NewPlan['when']
+type Ends = TriggerPlan['ends']
+export type Day = NonNullable<Extract<When, { kind: 'daily' }>['days']>[number]
+
+export const WEEK: readonly Day[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+export interface FormDraft extends Draft {
+  when: 'once' | 'repeats' | 'outside'
+  /** once: the day, "2027-01-04" */
+  day: string
+  /** once, and on days: "09:00" */
+  time: string
+  every: string
+  unit: 'seconds' | 'minutes' | 'hours' | 'days'
+  days: Day[]
+  /** `mixed`: several at once, as an agent can set them; kept as they are */
+  ends: 'done' | 'count' | 'date' | 'never' | 'mixed'
+  count: string
+  lastDay: string
+  tell: NewPlan['tell']
+  /** its name was typed; until then it follows the text */
+  named: boolean
+}
+
+/** A moment as `zone`'s calendar and clock say it: "2027-01-04" and "16:20". */
+export function wallClock(at: number, zone: string): { day: string; time: string } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(at) // prettier-ignore
+  const of = (type: string) => parts.find((p) => p.type === type)!.value
+  return { day: `${of('year')}-${of('month')}-${of('day')}`, time: `${of('hour')}:${of('minute')}` }
+}
+
+/** The day after "2027-01-04" by the calendar. */
+export function dayAfter(day: string): string {
+  const at = new Date(`${day}T12:00:00Z`)
+  at.setUTCDate(at.getUTCDate() + 1)
+  return at.toISOString().slice(0, 10)
+}
+
+/** A new trigger's form: once, at the next full hour. */
+export function newForm(now: number, zone: string, to = ''): FormDraft {
+  const { day, time } = wallClock(now + 3_600_000, zone)
+  return {
+    ...EMPTY_DRAFT,
+    to,
+    when: 'once',
+    day,
+    time: `${time.slice(0, 2)}:00`,
+    every: '10',
+    unit: 'minutes',
+    days: WEEK.slice(0, 5),
+    ends: 'never',
+    count: '50',
+    lastDay: day,
+    tell: 'always',
+    named: false,
+  }
+}
+
+function endsFields(ends: Ends): Partial<FormDraft> {
+  const set = [ends.when_done, ends.runs, ends.on].filter(Boolean).length
+  return {
+    ends: set > 1 ? 'mixed' : ends.when_done ? 'done' : ends.runs ? 'count' : ends.on ? 'date' : 'never',
+    ...(ends.runs ? { count: String(ends.runs) } : {}),
+    ...(ends.on ? { lastDay: ends.on } : {}),
+  }
+}
+
+function whenFields(when: When, zone: string): Partial<FormDraft> {
+  if (when.kind === 'once') return { when: 'once', ...wallClock(Date.parse(when.at), zone) }
+  if (when.kind === 'daily')
+    return {
+      when: 'repeats',
+      unit: 'days',
+      time: when.time,
+      days: when.days?.length ? WEEK.filter((d) => when.days!.includes(d)) : [...WEEK],
+    }
+  const [unit, size] = when.seconds % 3600 === 0 ? (['hours', 3600] as const) : when.seconds % 60 === 0 ? (['minutes', 60] as const) : (['seconds', 1] as const) // prettier-ignore
+  return { when: 'repeats', unit, every: String(when.seconds / size) }
+}
+
+/** A trigger's form as it stands. A schedule the hub cannot read begins as a new one's. */
+export function formOf(t: Trigger, now: number): FormDraft {
+  const zone = t.plan?.zone ?? 'UTC'
+  let fresh: FormDraft
+  try {
+    fresh = newForm(now, zone)
+  } catch {
+    fresh = newForm(now, 'UTC') // a zone this browser does not know
+  }
+  const base = { ...fresh, ...draftOf(t), named: true }
+  if (!t.plan) return { ...base, when: 'outside' }
+  return { ...base, tell: t.plan.tell, ...endsFields(t.plan.ends), ...(t.plan.when ? whenFields(t.plan.when, zone) : {}) }
+}
+
+const SECONDS = { seconds: 1, minutes: 60, hours: 3600 } as const
+
+/** Its schedule; null for one from outside. Once: that wall-clock time in the plan's zone. */
+export function whenOf(d: FormDraft): When | null {
+  if (d.when === 'outside') return null
+  if (d.when === 'once') return { kind: 'once', at: `${d.day}T${d.time}:00` }
+  if (d.unit !== 'days') return { kind: 'every', seconds: whole(d.every) * SECONDS[d.unit] }
+  return { kind: 'daily', time: d.time, days: d.days.length === WEEK.length ? [] : WEEK.filter((day) => d.days.includes(day)) }
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The trigger a form was opened on, and the form as it was then: what was not touched is sent back as it came. */
+export interface Opened {
+  trigger: Trigger
+  form: FormDraft
+}
+
+const untouchedWhen = (d: FormDraft, was?: Opened) => !!was?.trigger.plan?.when && same(whenOf(d), whenOf(was.form))
+
+function endsOf(d: FormDraft, was?: Opened): Ends {
+  const typed = (x: FormDraft) => [x.when === 'once', x.ends, x.ends === 'count' && x.count, x.ends === 'date' && x.lastDay]
+  if (was?.trigger.plan && same(typed(d), typed(was.form))) return was.trigger.plan.ends
+  if (d.when === 'once') return { when_done: false }
+  if (d.ends === 'mixed') return was?.trigger.plan?.ends ?? { when_done: false }
+  return {
+    when_done: d.ends === 'done',
+    ...(d.ends === 'count' ? { runs: whole(d.count) } : {}),
+    ...(d.ends === 'date' ? { on: d.lastDay } : {}),
+  }
+}
+
+/** Every plan goes out through here, with this browser's zone: where the hub knows none of the owner's, "weekdays
+ *  09:00" would else be read by its computer's clock. */
+export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell'>, browserZone: string | undefined = here()): NewPlan => ({
+  when: plan.when,
+  ends: plan.ends,
+  tell: plan.tell,
+  browser_zone: browserZone ?? null,
+})
+
+/** An ended timer's plan, sent again as it is, starts anew; null where that time is over (once, or its last day is
+ *  past): the owner picks another. */
+export function planAgain({ plan }: Trigger, now: number): NewPlan | null {
+  if (!plan?.when || plan.when.kind === 'once') return null
+  if (plan.ends.on && Date.parse(`${plan.ends.on}T23:59:59`) < now) return null
+  return sentPlan({ when: plan.when, ends: plan.ends, tell: plan.tell })
+}
+
+const planOf = (d: FormDraft, zone: string | undefined, was?: Opened): NewPlan =>
+  sentPlan(
+    {
+      when: untouchedWhen(d, was) ? was!.trigger.plan!.when! : whenOf(d)!,
+      ends: endsOf(d, was),
+      tell: d.tell,
+    },
+    zone,
+  )
+
+/** A timer goes into a session: the choices of one from outside stay in the form, and are not sent. */
+const aimed = (d: FormDraft): Draft => (d.when === 'outside' ? d : { ...d, kind: 'deliver' })
+
+/** `browserZone`: always sent; the hub takes it only where it knows no zone of the owner's. */
+export function newTrigger(d: FormDraft, browserZone: string | undefined): TriggerSpec {
+  if (d.when === 'outside') return specOf(d)
+  const { name, enabled, action, instruction } = specOf(aimed(d))
+  return { name, enabled, action, instruction, filter: [], rate_per_hour: null, plan: planOf(d, browserZone) }
+}
+
+/** A changed trigger. One that had ended, or whose schedule could not be read, runs again with what it is given. */
+export function changed(d: FormDraft, was: Opened, browserZone: string | undefined): TriggerPatch {
+  if (d.when === 'outside') return patchOf(d)
+  const { name, action, instruction } = patchOf(aimed(d))
+  const { plan } = was.trigger
+  return {
+    name, action, instruction, plan: planOf(d, browserZone, was), clear_dedupe: false, clear_rate: false,
+    ...(plan?.ended || !plan?.when ? { enabled: true } : {}),
+  } // prettier-ignore
+}
+
+export type FormProblems = ReturnType<typeof problems> & Partial<Record<'when' | 'days' | 'count' | 'lastDay', string>>
+
+const YEAR = 366 * 86_400
+
+/** What is wrong with it, said for the field it is about. `zone`: whose clock its times are by. */
+export function formProblems(d: FormDraft, now: number, zone: string, was?: Opened): FormProblems {
+  const found = problems(aimed(d))
+  const out: FormProblems = d.when === 'outside' ? found : { name: found.name, to: found.to, instruction: found.instruction }
+  if (found.to) out.to = 'Pick a session.'
+  if (d.when !== 'outside') {
+    if (!d.instruction.trim()) out.instruction = 'Say what the agent should do.'
+    const today = wallClock(now, zone)
+    // A time left as it was is no mistake, unless the timer is over: then it needs another.
+    const keeps = untouchedWhen(d, was) && !was!.trigger.plan!.ended
+    if (d.when === 'once') {
+      if (!d.day || !d.time) out.when = 'Pick a day and a time.'
+      else if (!keeps && `${d.day} ${d.time}` <= `${today.day} ${today.time}`) out.when = 'This time is past.'
+    } else {
+      if (d.unit === 'days') {
+        if (!d.time) out.when = 'Pick a time.'
+        if (!d.days.length) out.days = 'Pick a day.'
+      } else {
+        const seconds = whole(d.every) * SECONDS[d.unit]
+        if (!(seconds >= 1 && seconds <= YEAR)) out.when = 'A whole number, 1 or more, and at most a year.'
+      }
+      if (d.ends === 'count' && !(whole(d.count) >= 1 && whole(d.count) <= 1_000_000)) out.count = 'A whole number, 1 or more.'
+      if (d.ends === 'date') {
+        const kept = !!was?.trigger.plan && !was.trigger.plan.ended && was.trigger.plan.ends.on === d.lastDay
+        if (!d.lastDay) out.lastDay = 'Pick a day.'
+        else if (!kept && d.lastDay < today.day) out.lastDay = 'This day is past.'
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, text]) => text))
+}
+
+/** A name made from the text: its first words, as `muxtower trigger` takes them, and not one that is there already. */
+export function nameFrom(text: string, taken: readonly string[]): string {
+  if (!text.trim()) return ''
+  const words = text.normalize('NFKD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? [] // prettier-ignore
+  const base = words.slice(0, 3).join('-').slice(0, 40).replace(/-$/, '') || 'trigger'
+  let name = base
+  for (let n = 2; taken.includes(name); n++) name = `${base}-${n}`
+  return name
+}

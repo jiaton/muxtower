@@ -48,7 +48,7 @@ export function approvalText(trigger: Pick<Trigger, 'approval'>): string | null 
 export const fireCommand = (name: string) => `muxtower trigger ${name} --data -`
 
 /** Lowercase letters, digits, - and _: what `muxtower trigger <name>` takes. */
-export const NAME_PATTERN = /^[a-z0-9_-]+$/
+export const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/
 
 /** "12m ago", or "just now". */
 export function agoText(iso: string, now = Date.now()): string {

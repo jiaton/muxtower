@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { fakeHub } from '@/features/triggers/test/hub'
 import { NOW, at, outside, plan, run, timer } from '@/features/triggers/test/timers'
+import { here } from '@/features/triggers/model/timing'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { preloadRoute, wrapper } from '@/test/render'
 import { Route } from './triggers'
@@ -105,6 +106,7 @@ it('a row’s menu, by keyboard: Run now, Pause, Delete; what the hub refuses is
   expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent?.replace(/[a-z]$/, ''))).toEqual([
     expect.stringContaining('Run no'),
     expect.stringContaining('Paus'),
+    expect.stringContaining('Edi'),
     expect.stringContaining('Delet'),
   ])
   fireEvent.click(screen.getByRole('menuitem', { name: /Run now/ }))
@@ -132,7 +134,10 @@ it('offers no Run now to a paused one, and only what is left to a rejected one',
   const rejected = await row('no-thanks')
   expect(rejected).toHaveTextContent('rejected')
   openMenu(within(rejected).getByRole('button', { name: /^More/ }))
-  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([expect.stringContaining('Delete')])
+  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+    expect.stringContaining('Edit'),
+    expect.stringContaining('Delete'),
+  ])
 })
 
 it('a schedule the hub cannot read: said so, with no time, and neither Run now nor Resume', async () => {
@@ -141,7 +146,10 @@ it('a schedule the hub cannot read: said so, with no time, and neither Run now n
   const line = await row('from-later')
   expect(line.textContent).toBe("from-laterThis muxtower can't read its schedule·builder")
   openMenu(within(line).getByRole('button', { name: /^More/ }))
-  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([expect.stringContaining('Delete')])
+  expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+    expect.stringContaining('Set a time'),
+    expect.stringContaining('Delete'),
+  ])
 })
 
 it('opened: the next time, what it is, and its history with the quiet runs in one line', async () => {
@@ -186,7 +194,10 @@ it('Start again sends an ended one its own plan', async () => {
   const { when, ends, tell } = ENDED.plan!
   await waitFor(() =>
     expect(hub.sent).toEqual([
-      ['PATCH /v1/triggers/old-build-check', { enabled: true, plan: { when, ends, tell }, clear_dedupe: false, clear_rate: false }],
+      [
+        'PATCH /v1/triggers/old-build-check',
+        { enabled: true, plan: { when, ends, tell, browser_zone: here() }, clear_dedupe: false, clear_rate: false },
+      ],
     ]),
   )
 })
@@ -202,8 +213,9 @@ it('a computer paired before its hub: one line, and what is done goes to the hub
   fireEvent.click(await screen.findByRole('menuitem', { name: /Pause/ }))
   await waitFor(() => expect(hub.sent.map(([what]) => what)).toEqual(['PATCH /v1/triggers/check-ci']))
   fireEvent.click(screen.getByRole('button', { name: 'New' }))
-  fireEvent.change(await screen.findByRole('textbox', { name: /^Name/ }), { target: { value: 'deals' } })
-  fireEvent.change(screen.getByRole('combobox', { name: /^To/ }), { target: { value: 'builder' } })
+  fireEvent.change(await screen.findByRole('textbox', { name: 'What' }), { target: { value: 'Look at the deploy' } })
+  await screen.findByRole('option', { name: 'builder · shop' })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Session' }), { target: { value: 'builder' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create' }))
   await waitFor(() => expect(hub.sent.at(-1)![0]).toBe('POST /v1/triggers'))
   expect(node.sent).toEqual([])

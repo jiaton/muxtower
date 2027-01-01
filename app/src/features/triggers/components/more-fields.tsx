@@ -1,0 +1,119 @@
+import type { ReactNode } from 'react'
+import { Input } from '@/components/ui/input'
+import { ink } from '@/components/ui/intents'
+import { Label } from '@/components/ui/label'
+import { Segmented } from '@/components/ui/segmented'
+import { Select } from '@/components/ui/select'
+import type { FormDraft, FormProblems } from '../model/form'
+import { Wrong } from './question'
+
+const ENDS: [FormDraft['ends'], string][] = [
+  ['done', 'When done'],
+  ['count', 'After a number of runs'],
+  ['date', 'On a date'],
+  ['never', 'Never'],
+]
+
+/** What More holds now, so that folded it still says it. */
+export function moreText(d: FormDraft, name: string, mixed: string): string {
+  const ends = {
+    done: 'ends when done',
+    count: `ends after ${d.count} runs`,
+    date: `ends ${d.lastDay}`,
+    never: 'never ends',
+    mixed: `ends: ${mixed}`,
+  }
+  return [name, d.when === 'repeats' ? ends[d.ends] : null, d.when !== 'outside' && d.tell === 'needs' ? 'tells on failure or need' : null]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** All the form has beside its three questions. `mixed`: how the plan ends when several ends are set at once (an
+ *  agent can), as words; `children`: what only one from outside has. */
+export function MoreFields({
+  draft: d,
+  name,
+  set,
+  errors,
+  mixed,
+  today,
+  children,
+}: {
+  draft: FormDraft
+  name: string
+  set: (patch: Partial<FormDraft>) => void
+  errors: FormProblems
+  mixed: string
+  today: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <Label>
+        Name
+        <Input
+          value={name}
+          onChange={(e) => set({ name: e.target.value, named: true })}
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={!!errors.name}
+        />
+        <Wrong>{errors.name}</Wrong>
+      </Label>
+      {d.when === 'repeats' ? (
+        <div className="flex flex-col gap-2">
+          <Label>
+            Ends
+            <Select value={d.ends} onChange={(e) => set({ ends: e.target.value as FormDraft['ends'] })}>
+              {mixed ? <option value="mixed">{mixed}</option> : null}
+              {ENDS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Label>
+          {d.ends === 'count' ? (
+            <div className="flex items-center gap-2">
+              <span className={ink.body}>After</span>
+              <Input
+                aria-label="Runs"
+                inputMode="numeric"
+                className="w-24"
+                value={d.count}
+                onChange={(e) => set({ count: e.target.value })}
+                aria-invalid={!!errors.count}
+              />
+              <span className={ink.body}>runs</span>
+            </div>
+          ) : d.ends === 'date' ? (
+            <Input
+              type="date"
+              aria-label="Last day"
+              min={today}
+              value={d.lastDay}
+              onChange={(e) => set({ lastDay: e.target.value })}
+              aria-invalid={!!errors.lastDay}
+            />
+          ) : null}
+          <Wrong>{errors.count ?? errors.lastDay}</Wrong>
+        </div>
+      ) : null}
+      {d.when === 'outside' ? null : (
+        <div className="flex flex-col gap-1.5">
+          <span className={ink.label}>Tell me</span>
+          <Segmented
+            aria-label="Tell me"
+            value={d.tell}
+            options={[
+              { value: 'always', label: 'Always' },
+              { value: 'needs', label: 'Only on failure or need' },
+            ]}
+            onChange={(tell) => set({ tell })}
+          />
+        </div>
+      )}
+      {children}
+    </div>
+  )
+}

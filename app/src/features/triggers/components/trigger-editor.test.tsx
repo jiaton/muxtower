@@ -1,0 +1,205 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Trigger } from '@/lib/api/types'
+import { useDaemonsStore } from '@/lib/daemons/store'
+import { wrapper } from '@/test/render'
+import { server } from '@/test/server'
+import { fakeHub, session, type FakeHub } from '../test/hub'
+import { at, NOW, outside, plan, timer } from '../test/timers'
+import { here } from '../model/timing'
+import { TriggerEditor } from './trigger-editor'
+
+beforeEach(() => {
+  // Radix's Switch measures itself; jsdom has no ResizeObserver.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }) // prettier-ignore
+  useDaemonsStore.setState({ daemons: [] })
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+const SESSIONS = [
+  session('builder', {
+    team_role: 'builder',
+    context: { tokens: 180_000, read_at: NOW.toISOString(), stale: false, over: false } as never,
+  }),
+  session('writer'),
+]
+
+function open(hubs: FakeHub[], more: { trigger?: Trigger; to?: string } = {}) {
+  const onClose = vi.fn()
+  const daemons = useDaemonsStore.getState().daemons.filter((d) => hubs.some((h) => h.id === d.id))
+  const Wrapper = wrapper()
+  render(
+    <Wrapper>
+      <TriggerEditor hubs={daemons} onClose={onClose} {...more} />
+    </Wrapper>,
+  )
+  return onClose
+}
+
+const pick = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
+const type = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+
+it('a new timer: three questions, its name from the text, and it is made', async () => {
+  const hub = fakeHub('box', { sessions: SESSIONS })
+  const onClose = open([hub])
+  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['When', 'Where', 'What', 'More'])
+  press('Create')
+  expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+    'Pick a session.',
+    'Say what the agent should do.',
+    'Give it a name.',
+  ])
+  expect(hub.sent).toEqual([])
+  choose('Repeats')
+  await screen.findByRole('option', { name: 'builder · shop' })
+  pick('Session', 'builder')
+  expect(screen.getByText('144 runs a day. Each sends this whole conversation again: 180,000 tokens now.')).toBeInTheDocument()
+  // not in this step, and not drawn as switched off either
+  expect(screen.queryByText(/Fresh start|New session/)).toBeNull()
+  type('What', 'Look at CI on the open pull request.')
+  expect(screen.getByRole('textbox', { name: /^Name/ })).toHaveValue('look-at-ci')
+  press('Create')
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  expect(hub.sent).toEqual([
+    [
+      'POST /v1/triggers',
+      {
+        name: 'look-at-ci',
+        enabled: true,
+        action: { kind: 'deliver', to: 'builder' },
+        instruction: 'Look at CI on the open pull request.',
+        filter: [],
+        rate_per_hour: null,
+        plan: { when: { kind: 'every', seconds: 600 }, ends: { when_done: false }, tell: 'always', browser_zone: here() },
+      },
+    ],
+  ])
+})
+
+it('says the cost from 24 runs a day on, without a number where none is known', async () => {
+  open([fakeHub('box', { sessions: SESSIONS })], { to: 'writer' })
+  await screen.findByRole('option', { name: 'writer · shop' })
+  expect(screen.queryByText(/runs a day/)).toBeNull()
+  choose('Repeats')
+  pick('Unit', 'hours')
+  type('Every', '1')
+  expect(screen.getByText('24 runs a day. Each sends this whole conversation again.')).toBeInTheDocument()
+  type('Every', '2')
+  expect(screen.queryByText(/runs a day/)).toBeNull()
+})
+
+it('a hub away: what was typed stays, and it goes out when the hub is back', async () => {
+  const hub = fakeHub('box', { sessions: SESSIONS })
+  const onClose = open([hub], { to: 'builder' })
+  type('What', 'Look at CI.')
+  server.use(http.post('http://box.test/v1/triggers', () => HttpResponse.error(), { once: true }))
+  press('Create')
+  expect(await screen.findByText(/fetch/i)).toBeInTheDocument()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox', { name: 'What' })).toHaveValue('Look at CI.')
+  press('Create')
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  expect(hub.sent).toHaveLength(1)
+})
+
+it('several hubs: it asks which, and a hub before timers makes only those from outside', async () => {
+  const box = fakeHub('box', { sessions: SESSIONS })
+  const old = fakeHub('old', { sessions: [session('buyer')], timers: false })
+  open([box, old], { to: 'builder' })
+  expect(screen.getByRole('radio', { name: 'Repeats' })).toBeInTheDocument()
+  pick('Hub', old.id)
+  await waitFor(() => expect(screen.queryByRole('radio', { name: 'Repeats' })).toBeNull())
+  await screen.findByRole('option', { name: 'buyer · shop' })
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('') // the other hub's session is none of its own
+  pick('Session', 'buyer')
+  type('What', 'Read it.')
+  press('Create')
+  expect(await screen.findByLabelText('Trigger secret')).toHaveTextContent('made-up-secret-1')
+  expect(box.sent).toEqual([])
+  expect(old.sent[0]![1]).not.toHaveProperty('plan')
+})
+
+it('names the clock only where it is not the reader’s', async () => {
+  const far = here() === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo'
+  const hub = fakeHub('box', { sessions: SESSIONS })
+  const daily = plan({ when: { kind: 'daily', time: '09:00', days: [] }, zone: far })
+  open([hub], { trigger: timer('a', { instruction: 'x', plan: daily }) })
+  expect(screen.getByText(/^(Tokyo|New York) time$/)).toBeInTheDocument()
+  pick('Unit', 'hours')
+  expect(screen.queryByText(/^(Tokyo|New York) time$/)).toBeNull()
+})
+
+it('no zone known to the hub, nor from this browser: it asks, and sends the one picked', async () => {
+  const hub = fakeHub('box', { sessions: SESSIONS })
+  server.use(
+    http.get('http://box.test/v1/triggers/timers', () => HttpResponse.json({ available: true, zone: null })),
+    http.post('http://box.test/v1/triggers', () => HttpResponse.json({ detail: 'no time zone known' }, { status: 400 }), { once: true }),
+  )
+  open([hub], { to: 'builder' })
+  type('What', 'Look at CI.')
+  press('Create')
+  pick(await screen.findByRole('combobox', { name: 'Time zone' }).then(() => 'Time zone'), 'Europe/Berlin')
+  press('Create')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect((hub.sent[0]![1] as Trigger).plan).toMatchObject({ browser_zone: 'Europe/Berlin' })
+})
+
+it('a timer’s edit stays a timer; an ended one is started with what it is given', async () => {
+  const t = timer('check-ci', {
+    instruction: 'Look at CI.',
+    plan: plan({ next_at: null, ends: { when_done: true, runs: 50 }, ended: { at: at(9).toISOString(), why: 'runs' } }),
+  })
+  const hub = fakeHub('box', { sessions: SESSIONS, triggers: [t] })
+  const onClose = open([hub], { trigger: t })
+  expect(screen.getAllByRole('radio', { name: /Once|Repeats|From outside/ }).map((r) => r.textContent)).toEqual(['Once', 'Repeats'])
+  press(/^More/)
+  expect(screen.getByRole('combobox', { name: 'Ends' })).toHaveTextContent('until done, 50 runs')
+  choose('Only on failure or need')
+  press('Save and start')
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  const { when, ends } = t.plan!
+  expect(hub.sent[0]![1]).toMatchObject({ enabled: true, plan: { when, ends, tell: 'needs' } })
+})
+
+it('one from outside keeps all it had under More: conditions, repeats, limit, test and a new secret', async () => {
+  const t = outside('deals', {
+    instruction: 'Read it.',
+    filter: [{ field: 'deal.price', op: 'contains', value: '9' }],
+    dedupe: { days: 3, field: 'id' },
+    rate_per_hour: 5,
+  })
+  const hub = fakeHub('box', { sessions: SESSIONS, triggers: [t] })
+  server.use(http.post('http://box.test/v1/triggers/:id/secret', () => HttpResponse.json({ secret: 'made-up-secret-2' })))
+  const onClose = open([hub], { trigger: t })
+  expect(screen.queryByRole('radio', { name: 'Repeats' })).toBeNull()
+  expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['A session', 'New session', 'Only a push'])
+  press(/^More/)
+  expect(screen.getByRole('group', { name: 'Filter 1' })).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Dedupe field' })).toHaveValue('id')
+  press('Test')
+  const test = await screen.findByRole('dialog', { name: 'Test deals' })
+  expect(within(test).getByRole('textbox', { name: 'Sample payload' })).toBeInTheDocument()
+  fireEvent.submit(within(test).getByRole('button', { name: 'Fire test' }).closest('form')!)
+  fireEvent.click(within(test).getByRole('button', { name: 'Close' }))
+  press('New secret')
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'New secret' }))
+  expect(await screen.findByLabelText('Trigger secret')).toHaveTextContent('made-up-secret-2')
+  press('Done')
+  await screen.findByRole('button', { name: 'Save' })
+  expect(hub.sent).toEqual([]) // the test's own form did not save this one
+  press('Save')
+  await waitFor(() => expect(onClose).toHaveBeenCalled())
+  expect(hub.sent).toEqual([
+    [
+      'PATCH /v1/triggers/deals',
+      { name: 'deals', action: t.action, instruction: 'Read it.', filter: t.filter, dedupe: t.dedupe, clear_dedupe: false, rate_per_hour: 5, clear_rate: false },
+    ],
+  ]) // prettier-ignore
+})

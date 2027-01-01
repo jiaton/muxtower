@@ -1,0 +1,256 @@
+import { FlaskConical, KeyRound } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Banner } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Disclosure } from '@/components/ui/disclosure'
+import { Textarea } from '@/components/ui/input'
+import { ink } from '@/components/ui/intents'
+import { Label } from '@/components/ui/label'
+import { Select } from '@/components/ui/select'
+import { cn } from '@/lib/cn'
+import { ApiError } from '@/lib/api/client'
+import type { Trigger } from '@/lib/api/types'
+import type { Daemon } from '@/lib/daemons/types'
+import { useNodeNames } from '@/lib/daemons/use-nodes'
+import { useNow } from '@/lib/use-now'
+import { useRuntimes } from '@/features/sessions/api/use-session-mutations'
+import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { useCreateTrigger, useRotateSecret, useStartModes, useTimers, useTriggers, useUpdateTrigger } from '../api/use-triggers'
+import { useLayer } from '../hooks/use-layer'
+import { changed, formOf, formProblems, nameFrom, newForm, newTrigger, wallClock, type FormDraft, type Opened } from '../model/form'
+import { endsText, here, zoneNote } from '../model/timing'
+import { StartFields } from './action-fields'
+import { FilterRows } from './filter-rows'
+import { LimitFields } from './limit-fields'
+import { MoreFields, moreText } from './more-fields'
+import { Question, Wrong } from './question'
+import { SecretPanel } from './secret-panel'
+import { TestPanel } from './test-panel'
+import { WhenFields } from './when-fields'
+import { WhereFields } from './where-fields'
+
+const WIDE = 'sm:max-w-xl'
+const MORE = ['name', 'count', 'lastDay', 'message', 'filter', 'dedupe', 'rate'] as const
+
+/** A clock this browser can read; else its own. */
+function readable(zone: string | null | undefined): string {
+  try {
+    if (zone) return new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone && zone
+  } catch {
+    // a zone this browser does not know
+  }
+  return here() ?? 'UTC'
+}
+
+/**
+ * A trigger's form, for a new one and for one that is there: When, Where, What; the rest under More. What is typed is
+ * held here alone, as the trigger was when it opened: a list read again, a hub that goes away or a page folded does not
+ * touch it. Nothing is said wrong until a save is tried.
+ *
+ * `hubs`: where a new one can be made, the first chosen. `to`: the session it is for already.
+ */
+export function TriggerEditor({
+  hubs,
+  trigger,
+  to,
+  onClose,
+  onShowSetting,
+}: {
+  hubs: readonly Daemon[]
+  trigger?: Trigger
+  to?: string
+  onClose: () => void
+  /** shows the setting a new session's mode comes from (the form closes first) */
+  onShowSetting?: () => void
+}) {
+  const now = useNow()
+  const layer = useLayer()
+  const [daemonId, setDaemonId] = useState(hubs[0]!.id)
+  const timers = useTimers(daemonId).data
+  const [was] = useState<Opened | undefined>(() => trigger && { trigger, form: formOf(trigger, Date.now()) })
+  const zone = readable(was?.trigger.plan?.zone ?? timers?.zone)
+  // Only what was typed, over what it began with: a new one's first time follows the hub's zone, known a moment later.
+  const [start] = useState(Date.now)
+  const [typed, setTyped] = useState<Partial<FormDraft>>({})
+  const draft: FormDraft = { ...(was?.form ?? newForm(start, zone, to)), ...typed }
+  const set = (patch: Partial<FormDraft>) => setTyped((d) => ({ ...d, ...patch }))
+  const [tried, setTried] = useState(false)
+  const [more, setMore] = useState(false)
+  const [asking, setAsking] = useState<'test' | 'rotate' | null>(null)
+  const [askedZone, setAskedZone] = useState('')
+
+  const entries = useSessionEntries().entries
+  const sessions = useMemo(() => entries.filter((e) => e.daemon.id === daemonId).map((e) => e.session), [entries, daemonId])
+  const runtimes = useRuntimes(daemonId).data ?? []
+  const modes = useStartModes(daemonId).data ?? []
+  const machines = useNodeNames(daemonId)
+  const others = useTriggers(daemonId).data
+  const create = useCreateTrigger(daemonId)
+  const update = useUpdateTrigger(daemonId)
+  const rotate = useRotateSecret(daemonId)
+
+  // A timer stays one; so does one from outside. A hub from before timers makes only those.
+  const plan = was?.trigger.plan
+  const kinds = was ? (plan ? (['once', 'repeats'] as const) : (['outside'] as const)) : timers === null ? (['outside'] as const) : (['once', 'repeats', 'outside'] as const) // prettier-ignore
+  const taken = useMemo(() => (others ?? []).map((t) => t.name), [others])
+  const d: FormDraft = {
+    ...draft,
+    when: (kinds as readonly string[]).includes(draft.when) ? draft.when : kinds[0],
+    name: draft.named ? draft.name : nameFrom(draft.instruction, taken),
+  }
+  const outside = d.when === 'outside'
+  const found = formProblems(d, now, zone, was)
+  const errors = tried ? found : {}
+  const { error, isPending } = was ? update : create
+  // Neither the hub nor this browser could name a zone: the owner does.
+  const noZone = !outside && !timers?.zone && error instanceof ApiError && error.status === 400
+  const mixed = was?.form.ends === 'mixed' ? endsText(plan!.ends) : ''
+  const starts = !!plan?.ended || (!!plan && !plan.when)
+
+  const save = () => {
+    setTried(true)
+    if (Object.keys(found).length) {
+      if (MORE.some((field) => found[field])) setMore(true)
+      return
+    }
+    const browserZone = askedZone || here()
+    if (was) update.mutate({ id: was.trigger.id, patch: changed(d, was, browserZone) }, { onSuccess: onClose })
+    else create.mutate(newTrigger(d, browserZone), { onSuccess: ({ secret }) => secret || onClose() })
+  }
+
+  const made = create.data
+  const secret = made?.secret ?? rotate.data
+  return (
+    <Dialog key={layer} open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent title={made ? `${made.trigger.name} is ready` : was ? `Edit ${was.trigger.name}` : 'New trigger'} className={WIDE}>
+        {secret ? (
+          <SecretPanel
+            daemonId={daemonId}
+            trigger={made?.trigger ?? was!.trigger}
+            secret={secret}
+            onDone={() => (made ? onClose() : rotate.reset())}
+          />
+        ) : (
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <WhenFields draft={d} set={set} errors={errors} kinds={kinds} today={wallClock(now, zone).day} city={zoneNote(zone, now)} />
+            <WhereFields
+              draft={d}
+              set={set}
+              errors={errors}
+              sessions={sessions}
+              runtimes={runtimes}
+              hubs={hubs}
+              hub={daemonId}
+              onHub={(id) => {
+                setDaemonId(id)
+                set({ to: '', machine: '' }) // another hub's sessions and computers
+              }}
+            />
+            {outside && d.kind === 'notify' ? null : (
+              <Question title="What">
+                <Textarea
+                  aria-label="What"
+                  rows={3}
+                  placeholder="What the agent should do"
+                  value={d.instruction}
+                  onChange={(e) => set({ instruction: e.target.value })}
+                  aria-invalid={!!errors.instruction}
+                />
+                <Wrong>{errors.instruction}</Wrong>
+              </Question>
+            )}
+            <Disclosure
+              id="trigger-more"
+              level={3}
+              title="More"
+              open={more}
+              onOpenChange={setMore}
+              aside={more ? null : <span className={cn(ink.meta, 'min-w-0 truncate')}>{moreText(d, d.name, mixed)}</span>}
+            >
+              <MoreFields draft={d} name={d.name} set={set} errors={errors} mixed={mixed} today={wallClock(now, zone).day}>
+                {outside ? (
+                  <>
+                    {d.kind === 'start' ? (
+                      <StartFields
+                        draft={d}
+                        set={set}
+                        errors={errors}
+                        sessions={sessions}
+                        runtimes={runtimes}
+                        machines={machines}
+                        hub={hubs.find((h) => h.id === daemonId)?.name ?? 'hub'}
+                        modes={modes}
+                        onShowSetting={onShowSetting}
+                        folder={false}
+                      />
+                    ) : null}
+                    <FilterRows value={d.filter} onChange={(filter) => set({ filter })} />
+                    <Wrong>{errors.filter}</Wrong>
+                    <LimitFields draft={d} set={set} errors={errors} />
+                    {was ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setAsking('test')}>
+                          <FlaskConical /> Test
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setAsking('rotate')}>
+                          <KeyRound /> New secret
+                        </Button>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </MoreFields>
+            </Disclosure>
+            {noZone ? (
+              <Label>
+                Time zone
+                <Select value={askedZone} onChange={(e) => setAskedZone(e.target.value)}>
+                  <option value="">Pick yours</option>
+                  {Intl.supportedValuesOf('timeZone').map((z) => (
+                    <option key={z}>{z}</option>
+                  ))}
+                </Select>
+              </Label>
+            ) : null}
+            {error ? <Banner tone="error">{error.message}</Banner> : null}
+            <Button type="submit" className="self-end" disabled={isPending}>
+              {was ? (starts ? 'Save and start' : 'Save') : 'Create'}
+            </Button>
+          </form>
+        )}
+        {/* Outside the form: what these send is not the form's to send. */}
+        {asking === 'test' && was ? (
+          <Dialog open onOpenChange={(open) => !open && setAsking(null)}>
+            <DialogContent title={`Test ${was.trigger.name}`} className={WIDE}>
+              <TestPanel daemonId={daemonId} trigger={was.trigger} />
+            </DialogContent>
+          </Dialog>
+        ) : asking === 'rotate' && was ? (
+          <ConfirmDialog
+            // the old secret can never work again: whatever sends events breaks until it is given the new one
+            weight="destructive"
+            title={`A new secret for ${was.trigger.name}?`}
+            description="The old one stops working at once: whatever sends it events needs the new one."
+            action={
+              <>
+                <KeyRound /> New secret
+              </>
+            }
+            progress={rotate}
+            onConfirm={() => rotate.mutate(was.trigger.id, { onSuccess: () => setAsking(null) })}
+            onCancel={() => setAsking(null)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  )
+}

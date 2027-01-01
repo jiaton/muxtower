@@ -11,7 +11,7 @@ import { cn } from '@/lib/cn'
 import { TriggerChangedError, useDecideTrigger, useTriggers } from '../api/use-triggers'
 import { fireCommand, limitsSummary } from '../model/summary'
 import { sessionsFor } from '../model/targets'
-import { TriggerDialog } from './trigger-dialog'
+import { EditTrigger } from './edit-trigger'
 
 /** A session said for the owner: its name, then role@project when it has them. */
 function said(session: Session | undefined, fallback: string): string {
@@ -109,7 +109,7 @@ export function TriggerApprovalCard({ daemonId, trigger, sessions }: { daemonId:
           onCancel={() => setConfirming(false)}
         />
       ) : null}
-      {editing ? <TriggerDialog daemonId={daemonId} trigger={trigger} onClose={() => setEditing(false)} /> : null}
+      {editing ? <EditTrigger daemonId={daemonId} trigger={trigger} onClose={() => setEditing(false)} /> : null}
     </li>
   )
 }

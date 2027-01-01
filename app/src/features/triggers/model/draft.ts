@@ -70,7 +70,8 @@ export function draftOf(t: Trigger): Draft {
 }
 
 const orNull = (s: string) => s.trim() || null
-const whole = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN)
+/** A whole number as typed; NaN for anything else. */
+export const whole = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN)
 
 /** What is wrong with it, said for the field it is about; nothing when it can be saved. */
 export function problems(d: Draft): Partial<Record<'name' | 'to' | 'message' | 'instruction' | 'filter' | 'dedupe' | 'rate', string>> {

@@ -57,8 +57,31 @@ export function DeliverFields({ draft, set, errors, sessions, runtimes }: Props)
   )
 }
 
+/** Where a new session starts. */
+export function FolderField({ draft, set }: Pick<Props, 'draft' | 'set'>) {
+  return (
+    <Label>
+      <span>
+        Folder <LabelNote>optional: else its default</LabelNote>
+      </span>
+      <Input placeholder="~/code/project" value={draft.cwd} onChange={(e) => set({ cwd: e.target.value })} />
+    </Label>
+  )
+}
+
 /** Start: a new session per firing, where and as what, and what it is told. */
-export function StartFields({ draft, set, errors, sessions, runtimes, machines, hub, modes = [], onShowSetting }: Props) {
+export function StartFields({
+  draft,
+  set,
+  errors,
+  sessions,
+  runtimes,
+  machines,
+  hub,
+  modes = [],
+  onShowSetting,
+  folder = true,
+}: Props & { /** false: its folder is asked elsewhere (`FolderField`) */ folder?: boolean }) {
   const usable = runtimes.filter((r) => r.available && !r.headless)
   const mode = modes.find((m) => m.runtime === draft.runtime)
   return (
@@ -86,12 +109,7 @@ export function StartFields({ draft, set, errors, sessions, runtimes, machines, 
           </Select>
         </Label>
       </div>
-      <Label>
-        <span>
-          Folder <LabelNote>optional: else its default</LabelNote>
-        </span>
-        <Input placeholder="~/code/project" value={draft.cwd} onChange={(e) => set({ cwd: e.target.value })} />
-      </Label>
+      {folder ? <FolderField draft={draft} set={set} /> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Label>
           <span>

@@ -8,8 +8,9 @@ import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
 import { look } from '@/components/ui/intents'
 import { Loading } from '@/components/ui/skeleton'
 import { useAllTriggers } from '@/features/triggers/api/use-triggers'
-import { NewTriggerDialog } from '@/features/triggers/components/trigger-dialog'
+import { TriggerEditor } from '@/features/triggers/components/trigger-editor'
 import { OpenedTrigger, TriggerList, type OpenTrigger } from '@/features/triggers/components/trigger-list'
+import type { Daemon } from '@/lib/daemons/types'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 
 export const Route = createFileRoute('/_sessions/triggers')({ component: TriggersPage })
@@ -21,10 +22,16 @@ function TriggersPage() {
   const navigate = useNavigate()
   const { shown, known, hubs, entries } = useAllTriggers()
   const [open, setOpen] = useState<OpenTrigger | null>(null)
-  const [making, setMaking] = useState(false)
+  // The hubs a new one can be made on, as they were when its form opened.
+  const [making, setMaking] = useState<Daemon[] | null>(null)
   // No hub has timers: its triggers are in its settings, as before this page.
   if (known && !shown) return <Navigate to="/settings/$category/$page" params={{ category: 'teams', page: 'triggers' }} replace />
-  const maker = hubs.find((h) => h.timers)?.daemon
+  // A hub with timers first: one from before them makes only those from outside.
+  const makers = [...hubs]
+    .filter((h) => !h.error)
+    .sort((a, b) => Number(b.timers) - Number(a.timers))
+    .map((h) => h.daemon)
+  const showSetting = () => void navigate({ to: '/settings/$category/$page', params: { category: 'teams', page: 'triggers' } })
 
   const list = (
     <>
@@ -43,7 +50,7 @@ function TriggersPage() {
     </>
   )
   const add = (
-    <Button variant="outline" size="sm" disabled={!maker} onClick={() => setMaking(true)}>
+    <Button variant="outline" size="sm" disabled={!shown} onClick={() => setMaking(makers)}>
       <Plus /> New
     </Button>
   )
@@ -63,8 +70,8 @@ function TriggersPage() {
           </PaneBody>
         </Pane>
       )}
-      <OpenedTrigger entries={entries} open={open} onChange={setOpen} />
-      {making && maker ? <NewTriggerDialog daemonId={maker.id} onClose={() => setMaking(false)} /> : null}
+      <OpenedTrigger entries={entries} open={open} onChange={setOpen} onShowSetting={showSetting} />
+      {making?.length ? <TriggerEditor hubs={making} onClose={() => setMaking(null)} onShowSetting={showSetting} /> : null}
     </>
   )
 }

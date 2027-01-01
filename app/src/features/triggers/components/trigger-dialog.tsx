@@ -1,12 +1,13 @@
 import { KeyRound, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
 import type { Trigger } from '@/lib/api/types'
 import { useCreateTrigger, useDeleteTrigger, useRotateSecret, useUpdateTrigger } from '../api/use-triggers'
-import { draftOf, EMPTY_DRAFT, patchOf, specOf } from '../model/draft'
+import { useLayer } from '../hooks/use-layer'
+import { draftOf, EMPTY_DRAFT, patchOf, specOf, type Draft } from '../model/draft'
 import { FiringLog } from './firing-log'
 import { SecretPanel } from './secret-panel'
 import { TestPanel } from './test-panel'
@@ -68,6 +69,8 @@ export function TriggerDialog({
   onClose: () => void
   onShowSetting?: () => void
 }) {
+  const layer = useLayer()
+  const kept = useRef<Draft>(undefined)
   const [tab, setTab] = useState<Tab>('settings')
   const [asking, setAsking] = useState<'delete' | 'rotate' | null>(null)
   const update = useUpdateTrigger(daemonId)
@@ -75,7 +78,7 @@ export function TriggerDialog({
   const rotate = useRotateSecret(daemonId)
   const secret = rotate.data
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog key={layer} open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         title={trigger.name}
         description={trigger.enabled ? undefined : 'Paused: its firings are logged, not acted on.'}
@@ -99,7 +102,8 @@ export function TriggerDialog({
               <TriggerForm
                 key={trigger.updated_at}
                 daemonId={daemonId}
-                initial={draftOf(trigger)}
+                initial={kept.current ?? draftOf(trigger)}
+                onDraft={(draft) => void (kept.current = draft)}
                 submitLabel="Save"
                 pending={update.isPending}
                 error={update.error}
