@@ -3,7 +3,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from itertools import count
@@ -20,7 +20,7 @@ from muxtower.notify.ports import (
     StoredSubscription,
     SubscriptionRepository,
 )
-from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
+from muxtower.notify.text import attention_text, done_text, interrupted_text, limits_over_text, login_expired_text
 from muxtower.runtimes.models import AgentState
 from muxtower.security.models import FailureKind
 from muxtower.sessions.directory import SessionDirectory
@@ -115,6 +115,8 @@ class PushService:
         self._starts: dict[int, set[str]] = {}
         self._start_ids = count()
         self._parked: set[str] = set()
+        # Whether a session's limit is over and it has not gone on, also of one that is not listed (`limits_over.py`).
+        self.still_over: Callable[[str], bool] = lambda _sid: False
         self._failed: dict[str, str] = {}  # the failure last told of a session, until a turn ends well (`episode`)
 
     def subscribe(self, body: Subscribe, device: str, still: Callable[[], bool]) -> Subscription:
@@ -171,6 +173,35 @@ class PushService:
                 self._failed[session_id] = failed
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
+
+    def notify_over(self, session_id: str) -> int:
+        """Its usage limit is over and it has not gone on by itself: as its failure is told, once (`limits_over.py`)."""
+        view = self.sessions.find(session_id)
+        if view is None or view.notify == NotifyLevel.OFF:
+            return 0
+        title, body = limits_over_text([view.name], "", offline=False)
+        return self._send(view, "attention", title, body, lambda sub: AgentState.ERROR in sub.states)
+
+    def notify_limits_over(self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool) -> int:
+        """The same of a computer's sessions (id, name) together: one push, where it is offline or just back. On each
+        device without those muted there. Its key is the computer's also where it names a session: else it would take
+        the place of that session's own."""
+        checked_at, key = time.time(), notice_key("limit_over", computer=computer)
+        told: dict[str, list[str]] = {}
+        for sub in self._paired():
+            heard = [(sid, name) for sid, name in sessions if sid not in sub.muted]
+            if not heard or AgentState.ERROR not in sub.states:
+                continue
+            title, body = limits_over_text([name for _, name in heard], label, offline)
+            payload = PushPayload(
+                client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at, kind="limit_over",
+                session_id=heard[0][0] if len(heard) == 1 else None, computer=computer, title=title[:80], body=body,
+            )  # fmt: skip
+            if self._deliver(sub, payload, self._settled(sub.id, checked_at, key)) == "sent":
+                told[sub.id] = payload.settled
+        if told:
+            self._sent(told, key, checked_at)
+        return len(told)
 
     def notify_done(self, session_id: str, of_run: bool = False) -> int:
         """A session finished a turn: to devices that take finished turns (`done`), for a session set to all.
@@ -483,7 +514,9 @@ class PushService:
                 logger.exception("could not tell whether the %s notice is settled", kind)
                 return False
         view = self.sessions.find(key)
-        return view is None or not (view.unread or view.needs_attention)
+        if view is None:  # not listed is not gone on
+            return not self.still_over(key)
+        return not (view.unread or view.needs_you)
 
     async def _finished(self, session_id: str, of_run: bool = False) -> None:
         try:

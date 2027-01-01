@@ -24,7 +24,9 @@ SETTLES = timedelta(minutes=2)  # a computer is there, or away, once it was so f
 
 def continues_of(session: Session, now: datetime, holds: bool = False) -> Continues | None:
     error = session.pending.error if session.pending else None
-    if session.state != AgentState.ERROR or error is None or error.kind != ErrorKind.USAGE_LIMIT:
+    if session.archived_at is not None or session.state != AgentState.ERROR or error is None:
+        return None
+    if error.kind != ErrorKind.USAGE_LIMIT:
         return None
     if error.wait not in ("waits", "stale") or error.wait_until is None:
         return None
@@ -70,15 +72,54 @@ class LimitsOver:
         self._lock = threading.Lock()
         self._rows = {row.session_id: row for row in store.all()}
         self._computers: dict[str | None, _Computer] = {}
+        self._looked = False
+        self.now_over: frozenset[str] = frozenset()  # at the last look
 
     def rows(self) -> list[Row]:
         with self._lock:
             return list(self._rows.values())
 
     def continues(self, session: Session, holds: bool = False) -> Continues | None:
-        """`Session.continues`. Null while a dialog that needs the owner is up: that is what it shows then."""
+        """`Session.continues`. Null while a dialog that needs the owner is up: that is what it shows then. Without the
+        lock: asked for every session listed, also on the event loop, while a look may be writing."""
+        return self._continues(session, self._rows.get(session.id), self.clock(), holds)
+
+    def is_over(self, session_id: str) -> bool:
+        """Also of one that is not listed. Before the first look after a start: of each that waits, as it may be."""
+        return session_id in self.now_over or (not self._looked and session_id in self._rows)
+
+    def settled(self, computer: str, shown_at: float) -> bool:
+        """Whether the one push of a computer, shown then (epoch seconds), can go. Two have its key: that of its
+        absence goes once it is back, that after its return once none it told of is over any more. The second was shown
+        as its rows were marked; the first at least SETTLES after any row told before."""
         with self._lock:
-            return self._continues(session, self._rows.get(session.id), self.clock(), holds)
+            if not self._looked:
+                return False
+            known = self._computers.get(computer)
+            if known is None:
+                return True  # taken off this hub
+            if known.settled is not _Is.HERE:
+                return False
+            return not any(
+                row.pushed_at is not None
+                and 0 <= shown_at - row.pushed_at.timestamp() < SETTLES.total_seconds() / 2
+                and row.session_id in self.now_over
+                and self.level(row.session_id) != NotifyLevel.OFF
+                for row in self._rows.values()
+                if row.computer == computer
+            )
+
+    def next_look(self) -> datetime | None:
+        """When the clock alone changes something; None: only a list does."""
+        with self._lock:
+            now = self.clock()
+            times = [row.until + GRACE for row in self._rows.values()]
+            for known in self._computers.values():
+                since = known.returned if known.here else known.left
+                settled = _Is.HERE if known.here else _Is.AWAY
+                if since is not None and known.settled is not settled and self._rows:
+                    times.append(since + SETTLES)
+            return min((at for at in times if at > now), default=None)
 
     @staticmethod
     def _continues(session: Session, row: Row | None, now: datetime, holds: bool = False) -> Continues | None:
@@ -98,7 +139,8 @@ class LimitsOver:
             listed = {s.id: s for s in sessions}
             before = dict(self._rows)
             self._follow(listed, here)
-            tells = self._tells(listed, came, now)
+            is_over = frozenset(sid for sid, row in self._rows.items() if self._over(row, listed, now))
+            tells = self._tells(is_over, came, now)
             changed = [row for sid, row in self._rows.items() if before.get(sid) != row]
             gone = [sid for sid in before if sid not in self._rows]
             if changed or gone:
@@ -109,6 +151,7 @@ class LimitsOver:
                     for computer in came:
                         self._computers[computer].settled = _Is.NOT_KNOWN
                     raise
+            self.now_over, self._looked = is_over, True
             return tells
 
     def _settle(self, here: Mapping[str | None, bool], now: datetime) -> set[str | None]:
@@ -160,18 +203,18 @@ class LimitsOver:
             return error is None or error.since != row.failed_since or error.wait not in ("waits", "stale")
         return session.state not in APPROVABLE_STATES and session.state != AgentState.UNKNOWN
 
-    def _tells(self, listed: Mapping[str, Session], came: set[str | None], now: datetime) -> list[Tell]:
-        def over(row: Row) -> bool:
-            session = listed.get(row.session_id)
-            if session is None:
-                return now >= row.until + GRACE
-            said = self._continues(session, row, now)
-            return said is not None and said.state == "over"
+    def _over(self, row: Row, listed: Mapping[str, Session], now: datetime) -> bool:
+        session = listed.get(row.session_id)
+        if session is None:
+            return now >= row.until + GRACE
+        said = self._continues(session, row, now)
+        return said is not None and said.state == "over"
 
+    def _tells(self, is_over: frozenset[str], came: set[str | None], now: datetime) -> list[Tell]:
         tells = []
         for name, computer in self._computers.items():
             rows = [row for row in self._rows.values() if row.computer == name]
-            new = [row for row in rows if row.pushed_at is None and over(row)]
+            new = [row for row in rows if row.pushed_at is None and row.session_id in is_over]
             loud = tuple(row for row in new if self.level(row.session_id) != NotifyLevel.OFF)
             if computer.settled is _Is.AWAY:
                 self._mark([row for row in new if row not in loud], pushed_at=now)  # not told late either

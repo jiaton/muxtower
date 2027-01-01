@@ -16,6 +16,8 @@ notification to go, as a session's goes once it is seen or answered.
 - fresh_start:<session>: TRIGGER_NEWS_SECONDS old, or the session is gone: news of a fresh start that failed.
 - ended:<session>: TRIGGER_NEWS_SECONDS old: news of a session that ended on its own (`notify/ended.py`).
 - team_trust:<session>: the same: news that muxtower trusted a folder of the team's repository for the owner.
+- limit_over:<computer>: `LimitsOver.settled`: that of its absence once the computer is back, that after its return
+  once none of the sessions it told of is over any more.
 
 Each check is blocking (a database read at most) and runs in the push dispatcher's thread; one that
 raises counts as not settled (`PushService._is_settled`)."""

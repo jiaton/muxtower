@@ -6,6 +6,7 @@ import socket
 import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -129,6 +130,7 @@ from muxtower.sessions.archive import SessionArchive
 from muxtower.sessions.archive_reminder import ArchiveReminder
 from muxtower.sessions.archive_repository import SqliteArchiveRepository
 from muxtower.sessions.archiving import Archiver
+from muxtower.sessions.continues_store import ContinuesStore
 from muxtower.sessions.ended_bridges import EndedBridges
 from muxtower.sessions.finding import StoredFinder
 from muxtower.sessions.former_bridges import FormerBridges
@@ -139,9 +141,11 @@ from muxtower.sessions.held_repository import SqliteHeldInputs
 from muxtower.sessions.launch_prefs import LaunchPrefsStore
 from muxtower.sessions.launcher import Launcher
 from muxtower.sessions.left_running import LeftRunning
+from muxtower.sessions.limit_rounds import LimitRounds
+from muxtower.sessions.limits_over import LimitsOver
 from muxtower.sessions.linking import Linker
 from muxtower.sessions.marks import SessionMarks, SqliteMarksRepository
-from muxtower.sessions.models import Session
+from muxtower.sessions.models import Continues, NotifyLevel, Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
@@ -530,6 +534,7 @@ def create_app(
             loops = {
                 "monitor": monitor.run_loop(bus, settings.tick_seconds),
                 "push": push.run_loop(bus),
+                "limits": limits.run_loop(bus),
                 "turns": turn_watcher.run_loop(bus, directory.list),
                 "transcripts": transcripts.run_loop(bus, directory.transcript_paths),
                 "auto-approve": AutoApprover(approvals, audit).run_loop(bus),
@@ -700,6 +705,23 @@ def create_app(
         guarded.starts.unverified = lambda text: inbox.add(NewInboxItem(text=text), "muxtower")
     inbox_schedule = InboxSchedule(inbox_work, lambda: hub_store.load() is None)
 
+    # Sessions whose agent waits out a usage limit and goes on by itself: the hub says so, and when it has not.
+    limits = LimitRounds(
+        LimitsOver(ContinuesStore(db), lambda: datetime.now(UTC), lambda sid: NotifyLevel(marks.get(sid).notify)),
+        directory.list,
+        lambda: dict[str | None, bool]({None: True}) | nodes.reporting(),
+        lambda: hub_store.load() is not None,
+        lambda: bus.publish("sessions", None),
+    )
+    limits.attach(push, machine_labels.shown)
+
+    def goes_on_by_itself(session: Session) -> Continues | None:
+        said = limits.over.continues(session)
+        held = said is not None and any(w(session.id) for w in (team_tasks.waits_for, *team_tasks.others))
+        return said.model_copy(update={"holds": True}) if said is not None and held else said
+
+    directory.goes_on = goes_on_by_itself
+
     # When each of the daemon's own notices is settled, so a push names it for its notification to go.
     push.notices = {
         "plan_usage": notices.plan_usage(plan_book.limited),
@@ -711,6 +733,7 @@ def create_app(
         "ended": notices.ended(),
         "team_trust": notices.fresh_start(lambda sid: directory.find(sid) is not None),  # news, as a fresh start's
         "undelivered": notices.ended(),  # news: settled once old
+        "limit_over": limits.settled,
     }
     if remote_control is not None:
         push.notices["login"] = notices.login(lambda: remote_control.login_expired)
@@ -1003,7 +1026,7 @@ def create_app(
         fresh_failures=fresh_failures,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),
-        terminal=terminal, approvals=approvals, audit=audit, push=push,
+        terminal=terminal, approvals=approvals, audit=audit, push=push, limits=limits,
         pairing=pairing, pair_requests=pair_requests, own_addresses=OwnAddresses(),
         pairing_latch=pairing_latch, command_notices=command_notices, cli_confirmations=cli_confirmations,
         tell_owner=tell_owner, lan=lan,

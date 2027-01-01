@@ -62,6 +62,7 @@ class Node:
     sessions: dict[str, Session] = field(default_factory=dict)  # by the node's own ids; replaced, never changed
     # Started there (`Nodes.remember`) and in no list of its since: whether one has come without it.
     unlisted: dict[str, bool] = field(default_factory=dict)
+    listed: bool = False  # its list came over the link it has now
     link: NodeLink | None = None
     screens: dict[str, list[int]] = field(default_factory=dict)  # watched here: local id -> histories
     usage: MachineUsage | None = None  # what its daemon uses, as it last said (`usage/`)
@@ -219,6 +220,11 @@ class Nodes:
         with self._lock:
             return dict(self.nodes)
 
+    def reporting(self) -> dict[str, bool]:
+        """Each node, with whether its link is up and its list of sessions came over it."""
+        with self._lock:
+            return {name: node.online and node.listed for name, node in self.nodes.items()}
+
     def remember(self, node: Node, session: Session) -> None:
         """A session the node just started (again), listed before its node's next report comes; and kept through that
         one if it says nothing of it (`_sessions`). Any thread: a report that has it running can be here first."""
@@ -273,6 +279,7 @@ class Nodes:
             node.record.runtimes = [r.model_dump(mode="json") for r in hello.runtimes]
             node.record.platform = hello.platform or node.record.platform
             node.record.reported_url = hello.url
+            node.listed = False
             node.unlisted = {}  # each list of a new link is read after any start's answer over the old one
             node.default_folder = hello.default_folder
             node.home_folder = hello.home_folder
@@ -423,7 +430,7 @@ class Nodes:
                     if not missed and ((said := fresh.get(sid)) is None or said.archived_at is not None)
                 }  # fmt: skip
                 node.unlisted = dict.fromkeys(kept, True)
-                node.sessions = fresh | kept
+                node.sessions, node.listed = fresh | kept, True
                 node.record.sessions = raw
                 node.record.last_seen = datetime.now(UTC)
                 break

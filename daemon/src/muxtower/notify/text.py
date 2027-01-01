@@ -35,6 +35,18 @@ def place(session: Session) -> str:
     return " · ".join(part for part in (session.machine, folder) if part)
 
 
+def limits_over_text(names: list[str], computer: str, offline: bool) -> tuple[str, str]:
+    """Usage limits are over and nothing went on, of sessions of one computer; `offline`: it may have, there."""
+    if len(names) == 1:
+        if offline:
+            return names[0], "The limit is over. Its computer is offline, so it may have continued or not."
+        return names[0], "The limit is over, and it has not continued."
+    if offline:
+        maybe = "This computer is offline, so they may have continued or not."
+        return computer, f"The limit is over for {len(names)} sessions. {maybe}"
+    return computer, f"The limit is over, and {len(names)} sessions have not continued."
+
+
 def _with_place(what: str, session: Session) -> str:
     where = place(session)
     return f"{what}\n{where}" if where else what

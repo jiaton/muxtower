@@ -60,6 +60,7 @@ from muxtower.sessions.media_reading import MediaReading
 from muxtower.sessions.merged import merged
 from muxtower.sessions.models import (
     AlsoWriting,
+    Continues,
     Conversation,
     FreshStartMessage,
     HeldInputDelivery,
@@ -232,6 +233,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
         self.quieting: Callable[[str], bool] = lambda _: False  # set by the app: a run with nothing new goes there
+        self.goes_on: Callable[[Session], Continues | None] | None = None  # set by the app: `limits_over.py`
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None
