@@ -32,6 +32,11 @@ class Clear(StrEnum):
     NEEDLESS = "needless"  # nothing was there to clear: the run goes in, and nothing is said of it
 
 
+def waits_again(run: TriggerRun) -> bool:
+    """A reminder that no device took yet (`reminders.py`). Any other run that waits has no number."""
+    return run.state is RunState.WAITING and run.number is not None
+
+
 def _why(reason: RunReason | str | None) -> dict[str, str | None]:
     """Its columns: a word that a daemon from before does not know stands apart, or the run would end there."""
     new = reason in NEW_REASONS

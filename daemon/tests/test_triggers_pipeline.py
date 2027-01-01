@@ -13,6 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.notify.ports import Reached
 from muxtower.sessions.models import CreateSession, Session
 from tests.fakes import FakeTmux
 from tests.test_push import SUB, FakeSender
@@ -29,6 +30,7 @@ class Rig:
         self.pushes: list[tuple[str, str]] = []
         self.service = app.state.trigger_service
         self.service.push = lambda name, body: self.pushes.append((name, body)) or 1
+        self.service.remind = lambda name, body, _due: Reached(self.service.push(name, body), 0, 1)
         self.clock = datetime.now(UTC)
         self.service.now = lambda: self.clock
 

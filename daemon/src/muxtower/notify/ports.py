@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from muxtower.notify.models import Subscribe, Subscription
@@ -23,12 +24,23 @@ class SubscriptionRepository(Protocol):
         ...
 
 
-SendResult = Literal["sent", "gone", "refused"]
+# refused: not taken, for certain. unknown: it may have been.
+SendResult = Literal["sent", "gone", "refused", "unknown"]
+
+
+@dataclass(frozen=True)
+class Reached:
+    """What became of one push to every device: how many took it, how many may have, and how many have notifications on
+    after it."""
+
+    took: int
+    doubt: int
+    left: int
 
 
 class PushSender(Protocol):
     def send(self, sub: StoredSubscription, payload: str) -> SendResult:
-        """Report push-service acceptance, an expired subscription, or a failed attempt."""
+        """Report push-service acceptance, an expired subscription, or a failed attempt (which may have got through)."""
         ...
 
 

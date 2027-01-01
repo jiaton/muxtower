@@ -2,12 +2,16 @@
 
 import base64
 import logging
+import ssl
 from pathlib import Path
+from typing import Any
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from pywebpush import WebPushException, webpush
-from requests.exceptions import RequestException
+from requests import Session
+from requests.exceptions import ConnectionError, ConnectTimeout, SSLError
+from urllib3.exceptions import MaxRetryError, NewConnectionError
 
 from muxtower.notify.ports import SendResult, StoredSubscription
 
@@ -25,6 +29,28 @@ def subject(contact: str | None, public_url: str | None) -> str:
         return public_url.rstrip("/")
     logger.warning("no push_contact or https public_url: pushes to iPhones and iPads will be refused")
     return FALLBACK_SUBJECT
+
+
+class _Calls(Session):
+    """Knows whether the push service was called at all: what the library raises before that sent nothing."""
+
+    called = False
+
+    def post(self, *args: Any, **more: Any) -> Any:
+        self.called = True
+        return super().post(*args, **more)
+
+
+def _nothing_sent(exc: Exception) -> bool:
+    """Of a call without an answer: whether the push service cannot have it, for certain. Anything not named here, above
+    all an answer that did not come in time or a connection that broke, leaves it open."""
+    if isinstance(exc, ConnectTimeout):
+        return True
+    cause = exc.args[0] if isinstance(exc, ConnectionError) and exc.args else None
+    reason = cause.reason if isinstance(cause, MaxRetryError) else None
+    if isinstance(exc, SSLError):
+        return reason is not None and any(isinstance(a, ssl.SSLCertVerificationError) for a in reason.args)
+    return isinstance(reason, NewConnectionError)  # refused, no way there, or a name that does not resolve
 
 
 class WebPushSender:
@@ -52,6 +78,7 @@ class WebPushSender:
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
     def send(self, sub: StoredSubscription, payload: str) -> SendResult:
+        calls = _Calls()
         try:
             webpush(
                 subscription_info={
@@ -63,15 +90,18 @@ class WebPushSender:
                 vapid_claims={"sub": self.subject},
                 ttl=3600,
                 timeout=TIMEOUT,
+                requests_session=calls,
             )
-        except WebPushException as exc:
-            status = exc.response.status_code if exc.response is not None else None
+        except Exception as exc:  # noqa: BLE001 - one device's trouble never keeps it from the others
+            status = None
+            if isinstance(exc, WebPushException) and exc.response is not None:
+                status = exc.response.status_code
             if status in (404, 410):
                 return "gone"
-            reason = status or type(exc).__name__
-        except RequestException as exc:
-            reason = type(exc).__name__
-        else:
-            return "sent"
-        logger.warning("push to subscription %s failed: %s", sub.id, reason)
-        return "refused"
+            certain = status is not None or not calls.called or _nothing_sent(exc)
+            how = "failed" if certain else "may have failed"
+            logger.warning("push to subscription %s %s: %s", sub.id, how, status or type(exc).__name__)
+            return "refused" if certain else "unknown"
+        finally:
+            calls.close()
+        return "sent"

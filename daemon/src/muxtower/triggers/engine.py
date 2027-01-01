@@ -30,9 +30,10 @@ from muxtower.triggers.new_runs import NewRuns, skipped_text
 from muxtower.triggers.plan_store import Place, PlanRow, place_of
 from muxtower.triggers.planning import following
 from muxtower.triggers.plans import EndReason, Once, PausedBy, RunBy, RunReason, RunResult, RunState, Tell, TriggerRun
+from muxtower.triggers.reminders import Reminders
 from muxtower.triggers.results import ITEMS as RESULT_ITEMS
 from muxtower.triggers.results import Results
-from muxtower.triggers.run_store import Clear, Taken
+from muxtower.triggers.run_store import Clear, Taken, waits_again
 from muxtower.triggers.service import TriggerService
 
 logger = logging.getLogger("muxtower.triggers")
@@ -84,6 +85,13 @@ class TimerEngine:
         self.new.message, self.new.not_known = self._marked, self._not_known
         self.new.failed, self.new.no_mode = self._not_sent, self._no_mode
         self.new.busy, self.new.has_timer = self._busy, self._has_timer
+        self.reminders = Reminders(service)
+        self.reminders.first = lambda trigger, run, now: (
+            found[0] if (found := self._numbered(trigger, run, now, state=RunState.TYPING, session_id=None)) else None
+        )
+        self.reminders.next, self.reminders.not_known = self._once_more, self._not_known
+        self.reminders.end = lambda run, result, why: self.end(run, result, detail=why)
+        service.planner.hurry = self.reminders.hurry
         service.planner.session = self._reached
         self.settling: Callable[[str], bool] = lambda _sid: False  # idle, its last turn not told yet (`turns.py`)
 
@@ -93,6 +101,7 @@ class TimerEngine:
         """Blocking. What is due, then what waits. When the next time comes; None: none does."""
         now = self.service.now()
         self.fresh.again.clear()
+        self.reminders.again.clear()
         if not self._started:
             self._started = True
             self._alone("(all)", lambda: self._clear(now))
@@ -107,7 +116,7 @@ class TimerEngine:
             if run.state in (RunState.QUEUED, RunState.TYPING):
                 self._alone(run.trigger_id, partial(self._look_for, run))
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
-        times += self.fresh.again
+        times += self.fresh.again + self.reminders.again
         if any(r.state is RunState.TYPING for r in self.runs.open()):
             times.append(now + timedelta(seconds=LOOK_AGAIN))
         self._alone("(pushes)", lambda: times.append(at) if (at := self.results.push_due(now)) else None)
@@ -123,7 +132,7 @@ class TimerEngine:
 
     def waits(self) -> bool:
         """Whether a run waits for its session, so that a change of one matters."""
-        return any(r.state is RunState.WAITING for r in self.runs.open())
+        return any(r.state is RunState.WAITING and not waits_again(r) for r in self.runs.open())
 
     def _clear(self, now: datetime) -> None:
         """Once, at the start: what an older or a newer daemon left."""
@@ -304,18 +313,31 @@ class TimerEngine:
         self.tasks.changed()
         self.store.touched()
 
-    def _numbered(
-        self, trigger: Trigger, run: TriggerRun, now: datetime, **values: object
-    ) -> tuple[PlanRow, int, bool] | None:
-        """It goes now, in the caller's transaction: counted, and given its number. Its plan then, the number, and
-        whether none comes after it. None: paused, or changed meanwhile: the next round goes by what it is now."""
+    def _may_go(self, trigger: Trigger, run: TriggerRun) -> tuple[PlanRow, TriggerRun] | None:
+        """In the caller's transaction: its plan and the run as they are, if it still waits and nothing changed."""
         if not self._as_it_was(trigger):
             return None
         plan, waiting = self.plans.get(trigger.id), self.runs.get(run.id)
         if plan is None or plan.when is None or plan.ended is not None or waiting is None:
             return None
-        if waiting.state is not RunState.WAITING:
+        return (plan, waiting) if waiting.state is RunState.WAITING else None
+
+    def _once_more(self, trigger: Trigger, run: TriggerRun) -> PlanRow | None:
+        """A reminder's next try (`reminders.py`): numbered and counted at its first."""
+        with self.db.transaction():
+            if (found := self._may_go(trigger, run)) is None or not waits_again(found[1]):
+                return None
+            self.runs.set(run.id, [RunState.WAITING], state=RunState.TYPING)
+            return found[0]
+
+    def _numbered(
+        self, trigger: Trigger, run: TriggerRun, now: datetime, **values: object
+    ) -> tuple[PlanRow, int, bool] | None:
+        """It goes now, in the caller's transaction: counted, and given its number. Its plan then, the number, and
+        whether none comes after it. None: paused, or changed meanwhile: the next round goes by what it is now."""
+        if (found := self._may_go(trigger, run)) is None:
             return None
+        plan, waiting = found
         number = self.runs.next_number(trigger.id, trigger.name)
         if run.by is RunBy.PLAN:
             plan = replace(plan, runs=plan.runs + 1)
@@ -336,6 +358,9 @@ class TimerEngine:
 
     def _only_push(self, run: TriggerRun, trigger: Trigger, now: datetime) -> None:
         """Its text to the owner's devices. Marked before it goes out: a stop in between never sends it twice."""
+        if run.by is RunBy.PLAN and trigger.plan is not None and isinstance(trigger.plan.when, Once):
+            self.reminders.go(run, trigger, now)
+            return
         with self.db.transaction():
             if self._numbered(trigger, run, now, state=RunState.TYPING, session_id=None) is None:
                 return

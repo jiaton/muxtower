@@ -13,6 +13,7 @@ from typing import Any
 
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.mcp.session_tools import StartArgs
+from muxtower.notify.ports import Reached
 from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.teams.heads import trigger_label
 from muxtower.teams.tasks import TaskService
@@ -47,6 +48,8 @@ class TriggerService:
         self.modes = modes  # the mode a started session runs in (`modes.py`); None: the launch default
         self.started: Callable[[StartAction], Started] | None = None  # what its new sessions run in; set by the app
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
+        # Set by the app: a reminder's text, and when it was due if it goes out late; what became of it.
+        self.remind: Callable[[str, str, str | None], Reached] = lambda _name, _body, _due: Reached(0, 0, 0)
         self._pushed: dict[tuple[str, str], datetime] = {}  # (trigger id, kind) → when last pushed
         self._lock = threading.Lock()
         self.planner = Planner(store, lambda: self.now())  # timers: made, changed, paused, run now

@@ -12,7 +12,14 @@ from typing import Any, Literal, cast, get_args
 from muxtower.errors import Unauthorized
 from muxtower.infra.bus import OF_RUN, EventBus
 from muxtower.notify.models import MAX_PUSH_BYTES, MAX_PUSHED, PushPayload, Subscribe, Subscription
-from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
+from muxtower.notify.ports import (
+    PushSender,
+    Reached,
+    SendResult,
+    ShownStore,
+    StoredSubscription,
+    SubscriptionRepository,
+)
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
 from muxtower.security.models import FailureKind
@@ -202,6 +209,13 @@ class PushService:
         """A trigger's news (its event, or trouble with it): to every device; its newest replaces its last."""
         return self._to_all("trigger", f"Trigger {name}"[:80], body[:MAX_PUSHED], trigger=name)
 
+    def notify_reminder(self, name: str, body: str, due: str | None) -> Reached:
+        """A trigger's single push (`triggers/reminders.py`), `due`: when, of one that goes out late."""
+        late = f", due {due}" if due else ""
+        title = f"Trigger {name}"[: 80 - len(late)] + late
+        took, doubt = self._tell("trigger", title, body[:MAX_PUSHED], trigger=name)
+        return Reached(took, doubt, len(self._paired()))
+
     def notify_trigger_approval(self, name: str, title: str, body: str, session_id: str | None = None) -> int:
         """An agent made a trigger that waits for the owner's approval: to every device, one per trigger, opening
         the session that made it (`session_id`), where it is approved; it goes once the owner approved or rejected
@@ -223,6 +237,14 @@ class PushService:
         self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
         plan_account: str | None = None, session_id: str | None = None,
     ) -> int:  # fmt: skip
+        return self._tell(kind, title, body, trigger, inbox_item, plan_account, session_id)[0]
+
+    def _tell(
+        self, kind: NoticeKind, title: str, body: str, trigger: str | None = None, inbox_item: int | None = None,
+        plan_account: str | None = None, session_id: str | None = None,
+    ) -> tuple[int, int]:  # fmt: skip
+        """To every device: how many took it, and of how many others that is not known."""
+        doubt = 0
         checked_at = time.time()
         key = notice_key(kind, trigger, inbox_item, plan_account, session_id)
         told: dict[str, list[str]] = {}
@@ -239,14 +261,16 @@ class PushService:
                 inbox_item=inbox_item,
                 plan_account=plan_account,
             )
-            if self._deliver(sub, payload, self._settled(sub.id, checked_at, key)):
+            went = self._deliver(sub, payload, self._settled(sub.id, checked_at, key))
+            if went == "sent":
                 told[sub.id] = payload.settled
+            doubt += went == "unknown"
         if told:
             # Remembered as shown, like a session's, until it settles (`self.notices`) and a push names it.
             self._sent(told, key, checked_at)
             if key != kind:  # an older app shows it under the kind's own tag: that goes once it settles too
                 self._sent({sub_id: [] for sub_id in told}, kind, checked_at)
-        return len(told)
+        return len(told), doubt
 
     def notify_fresh_start_failed(self, session_id: str, failed: Failed) -> int:
         """A fresh start of a session did not get as far as its handover (`sessions/fresh_start.py`): to every
@@ -332,7 +356,7 @@ class PushService:
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at, session_id=view.id,
                 session_name=view.name, state=view.state, kind=kind, title=title[:80], body=body[:300],
             )  # fmt: skip
-            if self._deliver(sub, payload, self._settled(sub.id, checked_at, view.id)):
+            if self._deliver(sub, payload, self._settled(sub.id, checked_at, view.id)) == "sent":
                 told[sub.id] = payload.settled
                 logger.info(
                     "pushed %s of %s to %s (%s); settled named: %s", kind, view.id, sub.device or "?", sub.id[:8],
@@ -356,17 +380,17 @@ class PushService:
                     retry.pop(key, None)
             self._save()
 
-    def _deliver(self, sub: StoredSubscription, payload: PushPayload, settled: list[str]) -> bool:
+    def _deliver(self, sub: StoredSubscription, payload: PushPayload, settled: list[str]) -> SendResult:
         wire = payload.fit_settled(settled)
         if len(wire.encode()) > MAX_PUSH_BYTES:
             logger.warning("push to subscription %s exceeds the payload budget", sub.id)
-            return False
+            return "refused"
         if payload.kind == "clear" and not payload.settled:
-            return False
+            return "refused"
         result = self.sender.send(sub, wire)
         if result == "gone":
             self.repo.delete(sub.id)
-        return result == "sent"
+        return result
 
     def _mark_clear_sent(self, sub_id: str, settled: list[str], checked_at: float) -> None:
         """Under the lock: keep notifications recorded while this clear was in flight."""
@@ -434,7 +458,7 @@ class PushService:
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at,
                 kind="clear", title="", body="",
             )  # fmt: skip
-            if not self._deliver(sub, payload, settled):
+            if self._deliver(sub, payload, settled) != "sent":
                 continue
             told += 1
             count, names = f"{len(payload.settled)} of {len(shown)}", _safe(payload.settled)

@@ -37,7 +37,7 @@ from muxtower.triggers.plans import (
     TriggerRun,
     When,
 )
-from muxtower.triggers.run_store import Taken
+from muxtower.triggers.run_store import Taken, waits_again
 from muxtower.triggers.store import TriggerStore
 
 YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
@@ -129,6 +129,7 @@ class Planner:
         self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
         self.system: Callable[[], str | None] = clock.system_zone
         self.modes: Callable[[], StartModes | None] = lambda: None  # what a new session's mode is, where none is named
+        self.hurry: Callable[[int], None] = lambda _run_id: None  # a reminder's next try: now; set by the engine
         self.session: Callable[[str], Session | None] = lambda _to: None  # whom a delivery reaches now; set by the app
 
     def owners_zone(self) -> str | None:
@@ -444,7 +445,7 @@ class Planner:
     def run_now(self, trigger_id: str, shown: datetime | None = None) -> TriggerRun:
         """The owner's Run now: waits for its session as any run does. Its plan stays as it is. Where it would clear
         a session they wrote in within the hour, it asks first (`OwnerWrote`): `shown`, the time they were told of.
-        Confirmed, a run of it that waits for the quiet goes now."""
+        Confirmed, a run of it that waits for the quiet goes now. So does a reminder that no device took yet."""
         action = self.store.get(trigger_id).action
         session = self.session(action.to) if isinstance(action, DeliverAction) else None  # before the transaction
         with self.store.db.transaction():
@@ -460,7 +461,8 @@ class Planner:
             if trigger.action != action:
                 raise Conflict(f"{trigger.name} changed just now: look at it again")
             # Only for the quiet, and not marked yet: once its hour is over and it is, that round has it.
-            waits = (
+            again = trigger.run is not None and waits_again(trigger.run)
+            waits = again or (
                 trigger.run is not None
                 and trigger.run.reason is RunReason.NOT_QUIET
                 and self.store.runs.clear_of(trigger.run.id)[0] is None
@@ -485,5 +487,7 @@ class Planner:
                 self.store.runs.set(run.id, [RunState.WAITING], seen_wrote_at=at)
             if isinstance(run, Taken):
                 raise Conflict(f"a run of {trigger.name} waits or goes already")
+        if again:
+            self.hurry(run.id)
         self.store.touched()
         return run

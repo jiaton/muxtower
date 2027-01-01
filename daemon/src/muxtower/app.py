@@ -842,6 +842,7 @@ def create_app(
         lambda runtime: settings.launch.of(runtime)[0], lambda: settings.launch.agents_may_escalate,
     )  # fmt: skip
     trigger_service.modes = start_modes
+    trigger_service.remind = push.notify_reminder
     # Timers: triggers that go off by the clock, by the hub's own loop (`triggers/engine.py`).
     trigger_service.keeps_timers = lambda: hub_store.load() is None
     trigger_service.planner.setting = lambda: settings.inbox.timezone
