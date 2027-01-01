@@ -1,6 +1,6 @@
 # Firing triggers from a container
 
-muxtower has no scheduler, chat bot or plugins of its own. Anything that can send an HTTP request can start work in it instead: a small container of yours watches or waits, then fires a [trigger](install.md#triggers), and the trigger's action (a task for a session, a new session, a push) does the rest. This page has a complete one, cron in a container; a bot or a watcher sends the same request.
+To have an agent do something by the clock, you need no container: make a trigger that goes off *Once* or *Repeats* ([Triggers](install.md#triggers)). For the rest, muxtower has no chat bot or plugins of its own, but anything that can send an HTTP request can start work in it: a small container of yours watches or waits, then fires a [trigger](install.md#triggers), and the trigger's action (a task for a session, a new session, a push) does the rest. This page has a complete one, cron in a container; a bot or a watcher sends the same request.
 
 ## The request
 
@@ -18,7 +18,7 @@ Content-Type: application/json
 
 ## Example: cron in a container
 
-1. In the app, Settings › Triggers › New trigger. Turn on *Drop repeats*, told by *The firing's key*, and set *Rate per hour* to a little more than you expect (here, 2). Create it, and copy its secret, shown this once.
+1. In the app, Triggers › New › *From outside*. Under *More*, turn on *Drop repeats*, told by *The firing's key*, and set *Rate per hour* to a little more than you expect (here, 2). Create it, and copy its secret, shown this once.
 2. Put the secret in a file named `trigger_secret` beside the three files below, readable by you alone (`chmod 600 trigger_secret`), and keep it out of git.
 3. Put in your trigger's id (it is in the URL of the command the app shows), and run `docker compose up -d --build`.
 
