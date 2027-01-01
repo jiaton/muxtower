@@ -728,6 +728,7 @@ def create_app(
 
     # Those the owner asked to resume after one: muxtower types a line there once it is over.
     resumes = Resumes(ResumesStore(db), lambda: datetime.now(UTC), plan_limit, limits.joined)
+    limits.over.resumes = resumes
 
     def goes_on_by_itself(session: Session) -> Continues | None:
         said = resumes.continues(session, limits.over.continues(session))

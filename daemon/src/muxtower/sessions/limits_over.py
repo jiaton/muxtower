@@ -3,13 +3,15 @@ pushes say that the limit is over and nothing went on. By the hub's clock alone:
 that cannot be read or a hook that never came leave no session quiet for longer than GRACE.
 
 What the app sees follows from the session and the time (`continues_of`). The rows are for the pushes: each is marked
-before it goes, so a restart never sends it twice. A computer that is offline has ONE push for all its sessions, and
-one more once it is back, for those that have not gone on."""
+before it goes, so a restart never sends it twice. Those the owner asked to resume (`resumes.py`) are told here too. A
+computer that is offline has ONE push for all its sessions, and one more once it is back, for those that have not gone
+on."""
 
 import threading
 from collections.abc import Callable, Container, Mapping, Sequence
-from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Literal
 
@@ -17,6 +19,8 @@ from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.sessions.continues_store import ContinuesStore, Row
 from muxtower.sessions.models import Continues, NotifyLevel, Session
+from muxtower.sessions.resumes_store import Resume
+from muxtower.sessions.resumes_told import WAITS_FOR_ITS_COMPUTER, Telling, Theirs, is_news
 
 GRACE = timedelta(minutes=10)  # after its time, for its turn to be seen
 SETTLES = timedelta(minutes=2)  # a computer is there, or away, once it was so for this long
@@ -46,8 +50,9 @@ class Tell:
 
     kind: Literal["one", "away", "back"]
     computer: str | None
-    rows: tuple[Row, ...]
+    rows: tuple[Row | Resume, ...]
     at: datetime  # when its rows were marked: the time it counts as shown, however long it takes to go
+    words: Mapping[str, str] = field(default_factory=dict)  # of those the owner asked to resume (`Telling.words`)
 
 
 class _Is(Enum):
@@ -80,6 +85,8 @@ class LimitsOver:
         self._computers: dict[str | None, _Computer] = {}
         self._looked_at: datetime | None = None
         self.now_over: frozenset[str] = frozenset()  # at the last look
+        self.resumes: Theirs | None = None  # set by the app: told here as well, and the word of theirs goes first
+        self._told_at: dict[str, datetime] = {}  # of theirs, since the hub's start
 
     def rows(self) -> list[Row]:
         with self._lock:
@@ -97,7 +104,17 @@ class LimitsOver:
 
     def is_over(self, session_id: str) -> bool:
         """Also of one that is not listed. Before the first look after a start: of each that waits, as it may be."""
-        return session_id in self.now_over or (self._looked_at is None and session_id in self._rows)
+        if session_id in self.now_over:
+            return True
+        known = self._rows.keys() | {row.session_id for row in self._theirs()}
+        return self._looked_at is None and session_id in known
+
+    def _theirs(self) -> list[Resume]:
+        return self.resumes.rows() if self.resumes is not None else []
+
+    def rests(self) -> bool:
+        """Whether there is no row, so nothing to look at a list for."""
+        return not self._rows and not self._theirs()
 
     def settled(self, computer: str, shown_at: float) -> bool:
         """Whether the one push of a computer, shown then (epoch seconds), can go. Two have its key: that of its
@@ -111,13 +128,20 @@ class LimitsOver:
                 return True  # taken off this hub
             if known.settled is not _Is.HERE:
                 return False
+            told = [(row.session_id, row.pushed_at) for row in self._rows.values() if row.computer == computer]
+            # When theirs were told is not known after a restart: then any may be what it told of.
+            shown = datetime.fromtimestamp(shown_at, UTC)
+            told += [
+                (row.session_id, self._told_at.get(row.session_id, shown))
+                for row in self._theirs()
+                if row.computer == computer and row.told & set(WAITS_FOR_ITS_COMPUTER)
+            ]
             return not any(
-                row.pushed_at is not None
-                and 0 <= shown_at - row.pushed_at.timestamp() < SETTLES.total_seconds() / 2
-                and row.session_id in self.now_over
-                and self.level(row.session_id) != NotifyLevel.OFF
-                for row in self._rows.values()
-                if row.computer == computer
+                at is not None
+                and 0 <= shown_at - at.timestamp() < SETTLES.total_seconds() / 2
+                and session_id in self.now_over
+                and self.level(session_id) != NotifyLevel.OFF
+                for session_id, at in told
             )
 
     def next_look(self) -> datetime | None:
@@ -126,10 +150,11 @@ class LimitsOver:
         with self._lock:
             looked_at = self._looked_at or self.clock()
             times = [row.until + GRACE for row in self._rows.values()]
+            times += self.resumes.next_told() if self.resumes is not None else []
             for known in self._computers.values():
                 since = known.returned if known.here else known.left
                 settled = _Is.HERE if known.here else _Is.AWAY
-                if since is not None and known.settled is not settled and self._rows:
+                if since is not None and known.settled is not settled and not self.rests():
                     times.append(since + SETTLES)
             return min((at for at in times if at > looked_at), default=None)
 
@@ -149,29 +174,39 @@ class LimitsOver:
         sessions: Sequence[Session],
         here: Mapping[str | None, bool],
         kept: Mapping[str | None, Container[str]],
+        count: int | None = None,
     ) -> list[Tell]:
         """Every session listed, and each computer of this hub (None: its own machine), with whether its link and its
         list of sessions are there. `kept`: the ids in the last list of a computer that is offline, only where that
-        list was read whole. What is to be told now, marked as told."""
-        with self._lock:
+        list was read whole. `count`: of the rows of `resumes` before the list was made. What is to be told now, marked
+        as told."""
+        listed, resumes = {s.id: s for s in sessions}, self.resumes
+        asked: AbstractContextManager[Telling] = nullcontext(Telling())
+        if resumes is not None:
+            asked = resumes.telling(listed, here, kept, resumes.count() if count is None else count)
+        with self._lock, asked as theirs:
             now = self.clock()
             came = self._settle(here, now)
-            listed = {s.id: s for s in sessions}
             before = dict(self._rows)
             self._follow(listed, here, kept, came, now)
             is_over = frozenset(sid for sid, row in self._rows.items() if self._over(row, listed, now))
-            tells = self._tells(is_over, came, now)
+            tells = self._tells(is_over, came, now, theirs)
             changed = [row for sid, row in self._rows.items() if before.get(sid) != row]
             gone = [sid for sid in before if sid not in self._rows]
-            if changed or gone:
+            if changed or gone or theirs.changed:
                 try:
-                    self.store.write(changed, gone)
+                    with self.store.db.transaction():
+                        self.store.write(changed, gone)
+                        if resumes is not None:
+                            theirs.write(resumes.store)
                 except Exception:
                     self._rows = before  # not kept: nothing is told, and the next look does it again
                     for computer in came:
                         self._computers[computer].settled = _Is.NOT_KNOWN
                     raise
-            self.now_over, self._looked_at = is_over, now
+            self.now_over, self._looked_at = is_over | theirs.words.keys(), now
+            self._told_at = {sid: at for sid, at in self._told_at.items() if sid in theirs.rows}
+            self._told_at |= {sid: now for sid, row in theirs.changed.items() if row.told != theirs.rows[sid].told}
             return tells
 
     def _settle(self, here: Mapping[str | None, bool], now: datetime) -> set[str | None]:
@@ -242,26 +277,47 @@ class LimitsOver:
         said = self._continues(session, row, now)
         return said is not None and said.state == "over"
 
-    def _tells(self, is_over: frozenset[str], came: set[str | None], now: datetime) -> list[Tell]:
+    def _tells(self, is_over: frozenset[str], came: set[str | None], now: datetime, theirs: Telling) -> list[Tell]:
         tells = []
         for name, computer in self._computers.items():
             rows = [row for row in self._rows.values() if row.computer == name]
             new = [row for row in rows if row.pushed_at is None and row.session_id in is_over]
-            loud = tuple(row for row in new if self.level(row.session_id) != NotifyLevel.OFF)
+            hidden = [row for row in new if row.session_id in theirs.rows]
+            self._mark(hidden, pushed_at=now)  # the owner knew, and asked for more
+            new = [row for row in new if row not in hidden]
+            loud = [row for row in new if self._is_loud(row)]
+            asked, there = theirs.new(name), [row for row in theirs.rows.values() if row.computer == name]
+            if computer.here:  # what was seen there just now waits for nothing
+                seen = [row for row in asked if theirs.words[row.session_id] not in WAITS_FOR_ITS_COMPUTER]
+                theirs.told(seen)
+                tells += [Tell("one", name, (row,), now, theirs.words) for row in seen if self._is_loud(row)]
+                asked = [row for row in asked if row not in seen]
             if computer.settled is _Is.AWAY:
                 self._mark([row for row in new if row not in loud], pushed_at=now)  # not told late either
+                asked = [row for row in asked if theirs.words[row.session_id] != "late"]  # how it ended: once back
+                theirs.told([row for row in asked if not self._is_loud(row)])
+                heard: tuple[Row | Resume, ...] = (*loud, *(row for row in asked if self._is_loud(row)))
+                before = any(row.away_at for row in rows) or any(row.away_at for row in there)
                 # Not while it is back for less than SETTLES: that it is offline would be untrue.
-                if loud and not computer.here and not any(row.away_at for row in rows):
+                if heard and not computer.here and not before:
                     self._mark(loud, away_at=now)
-                    tells.append(Tell("away", name, loud, now))
+                    theirs.away([row for row in asked if self._is_loud(row)], now)
+                    tells.append(Tell("away", name, heard, now, theirs.words))
             elif computer.settled is _Is.HERE and computer.here:
                 self._mark([row for row in rows if row.away_at], away_at=None)
+                theirs.away([row for row in there if row.away_at], None)
                 self._mark(new, pushed_at=now)
-                if name is not None and name in came and loud:
-                    tells.append(Tell("back", name, loud, now))
+                theirs.told(asked)
+                news: list[Row | Resume] = [*loud]
+                news += [row for row in asked if self._is_loud(row) and is_news(row, theirs.words[row.session_id])]
+                if name is not None and name in came and news:
+                    tells.append(Tell("back", name, tuple(news), now, theirs.words))
                 else:
-                    tells += [Tell("one", name, (row,), now) for row in loud]
+                    tells += [Tell("one", name, (row,), now, theirs.words) for row in news]
         return tells
+
+    def _is_loud(self, row: Row | Resume) -> bool:
+        return self.level(row.session_id) != NotifyLevel.OFF
 
     def _mark(self, rows: Sequence[Row], **marks: datetime | None) -> None:
         for row in rows:

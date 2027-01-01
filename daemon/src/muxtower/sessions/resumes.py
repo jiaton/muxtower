@@ -7,21 +7,30 @@ offered, where the limit has a time and the session's computer can do it."""
 
 import logging
 import threading
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
+from muxtower.sessions.failures import TOLD_AGAIN
 from muxtower.sessions.limits_over import GRACE
 from muxtower.sessions.models import Continues, ResumeTap, ResumeWhy, Session, TurnError
 from muxtower.sessions.resumes_store import Resume, ResumesStore, ResumeState
+from muxtower.sessions.resumes_told import BLOCKED_FOR, Telling
 from muxtower.teams.releases import AFTER_RESET
 
 logger = logging.getLogger("muxtower.sessions")
 
-TOLD_AGAIN = timedelta(seconds=60)  # the same failure, told by a second source with a time of its own
 LATE = timedelta(hours=12)  # after its time: nothing is typed any more, the owner decides
+
+
+@dataclass(frozen=True)
+class _Blocked:
+    tapped_at: datetime  # of its row
+    why: ResumeWhy
+    since: datetime  # something was in its way at every look from then on
 
 
 @dataclass
@@ -61,7 +70,7 @@ class Resumes:
         self._count = 0  # of the rows set or put back, in order
         self._set: dict[str, int] = {}  # by session: its number in that order
         # What its box or its screen shows that keeps a row out, as the last look found it. Never kept: found anew.
-        self._blocked: dict[str, tuple[datetime, ResumeWhy]] = {}
+        self._blocked: dict[str, _Blocked] = {}
 
     def rows(self) -> list[Resume]:
         with self._lock:
@@ -117,14 +126,14 @@ class Resumes:
         able = not session.offline and session.capabilities.resumes_limit
         now, at = self.clock(), row.due_at if row.at_once else row.due_at - AFTER_RESET
         taps: list[ResumeTap] = ["now"] if able else []
-        known, why = self._blocked.get(session.id, (None, None))
-        if row.state == "set" and known == row.tapped_at and able:
-            said, taps = Continues(state="blocked", by="muxtower", at=at, why=why), ["cancel"]
+        known = self._blocked.get(session.id)
+        if row.state == "set" and known is not None and known.tapped_at == row.tapped_at and able:
+            said, taps = Continues(state="blocked", by="muxtower", at=at, why=known.why), ["cancel"]
         elif row.state == "not_known":
             said, taps = Continues(state="not_known", by="muxtower", at=at), []
         elif row.state == "late":
             said = Continues(state="over", by="muxtower", at=at, unseen=session.offline, why="late")
-        elif now >= (row.due_at if row.state == "set" else row.typed_at or row.due_at) + GRACE:
+        elif now >= self._since(row) + GRACE:
             said = Continues(state="over", by="muxtower", at=at, unseen=session.offline)
             if session.offline and row.state == "set":
                 taps = ["cancel"]
@@ -245,8 +254,10 @@ class Resumes:
         with self._lock:
             if why is None or self._same(row) is None:
                 self._blocked.pop(row.session_id, None)
-            else:
-                self._blocked[row.session_id] = (row.tapped_at, why)
+                return
+            known = self._blocked.get(row.session_id)
+            since = known.since if known is not None and known.tapped_at == row.tapped_at else self.clock()
+            self._blocked[row.session_id] = _Blocked(row.tapped_at, why, since)
 
     # --- a message of the owner's goes first -----------------------------------------------------------------
 
@@ -286,15 +297,73 @@ class Resumes:
         row = self._rows.get(session.id)
         if row is None or self.joined() or (row := self._stands(session, row)) is None:
             return False
-        since = row.due_at if row.state == "set" else row.typed_at or row.due_at
-        return row.state in ("set", "typing", "typed") and self.clock() < since + GRACE
+        return row.state in ("set", "typing", "typed") and self.clock() < self._since(row) + GRACE
 
     def keeps(self, session_id: str) -> bool:
         """Whether its conversation may not be cleared by a timer: the line is for what stands in it."""
         row = self._rows.get(session_id)
         return row is not None and row.state in ("set", "typing") and not self.joined()
 
+    # --- what is told of it (`resumes_told.py`) --------------------------------------------------------------
+
+    def stands(self, session: Session) -> bool:
+        """Whether what it failed on is asked to be resumed."""
+        row = self._rows.get(session.id)
+        return row is not None and not self.joined() and self._stands(session, row) is not None
+
+    @contextmanager
+    def telling(
+        self,
+        listed: Mapping[str, Session],
+        here: Mapping[str | None, bool],
+        kept: Mapping[str | None, Container[str]],
+        count: int,
+    ) -> Iterator[Telling]:
+        """Every session listed, `here`, `kept` and `count` as for `follow`. Nothing else changes a row meanwhile."""
+        with self._lock:
+            rows, words = {}, {}
+            for sid, row in self._rows.items():
+                session = listed.get(sid)
+                if self._set.get(sid, 0) > count or row.computer not in here:
+                    continue
+                if session is None and (here[row.computer] or (row.computer in kept and sid not in kept[row.computer])):
+                    continue  # gone for certain
+                stands = self._stands(session, row) if session is not None else row
+                if stands is None:
+                    continue
+                rows[sid] = row
+                if (word := self._word(session, stands)) is not None:
+                    words[sid] = word
+            telling = Telling(rows, words)
+            yield telling
+            self._rows.update(telling.changed)
+
+    def _word(self, session: Session | None, row: Resume) -> str | None:
+        """What of it needs the owner."""
+        if session is None:  # offline since the hub's start: by the clock
+            if row.state in ("late", "not_known"):
+                return row.state
+            return "over" if self.clock() >= self._since(row) + GRACE else None
+        said = self._of_row(session, row)
+        if said is None or said.state not in ("blocked", "not_known", "over"):
+            return None
+        if said.state == "blocked":
+            long = self.clock() - self._blocked[session.id].since >= BLOCKED_FOR
+            return said.why if long else None
+        return said.why or said.state
+
+    def next_told(self) -> list[datetime]:
+        """When the clock alone makes something of it to be told."""
+        with self._lock:
+            return [
+                *(self._since(row) + GRACE for row in self._rows.values()),
+                *(known.since + BLOCKED_FOR for known in self._blocked.values()),
+            ]
+
+    @staticmethod
+    def _since(row: Resume) -> datetime:
+        return row.due_at if row.state == "set" else row.typed_at or row.due_at
+
     def times(self, row: Resume) -> list[datetime]:
         """When the clock alone changes what is said of it."""
-        since = row.due_at if row.state == "set" else row.typed_at or row.due_at
-        return [row.due_at, since + GRACE, row.due_at + LATE]
+        return [row.due_at, self._since(row) + GRACE, row.due_at + LATE]

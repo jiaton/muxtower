@@ -35,8 +35,24 @@ def place(session: Session) -> str:
     return " · ".join(part for part in (session.machine, folder) if part)
 
 
-def limits_over_text(names: list[str], computer: str, offline: bool) -> tuple[str, str]:
-    """Usage limits are over and nothing went on, of sessions of one computer; `offline`: it may have, there."""
+# Why one the owner asked to resume has not gone on, by the word on it (`sessions/resumes_told.py`): as its card says.
+STILL = {
+    "draft": "The limit is over. There is unsent text in the terminal: send or clear it, then it continues.",
+    "menu": "The limit is over. A menu is open in the terminal. Answer what it asks there, then it continues.",
+    "unseen": "The limit is over. The terminal's input box is not showing. Open the terminal to see why.",
+    "held": "The limit is over. A message of yours waits to be sent. Send it, or drop it and the session continues "
+    "by itself.",
+    "not_known": "The limit is over. It may have continued. Open the terminal to see.",
+}
+
+
+def limits_over_text(names: list[str], computer: str, offline: bool, late: bool = False) -> tuple[str, str]:
+    """Usage limits are over and nothing went on, of sessions of one computer; `offline`: it may have, there. `late`:
+    all of them were to be resumed, and it was too long ago for that."""
+    if late and not offline:
+        if len(names) == 1:
+            return names[0], "The limit was over long ago, so it did not continue by itself."
+        return computer, f"The limit was over long ago, so {len(names)} sessions did not continue by themselves."
     if len(names) == 1:
         if offline:
             return names[0], "The limit is over. Its computer is offline, so it may have continued or not."

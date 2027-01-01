@@ -8,7 +8,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 # A screen read this long after a turn started shows what came after it: a new prompt would be drawn below the error.
 DRAWN_SECONDS = 2.0
 SAME_SECONDS = 60.0  # two sources telling of one failure
+TOLD_AGAIN = timedelta(seconds=SAME_SECONDS)
 # What a usage limit may be told as, where its words are not known: the agent's lines tell (`limit_waits.py`).
 LIMIT_LIKE = frozenset({ErrorKind.USAGE_LIMIT, ErrorKind.RATE_LIMITED, ErrorKind.UNKNOWN})
 ENDS = frozenset({"UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "Interrupt"})

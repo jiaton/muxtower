@@ -76,9 +76,17 @@ class Pushes(Protocol):
     def left_out(self, session_id: str) -> None: ...
     def notify_left_out(self, standing: Container[str]) -> None: ...
 
-    def notify_over(self, session_id: str) -> int: ...
+    def resumes(self, session_id: str, failed_since: datetime) -> None: ...
+
+    def notify_over(self, session_id: str, word: str = "over") -> int: ...
     def notify_limits_over(
-        self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool, at: datetime
+        self,
+        computer: str,
+        label: str,
+        sessions: Sequence[tuple[str, str]],
+        offline: bool,
+        at: datetime,
+        late: Container[str] = (),
     ) -> int: ...
 
 
@@ -117,6 +125,8 @@ class LimitRounds:
         error = _limit(session)
         if error is None or self.joined() or (error.wait == "looking" and not self.looking.still(session)):
             return None
+        if self.over.resumes is not None and self.over.resumes.stands(session):
+            return "cancelled"  # the owner did something about it: nothing is asked of them
         return "waits" if self.over.keeps_stopped(session) else error.wait
 
     def goes_on(self, session: Session) -> bool:
@@ -133,9 +143,14 @@ class LimitRounds:
             return
         # Most of the time no limit stands anywhere: the list is not made then. Still a look, for how long each
         # computer has been there.
-        sessions = self.sessions() if self.over.rows() or self.waiting() else []
+        resumes = self.over.resumes
+        count = resumes.count() if resumes is not None else 0
+        sessions = [] if self.over.rests() and not self.waiting() else self.sessions()
         self.looking.look(sessions)
-        tells = self.over.look(sessions, self.here(), self.kept())
+        if resumes is not None and self._pushes is not None:
+            for row in resumes.rows():
+                self._pushes.resumes(row.session_id, row.failed_since)
+        tells = self.over.look(sessions, self.here(), self.kept(), count)
         now_over = self.over.now_over
         if now_over != self._said:
             self._said = now_over
@@ -154,11 +169,16 @@ class LimitRounds:
         alone = tell.kind == "back" and len(tell.rows) == 1
         if tell.computer is None or tell.kind == "one" or alone:
             for row in tell.rows:
-                self._pushes.notify_over(row.session_id)
+                self._pushes.notify_over(row.session_id, tell.words.get(row.session_id, "over"))
             return
         sessions = [(row.session_id, row.name) for row in tell.rows]
         self._pushes.notify_limits_over(
-            tell.computer, self._label(tell.computer), sessions, tell.kind == "away", tell.at
+            tell.computer,
+            self._label(tell.computer),
+            sessions,
+            tell.kind == "away",
+            tell.at,
+            {sid for sid, word in tell.words.items() if word == "late"},
         )
 
     async def run_loop(self, bus: EventBus) -> None:

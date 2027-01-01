@@ -461,6 +461,18 @@ def test_a_timer_waits_and_clears_nothing_as_long_as_it_is_set(
     assert hub.cleared == [hub.sid]
 
 
+def test_what_did_not_go_on_is_told(one: Tapped) -> None:
+    limits = one.app.state.limits
+    limits.over.clock = lambda: one.now
+    one.round()
+    limits.round()
+    for after in (121, 600):  # its computer is known to be there after two minutes
+        one.ahead += after
+        limits.round()
+    [row] = limits.over.resumes.store.all()
+    assert row.state == "typed" and row.told == {"over"}
+
+
 def test_a_failure_here_is_seen_without_a_list(one: Tapped) -> None:
     assert one.app.state.resume_rounds.limited()
     one.hook("UserPromptSubmit", prompt="on")

@@ -20,11 +20,18 @@ from muxtower.notify.ports import (
     StoredSubscription,
     SubscriptionRepository,
 )
-from muxtower.notify.text import attention_text, done_text, interrupted_text, limits_over_text, login_expired_text
+from muxtower.notify.text import (
+    STILL,
+    attention_text,
+    done_text,
+    interrupted_text,
+    limits_over_text,
+    login_expired_text,
+)
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState
 from muxtower.security.models import FailureKind
 from muxtower.sessions.directory import SessionDirectory
-from muxtower.sessions.failures import episode
+from muxtower.sessions.failures import TOLD_AGAIN, episode
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import LimitWait, NotifyLevel, Session, SessionRole
 
@@ -125,6 +132,7 @@ class PushService:
         self.limit_word: Callable[[Session], LimitWait | None] = lambda _session: None
         self._left_out: set[str] = set()  # sessions whose failure was not told for that
         self._told_of: dict[str, datetime | None] = {}  # the last failure told of each, by when it happened
+        self._resumes: dict[str, datetime] = {}  # the failure the owner asked to be resumed after, of each
         self._failed: dict[str, str] = {}  # the failure last told of a session, until a turn ends well (`episode`)
 
     def subscribe(self, body: Subscribe, device: str, still: Callable[[], bool]) -> Subscription:
@@ -189,12 +197,23 @@ class PushService:
                 again = since is not None and self._told_of.get(view.id) == since
             else:
                 again = failed is not None and self._failed.get(view.id) == failed  # it tried again and failed the same
+                again = again and not self._is_next(view.id, since)
             if failed is not None:
                 self._failed[view.id], self._told_of[view.id] = failed, since
             if again:
                 return 0
+            self._resumes.pop(view.id, None)
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
+
+    def resumes(self, session_id: str, failed_since: datetime) -> None:
+        """The owner asked to resume it after this failure: the next one is told, the same or not."""
+        with self._lock:
+            self._resumes[session_id] = failed_since
+
+    def _is_next(self, session_id: str, since: datetime | None) -> bool:
+        asked = self._resumes.get(session_id)
+        return asked is not None and since is not None and since - asked > TOLD_AGAIN
 
     def left_out(self, session_id: str) -> None:
         with self._lock:
@@ -220,29 +239,42 @@ class PushService:
             if view is not None and view.state == AgentState.ERROR:
                 self._tell_attention(view)  # also of one whose computer left since
 
-    def notify_over(self, session_id: str) -> int:
-        """Its usage limit is over and it has not gone on by itself: as its failure is told, once (`limits_over.py`)."""
+    def notify_over(self, session_id: str, word: str = "over") -> int:
+        """Its usage limit is over and it has not gone on by itself: as its failure is told, once (`limits_over.py`).
+        `word`: why, of one the owner asked to resume (`Telling.words`)."""
         view = self.sessions.find(session_id)
         if view is None or view.notify == NotifyLevel.OFF:
             return 0
         with self._lock:
             self._told_of[session_id] = _failed_at(view)
-        title, body = limits_over_text([view.name], "", offline=False)
+        title, body = (
+            (view.name, STILL[word])
+            if word in STILL
+            else limits_over_text([view.name], "", offline=False, late=word == "late")
+        )
         return self._send(view, "attention", title, body, lambda sub: AgentState.ERROR in sub.states)
 
     def notify_limits_over(
-        self, computer: str, label: str, sessions: Sequence[tuple[str, str]], offline: bool, at: datetime
+        self,
+        computer: str,
+        label: str,
+        sessions: Sequence[tuple[str, str]],
+        offline: bool,
+        at: datetime,
+        late: Container[str] = (),
     ) -> int:
         """The same of a computer's sessions (id, name) together: one push, where it is offline or just back. On each
         device without those muted there. Its key is the computer's also where it names a session: else it would take
-        the place of that session's own. `at`: when it counts as shown (`LimitsOver.settled`)."""
+        the place of that session's own. `late`: those over too long ago to be resumed.
+        `at`: when it counts as shown (`LimitsOver.settled`)."""
         checked_at, key = time.time(), notice_key("limit_over", computer=computer)
         told: dict[str, list[str]] = {}
         for sub in self._paired():
             heard = [(sid, name) for sid, name in sessions if sid not in sub.muted]
             if not heard or AgentState.ERROR not in sub.states:
                 continue
-            title, body = limits_over_text([name for _, name in heard], label, offline)
+            all_late = all(sid in late for sid, _ in heard)
+            title, body = limits_over_text([name for _, name in heard], label, offline, all_late)
             payload = PushPayload(
                 client_ref=sub.client_ref, daemon_name=self.daemon_name, sent_at=checked_at, kind="limit_over",
                 session_id=heard[0][0] if len(heard) == 1 else None, computer=computer, title=title[:80], body=body,
