@@ -26,6 +26,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.mcp.caller import CALLER
 from muxtower.nodes import protocol
 from muxtower.nodes.api import NodeApi
+from muxtower.nodes.direct_keys import DirectKeys, joining_of
 from muxtower.nodes.models import HubStatus, NodeClaimResult
 from muxtower.nodes.session import LinkSession
 from muxtower.nodes.store import HubStore, Joined
@@ -64,9 +65,11 @@ def _picks(params: dict[str, Any]) -> bool:
 class HubClient:
     def __init__(
         self, store: HubStore, headers: dict[str, str], api: NodeApi, monitor: Monitor, bus: EventBus,
-        hello: Callable[[], protocol.Hello], updater: Updater | None = None,
+        hello: Callable[[], protocol.Hello], keys: DirectKeys, updater: Updater | None = None,
     ) -> None:  # fmt: skip
         self.store = store
+        self.keys = keys  # those made here for the hub's devices: settled before any link
+        self._keys_trouble: str | None = None  # why they could not be settled at the last try, as logged
         self.headers = headers
         self.api = api
         self.monitor = monitor
@@ -135,7 +138,8 @@ class HubClient:
         accepted()
         self.error = None
         self.store.save(Joined(url=url, name=claimed.name, token=claimed.token))
-        self._forget_told()  # before this answers: what the hub before said is not this one's
+        self._settle_keys()  # before this answers, as is the next: what was the hub before's is not this one's
+        self._forget_told()
         self._changed()
         return self.status()
 
@@ -143,6 +147,7 @@ class HubClient:
         if self.store.load() is None:
             raise Conflict("this daemon has not joined a hub")
         self.store.clear()
+        self._settle_keys()
         self._forget_told()  # its own settings again, from now
         self._changed()
 
@@ -154,6 +159,19 @@ class HubClient:
             self._forget_kept()
         else:
             self._poke()
+
+    def _settle_keys(self) -> str | None:
+        """Blocking. The keys of another joining than the one stored end (`nodes/direct_keys.py`): which one it is, or
+        None where that failed. The loop then opens no link and tries again, so a request need not."""
+        try:
+            joining = self.keys.settle()
+        except Exception as exc:  # noqa: BLE001 - whatever it is (a locked database, a file not read): tried again
+            if str(exc) != self._keys_trouble:  # once, not at every try
+                logger.warning("the direct keys of the hub before could not be ended, trying again: %s", exc)
+            self._keys_trouble = str(exc)
+            return None
+        self._keys_trouble = None
+        return joining
 
     def _forget_told(self) -> None:
         """What the hub before said: until the new one says its own (or, with none, for good) this machine's counts."""
@@ -201,6 +219,14 @@ class HubClient:
                     self._forget_told()
                     await asyncio.to_thread(self._forget_kept)
                     continue  # yet another one may be stored by now
+                settled = await asyncio.to_thread(self._settle_keys)
+                if settled is None:
+                    self.error = f"no link until the keys made for the hub before are ended: {self._keys_trouble}"
+                    await self._pause(self._jittered(backoff))
+                    backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+                    continue
+                if settled != joining_of(joined):  # another one is stored by now
+                    continue
                 if joined is None:
                     await self._wake.wait()
                     continue
@@ -241,7 +267,7 @@ class HubClient:
                     and time.monotonic() - self._connected_at >= STABLE_LINK_SECONDS
                 ):
                     backoff = 1.0
-                delay = backoff + random.uniform(0, backoff / 2)  # noqa: S311 - jitter, not security
+                delay = self._jittered(backoff)
                 backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
                 if not incompatible:
                     if self._connected_at is not None:
@@ -250,10 +276,7 @@ class HubClient:
                     elif self.error != last_logged_error:
                         logger.info("hub link failed, retrying in %.1fs", delay)
                         last_logged_error = self.error
-                try:
-                    await asyncio.wait_for(self._wake.wait(), delay)
-                except TimeoutError:
-                    pass
+                await self._pause(delay)
         finally:  # this daemon stops
             ending = [task for task in (link, *self._closing) if task is not None]
             for task in ending:
@@ -261,6 +284,18 @@ class HubClient:
             await asyncio.gather(*ending, return_exceptions=True)
             if self._wake is wake:
                 self._loop = self._wake = None  # `_changed` sees to it itself from now on
+
+    @staticmethod
+    def _jittered(backoff: float) -> float:
+        return backoff + random.uniform(0, backoff / 2)  # noqa: S311 - jitter, not security
+
+    async def _pause(self, seconds: float) -> None:
+        """That long, or until another hub is stored."""
+        assert self._wake is not None
+        try:
+            await asyncio.wait_for(self._wake.wait(), seconds)
+        except TimeoutError:
+            pass
 
     async def _joined_before(self, wake: asyncio.Event) -> Joined | None:
         """The hub this daemon was a node of as it started, which is no change. Waited for while its file cannot be
@@ -313,7 +348,14 @@ class HubClient:
             logger.info("linked to the hub %s as %s", joined.url, joined.name)
             self.hub_accounts = self.hub_launch_prefs = False
             session = LinkSession(
-                ws, self.api, self.monitor, self.bus, self.hello, self._told, lambda: self.store.last == joined
+                ws,
+                self.api,
+                self.monitor,
+                self.bus,
+                self.hello,
+                self._told,
+                lambda: self.store.last == joined,
+                joining_of(joined),
             )
             self._session = session
             try:

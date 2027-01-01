@@ -13,6 +13,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable, Iterator
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -60,6 +61,7 @@ class Old:
     def __init__(self) -> None:
         self.port, self.links, self.heard, self.thaw = _free_port(), [], [], threading.Event()  # type: ignore[var-annotated]
         self.version = "0.0.1"
+        self.busy = 0  # answers the next links 429, this many counted so far; 0: takes them
         self.loop = asyncio.new_event_loop()
         self.up = threading.Event()
         threading.Thread(target=self._serve, daemon=True).start()
@@ -76,8 +78,14 @@ class Old:
                 async for raw in ws:
                     self.heard.append(json.loads(raw))
 
+        def busy(ws: ServerConnection, _request: Any) -> Any:
+            if not self.busy:
+                return None
+            self.busy += 1
+            return ws.respond(HTTPStatus.TOO_MANY_REQUESTS, "later\n")
+
         async def up() -> None:
-            async with serve(link, "127.0.0.1", self.port, subprotocols=["muxtower"]):  # type: ignore[list-item]
+            async with serve(link, "127.0.0.1", self.port, subprotocols=["muxtower"], process_request=busy):  # type: ignore[list-item]
                 self.up.set()
                 await asyncio.Event().wait()
 

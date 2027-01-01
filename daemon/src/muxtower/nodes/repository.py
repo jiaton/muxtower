@@ -96,3 +96,19 @@ class SqliteNodeRepository:
     def revoked(self, node: str, token_name: str) -> None:
         with self.db.connect() as conn:
             conn.execute("DELETE FROM node_revocations WHERE node = ? AND token_name = ?", (node, token_name))
+
+
+class SqliteKeysNote:
+    """Which joining the keys made here are of (`nodes/direct_keys.py`): one row, or none yet."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    def read(self) -> str | None:
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT joining FROM direct_keys").fetchone()
+        return str(row["joining"]) if row else None
+
+    def write(self, joining: str) -> None:
+        with self.db.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO direct_keys (only_row, joining) VALUES (1, ?)", (joining,))

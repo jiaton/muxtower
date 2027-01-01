@@ -3,6 +3,7 @@
 replaced by a new one of the same name is gone too. Made-up names and addresses only."""
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from muxtower.auth.stream_cookie import COOKIE_NAME
 from muxtower.nodes.direct import token_name
+from muxtower.nodes.direct_keys import NO_HUB
 from muxtower.security.models import FailureKind
 from muxtower.sessions.models import Conversation, ConversationItem, ConversationNews
 from muxtower.terminal import stream
@@ -25,6 +27,7 @@ from tests.command_client import command_client
 from tests.test_security_counting import kinds  # noqa: F401 - a fixture
 
 ELSEWHERE = "build-box~s1"  # a session on another computer, as its hub lists it
+CLOSED_SECONDS = 10.0
 PHONE = token_name("phone")  # a hub's device, as a computer joined to that hub names it
 
 
@@ -45,11 +48,22 @@ def alive(ws: WebSocketTestSession) -> None:
 
 
 def closed(ws: WebSocketTestSession) -> int:
-    """The code it was closed with; any frame before that fails."""
-    with pytest.raises(WebSocketDisconnect) as end:
-        ws.send_json({"type": "ping"})  # answered at once by a connection that is still there
-        pytest.fail(f"still sent: {ws.receive_json()}")
-    return end.value.code
+    """The code it was closed with; any frame before that, or nothing at all for `CLOSED_SECONDS`, fails."""
+    got: list[Any] = []
+
+    def receive() -> None:
+        try:
+            ws.send_json({"type": "ping"})  # answered at once by a connection that is still there
+            got.append(ws.receive_json())
+        except WebSocketDisconnect as end:
+            got.append(end)
+
+    waiting = threading.Thread(target=receive, daemon=True)  # a receive has no time limit of its own
+    waiting.start()
+    waiting.join(CLOSED_SECONDS)
+    assert got, "neither closed nor sent anything"
+    assert isinstance(got[0], WebSocketDisconnect), f"still sent: {got[0]}"
+    return got[0].code
 
 
 @pytest.fixture
@@ -91,8 +105,14 @@ def by_the_hub(app: FastAPI, client: TestClient, name: str, other: str) -> None:
     app.state.hub.api.handle("revoke_token", {"name": name})
 
 
+def new_key(app: FastAPI, name: str) -> str:
+    app.state.hub.keys.settle()
+    key: str = app.state.hub.api.mint_token(name, NO_HUB)
+    return key
+
+
 def by_a_new_key(app: FastAPI, client: TestClient, name: str, other: str) -> None:
-    app.state.hub.api.handle("mint_token", {"name": name})
+    new_key(app, name)
 
 
 WAYS = [by_a_device, by_the_command, by_the_hub, by_a_new_key]
@@ -105,6 +125,7 @@ def test_a_connection_ends_with_its_pairing(
     elsewhere: list[tuple[str, bool]],
     end: Callable[[FastAPI, TestClient, str, str], None],
 ) -> None:
+    app.state.hub.keys.settle()
     _, token = app.state.tokens.create(PHONE)
     _, other = app.state.tokens.create("laptop")
     with opened(client, token) as one, opened(client, token) as two, opened(client, other) as stays:
@@ -120,9 +141,9 @@ def test_a_connection_ends_with_its_pairing(
 
 
 def test_the_new_key_of_the_same_device_connects(app: FastAPI, client: TestClient) -> None:
-    old = app.state.hub.api.handle("mint_token", {"name": PHONE})
+    old = new_key(app, PHONE)
     with opened(client, old) as before:
-        new = app.state.hub.api.handle("mint_token", {"name": PHONE})
+        new = new_key(app, PHONE)
         assert closed(before) == 4401
         with opened(client, new) as after:
             alive(after)
@@ -160,6 +181,7 @@ def test_a_token_that_goes_as_its_connection_opens(
     end: Callable[[FastAPI, TestClient, str, str], None],
 ) -> None:
     """Also where the new key of that name gets the row id of the one before."""
+    app.state.hub.keys.settle()
     _, token = app.state.tokens.create(PHONE)
     checked = stream._authenticate
 

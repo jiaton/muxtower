@@ -79,8 +79,9 @@ class DirectAccess:
         node.record.direct_url = url.rstrip("/") if url else None
         self.nodes.persist(node.record).result(10)  # in order with what links report
 
-    def tokens(self, device: str) -> list["DirectNode"]:
-        """Blocking. A device token on every connected node with an address, for `device` (made anew)."""
+    def tokens(self, device: str, still: Callable[[], bool]) -> list["DirectNode"]:
+        """Blocking. A device token on every connected node with an address, for `device` (made anew). `still`: whether
+        that device is paired yet, asked once the last is made: one revoked meanwhile keeps none."""
         found = []
         for name, node in sorted(self.nodes.all().items()):
             url = self.url_of(node.record)
@@ -92,6 +93,9 @@ class DirectAccess:
                 logger.info("no direct token from %s: %s", name, exc)
                 continue
             found.append(DirectNode(node=name, url=url, token=str(token)))
+        if found and not still():
+            self.revoke(device)
+            return []
         return found
 
     def revoke(self, device: str) -> None:

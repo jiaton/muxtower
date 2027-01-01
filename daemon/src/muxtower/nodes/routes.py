@@ -18,7 +18,7 @@ from muxtower.auth.deps import WS_SUBPROTOCOL, CurrentDevice, is_cli
 from muxtower.auth.failed import FailedTokens
 from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.auth.presented import offered_protocols, subprotocol_token
-from muxtower.auth.routes import ASKS, Audit, waits
+from muxtower.auth.routes import ASKS, Audit, Tokens, waits
 from muxtower.errors import Conflict
 from muxtower.mcp.service import McpTools
 from muxtower.nodes import asked, protocol
@@ -275,9 +275,9 @@ def set_direct_url(name: str, body: DirectUrl, request: Request, device: Current
 
 
 @router.post("/nodes/direct")
-def direct_tokens(request: Request, device: CurrentDevice, audit: Audit) -> list[DirectNode]:
+def direct_tokens(request: Request, device: CurrentDevice, tokens: Tokens, audit: Audit) -> list[DirectNode]:
     """For this device: each connected node's address and a device token of its own, to reach it directly
     while the hub is down (made anew each time; revoking this device here revokes them)."""
-    found: list[DirectNode] = request.app.state.direct.tokens(device.name)
+    found: list[DirectNode] = request.app.state.direct.tokens(device.name, partial(tokens.still, device))
     audit.record(device.name, "direct-tokens", detail=", ".join(d.node for d in found) or "none")
     return found

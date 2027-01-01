@@ -93,6 +93,7 @@ from muxtower.nodes import protocol as node_protocol
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.client import HubClient
 from muxtower.nodes.direct import DirectAccess, app_origins, tailscale_url, usable
+from muxtower.nodes.direct_keys import DirectKeys
 from muxtower.nodes.directory import HubDirectory
 from muxtower.nodes.failures import FailuresTaken
 from muxtower.nodes.hub import Nodes
@@ -374,7 +375,7 @@ def create_app(
     node_api.recover = recovery.recover
     node_api.resume_archived = recovery.resume
     node_api.settings = feature_settings
-    node_api.tokens = tokens
+    node_api.keys = DirectKeys(db, hub_store, tokens, audit)  # those of its hub's devices, for one joining
     direct_url = usable(settings.public_url) or tailscale_url(settings.port)  # where the app reaches it itself
     updater = Updater(settings.hub.update)
     hub = HubClient(
@@ -389,6 +390,7 @@ def create_app(
             create_cwd=True,
             install=updater.facts(),
         ),
+        node_api.keys,
         updater,
     )  # fmt: skip
     # Each project's colour: given on the hub as it lists a project's session the first time; a node asks it.

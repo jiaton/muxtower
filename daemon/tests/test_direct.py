@@ -14,6 +14,7 @@ from muxtower.errors import Invalid
 from muxtower.infra.bus import EventBus
 from muxtower.infra.db import Database
 from muxtower.nodes.direct import DirectAccess, app_origins, token_name, usable
+from muxtower.nodes.direct_keys import NO_HUB
 from muxtower.nodes.hub import Nodes
 from muxtower.nodes.protocol import PROTOCOL, Hello
 from muxtower.nodes.repository import SqliteNodeRepository
@@ -77,7 +78,7 @@ def test_tokens_are_made_on_each_node_and_revoked_with_the_device_also_when_away
         return "mxt_direct" if method == "mint_token" else None
 
     direct = DirectAccess(nodes, call)
-    (found,) = direct.tokens("Pixel")
+    (found,) = direct.tokens("Pixel", lambda: True)
     assert (found.node, found.url, found.token) == ("mac", "https://mac.tailnet.ts.net", "mxt_direct")
     assert asked[-1] == ("mac", "mint_token", {"name": token_name("Pixel")})
 
@@ -96,8 +97,9 @@ def test_tokens_are_made_on_each_node_and_revoked_with_the_device_also_when_away
 
 def test_a_node_makes_only_direct_tokens_and_a_new_one_replaces_the_last(app: FastAPI) -> None:
     api = app.state.hub.api
-    first = api.handle("mint_token", {"name": token_name("Pixel")})
-    second = api.handle("mint_token", {"name": token_name("Pixel")})
+    app.state.hub.keys.settle()
+    first = api.mint_token(token_name("Pixel"), NO_HUB)
+    second = api.mint_token(token_name("Pixel"), NO_HUB)
     assert app.state.tokens.verify(second, guessable=True) and not app.state.tokens.verify(first, guessable=True)
     client = TestClient(app)
     code = client.post("/v1/pair/codes", headers={"Authorization": f"Bearer {second}"}).json()["code"]
@@ -106,7 +108,33 @@ def test_a_node_makes_only_direct_tokens_and_a_new_one_replaces_the_last(app: Fa
     # The codes it made on this node go with it.
     assert client.post("/v1/pair/claim", json={"code": code, "device_name": "new"}).status_code == 401
     with pytest.raises(Invalid):
-        api.handle("mint_token", {"name": "Pixel"})  # never a token named like another device's
+        api.mint_token("Pixel", NO_HUB)  # never a token named like another device's
+    with pytest.raises(Invalid):
+        api.handle("revoke_token", {"name": "phone"})
+
+
+def test_a_device_revoked_as_its_keys_are_made_keeps_none(app: FastAPI, tmp_path: Path) -> None:
+    """Revoked between two nodes' answers: what the first node was told is asked once more of both."""
+    nodes = _nodes(tmp_path)
+    nodes.claim("nas")
+    for name in ("mac", "nas"):
+        asyncio.run(nodes.attach(name, FakeLink(), _hello(f"https://{name}.example")))  # type: ignore[arg-type]
+    made: dict[str, set[str]] = {"mac": set(), "nas": set()}
+    device, _ = app.state.tokens.create("phone")
+
+    def call(node: str, method: str, params: dict[str, Any]) -> Any:
+        if method == "revoke_token":
+            made[node].discard(params["name"])
+            return None
+        if node == "nas":  # the last one: the owner revokes the phone before it answers
+            app.state.tokens.revoke("phone")
+            direct.revoke("phone")
+        made[node].add(params["name"])
+        return "mxt_made-up"
+
+    direct = DirectAccess(nodes, call)
+    assert direct.tokens("phone", lambda: app.state.tokens.still(device)) == []
+    assert made == {"mac": set(), "nas": set()}
 
 
 def test_the_hubs_app_may_call_a_node_and_a_private_address_is_answered(app: FastAPI) -> None:

@@ -9,13 +9,12 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
-from muxtower.auth.service import TokenService
 from muxtower.continuing.place import continuing_runtime, look
 from muxtower.errors import Invalid, Unavailable
 from muxtower.folders.lister import FolderLister
 from muxtower.infra.audit import AuditLog
 from muxtower.nodes.attachments import NodeUploads
-from muxtower.nodes.direct import TOKEN_PREFIX
+from muxtower.nodes.direct_keys import DirectKeys
 from muxtower.nodes.linked_file import linked_file_step
 from muxtower.nodes.media import media_step
 from muxtower.nodes.processes import report
@@ -81,7 +80,7 @@ class NodeApi:
         self.search: Callable[[str, int], list[dict[str, Any]]] | None = None  # full-text, set by the app
         self.search_status: Callable[[], dict[str, Any]] | None = None
         self.settings: SettingsService | None = None  # its feature settings, which the hub may change
-        self.tokens: TokenService | None = None  # its device tokens: the hub's devices get one here (`direct.py`)
+        self.keys: DirectKeys | None = None  # those the hub's devices get here (`direct.py`)
         self.directory = directory
         self.uploads = NodeUploads(lambda *args: directory.upload(*args))  # files the hub passes on for a message
         self.launcher = launcher
@@ -118,6 +117,15 @@ class NodeApi:
         if self.account_logins is None:
             raise Invalid("account login is not set up here")
         return self.account_logins
+
+    def _keys(self) -> DirectKeys:
+        if self.keys is None:
+            raise Invalid("this node makes no direct tokens")
+        return self.keys
+
+    def mint_token(self, name: str, joining: str) -> str:
+        """Apart from `handle`, as it counts over whose link it is asked: a key is for that joining only."""
+        return self._keys().mint(name, joining)
 
     def handle(self, method: str, params: dict[str, Any]) -> Any:
         d = self.directory
@@ -224,15 +232,8 @@ class NodeApi:
                     raise Invalid("this node cannot start archived sessions again")
                 cwd = params.get("cwd")
                 return _json(self.resume_archived(sid, cwd if isinstance(cwd, str) else None))
-            case "mint_token" | "revoke_token":
-                name = str(params.get("name", ""))
-                if self.tokens is None or not name.startswith(TOKEN_PREFIX):
-                    raise Invalid("only a hub device's direct token")  # never another device's
-                self.tokens.revoke(name)  # one per hub device: a new one replaces the last
-                if method == "mint_token":
-                    self.audit.record("hub", "direct-token", detail=name)
-                    return self.tokens.create(name)[1]
-                self.audit.record("hub", "direct-token-revoked", detail=name)
+            case "revoke_token":
+                self._keys().revoke(str(params.get("name", "")))
             case "settings" | "set_settings":
                 if self.settings is None:
                     raise Invalid(f"unknown method {method}")

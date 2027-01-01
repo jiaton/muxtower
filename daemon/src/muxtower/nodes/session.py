@@ -12,6 +12,7 @@ from muxtower.errors import Invalid, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.nodes import protocol
 from muxtower.nodes.api import CHANGES_LIST, NodeApi
+from muxtower.nodes.direct_keys import NO_HUB
 from muxtower.nodes.link import NodeLink, parse
 from muxtower.sessions.fresh_failures import Kept
 from muxtower.sessions.models import ConversationNews
@@ -35,6 +36,7 @@ class LinkSession:
     def __init__(
         self, ws: ClientConnection, api: NodeApi, monitor: Monitor, bus: EventBus, hello: Callable[[], protocol.Hello],
         told: Callable[[str, Any], None] = lambda kind, data: None, counts: Callable[[], bool] = lambda: True,
+        joining: str = NO_HUB,
     ) -> None:  # fmt: skip
         self.ws = ws
         self.api = api
@@ -43,6 +45,7 @@ class LinkSession:
         self.hello = hello
         self.told = told  # the hub's events
         self.counts = counts  # whether this is still the hub joined: what another says is dropped
+        self.joining = joining  # whose link this is: a key asked for over it is for that joining's devices only
         self.queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
         self.asks = NodeLink("the hub", ws.send, lambda code: ws.close(code=code))  # this node's requests
         self.dirty = asyncio.Event()
@@ -239,6 +242,8 @@ class LinkSession:
                 self.watch(str(params.get("session_id")), int(params.get("history", 200)), method == "watch_screen")
             elif method == "list_folders":  # never in a worker thread: its folder may be on a drive that hangs
                 result = await self.api.folders.list(str(params.get("typed", "")))
+            elif method == "mint_token":
+                result = await asyncio.to_thread(self.api.mint_token, str(params.get("name", "")), self.joining)
             else:
                 result = await asyncio.to_thread(self.api.handle, method, params)
                 if method in CHANGES_LIST:

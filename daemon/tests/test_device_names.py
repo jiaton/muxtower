@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from muxtower.cli import main as cli_main
 from muxtower.cli.client import LocalDaemon
 from muxtower.nodes.direct import DirectAccess, token_name
+from muxtower.nodes.direct_keys import NO_HUB
 from muxtower.nodes.protocol import PROTOCOL, Hello
 from muxtower.nodes.store import Joined
 from tests.command_client import daemon_of
@@ -138,7 +139,13 @@ def test_its_direct_token_on_a_node_goes_too(make_app: Callable[..., FastAPI], t
     hub = make_app()
     node = make_app(state_dir=tmp_path / "node", config_dir=tmp_path / "node-config")
     phone = _bearer(_store(hub, "phone"))
-    ask = node.state.hub.api.handle
+    node.state.hub.keys.settle()
+
+    def ask(method: str, params: dict[str, Any]) -> Any:
+        if method == "mint_token":  # as over its hub's link (`nodes/session.py`)
+            return node.state.hub.api.mint_token(params["name"], NO_HUB)
+        return node.state.hub.api.handle(method, params)
+
     nodes = hub.state.nodes
     nodes.claim("box")
 
@@ -153,7 +160,7 @@ def test_its_direct_token_on_a_node_goes_too(make_app: Callable[..., FastAPI], t
             _store(hub, name)
             link = Link()
             asyncio.run(nodes.attach("box", link, hello))  # type: ignore[arg-type]
-            assert len(hub.state.direct.tokens(name)) == 1 and _names(node) == [token_name(name)]
+            assert len(hub.state.direct.tokens(name, lambda: True)) == 1 and _names(node) == [token_name(name)]
             if away:
                 nodes.detach("box", link)  # type: ignore[arg-type]
             assert client.delete(_path(name), headers=phone).status_code == 204, name

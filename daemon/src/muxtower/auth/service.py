@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from muxtower.auth.connections import OpenConnections
@@ -66,12 +67,16 @@ class TokenService:
         return now is not None and now.id == token.id and (not now.id or now.created_at == token.created_at)
 
     def revoke(self, name: str) -> bool:
-        """Every way a token goes ends here. Not inside a `Database.transaction`, which may still be rolled back: its
-        connections end once it is gone."""
+        """Not inside a `Database.transaction`, which may still be rolled back: there `repo.remove`, and `ended` with
+        what it removed once that is committed."""
         gone = self.repo.remove(name)
-        if gone is not None:
-            self.connections.end(gone)
+        self.ended([gone] if gone else [])
         return gone is not None
+
+    def ended(self, gone: Iterable[DeviceToken]) -> None:
+        """Every way a token goes comes by here, once it is gone for good: the connections opened with it end."""
+        for token in gone:
+            self.connections.end(token)
 
     def is_guessable(self, device: DeviceToken) -> bool:
         return device.id == 0 and device.name in self.guessable
