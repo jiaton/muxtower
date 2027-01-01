@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Navigate, useNavigate } from '@tanstack/react-router'
 import type { ComponentType } from 'react'
 import { useDaemonMe } from '@/features/daemons/api/use-daemon-me'
 import { Diagnostics } from '@/features/daemons/components/diagnostics'
@@ -7,6 +7,7 @@ import { SearchStatus } from '@/features/palette/components/search-status'
 import { PlaybookSettings } from '@/features/playbook/components/playbook-settings'
 import { usePushClearAlert } from '@/features/push/api/use-push-log'
 import { PUSH_LOG_ANCHOR, PushLog } from '@/features/push/components/push-log'
+import { TriggersLink, useTriggersPage } from '@/features/triggers/components/triggers-link'
 import { START_MODE_SETTING, TriggersSettings } from '@/features/triggers/components/triggers-settings'
 import { DictionarySettings } from '@/features/voice/components/dictionary'
 import { SecurityHistoryPanel } from '@/features/security/components/security-history-panel'
@@ -63,6 +64,9 @@ export interface Panel {
   useShown?: () => boolean
   Component: ComponentType<PanelProps>
   Summary?: ComponentType
+  /** Moved to a page outside the settings: the row that leads there, drawn in place of its own while `useMoved`. */
+  useMoved?: () => boolean
+  MovedLink?: ComponentType
 }
 
 const withHub =
@@ -79,8 +83,11 @@ function DiagnosticsPanel() {
 function TriggersPanel({ hub, hubs }: PanelProps) {
   const navigate = useNavigate()
   const { categories } = useSettingsPage()
+  const moved = useTriggersPage()
   const name = useDaemonMe(hub?.id ?? '').data?.daemon_name
   if (!hub) return null
+  // Their page, where a hub has timers: an old link, a bookmark.
+  if (moved) return <Navigate to="/triggers" replace />
   const at = findRow(categories, START_MODE_KEY)
   // The first hub's start mode is on its category's page (landed on, ringed); another's on that hub's machine page.
   const show =
@@ -150,6 +157,8 @@ const DRAWN: Omit<Panel, 'page'>[] = [
     title: 'Triggers',
     words: 'triggers scripts watch events start sessions',
     Component: TriggersPanel,
+    useMoved: useTriggersPage,
+    MovedLink: TriggersLink,
   },
   { id: 'machines', title: 'Machines', words: 'machines hub nodes computers joined version update', Component: MachinesPanel },
   { id: 'join', title: 'Join a computer', words: 'join computer node code pair', Component: JoinPanel },

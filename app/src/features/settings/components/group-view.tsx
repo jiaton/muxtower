@@ -47,10 +47,21 @@ function Row({ row, change, mixed }: { row: PageRow; change: Changer; mixed: boo
 }
 
 const always = () => true
+const never = () => false
 
 /** A row that opens a panel's sub-page, with what is set there; none where the panel has nothing to show. */
-function PanelLink({ panel: { id, title, Summary, useShown = always }, category, hub }: { panel: Panel; category: string; hub?: string }) {
+function PanelLink({
+  panel: { id, title, Summary, useShown = always, useMoved = never, MovedLink },
+  category,
+  hub,
+}: {
+  panel: Panel
+  category: string
+  hub?: string
+}) {
+  const moved = useMoved()
   if (!useShown()) return null
+  if (moved && MovedLink) return <MovedLink />
   return (
     <SettingLink
       label={title}

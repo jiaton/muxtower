@@ -10,6 +10,7 @@ import { Loading } from '@/components/ui/skeleton'
 import { useAllTriggers } from '@/features/triggers/api/session-index'
 import { TriggerEditor } from '@/features/triggers/components/trigger-editor'
 import { OpenedTrigger, TriggerList, type OpenTrigger } from '@/features/triggers/components/trigger-list'
+import { START_MODE_SETTING } from '@/features/triggers/components/triggers-settings'
 import type { Daemon } from '@/lib/daemons/types'
 import { SPLIT_QUERY, useMediaQuery } from '@/lib/use-media-query'
 
@@ -31,7 +32,14 @@ function TriggersPage() {
     .filter((h) => !h.error)
     .sort((a, b) => Number(b.timers) - Number(a.timers))
     .map((h) => h.daemon)
-  const showSetting = () => void navigate({ to: '/settings/$category/$page', params: { category: 'teams', page: 'triggers' } })
+  // The first hub's start mode is on the settings' own page, another's on that hub's.
+  const showSetting = (id: string) => {
+    const hub = hubs.find((h) => h.daemon.id === id)?.daemon
+    if (!hub || hub.id === hubs[0]?.daemon.id)
+      return void navigate({ to: '/settings/$category', params: { category: 'teams' }, search: { focus: 'triggers.start_mode' } })
+    const params = { daemonId: hub.id, machine: hub.name }
+    void navigate({ to: '/settings/machines/$daemonId/$machine', params, hash: START_MODE_SETTING })
+  }
 
   const list = (
     <>
