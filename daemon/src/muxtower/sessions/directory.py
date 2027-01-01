@@ -230,6 +230,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         # Token usage (`tokens/`), set by the app: a session's context now, for its card; its detail, read here.
         self.token_context: Callable[[str], SessionContext | None] | None = None
         self.token_detail: Callable[[Session, str | None], SessionUsage] | None = None
+        self.quieting: Callable[[str], bool] = lambda _: False  # set by the app: a run with nothing new goes there
         self.trigger_asks: Callable[[str], list[TriggerAsk]] | None = None  # set by the app: `triggers/`
         # set by the app: whether a Remote Control session can be continued in a terminal, and why not now
         self.continuing: Callable[[Session], tuple[bool, str | None]] | None = None

@@ -49,7 +49,8 @@ def decorate(session: Session, directory: SessionDirectory) -> Session:
     marks = d.marks.get(session.id) if d.marks else None
     if d.marks and marks:
         # About the agent's output since the owner looked, not any event (a restart reconnects things).
-        update["unread"] = d.marks.unread(session.id, session.unread, session.output_at or session.updated_at)
+        source_unread = session.unread and not d.quieting(session.id)
+        update["unread"] = d.marks.unread(session.id, source_unread, session.output_at or session.updated_at)
         update["finished_at"] = marks.finished_at
         update["hidden"] = marks.hidden
         update["pinned"] = marks.pinned

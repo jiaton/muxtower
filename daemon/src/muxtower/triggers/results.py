@@ -94,6 +94,7 @@ class Results:
         self._pushing: set[int] = set()  # finishes being pushed now, by whom it was decided
         self._lock = threading.Lock()
         self._passing: dict[str, float] = {}  # told that nothing is unread, until
+        self._quieting: dict[str, int] = {}  # by session: its run that goes and said it has nothing new
 
     # --- followed ------------------------------------------------------------------------------------
 
@@ -101,6 +102,7 @@ class Results:
         """Blocking. One pass over the runs that go. `now`: monotonic."""
         self._taken = set()
         if not self.service.keeps_timers():
+            self._quieting.clear()
             return
         under_way = [r for r in self.runs.open() if r.state in UNDER_WAY and r.session_id]
         self._taken = {r.session_id for r in under_way if r.session_id}
@@ -113,12 +115,26 @@ class Results:
                     logger.exception("run %s: cannot tell how it goes", run.id)
         for over in self._tracks.keys() - {r.id for r in under_way}:
             del self._tracks[over]
+        for run_id in set(self._quieting.values()) - {r.id for r in under_way}:  # dropped, or its trigger deleted
+            self._no_longer_quieting(run_id)
         for session_id, until in list(self._passing.items()):
             session = listed.get(session_id)
             if now >= until or session is None or session.unread:
                 del self._passing[session_id]
             else:
                 self.pass_on_read(session_id)
+
+    def quieting(self, session_id: str) -> bool:
+        """Whether its source's own unread flag is not shown now: a run goes there that has nothing new, in a session
+        that was read. A node finds that turn finished a moment before the run ends here. Asked for each session
+        listed, so from memory: after a restart in that moment the flag may show until the run ends."""
+        return session_id in self._quieting
+
+    def _no_longer_quieting(self, run_id: int) -> None:
+        for session_id, quieting in list(self._quieting.items()):
+            if quieting == run_id:
+                self._quieting.pop(session_id, None)
+                self.store.touched()  # clients read the list again
 
     def takes(self, session_id: str) -> bool:
         """Asked of each turn that finished there in this pass: whether it is a run's, told here. What the run then
@@ -239,6 +255,7 @@ class Results:
         finally:
             with self._lock:
                 self._pushing.discard(run.id)
+            self._no_longer_quieting(run.id)  # last: what is told of it has set the session's marks by now
 
     def _told(
         self, run: TriggerRun, session: Session | None, result: RunResult, trigger: Trigger, plan: PlanRow | None,
@@ -257,7 +274,7 @@ class Results:
         if session is None or result is RunResult.FAILED or not tell:
             return
         if result is RunResult.NOTHING_NEW and not others:
-            if not self._was_unread(run, session):
+            if not self._was_unread(run):
                 self.quiet(session.id, now)
                 self._passing[session.id] = (track.looked or 0.0) + PASS_ON
             return
@@ -275,9 +292,9 @@ class Results:
             if trigger_id not in self.runs.held_pushes():
                 self.plans.pushed(trigger_id, now)
 
-    def _was_unread(self, run: TriggerRun, session: Session) -> bool:
+    def _was_unread(self, run: TriggerRun) -> bool:
         """Before this run, and not opened since: it stays so."""
-        seen = self.seen_at(session.id)
+        seen = self.seen_at(run.session_id or "")
         return self.runs.was_unread(run.id) and not (seen and run.handed_at and seen > run.handed_at)
 
     def _free(self, run: TriggerRun, now: datetime) -> bool:
@@ -322,6 +339,8 @@ class Results:
         with self.store.db.transaction():
             run = self._its_run(session_id, name)
             self.runs.set(run.id, UNDER_WAY, said=RunResult.NOTHING_NEW)
+        if not self._was_unread(run):
+            self._quieting[session_id] = run.id
         return run
 
     def done(self, session_id: str, name: str) -> Literal["ended", "paused", "goes_on"]:

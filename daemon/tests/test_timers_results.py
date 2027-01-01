@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from muxtower.errors import Conflict, Unavailable
 from muxtower.runtimes.errors import ErrorKind
 from muxtower.runtimes.models import AgentState
+from muxtower.sessions.decorate import decorate
 from muxtower.sessions.failures import prompt_digest
 from muxtower.sessions.models import (
     Conversation,
@@ -52,6 +53,7 @@ class Agent(Metre):
         self.results = self.engine.results
         for name in ("finished", "quiet", "pass_on_read", "seen_at"):
             setattr(self.results, name, getattr(was, name))
+        self.directory.quieting = self.results.quieting
         self.results.announce = self.announced.append
         self.results.push_held = lambda sid, text: self.late.append(text)
         self.watcher = TurnWatcher(self.directory.turn_finished, self.results)
@@ -100,6 +102,11 @@ class Agent(Metre):
     def result(self, tid: str) -> str:
         run = self.run(tid)
         return str(run.result) if run.state is RunState.ENDED else str(run.state)
+
+    def flagged(self) -> bool:
+        """Unread in the lists, where its source (a node) says so by itself."""
+        session = self.directory.local.get(self.sid).model_copy(update={"unread": True, "output_at": self.clock})
+        return decorate(session, self.directory).unread
 
     def unread(self) -> bool:
         return bool(self.marks.unread(self.sid, False, NOON))
@@ -671,6 +678,78 @@ def test_a_sources_own_unread_flag_counts_for_nothing_after_nothing_new(hub: Age
     assert not type(marks)(marks.repo).unread(hub.sid, True, end)
     hub.shows(IDLE, 60)
     assert 5 < len(passed) < 20
+
+
+def test_the_app_asks_the_runs_whether_a_flag_is_shown(app: FastAPI) -> None:
+    assert app.state.directory.quieting == app.state.timer_engine.results.quieting
+
+
+def test_a_sources_flag_does_not_show_for_a_moment_either(hub: Agent) -> None:
+    """A node finds the turn finished about two seconds before the run ends here."""
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.shows(BUSY, 4)
+    assert hub.flagged()  # nothing said yet
+    hub.results.nothing_new(hub.sid, "check-ci")
+    seen, quiet = [hub.flagged()], hub.results.quiet
+
+    def quiets(sid: str, at: datetime) -> None:
+        seen.append(hub.flagged())
+        quiet(sid, at)
+        seen.append(hub.flagged())
+
+    hub.results.quiet = quiets
+    hub.store.changed = lambda: seen.append(hub.flagged())  # each time clients read the list
+    hub.shows(IDLE, 8)
+    assert hub.result(tid) == "nothing_new" and not hub.results.quieting(hub.sid)
+    assert len(seen) >= 5 and not any(seen) and not hub.flagged()
+
+
+@pytest.mark.parametrize("opened", [False, True])
+def test_the_flag_of_a_session_unread_before_shows(hub: Agent, opened: bool) -> None:
+    tid = hub.timer(hub.sid)
+    hub.says(hub.sid, unread=True)
+    hub.starts(tid, 10)
+    if opened:  # since then
+        hub.marks.seen(hub.sid, hub.clock + timedelta(seconds=2))
+    hub.results.nothing_new(hub.sid, "check-ci")
+    assert hub.results.quieting(hub.sid) is opened
+
+
+def test_marked_unread_by_hand_it_shows_meanwhile(hub: Agent) -> None:
+    hub.starts(hub.timer(hub.sid), 10)
+    hub.results.nothing_new(hub.sid, "check-ci")
+    assert not hub.flagged()
+    hub.directory.mark_read(hub.sid, False)
+    assert hub.results.quieting(hub.sid) and hub.flagged()
+
+
+@pytest.mark.parametrize("how", ["failed", "others", "archived", "deleted", "dropped", "a node now"])
+def test_however_the_run_ends_the_flag_shows_again(hub: Agent, how: str) -> None:
+    tid = hub.timer(hub.sid)
+    hub.starts(tid, 10)
+    hub.shows(BUSY, 4)
+    hub.results.nothing_new(hub.sid, "check-ci")
+    told: list[bool] = []
+    hub.store.changed = lambda: told.append(hub.results.quieting(hub.sid))
+    if how == "failed":
+        hub.fails()
+    elif how == "others":
+        hub.items.append((PROMPT, "And the docs?"))
+        hub.shows(IDLE, 8)
+    elif how == "archived":
+        hub.shows(IDLE, 0, archived_at=hub.clock)
+    elif how == "deleted":
+        assert hub.client.delete(f"/v1/triggers/{tid}", headers=hub.auth).status_code == 204
+        hub.shows(BUSY, 2)
+    elif how == "dropped":
+        hub.store.runs.set(hub.run(tid).id, [RunState.GOING], state=RunState.ENDED, result="not_known")
+        hub.shows(BUSY, 2)
+    else:
+        hub.service.keeps_timers = lambda: False
+        hub.shows(BUSY, 2)
+    assert not hub.results.quieting(hub.sid) and hub.flagged()
+    assert how == "a node now" or told[-1] is False  # clients are told once it shows
 
 
 # --- a run given back is no task not delivered ----------------------------------------------------------

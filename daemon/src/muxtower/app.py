@@ -852,6 +852,7 @@ def create_app(
     team_tasks.runs = timer_engine.metre
     results = timer_engine.results  # how a run ends, and what is told of it
     results.finished, results.quiet = directory.turn_finished, directory.turn_quiet
+    directory.quieting = results.quieting
     results.pass_on_read, results.push_held = directory.pass_on_read, push.notify_runs
     results.announce = lambda sid: bus.publish(f"done:{sid}", None)
     results.seen_at = lambda sid: directory.marks.get(sid).seen_at if directory.marks else None
