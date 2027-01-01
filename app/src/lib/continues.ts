@@ -12,12 +12,23 @@ export function continuesOf({ continues }: Limited): Continues | null {
   return continues && ['waits', 'over'].includes(continues.state) && continues.by === 'agent' ? continues : null
 }
 
-/** It waits for its limit to lift: its failed turn is no prompt then, though `needs_attention` stays. */
-export const isWaiting = (session: Limited) => continuesOf(session)?.state === 'waits'
+/** The state its marks show: one that waits for its limit to lift is at rest, though the hub says `error` still. */
+export const markState = (session: Limited & Pick<Session, 'state'>): AgentState =>
+  continuesOf(session)?.state === 'waits' ? 'idle' : session.state
 
-/** What its agent waits on the owner for, if anything. */
-export const promptOf = (session: Limited & Pick<Session, 'needs_attention' | 'pending'>): PendingAction | null =>
-  session.needs_attention && !isWaiting(session) ? (session.pending ?? null) : null
+/** A failed turn of which nothing more is known. */
+const FAILED: PendingAction = { state: 'error', tool_name: null, detail: null, recommended: null, questions: [], options: [] }
+
+/** What its agent waits on the owner for, if anything. Not its failed turn while it waits for the limit to lift, though
+ *  `needs_attention` stays. Once that is over it is, by the hub's `continues` alone: `needs_attention` is false for a
+ *  session whose computer is offline. */
+export function promptOf(session: Limited & Pick<Session, 'needs_attention' | 'pending'>): PendingAction | null {
+  const goesOn = continuesOf(session)?.state
+  if (goesOn === 'waits') return null
+  if (session.needs_attention && session.pending) return session.pending
+  if (goesOn !== 'over') return null
+  return session.pending?.state === 'error' ? session.pending : FAILED
+}
 
 /** When it goes on: "15:45", "tomorrow 09:00". */
 const goesOn = ({ at }: Continues, now: number) => clockAt(Date.parse(at), now)

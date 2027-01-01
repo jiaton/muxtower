@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { ago } from '@/lib/time'
 import { DIALOG_KIND, dialogReason, errorWords, runtimeLabel } from '@/lib/agent-state'
-import { continuesOf, overWords, promptOf, waitsLine } from '@/lib/continues'
+import { continuesOf, markState, overWords, promptOf, waitsLine } from '@/lib/continues'
 import type { Belongings } from '../model/belongs'
 import { folderLeast, wholeName, type FolderSplit } from '../model/folder-split'
 import {
@@ -162,7 +162,7 @@ export function SessionRow({
         }}
       >
         <AvatarTile
-          corner={<StatusSquare state={waits ? 'idle' : session.state} assistant={isAssistant(session)} unread={session.unread} />}
+          corner={<StatusSquare state={markState(session)} assistant={isAssistant(session)} unread={session.unread} />}
           bar={ring ? { value: ring.percent, tone: ring.tone, label: ring.label } : null}
           tip={session.context ? <UsageTip context={session.context} /> : null}
           accent={isAssistant(session)} // the concierge: set apart, as its row was before the cards

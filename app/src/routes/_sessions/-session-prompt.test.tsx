@@ -658,3 +658,17 @@ it('at a usage limit its agent goes on from by itself, one quiet line; once over
   expect(within(card).getByRole('button', { name: 'Try again' })).toBeEnabled()
   expect(screen.queryByText(/Continues by itself/)).toBeNull()
 })
+
+it('over, and its computer offline: the card shows, as the hub sends such a session, and offers nothing', async () => {
+  const { ask } = open('limit offline', { terminal: true })
+  const at = new Date(Date.now() - 60_000).toISOString()
+  const failed: PendingAction = { state: 'error', detail: 'Limit hit', error: { kind: 'usage_limit', since: at }, resets_at: at }
+  const continues = { state: 'over', by: 'agent', at, unseen: true, holds: true } as const
+  const none = { screen: false, conversation: false, keys: [], resize: false, terminate: false, rename: false }
+  await screen.findByRole('heading', { name: 'Tidy the tests' })
+  await ask(failed, null, { needs_attention: false, offline: true, capabilities: none as unknown as Session['capabilities'], continues })
+  const card = await screen.findByRole('region', { name: 'Needs you' })
+  expect(within(card).getByText('Its computer is offline, so it may have continued or not.')).toBeInTheDocument()
+  expect(within(card).queryByRole('button')).toBeNull()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})

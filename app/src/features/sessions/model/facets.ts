@@ -7,6 +7,7 @@ import { folderLabelForPath } from '@/lib/folder-paths'
 import { listingOf } from '@/lib/api/listing'
 import type { Listing, Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
+import { markState } from '@/lib/continues'
 import { needsYou } from '@/lib/needs-you'
 
 /** A session together with the daemon that reported it (ids are unique per daemon only). */
@@ -34,8 +35,9 @@ export const STATUSES: { id: Status; label: string }[] = [
 
 export function statusOf(session: Session): Status {
   if (needsYou(session)) return 'needs'
-  if (session.state === 'error') return 'error'
-  if (session.state === 'busy') return 'working'
+  const state = markState(session)
+  if (state === 'error') return 'error'
+  if (state === 'busy') return 'working'
   return session.unread ? 'unread' : 'idle'
 }
 

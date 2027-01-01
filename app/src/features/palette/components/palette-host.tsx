@@ -31,6 +31,7 @@ import { useJump } from '@/features/conversation/jump'
 import { usePalette, useRecentSessions, useShortcutSheet } from '../store'
 import { PaletteSettings, SettingItem } from './palette-settings'
 import { ShortcutSheet } from './shortcut-sheet'
+import { markState } from '@/lib/continues'
 import { needsYou } from '@/lib/needs-you'
 
 export const PALETTE_KEYS = paletteKeys('palette')
@@ -278,7 +279,7 @@ function SessionItem({ session, place }: { session: Session; place: Belonging })
   const where = [roleNameOf(session), project ? null : place.name].filter(Boolean).join(' · ')
   return (
     <div className="flex min-w-0 items-start gap-2">
-      <StatusIcon state={session.state} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
+      <StatusIcon state={markState(session)} assistant={isAssistant(session)} unread={session.unread} className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className={`${session.unread || needsYou(session) ? ink.emphasis : ink.strong} min-w-0 flex-1 truncate`}>

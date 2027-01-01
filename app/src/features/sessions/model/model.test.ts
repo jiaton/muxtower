@@ -49,6 +49,25 @@ describe('facets', () => {
     expect(filterEntries([entry('b'), asking], { view: 'needs', group: 'status' }).map((e) => e.session.id)).toEqual(['watcher'])
   })
 
+  it('at a usage limit its agent goes on from by itself, as an idle one; once that is over, needs you', () => {
+    const at = '2026-11-02T15:45:00Z'
+    const limited = (state: string, more: Partial<Session> = {}) =>
+      entry('a', {
+        state: 'error',
+        needs_attention: true,
+        needs_you: false,
+        continues: { state, by: 'agent', at } as Session['continues'],
+        ...more,
+      }).session
+    expect(statusOf(limited('waits'))).toBe('idle')
+    expect(statusOf(limited('waits', { unread: true }))).toBe('unread')
+    expect(statusOf(limited('waits', { needs_you: true, trigger_approvals: [{ id: 't1', name: 'check-ci', instruction: '' }] }))).toBe(
+      'needs',
+    )
+    expect(statusOf(limited('over', { needs_you: true }))).toBe('needs')
+    expect(statusOf(limited('sleeps'))).toBe('error') // a word of a newer hub's: as today
+  })
+
   it('classifies status, folder and source', () => {
     expect(statusOf(entry('a', { needs_attention: true, state: 'needs_permission' }).session)).toBe('needs')
     expect(statusOf(entry('a', { state: 'busy' }).session)).toBe('working')

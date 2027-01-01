@@ -50,3 +50,11 @@ it('its failed turn is no prompt while it waits, though it needs attention still
   expect(promptOf(session({}))).toBe(failed.pending)
   expect(promptOf(session({ needs_attention: false }))).toBeNull()
 })
+
+it('over counts by itself: the hub says no `needs_attention` of a session whose computer is offline', () => {
+  const offline = { needs_attention: false, offline: true, continues: { ...waits, state: 'over', unseen: true } }
+  expect(promptOf(session(offline))).toBe(failed.pending)
+  expect(promptOf(session({ ...offline, pending: null }))).toMatchObject({ state: 'error', options: [], questions: [] })
+  expect(promptOf(session({ ...offline, continues: { ...waits, unseen: false } }))).toBeNull()
+  expect(promptOf(session({ ...offline, continues: null }))).toBeNull()
+})

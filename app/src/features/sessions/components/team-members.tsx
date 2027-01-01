@@ -4,6 +4,7 @@ import { StateDot } from '@/components/ui/indicators'
 import { ink, look } from '@/components/ui/intents'
 import type { AgentState, Session } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
+import { markState } from '@/lib/continues'
 import { machineShown, roleNameOf } from '../model/facets'
 
 /** A state in a word, as a teammate would ask "what is it doing?". */
@@ -47,7 +48,7 @@ export function TeamMembers({
               }}
               className={cn(look.hoverRow, 'flex min-h-10 w-full min-w-0 items-center gap-2 px-2 py-1 text-left')}
             >
-              <StateDot state={s.state} />
+              <StateDot state={markState(s)} />
               <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
                 <span className="flex min-w-0 items-center gap-2">
                   <span className={`${ink.strong} min-w-0 truncate`}>{s.name}</span>
@@ -55,7 +56,7 @@ export function TeamMembers({
                   {s.id === current ? <span className={`${ink.meta} shrink-0`}>this session</span> : null}
                 </span>
                 <span className={`${ink.meta} shrink-0 sm:ml-auto`}>
-                  {[machineShown(s), STATE_WORD[s.state]].filter(Boolean).join(' · ')}
+                  {[machineShown(s), STATE_WORD[markState(s)]].filter(Boolean).join(' · ')}
                 </span>
               </span>
             </Button>

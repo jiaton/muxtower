@@ -22,6 +22,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'r
 import { useReducedMotion } from '@/components/ui/sortable'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { TabStrip, TabStripItem, TabStripSkeleton } from '@/components/ui/tab-strip'
+import { markState } from '@/lib/continues'
 import { needsYou } from '@/lib/needs-you'
 import { usePinSession } from '../api/use-session-marks'
 import { useOpenTabInView } from '../hooks/use-open-tab-in-view'
@@ -138,7 +139,7 @@ export function SessionTabBar({
       detail,
       emphasis: session.unread || needsYou(session),
       dim: Boolean(session.offline),
-      state: session.state,
+      state: markState(session),
       unread: session.unread,
     }
   }

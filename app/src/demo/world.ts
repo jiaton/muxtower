@@ -1,4 +1,4 @@
-import { isWaiting } from '@/lib/continues'
+import { continuesOf } from '@/lib/continues'
 import { listingFrom } from '@/lib/api/listing'
 import { isSlashCommand } from '@/lib/slash-command'
 import type { ConversationItem, PendingAction, ServerFrame, Session, TeamTask } from '@/lib/api/types'
@@ -79,10 +79,12 @@ export class World {
    *  the owner (its prompt, or such a trigger). */
   private listed(session: Session): Session {
     const asks = asksOf(this, session.id)
+    const goesOn = continuesOf(session)?.state
+    const needs_you = asks.length > 0 || goesOn === 'over' || (session.needs_attention && goesOn !== 'waits')
     const machine_label = this.machineLabel(session.machine)
     return Object.assign(session, {
       trigger_approvals: asks,
-      needs_you: (session.needs_attention && !isWaiting(session)) || asks.length > 0,
+      needs_you,
       machine_label,
     })
   }

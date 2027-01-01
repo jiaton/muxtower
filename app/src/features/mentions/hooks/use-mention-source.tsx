@@ -5,11 +5,12 @@ import type { Session } from '@/lib/api/types'
 import { handleOf, mentionAt, mentionOf, recentMentions, rememberMention, rowsFor } from '../model/mention'
 
 import { ink } from '@/components/ui/intents'
+import { markState } from '@/lib/continues'
 import { needsYou } from '@/lib/needs-you'
 
-const tone = (s: Session) => (needsYou(s) ? 'warn' : s.state === 'busy' ? 'ok' : s.state === 'error' ? 'error' : ('idle' as const))
+const tone = (s: Session) => (needsYou(s) ? 'warn' : s.state === 'busy' ? 'ok' : markState(s) === 'error' ? 'error' : ('idle' as const))
 
-const stateText = (s: Session) => (needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : s.state)
+const stateText = (s: Session) => (needsYou(s) ? 'needs you' : s.state === 'busy' ? 'working' : markState(s))
 
 function sessionRow(s: Session): TokenRow {
   const handle = handleOf(s)

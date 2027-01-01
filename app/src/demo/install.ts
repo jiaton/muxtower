@@ -40,16 +40,30 @@ const SESSION_KNOBS: Record<string, Partial<Session>> = {
   },
 }
 
+/** As the hub gives a session whose computer is offline: nothing can be asked of it, and it needs no attention. */
+const offline = (was: Session['capabilities']): Partial<Session> => ({
+  offline: true,
+  node: 'build-box',
+  can_auto_approve: false,
+  queue: 'none',
+  background_tasks: [],
+  capabilities: {
+    ...was,
+    ...{ screen: false, conversation: false, keys: [], resize: false, terminate: false, rename: false },
+    ...{ archive: false, images: false, holds_dialog_input: false, bang_commands: false, left_backgrounds: false, digits_pick: false },
+  },
+})
+
 /** `?limit=<session id>`: its turn failed on a usage limit its agent goes on from by itself, in 85 minutes; with `&over`, that
  *  was half an hour ago and it has not, and something waits to go in; with `&over=offline`, its computer is offline. */
-function limitKnob(query: URLSearchParams, id: string): Partial<Session> {
+function limitKnob(query: URLSearchParams, { id, capabilities }: Session): Partial<Session> {
   if (query.get('limit') !== id) return {}
   const over = query.has('over')
   const unseen = query.get('over') === 'offline'
   const at = new Date(Date.now() + (over ? -30 : 85) * 60_000).toISOString()
   const since = new Date(Date.now() - (over ? 120 : 5) * 60_000).toISOString()
   return {
-    state: 'error', needs_attention: true, offline: unseen, unread: false, updated_at: since,
+    state: 'error', needs_attention: !unseen, unread: false, updated_at: since, ...(unseen ? offline(capabilities) : {}),
     continues: { state: over ? 'over' : 'waits', by: 'agent', at, unseen, holds: over },
     pending: {
       state: 'error', tool_name: null, detail: 'You’ve hit your session limit', recommended: null, questions: [], options: [], resets_at: at,
@@ -66,13 +80,14 @@ const limitItems = (items: ConversationItem[], over: boolean) =>
     ...(i.at && over ? { at: new Date(Date.parse(i.at) - 120 * 60_000).toISOString() } : {}),
   }))
 
-const knobFields = (query: URLSearchParams, id: string): Partial<Session> => {
+const knobFields = (query: URLSearchParams, session: Session): Partial<Session> => {
+  const { id } = session
   const prompt = promptKnob(query)
   return Object.assign(
     {},
     ...Object.entries(SESSION_KNOBS).map(([knob, fields]) => (query.get(knob) === id ? fields : {})),
     prompt?.id === id && !query.has('later') ? prompt.fields : {},
-    limitKnob(query, id),
+    limitKnob(query, session),
   )
 }
 
@@ -108,7 +123,7 @@ export function installDemo() {
         : thoughts && s.session.id === 'plan-launch'
           ? thoughtful(thoughts, s.items)
           : s.items,
-    session: opensFiles(optionsLate(bare({ ...s.session, ...knobFields(query, s.session.id), ...pinsKnob(query, s.session.id) }))),
+    session: opensFiles(optionsLate(bare({ ...s.session, ...knobFields(query, s.session), ...pinsKnob(query, s.session.id) }))),
   }))
   const listed = cast.filter((s) => !s.session.archived_at).length
   const total = Number(new URLSearchParams(location.search).get('sessions') ?? 0)
