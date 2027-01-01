@@ -15,9 +15,9 @@ from muxtower.errors import Conflict, Invalid, NotSent
 from muxtower.nodes import protocol
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
+from muxtower.notify.models import MAX_PUSHED
 from muxtower.triggers import routes
 from muxtower.triggers.models import (
-    MAX_PUSHED,
     DeliverAction,
     Origin,
     StartAction,

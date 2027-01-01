@@ -2,8 +2,9 @@
 after before it starts the session fresh (`triggers/fresh_runs.py`).
 
 Theirs is every prompt that no head of muxtower's opens (`teams/heads.py`): typed in muxtower, in its terminal, or
-elsewhere. A prompt whose text is not told counts as theirs, too. Not theirs, though it has no head: what this daemon
-has just typed by itself, a fresh start's handover, known by its very words (`itself`)."""
+elsewhere. A prompt whose text is not told counts as theirs, too; and so does a Todo item they hand over themselves
+(`tapped`), though it goes in under a head. Not theirs, though it has no head: what this daemon has just typed for
+anyone else, a fresh start's handover or an agent's command, known by its very words (`itself`)."""
 
 import threading
 import time
@@ -29,7 +30,7 @@ class OwnerWords:
         self._typed: dict[str, deque[tuple[str, float]]] = {}  # by session: what was just typed, and when
 
     def itself(self, session_id: str, text: str) -> None:
-        """This daemon is about to type it, of its own accord."""
+        """This daemon is about to type it, of its own accord or an agent's."""
         with self._lock:
             self._typed.setdefault(session_id, deque(maxlen=4)).append((prompt_digest(text), time.monotonic()))
 
@@ -48,6 +49,9 @@ class OwnerWords:
         if text is not None and (read_head(text) is not None or self._was_itself(session_id, text)):
             return
         self.repo.owner_wrote(session_id, at or self.clock())
+
+    def tapped(self, session_id: str) -> None:
+        self.repo.owner_wrote(session_id, self.clock())
 
     def heard(self, session_id: str, event: "HookEvent", at: datetime | None = None) -> None:
         if event.hook_event_name == "UserPromptSubmit":

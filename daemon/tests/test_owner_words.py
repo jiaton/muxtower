@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.inbox.models import HandTarget
 from muxtower.sessions.models import Session
 from muxtower.terminal.models import Sender, SendInput
 from tests.fakes import FakeTmux
@@ -131,3 +132,51 @@ def test_a_hub_reads_it_of_its_nodes_sessions_and_none_of_an_older_one(desk: Des
     assert Session.model_validate(told).owner_wrote_at == desk.at
     del told["owner_wrote_at"]
     assert Session.model_validate(told).owner_wrote_at is None
+
+
+# --- who sent it --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("sender", "owners"), [(Sender.TEAM, False), (Sender.MUXTOWER, False), (Sender.OWNER, True),
+                                                (Sender.HELD, True)])  # fmt: skip
+def test_a_bare_command_is_whose_it_is(desk: Desk, sender: Sender, owners: bool) -> None:
+    desk.now += timedelta(minutes=5)
+    before = desk.at
+    desk.app.state.directory.send_input(desk.sid, SendInput(text="/compact", enter=True), sender=sender)
+    desk.prompt("/compact")
+    assert (desk.at == desk.now) is owners and (desk.at == before) is not owners
+
+
+def test_a_fresh_start_the_owner_presses_is_no_word_of_theirs(desk: Desk) -> None:
+    """Also gone ahead with past an input box that is not seen, where it is typed as their command."""
+    desk.now += timedelta(minutes=5)
+    before = desk.at
+    desk.app.state.sessions.fresh_starts.start(desk.sid, "You start fresh.", box_unseen_ok=True)
+    desk.prompt("/clear")
+    assert desk.at == before
+
+
+def _todo(desk: Desk, **more: Any) -> int:
+    client = TestClient(desk.app)
+    made = client.post("/v1/inbox", headers=_auth(desk.app), json={"text": "Look at the build", **more})
+    assert made.status_code == 201, made.text
+    return int(made.json()["id"])
+
+
+def test_a_todo_item_the_owner_hands_over_is_their_word(desk: Desk) -> None:
+    desk.now += timedelta(minutes=5)
+    to = {"project": desk.app.state.teams.find(desk.sid).project, "session_id": desk.sid}
+    url = f"/v1/inbox/{_todo(desk)}/hand"
+    assert TestClient(desk.app).post(url, headers=_auth(desk.app), json=to).status_code == 200
+    assert desk.at == desk.now
+
+
+def test_one_handed_over_by_its_time_or_by_an_agent_is_not(desk: Desk) -> None:
+    app, before = desk.app, desk.at
+    desk.now += timedelta(minutes=5)
+    to = {"project": app.state.teams.find(desk.sid).project, "session_id": desk.sid}
+    _todo(desk, due="2027-01-01T08:00:00+00:00", on_due="hand_off", due_target=to)
+    inbox = app.state.inbox
+    assert app.state.inbox_work.fire_due(datetime(2027, 1, 2, tzinfo=UTC)) == 1
+    inbox.hand(_todo(desk), HandTarget.model_validate(to), "session x", by_owner=False)
+    assert len(app.state.team_tasks.repo.held()) == 2 and desk.at == before

@@ -11,7 +11,7 @@ from typing import Any, Literal, cast, get_args
 
 from muxtower.errors import Unauthorized
 from muxtower.infra.bus import OF_RUN, EventBus
-from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
+from muxtower.notify.models import MAX_PUSH_BYTES, MAX_PUSHED, PushPayload, Subscribe, Subscription
 from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
 from muxtower.runtimes.models import AgentState
@@ -20,7 +20,6 @@ from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.failures import episode
 from muxtower.sessions.fresh_failures import Failed
 from muxtower.sessions.models import NotifyLevel, Session, SessionRole
-from muxtower.triggers.models import MAX_PUSHED
 
 logger = logging.getLogger("muxtower.push")
 

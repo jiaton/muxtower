@@ -59,7 +59,7 @@ MUTATING = frozenset({
     "interrupt", "fresh_start", "restricted_approve", "restricted_input",
 })  # fmt: skip
 # What changes the list here (as the same routes say for a device): the hub hears of it at once.
-CHANGES_LIST = MUTATING | {"mark_read"}
+CHANGES_LIST = MUTATING | {"mark_read", "owner_wrote"}
 MAX_FIRSTS = 1000  # first messages the hub asks after in one `carries`
 
 
@@ -152,6 +152,8 @@ class NodeApi:
                 # Before protocol 13 even an MCP message could arrive marked as the owner's.
                 restricted = body.text is not None and (method == "restricted_input" or params.get("owner") is not True)
                 d.send_input(sid, body, sender=_sender(params), restricted=restricted)
+            case "owner_wrote":  # protocol 16
+                d.owner_wrote(sid)
             case "owner_input" | "send_if_no_dialog":
                 try:
                     body = SendInput.model_validate(params.get("body"))

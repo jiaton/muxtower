@@ -99,5 +99,5 @@ class InboxTools:
 
     def hand(self, args: HandArgs) -> str:
         target = HandTarget(project=args.project, role=args.role, session_id=args.session_id)
-        item = self.inbox.hand(args.id, target, CALLER.get().actor)
+        item = self.inbox.hand(args.id, target, CALLER.get().actor, by_owner=False)
         return "Handed " + line(item)

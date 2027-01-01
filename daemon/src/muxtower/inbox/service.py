@@ -3,6 +3,7 @@
 (`schedule.py`), never by an agent: each exactly once (claimed in the same transaction as what it does).
 Nothing here writes into a session but the one task a hand-off is, and the concierge's weekly nudge."""
 
+import logging
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,6 +35,8 @@ from muxtower.infra.db import Database
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.teams.service import Member, TeamService
 from muxtower.teams.tasks import TaskService
+
+logger = logging.getLogger("muxtower.inbox")
 
 FROM = "the owner's Todo"  # who a hand-off task is from, as its head says
 
@@ -203,14 +206,20 @@ class InboxService:
         self.audit.record(actor, "inbox-hand", to.session.id, f"item {row.id} task {task.id}")
         return written
 
-    def hand(self, item_id: int, target: HandTarget, actor: str) -> InboxItem:
-        """Blocking. Sends it as one team task (`FROM`); it becomes handed."""
+    def hand(self, item_id: int, target: HandTarget, actor: str, by_owner: bool) -> InboxItem:
+        """Blocking. Sends it as one team task (`FROM`); it becomes handed. `by_owner`: with their own tap, which counts
+        as their words there; not an agent's, nor by its time (`firing.py`)."""
         with self.db.transaction():
             row = self.store.get(item_id)
             if row.status is InboxStatus.DONE:
                 raise Conflict("it is done: open it again first")
             written = self.handed_now(row, target, actor)
         self.changed()
+        if by_owner and written.handed_session:
+            try:
+                self.directory.owner_wrote(written.handed_session)
+            except Exception as exc:  # noqa: BLE001 - its machine is not there: handed all the same
+                logger.info("item %s: %s is not told that the owner wrote: %s", item_id, written.handed_session, exc)
         return self.item(written)
 
     def targets(self, project: str) -> HandoffTargets:

@@ -117,6 +117,13 @@ class HubDirectory(SessionDirectory):
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
         self.nodes.send_input(session_id, body, sender, restricted=restricted)
 
+    def owner_wrote(self, session_id: str) -> None:
+        """Kept by its machine's own clock. An older node cannot take it (Conflict): there it does not count."""
+        if self._on_node(session_id):
+            self.nodes.owner_wrote(session_id)
+        else:
+            super().owner_wrote(session_id)
+
     def send_or_hold(self, session_id: str, body: SendInput) -> bool:
         if not self._on_node(session_id):
             return super().send_or_hold(session_id, body)

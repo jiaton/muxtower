@@ -4,6 +4,8 @@
 import asyncio
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict, InputDisabled, NotSent
+from muxtower.inbox.models import HandTarget, NewInboxItem
 from muxtower.nodes.api import NodeApi
 from muxtower.nodes.asked import _team_tool
 from muxtower.nodes.link import NodeLink
@@ -328,3 +331,17 @@ def test_a_client_cannot_say_whose_words_it_sends(linked: Linked, claimed: str, 
     assert typed(linked.pane) == ["hello"]
     assert all("sender" not in params and "sender" not in params["body"] for _, params in linked.asked)
     assert "sender" not in SendInput.model_fields
+
+
+@pytest.mark.parametrize("protocol", [15, PROTOCOL])
+def test_what_the_owner_hands_over_in_todo_is_kept_as_their_word_by_its_machine(linked: Linked, protocol: int) -> None:
+    words, hub = linked.node.state.sessions.owner_words, linked.hub.state
+    later = datetime.now(UTC) + timedelta(hours=1)
+    words.clock = lambda: later
+    target = HandTarget(project=hub.teams.find(linked.id).project, session_id=linked.id)
+    for by_owner in (False, True):
+        item = hub.inbox.add(NewInboxItem(text="Look"), "phone")
+        linked.over(partial(hub.inbox.hand, item.id, target, "phone", by_owner), protocol=protocol)
+        kept = linked.node.state.sessions.repo.get(linked.id.split("~")[1]).owner_wrote_at
+        assert (kept == later) is (by_owner and protocol == PROTOCOL)
+    assert hub.inbox.inbox().items[-1].handed is not None

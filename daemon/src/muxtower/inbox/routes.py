@@ -54,7 +54,8 @@ def answer(service: InboxService | None, params: dict[str, Any], actor: str) -> 
         if op == "order":
             return service.order(InboxOrder.model_validate(body).ids, actor).model_dump(mode="json")
         if op == "hand":
-            return service.hand(item_id, HandInboxItem.model_validate(body), actor).model_dump(mode="json")
+            to = HandInboxItem.model_validate(body)
+            return service.hand(item_id, to, actor, by_owner=True).model_dump(mode="json")
         if op == "targets":
             return service.targets(project).model_dump(mode="json")
         if op == "get_handoff":

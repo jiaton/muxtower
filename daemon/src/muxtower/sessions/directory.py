@@ -102,6 +102,7 @@ from muxtower.slash.service import parse as parse_slash
 from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
+from muxtower.terminal.as_sent import as_sent
 from muxtower.terminal.given_up import GONE, PUSH_SECONDS
 from muxtower.terminal.models import NO_PICTURES, Resize, Screen, Sender, SendInput
 from muxtower.terminal.service import TerminalService
@@ -814,6 +815,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
         keys = session.capabilities.keys
         if body.key is not None and keys and body.key not in keys:
             raise Conflict(f"this session takes only these keys: {', '.join(keys)}")
+        owners = sender in (Sender.OWNER, Sender.HELD) and not fresh_start  # a fresh start is no word of theirs
         into_dialog = into_dialog or (session.state in PROMPT_STATES and (sender is Sender.OWNER or _is_told(session)))
         source = self.source_of(session_id)
         if body.images and not session.capabilities.images:
@@ -822,6 +824,8 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             raise Conflict(PICTURES_ONLY if session.capabilities.images else TEXT_ONLY)
         remote = self.source_of(session.remote_id) if session.remote_id else None
         linker = self._linker(session_id) if source is None and body.text is not None else None
+        if source is None and body.text is not None and not owners:  # before its agent says it got it
+            self.local.owner_words.itself(session_id, as_sent(body.text))
         if linker is not None and body.text is not None and self._slash_via_terminal(session.runtime, body.text):
             # Its TUI runs its own commands (`slash_via_terminal`): typed in. Not awaited as a turn (/model,
             # /sessions start none). Messages after it are typed too until its server shows activity: it may
@@ -858,8 +862,13 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading):
             source.send_text(session_id, body.text, body.images)  # a message is sent whole; `enter` is implied
         elif body.key is not None:
             source.send_key(session_id, body.key)
-        if source is None and body.text is not None and body.enter and sender in (Sender.OWNER, Sender.HELD):
+        if source is None and body.text is not None and body.enter and owners:
             self.local.owner_words.wrote(session_id, body.text)  # not every agent says what was typed into it
+
+    def owner_wrote(self, session_id: str) -> None:
+        """What the owner just sent there goes in under a head of muxtower's (a Todo item they hand over), which no
+        prompt would show as theirs. Nothing for a session whose machine keeps no such time."""
+        self.local.owner_words.tapped(session_id)
 
     def refuse_unowned_text(self, session: Session, text: str) -> None:
         """For text from anyone but the owner (`sessions/shell_prefix.py`): Conflict when a line of it would start

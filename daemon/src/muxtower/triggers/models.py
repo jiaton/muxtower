@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from muxtower.notify.models import MAX_PUSHED
 from muxtower.runtimes.models import DEFAULT_RUNTIME
 from muxtower.teams.heads import TRIGGER_NAME
 from muxtower.triggers.plans import NewPlan, PausedBy, Plan, TriggerRun
@@ -18,7 +19,6 @@ SECRET_HEADER = "X-Muxtower-Trigger-Secret"  # noqa: S105 - a header name
 MAX_BODY = 64 * 1024  # what a firing may carry
 MAX_CONDITIONS = 8
 MAX_INSTRUCTION = 4000
-MAX_PUSHED = 300  # characters of a push's text (`notify/service.py`)
 RATE_PER_HOUR = 60  # a new trigger's limit, the owner's and an agent's, unless the owner sets another or none
 # How long a node waits for its hub to fire one (a start action may wait on another machine); the CLI waits longer.
 ANSWER_SECONDS = 60.0

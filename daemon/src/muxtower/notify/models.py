@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field, TypeAdapter
 
 from muxtower.runtimes.models import ATTENTION_STATES, AgentState
 
+MAX_PUSHED = 300  # characters of a trigger's push
+
 # RFC 8291 section 4: 4096 bytes minus 103 bytes of aes128gcm overhead.
 MAX_PUSH_BYTES = 3993
 _json_string = TypeAdapter(str)

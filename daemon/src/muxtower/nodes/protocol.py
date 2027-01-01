@@ -67,6 +67,7 @@ METHOD_SINCE = {
     "thinking": 12,
     "restricted_approve": 13, "restricted_input": 13,
     "linked_file": 14,
+    "owner_wrote": 16,
 }  # fmt: skip
 # What a node's agent gives `create_trigger` and `change_trigger` for a timer: a hub from before drops the fields
 # unsaid and would make a trigger for outside events, so the node refuses them itself (`nodes/client.py`).
@@ -95,7 +96,7 @@ METHODS = frozenset({
     "send_if_no_dialog", "account_logins", "start_account_login", "account_login_screen", "account_login_input",
     "resolve_unsent", "interrupt", "session_usage", "fresh_start", "side_chat", "send_held_input",
     "box_state", "list_folders", "thinking", "restricted_approve", "restricted_input",
-    "linked_file",
+    "linked_file", "owner_wrote",
 })  # fmt: skip
 
 
@@ -114,6 +115,8 @@ def supports(version: int, method: str) -> bool:
 # thinking: a thought of one of its sessions' conversations, whole (`sessions/thoughts.py`); read only.
 # linked_file: a file one of its sessions' agents linked in a reply (`nodes/linked_file.py`): `stat`, or `read` a piece
 # of at most 700 KB; read only. An older node's sessions have no `Capabilities.linked_files`.
+# owner_wrote: the owner just handed a Todo item to one of its sessions: their words (`sessions/owner_words.py`), by the
+# node's own clock. An older node is not told: it keeps no such time.
 # claude_conversation: a Remote Control session's conversation there, before it is continued in a terminal
 # (`continuing/place.py`); read only.
 

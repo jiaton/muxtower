@@ -48,6 +48,7 @@ logger = logging.getLogger("muxtower.nodes")
 
 SEPARATOR = "~"
 CALL_SECONDS = 20.0
+WROTE_SECONDS = 5.0  # the owner's tap waits for it
 CREATE_SECONDS = 45.0
 FRAME_ROOM = 64 * 1024  # of a frame, for what goes around a request
 CARRIES_SECONDS = 30.0  # a node reads its transcripts' first lines (cached after the first time)
@@ -364,6 +365,11 @@ class NodeSource(PaneInputSource):
             raise NotFound(f"{node.record.name} runs an older muxtower: it reads no token usage")
         params = {"zone": zone} if zone else None
         return SessionUsage.model_validate(self._call(session_id, "session_usage", params))
+
+    def owner_wrote(self, session_id: str) -> None:
+        node, session = self._require(session_id)
+        link = self.nodes.link_of(node.record.name)
+        self._call_link(link, "owner_wrote", {"session_id": session.id}, WROTE_SECONDS)
 
     def owner_input(self, session_id: str, body: SendInput) -> bool | None:
         node, session = self._require(session_id)
