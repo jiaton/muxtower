@@ -76,9 +76,10 @@ class StartAction(BaseModel):
     permission_mode: str | None = Field(
         default=None,
         max_length=100,
-        description="a timer's alone: the mode its sessions run in, kept when the defaults change later. null: what "
-        "`triggers.start_mode` says as the timer is made or changed, which is then written here: a timer with new "
-        "sessions always tells its mode. Refused (409) for a trigger from outside: it goes by that setting each time",
+        description="a timer's alone: the mode its sessions run in, kept when the defaults change later. null for a "
+        "new timer, another runtime, or a timer that started no sessions before: what `triggers.start_mode` says then, "
+        "which is written here, so that such a timer always tells its mode. null in any other change: as it is; name "
+        "a mode to get another. Refused (409) for a trigger from outside: it goes by that setting each time",
     )
     message: str = Field(min_length=1, max_length=4000)
 

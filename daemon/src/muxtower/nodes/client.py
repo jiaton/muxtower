@@ -477,7 +477,7 @@ class HubClient:
                 "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
                 "your CLI has for it"
             )
-        if method == "team_tool" and (session.hub_protocol or 1) < protocol.PLACES_SINCE and (new := _places(params)):
+        if method == "team_tool" and (new := _places(params)) and (session.hub_protocol or 1) < protocol.PLACES_SINCE:
             raise NotSent(f"the hub must be updated before a trigger can take {', '.join(new)}: nothing was made")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:

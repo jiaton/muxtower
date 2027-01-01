@@ -124,6 +124,14 @@ class DailyArg(BaseModel):
     days: list[Day] = Field(default_factory=list)
 
 
+# Refused in words: a node that speaks today's protocol relies on its hub not to drop them unsaid.
+NOT_YET = {
+    "fresh": "a fresh start before each run",
+    "new_session": "a new session each time",
+    "only_push": "a timer that is only a push",
+}
+
+
 class CreateArgs(BaseModel):
     name: str = Field(pattern=NAME)
     instruction: str = Field(
@@ -135,13 +143,16 @@ class CreateArgs(BaseModel):
     every: float | None = Field(default=None, gt=0, le=366 * 1440)
     daily: DailyArg | None = None
     until: int | date | Literal["never"] | None = None
+    # None where not given, never False: a node refuses anything else for an older hub (`protocol.py`).
     fresh: bool | None = None
+    new_session: bool | None = None
+    only_push: bool | None = None
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
-        """A timer's fields in few words: every agent carries them. Not `fresh`, which is refused for now."""
+        """A timer's fields in few words: every agent carries them. Not what is refused for now."""
         schema = handler.resolve_ref_schema(handler(core))
-        schema["properties"] = {k: v for k, v in schema["properties"].items() if k != "fresh"} | TIMER_FIELDS
+        schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in NOT_YET} | TIMER_FIELDS
         return schema
 
     def timer(self) -> tuple[When, Ends | None] | None:
@@ -153,8 +164,9 @@ class CreateArgs(BaseModel):
             given.append(Every(seconds=max(1, round(self.every * 60))))
         if self.daily is not None:
             given.append(Daily(time=self.daily.time, days=self.daily.days))
-        if self.fresh:
-            raise Conflict("a fresh start before each run is not there yet: leave `fresh` out")
+        for name, what in NOT_YET.items():
+            if getattr(self, name):
+                raise Conflict(f"{what} is not there yet: leave `{name}` out")
         if not given and self.until is None:
             return None
         if len(given) != 1:

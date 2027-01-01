@@ -10,14 +10,16 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from muxtower.errors import Invalid, NotSent
+from muxtower.errors import Conflict, Invalid, NotSent
 from muxtower.nodes import protocol
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
 from muxtower.triggers import routes
-from muxtower.triggers.models import Origin, StartAction, Trigger, TriggerSpec
+from muxtower.triggers.models import DeliverAction, Origin, StartAction, Trigger, TriggerSpec
+from muxtower.triggers.planning import _mode_kept
 from muxtower.triggers.plans import Fresh, NewPlan, PausedBy, RunBy, RunFresh, RunReason, RunState, Timers, TriggerRun
 from muxtower.triggers.store import _content_of
+from muxtower.triggers.tools import CreateArgs
 from tests.fakes import FakeTmux
 from tests.test_triggers_pipeline import Rig
 
@@ -87,6 +89,35 @@ def test_a_mode_counts_for_an_approval_only_where_there_is_one() -> None:
 def test_a_plan_that_leaves_the_fresh_start_out_says_nothing_of_it() -> None:
     assert NewPlan.model_validate(EVERY).fresh is None
     assert NewPlan.model_validate({**EVERY, "fresh": "quiet"}).fresh is Fresh.QUIET
+
+
+def test_a_change_that_names_no_mode_keeps_the_one_it_has() -> None:
+    """An app page from before sends the whole action, and does not know the field."""
+    was = StartAction(message="look", runtime="claude", permission_mode="plan")
+    new = StartAction(message="look again", runtime="claude")
+    assert _mode_kept(was, new) == new.model_copy(update={"permission_mode": "plan"})
+    named = new.model_copy(update={"permission_mode": "auto"})
+    assert _mode_kept(was, named) == named
+    other = new.model_copy(update={"runtime": "codex"})
+    assert _mode_kept(was, other) == other  # its own, of that day
+    assert _mode_kept(DeliverAction(to="abc"), new) == new
+
+
+@pytest.mark.parametrize("field", ["fresh", "new_session", "only_push"])
+@pytest.mark.parametrize("timed", [{"every": 10}, {}])
+def test_the_hub_refuses_an_agent_what_is_not_there_yet(field: str, timed: dict[str, Any]) -> None:
+    given = {"name": "check-ci", "instruction": "look", **timed}
+    with pytest.raises(Conflict, match=f"not there yet: leave `{field}` out"):
+        CreateArgs.model_validate({**given, field: True}).timer()
+    CreateArgs.model_validate(given).timer()
+    assert field not in CreateArgs.model_json_schema()["properties"]
+
+
+def test_what_a_node_refuses_for_an_older_hub_is_none_where_it_is_not_given() -> None:
+    """Any other default, and an older hub would get no plain timer from a node either."""
+    fields = CreateArgs.model_fields
+    new = protocol.PLACE_ARGS | protocol.TIMER_ARGS
+    assert new <= fields.keys() and {fields[name].default for name in new} == {None}
 
 
 # --- peers from before ------------------------------------------------------------------------------------

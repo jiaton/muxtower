@@ -75,6 +75,14 @@ def _no_mode(action: Action | None) -> None:
         )
 
 
+def _mode_kept(was: Action, new: Action) -> Action:
+    """The owner's change of a timer names no mode: it stays as it is, and is never today's default: an app page from
+    before sends the whole action without it. With another runtime, or no sessions before, there is none to keep."""
+    if not (isinstance(was, StartAction) and isinstance(new, StartAction)) or new.permission_mode is not None:
+        return new
+    return new.model_copy(update={"permission_mode": was.permission_mode}) if new.runtime == was.runtime else new
+
+
 def _in_range(when: When, ends: Ends) -> None:
     years = [when.at.year] if isinstance(when, Once) else []
     if ends.on is not None:
@@ -244,8 +252,10 @@ class Planner:
         patch = patch.model_copy(update={"rate_per_hour": None, "clear_rate": False})
         if patch.filter or patch.dedupe is not None:
             raise Conflict("a timer takes no events: it has no filter and no dedupe")
-        if patch.action is not None and not isinstance(patch.action, DeliverAction):
-            raise Conflict(NOT_YET)
+        if patch.action is not None:
+            patch = patch.model_copy(update={"action": _mode_kept(was.action, patch.action)})
+            if not isinstance(patch.action, DeliverAction):
+                raise Conflict(NOT_YET)
         plan, owned = row, False
         if patch.plan is not None:
             self._not_fresh(patch.plan)
