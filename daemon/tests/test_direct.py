@@ -137,6 +137,27 @@ def test_a_device_revoked_as_its_keys_are_made_keeps_none(app: FastAPI, tmp_path
     assert made == {"mac": set(), "nas": set()}
 
 
+def test_a_key_made_in_a_call_that_timed_out_goes_with_its_device_too(app: FastAPI, tmp_path: Path) -> None:
+    """The node made it, and the hub never heard: with no other key to hand over, the device is still looked at."""
+    nodes = _nodes(tmp_path)
+    asyncio.run(nodes.attach("mac", FakeLink(), _hello("https://mac.example")))  # type: ignore[arg-type]
+    made: set[str] = set()
+    device, _ = app.state.tokens.create("phone")
+
+    def call(_node: str, method: str, params: dict[str, Any]) -> Any:
+        if method == "revoke_token":
+            made.discard(params["name"])
+            return None
+        app.state.tokens.revoke("phone")
+        direct.revoke("phone")
+        made.add(params["name"])
+        raise TimeoutError
+
+    direct = DirectAccess(nodes, call)
+    assert direct.tokens("phone", lambda: app.state.tokens.still(device)) == []
+    assert made == set()
+
+
 def test_the_hubs_app_may_call_a_node_and_a_private_address_is_answered(app: FastAPI) -> None:
     assert app_origins(["https://app.example"], "https://hub.example/") == [
         "https://app.example",

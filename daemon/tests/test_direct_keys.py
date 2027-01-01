@@ -2,10 +2,13 @@
 one they were made for, or none, they go, in one transaction with the note of whose they are. What is paired with the
 computer itself stays. Made-up names only."""
 
+import asyncio
+import json
 import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -17,6 +20,7 @@ from muxtower.auth.latch import LATCH_FILE
 from muxtower.errors import Conflict, Unavailable
 from muxtower.nodes.direct import token_name
 from muxtower.nodes.direct_keys import joining_of
+from muxtower.nodes.session import LinkSession
 from muxtower.nodes.store import HubStore, Joined
 from tests.command_client import command_client
 from tests.integration.test_node_switch import Unreadable
@@ -179,6 +183,29 @@ def test_a_key_is_made_for_the_joining_its_link_belongs_to_only(app: FastAPI, no
     with pytest.raises(Conflict):  # asked over the link to the hub before, answered only now
         app.state.hub.keys.mint(PHONE, joining_of(A))
     assert names(app) == ["laptop"]
+
+
+def test_a_link_asks_for_keys_of_its_own_joining_whatever_is_noted(app: FastAPI) -> None:
+    """A link may live a moment longer than its joining: its call runs, or it has only just connected, as the note
+    says another already."""
+    with_keys(app)
+    joined(app, B)
+    app.state.hub.keys.settle()
+    sent: list[dict[str, Any]] = []
+
+    async def send(frame: str) -> None:
+        sent.append(json.loads(frame))
+
+    async def asked_over(joining: Joined) -> dict[str, Any]:
+        ws: Any = SimpleNamespace(send=send)
+        state = app.state
+        session = LinkSession(ws, state.hub.api, state.monitor, state.bus, state.hub.hello, joining=joining_of(joining))
+        await session.answer({"id": len(sent) + 1, "method": "mint_token", "params": {"name": PHONE}})
+        return sent[-1]
+
+    refused = asyncio.run(asked_over(A))
+    assert not refused.get("result") and names(app) == ["laptop"], refused
+    assert asyncio.run(asked_over(B))["result"].startswith("mxt_") and names(app) == [PHONE, "laptop"]
 
 
 def test_a_key_being_made_as_the_hub_changes_is_not_left(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
