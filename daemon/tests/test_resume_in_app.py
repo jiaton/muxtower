@@ -39,7 +39,7 @@ def holds(directory: Any, sid: str) -> None:
 
 
 def able(app: FastAPI) -> None:
-    """Every session of it can be resumed: until the app offers it, none says so."""
+    """Every session of it can be resumed, whatever its runtime or its computer says."""
     directory = app.state.directory
     decorated = directory._decorate
 

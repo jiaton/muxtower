@@ -386,7 +386,7 @@ def test_the_words() -> None:
 # --- in the app ----------------------------------------------------------------------------------------------
 
 
-def test_the_list_says_it_and_no_session_can_be_resumed_yet(make_app: Callable[..., FastAPI]) -> None:
+def test_the_list_offers_it_where_its_computer_can(make_app: Callable[..., FastAPI]) -> None:
     app = make_app()
     session = stuck(since=datetime.now(AT.tzinfo), resets=datetime.now(AT.tzinfo) + 60 * MINUTE)
     said = app.state.directory._decorate(session).continues

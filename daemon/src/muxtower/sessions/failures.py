@@ -54,13 +54,17 @@ def goes_on_soon(session: "Session") -> bool:
 
 
 def limit_said(session: "Session") -> str | None:
-    """Of a usage limit its agent waits out to go on by itself, or has not gone on after (`limits_over.py`)."""
+    """Of a usage limit it goes on after, by itself or resumed by muxtower, or has not (`limits_over.py`)."""
     goes_on = session.continues
     if goes_on is None or goes_on.state == "offered":
         return None
     if goes_on_soon(session):
         at, now = goes_on.at.astimezone(), datetime.now().astimezone()
         return f"usage limit, continues by itself at {at:{'%H:%M %Z' if at.date() == now.date() else '%b %d %H:%M %Z'}}"
+    if goes_on.state == "blocked":
+        return "usage limit is over, it needs the owner: something is in the way of resuming it"
+    if goes_on.state == "not_known":
+        return "usage limit is over, it needs the owner: it may have continued or not"
     return f"usage limit is over, {'its computer is offline' if goes_on.unseen else 'it has not continued'}"
 
 

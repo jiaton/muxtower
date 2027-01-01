@@ -35,6 +35,9 @@ src/muxtower/
               archived_bridges.py: an archived pane's Remote Control sessions end with it (never listed on their own); turns.py: finished turns;
               limit_waits.py: whether an agent goes on by itself after its usage limit, as its computer reads it; limits_over.py /
               limit_rounds.py / continues_store.py: what the hub makes of that by its own clock, and when it tells the owner;
+              limit_resume.py: one line typed to resume a session after its limit, on its computer; resumes.py /
+              resumes_store.py / resume_rounds.py / resume_routes.py / resumes_told.py: which ones the owner asked for, on the
+              hub: kept, typed once their time came, tapped, and told of when they did not go on;
               former_bridges.py: Remote Control sessions on their own that a live session's conversation ran before, found by
               their first message and folded into it (a node's sessions too: the hub asks each node, `carries`)
   agents/     agent plugins beyond the terminal: which session a pane runs, its transcript format

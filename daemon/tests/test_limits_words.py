@@ -47,6 +47,21 @@ def test_the_words() -> None:
     assert "its usage limit is reached" in failure_said(at(None))
 
 
+@pytest.mark.parametrize(
+    ("state", "why"),
+    [("blocked", "something is in the way of resuming it"), ("not_known", "it may have continued or not")],
+)
+def test_one_that_was_to_be_resumed_and_needs_the_owner(state: str, why: str) -> None:
+    said = f"usage limit is over, it needs the owner: {why}"
+    assert failure_said(at(state)) == said
+    assert owner_mark(at(state)) == f" · NEEDS THE OWNER · TURN FAILED: {said}"
+
+
+@pytest.mark.parametrize("state", ["offered", "waits", "typing"])
+def test_one_that_can_be_or_is_being_resumed_is_not_said_to_need_them(state: str) -> None:
+    assert "NEEDS THE OWNER" not in owner_mark(at(state))
+
+
 def test_who_needs_the_owner() -> None:
     assert owner_mark(at("waits")).startswith(" · TURN FAILED: usage limit, continues")
     assert owner_mark(at("over")).startswith(" · NEEDS THE OWNER · TURN FAILED: usage limit is over")
