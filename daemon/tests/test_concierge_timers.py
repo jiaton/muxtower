@@ -58,8 +58,7 @@ def test_it_has_the_tools_for_timers_to_itself_alone(hub: Assistant) -> None:
     names = {t["name"] for t in hub.rpc("tools/list")["result"]["tools"]}
     assert {"create_trigger", "list_triggers", "change_trigger"} <= names
     args = {"name": "for-builder", "instruction": "Look", "every": 10, "to": hub.other}
-    refused = hub.rpc("tools/call", name="create_trigger", arguments=args)["error"]["message"]
-    assert "a trigger of yours delivers only to you: to hand work to a teammate, use send_task" in refused
+    assert "a trigger of yours can deliver only to you" in hub.calls("create_trigger", **args)
     with pytest.raises(NotFound):
         hub.store.by_name("for-builder")
     hub.timer(hub.other, "builders")

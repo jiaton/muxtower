@@ -56,7 +56,7 @@ def _service(request: Request) -> TriggerService:
 
 def _shown(request: Request, trigger: Trigger) -> Trigger:
     """As the API tells it: with the session it is aimed at."""
-    return aimed([trigger], request.app.state.team_tasks)[0]
+    return aimed([trigger], request.app.state.team_tasks, _service(request).started)[0]
 
 
 # On the hub, a node's request takes this long at most: a start may wait on another machine.
@@ -93,7 +93,7 @@ def answer(
         kept = store.all()
         if version < TIMERS_SINCE:  # it reads no `not_needed`, and its whole list would fail on one
             kept = [t for t in kept if t.plan is None]
-        found = kept if tasks is None else aimed(kept, tasks)
+        found = kept if tasks is None else aimed(kept, tasks, service.started)
         return [_to_node(t, node, version).model_dump(mode="json") for t in found]
     if op == "timers":
         return service.timers().model_dump(mode="json")
@@ -195,7 +195,7 @@ def list_triggers(request: Request, _: CurrentDevice) -> list[Trigger]:
     answered = _hubs(request, {"op": "list"})
     if answered is not None:
         return [Trigger.model_validate(t) for t in answered]
-    return aimed(_store(request).all(), request.app.state.team_tasks)
+    return aimed(_store(request).all(), request.app.state.team_tasks, _service(request).started)
 
 
 @router.post("/triggers", status_code=201)
@@ -235,7 +235,7 @@ def approve_trigger(
 ) -> Trigger:
     """The owner approves it as they saw it (`content`; changed since: 409, nothing approved). An agent's trigger
     fires only once approved. Only a device: never through MCP."""
-    trigger = _store(request).decide(trigger_id, "approved", device.name, body.content)
+    trigger = _service(request).planner.approve(trigger_id, device.name, body.content)
     audit.record(device.name, "trigger_approve", trigger_id, trigger.name)
     return _shown(request, trigger)
 

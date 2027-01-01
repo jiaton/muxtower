@@ -17,7 +17,7 @@ from muxtower.sessions.launch import AGENTS_OWN
 from muxtower.teams.heads import trigger_label
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
-from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
+from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Started, Trigger, Via
 from muxtower.triggers.modes import StartModes
 from muxtower.triggers.planning import Planner
 from muxtower.triggers.plans import Timers, TriggerRun
@@ -44,6 +44,7 @@ class TriggerService:
         self.alive = alive  # whether a session still runs (not archived, not gone)
         self.push = push  # (trigger name, text) to the owner's devices; how many it reached
         self.modes = modes  # the mode a started session runs in (`modes.py`); None: the launch default
+        self.started: Callable[[StartAction], Started] | None = None  # what its new sessions run in; set by the app
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
         self._pushed: dict[tuple[str, str], datetime] = {}  # (trigger id, kind) → when last pushed
         self._lock = threading.Lock()

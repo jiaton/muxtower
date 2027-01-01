@@ -84,7 +84,7 @@ def test_a_stop_before_it_went_out_never_pushes_it_twice(hub: Pusher) -> None:
     hub.at(11)
     assert hub.runs(tid) == [(1, "ended", "not_known", None, 1)]
     [(_, said)] = hub.pushes  # a single one: that it may not have come
-    assert "its push" in said
+    assert "its push" in said and "Water the plants" in said
 
 
 def test_a_daemon_from_before_cannot_read_its_plan(hub: Pusher) -> None:

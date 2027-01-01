@@ -10,7 +10,7 @@ import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 
@@ -34,6 +34,12 @@ def place_of(action: Action) -> Place:
     if isinstance(action, DeliverAction):
         return Place.SESSION
     return Place.NEW if isinstance(action, StartAction) else Place.PUSH
+
+
+# Whose a timer is, which decides what it may do. "asked": an agent proposed it, and it runs only once the owner has
+# approved it, as it is then. A word of its own: a daemon from before would take it for one that needs no approval.
+Whose = Literal["owner", "agent", "asked"]
+_WHOSE: tuple[Whose, ...] = get_args(Whose)
 
 
 class _Spec(BaseModel):
@@ -66,7 +72,7 @@ class PlanRow:
     zone: str
     ends: Ends
     tell: Tell
-    whose: Literal["owner", "agent"]
+    whose: Whose
     start: datetime
     next_at: datetime | None
     runs: int = 0
@@ -75,6 +81,15 @@ class PlanRow:
     failures: int = 0  # failed runs in a row
     fresh: Fresh = Fresh.OFF
     place: Place = Place.SESSION
+
+    def asked_for(self) -> dict[str, Any] | None:
+        """What an approval binds to beside the trigger's own; None for one that needs none."""
+        if self.whose != "asked" or self.when is None:
+            return None
+        return {
+            "when": self.when.model_dump(mode="json"), "zone": self.zone, "ends": self.ends.model_dump(mode="json"),
+            "fresh": self.fresh.value,
+        }  # fmt: skip
 
     def shown(self) -> Plan:
         return Plan(
@@ -97,7 +112,7 @@ def _row(r: sqlite3.Row) -> PlanRow:
     spec = _Spec.model_validate_json(r["spec"])
     if not _all_read(json.loads(r["spec"]), spec.model_dump(mode="json")):
         raise ValueError("an unknown key")
-    if r["whose"] not in ("owner", "agent") or known_zone(r["zone"]) is None:
+    if r["whose"] not in _WHOSE or known_zone(r["zone"]) is None:
         raise ValueError("an unknown word")
     ended_at = moment(r["ended_at"])
     return PlanRow(
@@ -122,7 +137,7 @@ class PlanStore:
                 self._told.add(r["trigger_id"])
                 logger.warning("the plan of trigger %s cannot be read here (%s): it does not run",
                                r["trigger_id"], type(exc).__name__)  # fmt: skip
-            whose: Literal["owner", "agent"] = "agent" if r["whose"] == "agent" else "owner"
+            whose: Whose = next((w for w in _WHOSE if w == r["whose"]), "owner")
             return PlanRow(None, r["zone"], Ends(), Tell.ALWAYS, whose, datetime.min.replace(tzinfo=UTC), None)
 
     def all(self) -> dict[str, PlanRow]:

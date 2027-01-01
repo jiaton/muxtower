@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from muxtower.errors import Forbidden, Invalid
 from muxtower.runtimes.spec import RuntimeConfig
-from muxtower.sessions.launch import AGENTS_OWN, agent_may_ask
+from muxtower.sessions.launch import AGENTS_OWN, above, agent_may_ask
 
 
 class StartMode(BaseModel):
@@ -46,6 +46,13 @@ class StartModes:
         """Whether an agent known here has it, or had; one that is not known says so as it is started."""
         config = self._config(runtime)
         return config is None or mode == AGENTS_OWN or any(m.id == mode for m in config.permission_modes)
+
+    def label(self, runtime: str, mode: str) -> str:
+        return _label(self._config(runtime), mode)
+
+    def above_default(self, runtime: str, mode: str) -> bool:
+        config = self._config(runtime)
+        return config is not None and above(config, mode, self.default(config.name))
 
     def of(self, runtime: str) -> StartMode:
         config = self._config(runtime)

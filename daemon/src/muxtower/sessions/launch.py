@@ -175,6 +175,11 @@ def _rank(config: RuntimeConfig, mode: str | None) -> int:
     return usual
 
 
+def above(config: RuntimeConfig, mode: str | None, default: str | None) -> bool:
+    """Whether a session in `mode` may do more than one in `default` (None or the agent's own: its usual one)."""
+    return _rank(config, mode) > _rank(config, default)
+
+
 def agent_may_ask(
     config: RuntimeConfig, mode: str | None, default: str | None, may_escalate: bool, its_own: str | None = None
 ) -> None:

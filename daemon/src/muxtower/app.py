@@ -179,6 +179,7 @@ from muxtower.terminal.service import TerminalService
 from muxtower.terminal.session_frames import SessionFrames
 from muxtower.terminal.typed_repository import SqliteTypedInputs
 from muxtower.tokens.wiring import LocalTokens
+from muxtower.triggers.aim import started
 from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.models import StartAction, Trigger
 from muxtower.triggers.modes import StartModes, shipped_start_modes
@@ -890,6 +891,10 @@ def create_app(
             return True  # there is none of that name: its start says so
         return node is None or node_sessions.online(node)
 
+    trigger_service.started = lambda action: started(
+        action, start_modes, mcp.session_tools.machine_node, daemon_name, settings.sessions.folder,
+        mcp.session_tools.lacks_mode,
+    )  # fmt: skip
     timer_engine.new.start, timer_engine.new.has_tools = mcp.session_tools.start_approved, new_has_tools
     timer_engine.new.online, timer_engine.new.lacks_mode = is_online, mcp.session_tools.lacks_mode
 
@@ -947,6 +952,7 @@ def create_app(
     trigger_tools = TriggerTools(
         triggers, team_tasks, audit, ask_owner, trigger_service.planner, results, hub.team_tool
     )
+    trigger_tools.refuse_prompt = mcp.session_tools.refuse_prompt
     mcp.tools.update({t.name: t for t in trigger_tools.tools()})
     if (team_tools := getattr(mcp, "team_tools", None)) is not None:
         team_tools.playbook = playbook

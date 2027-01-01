@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from muxtower.teams.heads import strip_brought, trigger_head
-from muxtower.triggers.plan_store import PlanRow
+from muxtower.triggers.plan_store import PlanRow, Whose
 from muxtower.triggers.plans import Every, Once, Plan, RunBy, When
 
 
@@ -60,6 +60,11 @@ NOT_FRESH = (
 )
 
 
+_WHOSE: dict[Whose, str] = {
+    "agent": "Your own timer", "owner": "The owner's trigger", "asked": "A trigger the owner approved",
+}  # fmt: skip
+
+
 def first_line(name: str, number: int) -> str:
     """How a run's message opens, whatever follows on its line."""
     return f"{trigger_head(name)} Run {number},"
@@ -75,7 +80,7 @@ def run_message(
     assert plan.when is not None
     own = plan.whose == "agent"
     what = "asked for now" if by is RunBy.NOW else f"planned {clock_time(planned, plan.zone, now)}"
-    whose = "Your own timer" if own else "The owner's trigger"
+    whose = _WHOSE[plan.whose]
     lines = [f"{first_line(name, number)} {what}. {whose}, {how_often(plan.when)}.", strip_brought(instruction).strip()]
     if not_fresh:
         lines += ["", NOT_FRESH]

@@ -2,15 +2,43 @@
 for a reading of the triggers, the sessions read once for all of them; never while sessions are decorated, since it
 lists them."""
 
-from muxtower.errors import Conflict, NotFound
+from collections.abc import Callable
+
+from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
-from muxtower.triggers.models import DeliverAction, NoSession, Trigger
+from muxtower.triggers.models import DeliverAction, NoSession, StartAction, Started, Trigger
+from muxtower.triggers.modes import StartModes
 
 
-def aimed(triggers: list[Trigger], tasks: TaskService) -> list[Trigger]:
-    """Blocking. Each with the session it is aimed at, or why there is none."""
+def started(
+    action: StartAction, modes: StartModes, node_of: Callable[[str | None], str | None], here: str,
+    folder: Callable[[], str], lacks: Callable[[str | None, str, str | None], bool],
+) -> Started:  # fmt: skip
+    """What its new sessions run in. `node_of`: the node a machine's name means (None: this daemon, named `here`, whose
+    default `folder` is known). One for events from outside has no mode of its own: the setting's, as it is now."""
+    try:
+        node = node_of(action.machine)
+    except Invalid:  # there is none of that name (any more)
+        node = action.machine
+    mode = action.permission_mode or modes.of(action.runtime).mode
+    return Started(
+        machine=node or here, folder=action.cwd or (folder() if node is None else None), mode=mode,
+        mode_label=modes.label(action.runtime, mode), above_default=modes.above_default(action.runtime, mode),
+        mode_there=modes.has(action.runtime, mode) and not lacks(action.machine, action.runtime, mode),
+    )  # fmt: skip
+
+
+def aimed(
+    triggers: list[Trigger], tasks: TaskService, new: Callable[[StartAction], Started] | None = None
+) -> list[Trigger]:
+    """Blocking. Each with the session it is aimed at, or why there is none; or with what it starts (`new`)."""
+    if new is not None:
+        triggers = [
+            t.model_copy(update={"started": new(t.action)}) if isinstance(t.action, StartAction) else t
+            for t in triggers
+        ]
     if not any(isinstance(t.action, DeliverAction) for t in triggers):
         return triggers
     everyone = tasks.teams.members()

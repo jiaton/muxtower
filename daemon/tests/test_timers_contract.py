@@ -116,7 +116,7 @@ def test_a_node_reads_its_own_session_by_its_own_id(rig: Rig, monkeypatch: pytes
                      state=RunState.GOING, session_id="build-box~abc")  # fmt: skip
     sessions = {"session_id": "build-box~abc", "run": run, "last_run": run.model_copy(update={"session_id": None})}
     found = state.triggers.all()[0].model_copy(update=sessions)
-    monkeypatch.setattr(routes, "aimed", lambda triggers, tasks: [found])
+    monkeypatch.setattr(routes, "aimed", lambda triggers, *_: [found])
 
     def asked(node: str) -> Any:
         told = routes.answer(

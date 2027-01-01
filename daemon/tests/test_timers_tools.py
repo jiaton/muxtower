@@ -151,11 +151,6 @@ def test_an_event_trigger_still_waits_for_the_owner(hub: Own) -> None:
         hub.asks("create_trigger", name="releases", instruction="Look", every=10)
 
 
-def test_not_for_a_teammate(hub: Own) -> None:
-    with pytest.raises(ValidationError, match="use send_task"):
-        hub.asks("create_trigger", name="x", instruction="Look", every=10, to="buyer")
-
-
 # --- made again under its name ----------------------------------------------------------------------------
 
 

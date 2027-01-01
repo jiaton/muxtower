@@ -3,7 +3,8 @@ delivered to the agent itself as a task: its instruction, then the event's data;
 before approving it, and teammates hand work over with send_task, never a trigger), `list_triggers` and
 `change_trigger` (pause, resume, delete), each on the calling session's own triggers only, which it reaches by
 its own MCP identity. With a time, `create_trigger` makes a timer for the session itself, which needs no approval
-(`planning.py` has its bounds); `change_trigger`'s `nothing_new` and `done` are the word on a run that goes in this
+(`planning.py` has its bounds); for a teammate, a new session each time or only a push it waits for the owner's approval
+like any other (`Planner.propose`). `change_trigger`'s `nothing_new` and `done` are the word on a run that goes in this
 session, whoever made the timer. A trigger an agent makes fires nothing until the owner approves it on a device (never
 through MCP); no secret goes to the agent (its watcher fires it through `muxtower trigger`). On a node they are
 asked of the hub, which keeps the triggers (`nodes/asked.py`)."""
@@ -11,7 +12,7 @@ asked of the hub, which keeps the triggers (`nodes/asked.py`)."""
 import logging
 from collections.abc import Callable
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, GetJsonSchemaHandler, model_validator
 from pydantic.json_schema import JsonSchemaValue
@@ -22,6 +23,8 @@ from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.team_tools import Forward
 from muxtower.mcp.tool import Tool
+from muxtower.sessions.models import SessionRole
+from muxtower.teams.heads import trigger_head, trigger_label
 from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
 from muxtower.triggers.framing import preview
@@ -30,14 +33,16 @@ from muxtower.triggers.models import (
     MAX_INSTRUCTION,
     NAME,
     RATE_PER_HOUR,
+    Action,
     Dedupe,
     DeliverAction,
+    NotifyAction,
     Origin,
     StartAction,
     Trigger,
     TriggerSpec,
 )
-from muxtower.triggers.planning import Planner
+from muxtower.triggers.planning import MAX_PENDING, Planner, too_many_wait
 from muxtower.triggers.plans import CLOCK, Daily, Day, EndReason, Ends, Every, Once, PausedBy, Plan, When
 from muxtower.triggers.results import Results
 from muxtower.triggers.store import TriggerStore
@@ -53,7 +58,6 @@ PAUSED = {
     PausedBy.ARCHIVED: "itself, its session was archived",
 }  # fmt: skip
 DEDUPE_FIELD = "id"  # an agent's trigger drops an event whose `id` it took within a week
-MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 TEAMMATES = "to hand work to a teammate, use send_task"
 
 
@@ -117,19 +121,15 @@ TIMER_FIELDS = {
     "daily": {"type": "object", "description": '{"time": "09:00", "days": ["mon"]}'},
     "fresh": {"type": "boolean", "description": "start you fresh before each run"},
     "until": {"type": "string", "description": "runs, last day or never; default 50 runs or 7 days"},
+    "to": {"type": "string", "description": "a teammate (id or role) instead of you"},
+    "new_session": {"type": "boolean", "description": "a new session each time, like yours"},
+    "only_push": {"type": "boolean", "description": "only push the instruction to the owner"},
 }
 
 
 class DailyArg(BaseModel):
     time: str = Field(pattern=CLOCK)
     days: list[Day] = Field(default_factory=list)
-
-
-# Refused in words: a node that speaks today's protocol relies on its hub not to drop them unsaid.
-NOT_YET = {
-    "new_session": "a new session each time",
-    "only_push": "a timer that is only a push",
-}
 
 
 class CreateArgs(BaseModel):
@@ -147,12 +147,13 @@ class CreateArgs(BaseModel):
     fresh: bool | None = None
     new_session: bool | None = None
     only_push: bool | None = None
+    to: str | None = None
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
-        """A timer's fields in few words: every agent carries them. Not what is refused for now."""
+        """A timer's fields in few words: every agent carries them."""
         schema = handler.resolve_ref_schema(handler(core))
-        schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in NOT_YET} | TIMER_FIELDS
+        schema["properties"] |= TIMER_FIELDS
         return schema
 
     def timer(self) -> tuple[When, Ends | None] | None:
@@ -164,9 +165,6 @@ class CreateArgs(BaseModel):
             given.append(Every(seconds=max(1, round(self.every * 60))))
         if self.daily is not None:
             given.append(Daily(time=self.daily.time, days=self.daily.days))
-        for name, what in NOT_YET.items():
-            if getattr(self, name):
-                raise Conflict(f"{what} is not there yet: leave `{name}` out")
         if not given and self.until is None:
             return None
         if len(given) != 1:
@@ -183,16 +181,19 @@ class CreateArgs(BaseModel):
             raise Invalid("`until` is a number of runs (1 or more), its last day, or never")
         return given[0], Ends(runs=min(self.until, 1_000_000))
 
-    @model_validator(mode="before")
-    @classmethod
-    def only_to_the_caller(cls, data: Any) -> Any:
-        """An agent's trigger reaches the agent itself. A node from before sends `to` (null unless its agent named
-        one): a teammate named is refused, so its agent hands work over as it should."""
-        if isinstance(data, dict) and "to" in data:
-            if data["to"] is not None:
-                raise ValueError(f"a trigger of yours delivers only to you: {TEAMMATES}")
-            data = {k: v for k, v in data.items() if k != "to"}
-        return data
+    @model_validator(mode="after")
+    def one_place(self) -> Self:
+        """Of events from outside an agent's trigger reaches the agent itself. A teammate named for one is refused, so
+        its agent hands work over as it should."""
+        named = [n for n in ("to", "new_session", "only_push", "fresh") if getattr(self, n)]
+        if len(named) > 1:
+            raise ValueError(f"give one of `{'` and `'.join(named)}`")
+        timed = self.at is not None or self.every is not None or self.daily is not None
+        if named and not timed:
+            if named == ["to"]:
+                raise ValueError(f"for events from outside a trigger of yours delivers only to you: {TEAMMATES}")
+            raise ValueError(f"`{named[0]}` is for a timer: one of `at`, `every` and `daily`")
+        return self
 
 
 class NoArgs(BaseModel):
@@ -218,6 +219,8 @@ class TriggerTools:
         self.tasks = tasks
         self.audit = audit
         self.ask_owner = ask_owner
+        # Set by the app: Conflict for a first prompt an agent may not give a new session of that runtime.
+        self.refuse_prompt: Callable[[str, str], None] = lambda _text, _runtime: None
         self.forward = forward  # on a node: the hub answers (it keeps the triggers)
 
     def tools(self) -> list[Tool]:
@@ -228,8 +231,9 @@ class TriggerTools:
                  "sees it and can stop it. It ends at `until`, or once you say done (change_trigger). The same name "
                  "replaces it. When something outside happens (\"a mail comes\"): give no time. Your own script runs "
                  "`muxtower trigger NAME --data -` (JSON or text, at most 64 KB, with an id); it comes to you as a "
-                 "task, the instruction, then its data, once the owner has approved the trigger. Both reach only you; "
-                 f"{TEAMMATES}.", CreateArgs, self.create),
+                 "task, the instruction, then its data, once the owner has approved the trigger. Both reach "
+                 "you; a timer for a teammate (`to`), `new_session` or `only_push` waits for the owner's approval. "
+                 f"Now, {TEAMMATES}.", CreateArgs, self.create),
             Tool("list_triggers", "Your triggers: approval, paused or on, next time, last outcome.", NoArgs,
                  self.listed),
             Tool("change_trigger", "Pause, resume or delete one of your triggers. In a timer's run, before your turn "
@@ -269,34 +273,73 @@ class TriggerTools:
     def create(self, args: CreateArgs) -> str:
         me = self.tasks.receiver(self._me(), None)
         if (timer := args.timer()) is not None:
+            if (action := self._elsewhere(me, args)) is not None:
+                return self._proposed(me, args, action, *timer)
             if args.fresh and not me.session.capabilities.fresh_start:
                 raise Conflict("your session cannot be started fresh from muxtower: leave `fresh` out")
             return self._timer(me, args, *timer)
-        if args.fresh:
-            raise Invalid("`fresh` is for a timer: one of `at`, `every` and `daily`")
         _aimed(me, me)  # to itself, always: the owner may aim it elsewhere before approving it
         waiting = [
             t for t in self.store.all() if t.origin.session_id == me.session.id and t.approval.state == "pending"
         ]  # fmt: skip
         if len(waiting) >= MAX_PENDING:
-            raise Invalid(
-                f"{MAX_PENDING} triggers are waiting for the owner's approval; wait or change_trigger delete one"
-            )
+            raise Invalid(too_many_wait())
         spec = TriggerSpec(
             name=args.name, instruction=args.instruction.strip(), action=DeliverAction(to=me.session.id),
             dedupe=Dedupe(field=DEDUPE_FIELD), rate_per_hour=RATE_PER_HOUR,
         )  # fmt: skip
         trigger, _ = self.store.create(spec, Origin(kind="agent", session_id=me.session.id))  # its secret: never told
-        caller = CALLER.get()
-        self.audit.record(caller.actor, "trigger_create", trigger.id, f"{trigger.name} (agent, pending)")
-        try:
-            self.ask_owner(trigger, me.session.name)
-        except Exception:
-            logger.exception("could not ask the owner to approve trigger %s", trigger.id)
+        self._ask(trigger, me)
         return (
             f"Trigger {trigger.name} made for you. It waits for the owner's approval on a device (ask them): "
             f"until then its firings are logged and dropped.\nFire it: muxtower trigger {trigger.name} --data - "
             f'(the event on stdin; an "id" field skips a repeat within 7 days; at most {RATE_PER_HOUR} an hour)'
+        )
+
+    def _ask(self, trigger: Trigger, me: Member) -> None:
+        self.audit.record(CALLER.get().actor, "trigger_create", trigger.id, f"{trigger.name} (agent, pending)")
+        try:
+            self.ask_owner(trigger, me.session.name)
+        except Exception:
+            logger.exception("could not ask the owner to approve trigger %s", trigger.id)
+
+    def _elsewhere(self, me: Member, args: CreateArgs) -> Action | None:
+        """Where a timer goes that is not for the agent itself; None: it is. A new session is as the agent's own: its
+        folder, machine, agent and project. What could not be handed over there is refused now, not at its first run."""
+        text = f"{trigger_head(args.name)}\n{args.instruction}"
+        if args.only_push:
+            return NotifyAction()
+        if args.new_session:
+            session = me.session
+            if session.role is SessionRole.CONCIERGE:
+                raise Invalid("a new session each time is the owner's to set, in Triggers")
+            self.refuse_prompt(text, session.runtime)
+            return StartAction(cwd=session.folder, machine=session.node, runtime=session.runtime, project=_project(me))
+        if args.to is None:
+            return None
+        target = self.tasks.receiver(args.to, me)
+        if target.session.id == me.session.id:
+            return None
+        if target.session.archived_at is not None:
+            raise Invalid(f"{target.session.name} is archived")
+        _aimed(me, target)
+        self.tasks.check_run(target.session, text, trigger_label(args.name))
+        by_id = " ".join(args.to.split()).lower() == target.session.id.lower()
+        return DeliverAction(to=target.session.id if by_id else f"{target.role}@{target.project}")
+
+    def _proposed(self, me: Member, args: CreateArgs, action: Action, when: When, ends: Ends | None) -> str:
+        trigger = self.planner.propose(me.session.id, args.name, args.instruction, action, when, ends)
+        self._ask(trigger, me)
+        assert trigger.plan is not None
+        what, action = "only a push", trigger.action
+        if isinstance(action, StartAction):
+            where = f" on {action.machine}" if action.machine else ""
+            what = f"a new session each time in {action.cwd}{where}, permission mode {action.permission_mode}"
+        elif isinstance(action, DeliverAction):
+            what = f"to {action.to}"
+        return (
+            f"Timer {trigger.name} proposed, {how_often(when)}, {what}; {its_end(trigger.plan)}. It waits for the "
+            "owner's approval on a device (ask them): nothing runs before."
         )
 
     def _timer(self, me: Member, args: CreateArgs, when: When, ends: Ends | None) -> str:
@@ -320,6 +363,8 @@ class TriggerTools:
             state = f"ended ({ENDED[plan.ended.why]})"
         elif t.approval.state == "rejected":
             state = "rejected"
+        elif t.approval.state == "pending":
+            state = "waiting for approval"
         elif not t.enabled:
             state = f"paused by {PAUSED[t.paused_by]}" if t.paused_by else "paused"
         else:

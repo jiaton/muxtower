@@ -52,14 +52,16 @@ def content_hash(name: str, instruction: str | None, action: Any) -> str:
 NO_MESSAGE = "(this timer's text is its instruction)"
 
 
-def _content_of(spec: TriggerSpec) -> str:
+def _content_of(spec: TriggerSpec, plan: PlanRow | None = None) -> str:
     """Of the parsed spec, never the stored JSON: a field a later version adds to an action changes nothing.
     A field added here must leave the hash of a spec without it as it was (`tests/test_timers_kept.py`): every
-    approved trigger would ask again."""
+    approved trigger would ask again. Of a timer an agent proposed (`plan`) also when it goes off and how it ends; of
+    all others nothing of the plan."""
     action = spec.action.model_dump(mode="json")
     if action.get("permission_mode") is None:
         action.pop("permission_mode", None)
-    return content_hash(spec.name, spec.instruction, action)
+    asked = plan.asked_for() if plan is not None else None
+    return content_hash(spec.name, spec.instruction, action if asked is None else {**action, "plan": asked})
 
 
 def _parsed(name: str, spec: dict[str, Any]) -> TriggerSpec:
@@ -112,7 +114,7 @@ class TriggerStore:
             state=state, by=row["approval_by"],
             at=datetime.fromisoformat(row["approval_at"]) if row["approval_at"] else None,
         )  # fmt: skip
-        kept, content = row["approved_hash"], _content_of(spec)
+        kept, content = row["approved_hash"], _content_of(spec, plan)
         if state == "approved" and kept is not None and kept != content:
             approval = Approval(state="pending")  # changed since the owner approved it: asked again
         enabled = bool(row["enabled"])
@@ -244,7 +246,10 @@ class TriggerStore:
                 (spec.name, patch.enabled, self._spec(spec), _now().isoformat(), trigger_id),
             )
             if owner and current.approval.state == "approved":
-                conn.execute("UPDATE triggers SET approved_hash = ? WHERE id = ?", (_content_of(spec), trigger_id))
+                conn.execute(
+                    "UPDATE triggers SET approved_hash = ? WHERE id = ?",
+                    (_content_of(spec, self.plans.get(trigger_id)), trigger_id),
+                )
         self.touched()
         return self.get(trigger_id)
 
@@ -285,7 +290,7 @@ class TriggerStore:
             spec = TriggerSpec.model_validate(current.model_dump(include=set(TriggerSpec.model_fields)))
             conn.execute(
                 "UPDATE triggers SET approval = ?, approval_by = ?, approval_at = ?, approved_hash = ? WHERE id = ?",
-                (state, by, _now().isoformat(), _content_of(spec), trigger_id),
+                (state, by, _now().isoformat(), _content_of(spec, row), trigger_id),
             )
         self.touched()
         return self.get(trigger_id)
@@ -310,7 +315,7 @@ class TriggerStore:
 
     def take_over(self, trigger_id: str, device: str) -> None:
         """An agent's timer the owner changed is the owner's from now on, approved as it is; which session made it
-        stays known."""
+        stays known. Its plan says so next, in the caller's transaction."""
         with self.db.transaction() as conn:
             spec = TriggerSpec.model_validate(
                 self.get(trigger_id).model_dump(include=set(TriggerSpec.model_fields))
@@ -343,10 +348,11 @@ class TriggerStore:
         (the project compared as `send_task` does, without regard to case), and one starting sessions in
         `old` starts them in `new`. The names of the triggers changed."""
         changed: list[str] = []
+        plans = self.plans.all()
         with self.db.connect() as conn:
             for row in conn.execute("SELECT id, name, spec, approved_hash FROM triggers ORDER BY name").fetchall():
                 spec = json.loads(row["spec"])
-                was = _content_of(_parsed(row["name"], spec))
+                was = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
                 action = spec.get("action") or {}
                 if action.get("kind") == "deliver" and "@" in action.get("to", ""):
                     role, project = action["to"].rsplit("@", 1)
@@ -360,7 +366,7 @@ class TriggerStore:
                 # The same target under its new name: what was approved stays approved.
                 kept = row["approved_hash"]
                 if kept == was:
-                    kept = _content_of(_parsed(row["name"], spec))
+                    kept = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
                 conn.execute(
                     "UPDATE triggers SET spec = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), kept, _now().isoformat(), row["id"]),
@@ -379,7 +385,7 @@ class TriggerStore:
         the old one, whose conversation the new one does not hold. The triggers changed."""
         moved: list[str] = []
         with self.db.transaction() as conn:
-            timers = {r["trigger_id"] for r in conn.execute("SELECT trigger_id FROM trigger_plans")}
+            plans = self.plans.all()
             rows = conn.execute(
                 "SELECT id, name, spec, origin, origin_session, approved_hash FROM triggers ORDER BY name"
             ).fetchall()
@@ -387,16 +393,16 @@ class TriggerStore:
                 spec = json.loads(row["spec"])
                 action = spec.get("action") or {}
                 made_it = row["origin_session"] == old
-                timer = row["id"] in timers
+                timer = row["id"] in plans
                 aimed = action.get("kind") == "deliver" and action.get("to") == old
                 if not (made_it and (timer or row["origin"] == "agent")) and not aimed:
                     continue
-                was = _content_of(_parsed(row["name"], spec))
+                was = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
                 if aimed:
                     action["to"] = new
                 kept = row["approved_hash"]
                 if kept == was:
-                    kept = _content_of(_parsed(row["name"], spec))
+                    kept = _content_of(_parsed(row["name"], spec), plans.get(row["id"]))
                 conn.execute(
                     "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
                     (json.dumps(spec), new if made_it else row["origin_session"], kept, _now().isoformat(), row["id"]),

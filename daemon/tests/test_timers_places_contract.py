@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from muxtower.errors import Conflict, Invalid, NotSent
+from muxtower.errors import Invalid, NotSent
 from muxtower.nodes import protocol
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
@@ -145,16 +145,6 @@ def test_a_change_that_names_no_mode_keeps_the_one_it_has() -> None:
     assert _mode_kept(DeliverAction(to="abc"), new) == new
 
 
-@pytest.mark.parametrize("field", ["new_session", "only_push"])
-@pytest.mark.parametrize("timed", [{"every": 10}, {}])
-def test_the_hub_refuses_an_agent_what_is_not_there_yet(field: str, timed: dict[str, Any]) -> None:
-    given = {"name": "check-ci", "instruction": "look", **timed}
-    with pytest.raises(Conflict, match=f"not there yet: leave `{field}` out"):
-        CreateArgs.model_validate({**given, field: True}).timer()
-    CreateArgs.model_validate(given).timer()
-    assert field not in CreateArgs.model_json_schema()["properties"]
-
-
 def test_what_a_node_refuses_for_an_older_hub_is_none_where_it_is_not_given() -> None:
     """Any other default, and an older hub would get no plain timer from a node either."""
     fields = CreateArgs.model_fields
@@ -177,7 +167,7 @@ def test_an_older_node_is_told_no_word_it_cannot_read(rig: Rig, monkeypatch: pyt
         "needs_owner": "mode", "action": StartAction(permission_mode="plan"),
         "origin": Origin(kind="agent", session_id="build-box~abc", concierge=True),
     })  # fmt: skip
-    monkeypatch.setattr(routes, "aimed", lambda triggers, tasks: [found])
+    monkeypatch.setattr(routes, "aimed", lambda triggers, *_: [found])
     monkeypatch.setattr(
         state.trigger_service, "runs_in", lambda *a: [run, run.model_copy(update={"reason": RunReason.BUSY})]
     )

@@ -273,6 +273,10 @@ class SessionTools:
                 detail = f"machine={args.machine or self.hub} cwd={args.cwd or '-'} outcome={outcome}"
                 self.audit.record(actor, "start_session", session_id, detail)
 
+    def refuse_prompt(self, text: str, runtime_name: str) -> None:
+        """Conflict for a first prompt only the owner may give (`_refuse_shell`), before anything is started with it."""
+        self._refuse_shell(StartArgs(prompt=text), runtime_name)
+
     def _refuse_shell(self, args: StartArgs, runtime_name: str) -> None:
         """A first prompt from anyone but the owner: none of its lines would run as a shell command, and it does
         not start with a slash command agents may not send (`sessions/shell_prefix.py`); by the runtime as this

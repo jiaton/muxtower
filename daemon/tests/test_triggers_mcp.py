@@ -102,14 +102,13 @@ def test_an_agent_is_led_to_a_timer_before_a_script_of_its_own(team: Team) -> No
 
 
 def test_it_reaches_only_its_maker_and_the_owner_may_aim_it_elsewhere(team: Team) -> None:
-    """An agent's trigger is for events from outside, never to hand work to a teammate (send_task does that): it
-    names no target. The owner may aim it at another before approving it, and it goes there."""
+    """An agent's trigger for events from outside never hands work to a teammate (send_task does that): it names no
+    target. The owner may aim it at another before approving it, and it goes there."""
     listed = _rpc(team.client, team.watcher[1], "tools/list").json()["result"]["tools"]
     tools = {t["name"]: t for t in listed}
     created = tools["create_trigger"]
-    assert "to" not in created["inputSchema"]["properties"]
-    assert "Both reach only you; to hand work to a teammate, use send_task." in created["description"]
-    for to in ("planner", team.planner[0].id, team.watcher[0].id):  # as a node from before may still send it
+    assert created["description"].endswith("Now, to hand work to a teammate, use send_task.")
+    for to in ("planner", team.planner[0].id, team.watcher[0].id):
         args = {"name": "for-planner", "instruction": "x", "to": to}
         refused = _rpc(team.client, team.watcher[1], "tools/call", {"name": "create_trigger", "arguments": args})
         assert "delivers only to you: to hand work to a teammate, use send_task" in refused.json()["error"]["message"]

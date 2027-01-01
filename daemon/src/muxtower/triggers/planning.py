@@ -22,7 +22,7 @@ from muxtower.triggers.models import (
     TriggerSpec,
 )
 from muxtower.triggers.modes import StartModes
-from muxtower.triggers.plan_store import Place, PlanRow, place_of
+from muxtower.triggers.plan_store import Place, PlanRow, Whose, place_of
 from muxtower.triggers.plans import (
     Ends,
     Every,
@@ -43,6 +43,7 @@ from muxtower.triggers.store import TriggerStore
 YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
 # An agent's timers for itself, which need no approval.
 OWN_ACTIVE = 10  # per session, paused ones too
+MAX_PENDING = 3  # an agent's triggers waiting for the owner's approval at once, per session
 OWN_APART = 30  # seconds
 OWN_ENDLESS = 3600  # seconds apart, or more: may go on for ever
 OWN_RUNS, OWN_DAYS = 50, 7  # its end, whichever comes first, where the agent names none
@@ -68,6 +69,10 @@ def _owners_no(timer: Trigger) -> str | None:
     if timer.approval.state == "rejected":
         return "rejected"
     return "paused" if timer.paused_by is PausedBy.OWNER else None
+
+
+def too_many_wait() -> str:
+    return f"{MAX_PENDING} triggers are waiting for the owner's approval; wait or change_trigger delete one"
 
 
 def _no_mode(action: Action | None) -> None:
@@ -184,38 +189,65 @@ class Planner:
         """An agent's timer for itself, at once and without approval, within its bounds. Made again under its name it
         is the same one with a new plan. `ends` None: it named no end. `fresh`: it starts fresh before each run, by
         quiet."""
-        zone, now = self.zone_for(None), self.now()
+        ends = self._agents_end(when, ends)
         apart = when.seconds if isinstance(when, Every) else 86400
-        if apart < OWN_APART:
-            raise Invalid(f"a timer of yours goes off every {OWN_APART} seconds at most")
-        if ends is None and not isinstance(when, Once):
-            ends = Ends(runs=OWN_RUNS, on=now.astimezone(ZoneInfo(zone)).date() + timedelta(days=OWN_DAYS))
-        ends = ends or Ends()
         if apart < OWN_ENDLESS and ends == Ends():
             raise Invalid("only one that goes off once an hour or less often may go on for ever: give `until` an end")
         spec = TriggerSpec(
             name=name, instruction=instruction.strip(), action=DeliverAction(to=session_id), rate_per_hour=None
         )
+        return self._agents(session_id, spec, when, ends, Fresh.QUIET if fresh else Fresh.OFF, "agent")
+
+    def propose(
+        self, session_id: str, name: str, instruction: str, action: Action, when: When, ends: Ends | None
+    ) -> Trigger:
+        """An agent's timer for anywhere but its own session: nothing runs until the owner has approved it. What it
+        starts would run in the mode new timers are given, which is never above what the agent may start itself."""
+        ends = self._agents_end(when, ends)
+        if not isinstance(when, Once) and ends != Ends():
+            ends = ends.model_copy(update={"when_done": True})
+        spec = TriggerSpec(
+            name=name, instruction=instruction.strip(), action=self._with_mode(action), rate_per_hour=None
+        )  # fmt: skip
+        return self._agents(session_id, spec, when, ends, Fresh.OFF, "asked")
+
+    def _agents_end(self, when: When, ends: Ends | None) -> Ends:
+        """What an agent's timer ends with; None: it named none."""
+        if isinstance(when, Every) and when.seconds < OWN_APART:
+            raise Invalid(f"a timer of yours goes off every {OWN_APART} seconds at most")
+        if ends is None and not isinstance(when, Once):
+            today = self.now().astimezone(ZoneInfo(self.zone_for(None))).date()
+            return Ends(runs=OWN_RUNS, on=today + timedelta(days=OWN_DAYS))
+        return ends or Ends()
+
+    def _agents(
+        self, session_id: str, spec: TriggerSpec, when: When, ends: Ends, fresh: Fresh, whose: Whose
+    ) -> Trigger:
+        """Made, or made again under its name, in one transaction with what it is allowed by."""
+        zone, now, name = self.zone_for(None), self.now(), spec.name
         self._fits(spec)
-        row = PlanRow(when, "", ends, Tell.ALWAYS, "agent", now, None)
+        row = PlanRow(when, "", ends, Tell.ALWAYS, whose, now, None, place=place_of(spec.action))
         try:
-            new = NewPlan(when=when, ends=ends, fresh=Fresh.QUIET if fresh else Fresh.OFF)
-            row = self._planned(new, zone, row)
+            row = self._planned(NewPlan(when=when, ends=ends, fresh=fresh), zone, row)
         except Invalid as exc:
             raise Invalid(f"{exc} (it is {now.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M} in {zone})") from exc
+        if whose == "asked":
+            row = replace(row, next_at=None)  # worked out as it is approved
         with self.store.db.transaction():
-            mine = [
-                t for t in self.store.all() if t.origin.kind == "agent" and t.origin.session_id == session_id and t.plan
-            ]  # fmt: skip
+            made = [t for t in self.store.all() if t.origin.kind == "agent" and t.origin.session_id == session_id]
+            mine = [t for t in made if t.plan]
             was = next((t for t in mine if t.name == name), None)
             if was is None:
                 self._name_is_free(name, session_id)
             elif (no := _owners_no(was)) is not None:
                 raise Conflict(f"the owner {no} {name}: it stays as it is. Use another name")
-            # Not those the owner stopped: it cannot clear them away.
-            on = [t for t in mine if _owners_no(t) is None and not (t.plan and t.plan.ended)]
-            others = [t for t in on if t is not was]
-            if len(others) >= OWN_ACTIVE:
+            waiting = [t for t in made if t is not was and t.approval.state == "pending"]
+            if whose == "asked" and len(waiting) >= MAX_PENDING:
+                raise Invalid(too_many_wait())
+            # Those that needed no approval; not those the owner stopped: it cannot clear them away.
+            own = [t for t in mine if t.approval.state == "not_needed" and _owners_no(t) is None]
+            others = [t for t in own if t is not was and not (t.plan and t.plan.ended)]
+            if whose == "agent" and len(others) >= OWN_ACTIVE:
                 raise Invalid(f"you have {OWN_ACTIVE} timers already: change_trigger delete one you no longer need")
             if was is None:
                 return self.store.create(spec, Origin(kind="agent", session_id=session_id), plan=row)[0]
@@ -223,6 +255,19 @@ class Planner:
                 self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it is not typed yet
             kept = self.store.plans.get(was.id)
             return self.store.remake(was.id, spec, replace(row, tell=kept.tell) if kept else row)
+
+    def approve(self, trigger_id: str, device: str, content: str | None) -> Trigger:
+        """The owner's yes, to what they saw (`content`). A timer goes off from now on: one with no time left is
+        refused, and waits for another."""
+        with self.store.db.transaction():
+            trigger, row = self.store.decide(trigger_id, "approved", device, content), self.store.plans.get(trigger_id)
+            if row is not None and row.whose == "asked" and row.when is not None and row.ended is None:
+                later = following(row, self.now())
+                if later is None:
+                    raise Conflict(f"{trigger.name}: its time has passed. Give it a new one, then approve it")
+                self.store.plans.save(trigger_id, replace(row, next_at=later if trigger.enabled else None))
+        self.store.touched()
+        return self.store.get(trigger_id)
 
     def _name_is_free(self, name: str, session_id: str) -> None:
         try:
@@ -312,7 +357,9 @@ class Planner:
             plan = self._switched(was, plan, on, PausedBy.OWNER, now)
         if changed.content != was.content and (changed.instruction, changed.action) != (was.instruction, was.action):
             owned = True
-        if owned and was.origin.kind == "agent" and plan.when is not None:
+        # One that waits for the owner's word still does, as it is now: to change it is not to approve it.
+        waits = row.whose == "asked" and was.approval.state != "approved"
+        if owned and was.origin.kind == "agent" and plan.when is not None and not waits:
             self.store.take_over(was.id, device)
             plan = replace(plan, whose="owner")
         if plan != row:
