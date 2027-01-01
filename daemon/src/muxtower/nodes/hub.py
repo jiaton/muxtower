@@ -64,6 +64,7 @@ class Node:
     # Started there (`Nodes.remember`) and in no list of its since: whether one has come without it.
     unlisted: dict[str, bool] = field(default_factory=dict)
     listed: bool = False  # its list came over the link it has now
+    whole: bool = False  # its last list, as kept here, was read to the last session
     link: NodeLink | None = None
     screens: dict[str, list[int]] = field(default_factory=dict)  # watched here: local id -> histories
     usage: MachineUsage | None = None  # what its daemon uses, as it last said (`usage/`)
@@ -79,16 +80,25 @@ class Node:
         return self.link is not None and not self.link.closed
 
 
-def _parse(raw: list[dict[str, Any]], name: str) -> dict[str, Session]:
+def _parse(raw: list[dict[str, Any]], name: str) -> tuple[dict[str, Session], bool]:
+    """Its sessions by their ids, and whether every one could be read."""
+    whole = True
     sessions: dict[str, Session] = {}
     for item in raw:
         try:
             session = Session.model_validate(item)
         except ValidationError as exc:  # a newer node may send what this daemon cannot read yet
             logger.warning("skipping a session from %s: %s", name, exc.errors()[0]["msg"])
+            whole = False
             continue
         sessions[session.id] = session
-    return sessions
+    return sessions, whole
+
+
+def _kept(record: NodeRecord) -> Node:
+    """As of a start. An empty list is one that never came, as far as the database can say."""
+    sessions, whole = _parse(record.sessions, record.name)
+    return Node(record, sessions, whole=whole and bool(record.sessions))
 
 
 class Nodes:
@@ -100,7 +110,7 @@ class Nodes:
         # would stop every node's link (and the API) while the database is slow or its lock taken.
         self._saver = ThreadPoolExecutor(1, thread_name_prefix="node-saves")
         self._unsaved: dict[str, tuple[NodeRecord, Future[None]]] = {}
-        self.nodes = {r.name: Node(r, _parse(r.sessions, r.name)) for r in repo.list()}
+        self.nodes = {r.name: _kept(r) for r in repo.list()}
         self.loop: asyncio.AbstractEventLoop | None = None  # the loop links run on, once one connects
         # The id a node's session is listed under here, or None when another copy of it is the one listed
         # (`NodeSource.listed_as`): its events go out under the id clients know, or not at all.
@@ -225,6 +235,13 @@ class Nodes:
         """Each node, with whether its link is up and its list of sessions came over it."""
         with self._lock:
             return {name: node.online and node.listed for name, node in self.nodes.items()}
+
+    def kept_lists(self) -> dict[str, list[Session]]:
+        """The last list of each node that is offline, where it was read whole: what is not in it is gone there. With
+        those started there that no list had yet (`unlisted`)."""
+        with self._lock:
+            offline = {name: node for name, node in self.nodes.items() if node.whole and not node.online}
+            return {name: list(node.sessions.values()) for name, node in offline.items()}
 
     def says_wait(self) -> bool:
         """Whether a node says of any of its sessions what `LimitRounds` looks at; as they came, no list made."""
@@ -419,7 +436,7 @@ class Nodes:
         start's answer only the first can have been read before the start: a session just started stays through one
         list without it (or with it still archived), and the next one decides. So one that ended before any list had
         it can stay listed until then, a minute at most."""
-        fresh = _parse(raw, name)
+        fresh, whole = _parse(raw, name)
         while True:
             with self._lock:
                 node = self.nodes.get(name)
@@ -437,7 +454,7 @@ class Nodes:
                     if not missed and ((said := fresh.get(sid)) is None or said.archived_at is not None)
                 }  # fmt: skip
                 node.unlisted = dict.fromkeys(kept, True)
-                node.sessions, node.listed = fresh | kept, True
+                node.sessions, node.listed, node.whole = fresh | kept, True, whole
                 node.record.sessions = raw
                 node.record.last_seen = datetime.now(UTC)
                 break

@@ -710,6 +710,7 @@ def create_app(
         LimitsOver(ContinuesStore(db), lambda: datetime.now(UTC), lambda sid: NotifyLevel(marks.get(sid).notify)),
         directory.list,
         lambda: dict[str | None, bool]({None: True}) | nodes.reporting(),
+        node_sessions.kept_lists,
         lambda: hub_store.load() is not None,
         lambda: bus.publish("sessions", None),
         lambda: sessions.says_wait() or nodes.says_wait(),

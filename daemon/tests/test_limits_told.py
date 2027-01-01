@@ -46,7 +46,7 @@ class Told(Hub):
         kept = SqliteShownStore(self.db)
         self.push = PushService(self.subs, self.sender, self, "hub", lambda _: True, kept)  # type: ignore[arg-type]
         self.rounds = LimitRounds(
-            self.over, self.listing, lambda: self.here, lambda: self.joined, self.changed, self.raw
+            self.over, self.listing, lambda: self.here, lambda: self.kept, lambda: self.joined, self.changed, self.raw
         )
         self.push.notices = {"limit_over": lambda computer, at: self.rounds.settled(computer, at)}
         self.rounds.attach(self.push, lambda name: "Ada's laptop" if name == "mac" else name)

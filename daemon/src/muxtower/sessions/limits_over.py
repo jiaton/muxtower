@@ -7,7 +7,7 @@ before it goes, so a restart never sends it twice. A computer that is offline ha
 one more once it is back, for those that have not gone on."""
 
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
@@ -144,15 +144,21 @@ class LimitsOver:
         over = now >= row.until + GRACE
         return Continues(state="over" if over else "waits", by="agent", at=row.until, unseen=over, holds=holds)
 
-    def look(self, sessions: Sequence[Session], here: Mapping[str | None, bool]) -> list[Tell]:
+    def look(
+        self,
+        sessions: Sequence[Session],
+        here: Mapping[str | None, bool],
+        kept: Mapping[str | None, Container[str]],
+    ) -> list[Tell]:
         """Every session listed, and each computer of this hub (None: its own machine), with whether its link and its
-        list of sessions are there. What is to be told now, marked as told."""
+        list of sessions are there. `kept`: the ids in the last list of a computer that is offline, only where that
+        list was read whole. What is to be told now, marked as told."""
         with self._lock:
             now = self.clock()
             came = self._settle(here, now)
             listed = {s.id: s for s in sessions}
             before = dict(self._rows)
-            self._follow(listed, here, came, now)
+            self._follow(listed, here, kept, came, now)
             is_over = frozenset(sid for sid, row in self._rows.items() if self._over(row, listed, now))
             tells = self._tells(is_over, came, now)
             changed = [row for sid, row in self._rows.items() if before.get(sid) != row]
@@ -188,14 +194,19 @@ class LimitsOver:
         return came
 
     def _follow(
-        self, listed: Mapping[str, Session], here: Mapping[str | None, bool], came: set[str | None], now: datetime
+        self,
+        listed: Mapping[str, Session],
+        here: Mapping[str | None, bool],
+        kept: Mapping[str | None, Container[str]],
+        came: set[str | None],
+        now: datetime,
     ) -> None:
         for sid, row in list(self._rows.items()):
             session = listed.get(sid)
             if row.computer not in here:
                 del self._rows[sid]  # its computer was taken off this hub
             elif session is None:
-                if here[row.computer]:
+                if here[row.computer] or (row.computer in kept and sid not in kept[row.computer]):
                     del self._rows[sid]  # gone for certain
             elif session.archived_at is not None or self._ended(session, row):
                 settled = self._computers[row.computer].settled is _Is.HERE and row.computer not in came

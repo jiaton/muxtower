@@ -78,6 +78,7 @@ class Hub:
         self.now = START
         self.sessions: dict[str, Session] = {}
         self.here: dict[str | None, bool] = {None: True}
+        self.kept: dict[str | None, frozenset[str]] = {}  # by default: not known to be whole
         self.levels: dict[str, NotifyLevel] = {}
         self.told: list[tuple[str, str | None, list[str]]] = []
         self.restart()
@@ -94,7 +95,7 @@ class Hub:
         self.look()
 
     def look(self) -> None:
-        for tell in self.over.look(list(self.sessions.values()), self.here):
+        for tell in self.over.look(list(self.sessions.values()), self.here, self.kept):
             self.told.append((tell.kind, tell.computer, sorted(r.session_id for r in tell.rows)))
 
     def to(self, at: datetime) -> None:

@@ -88,13 +88,16 @@ class LimitRounds:
         over: LimitsOver,
         sessions: Callable[[], Sequence[Session]],
         here: Callable[[], Mapping[str | None, bool]],
+        kept: Callable[[], Mapping[str | None, Container[str]]],
         joined: Callable[[], bool],
         changed: Callable[[], None],
         waiting: Callable[[], bool],
     ) -> None:
-        """`joined`: this daemon is a node of a hub, which does this for it. `changed`: the apps read the list again.
-        `waiting`: whether any session says one of LOOKED_AT, asked of what is there without making the list."""
-        self.over, self.sessions, self.here, self.joined, self.changed = over, sessions, here, joined, changed
+        """`here`, `kept`: see `LimitsOver.look`. `joined`: this daemon is a node of a hub, which does this for it.
+        `changed`: the apps read the list again. `waiting`: whether any session says one of LOOKED_AT, asked of what
+        is there without making the list."""
+        self.over, self.sessions, self.here, self.kept = over, sessions, here, kept
+        self.joined, self.changed = joined, changed
         self.waiting = waiting
         self._pushes: Pushes | None = None
         self._label: Callable[[str], str] = lambda name: name
@@ -132,7 +135,7 @@ class LimitRounds:
         # computer has been there.
         sessions = self.sessions() if self.over.rows() or self.waiting() else []
         self.looking.look(sessions)
-        tells = self.over.look(sessions, self.here())
+        tells = self.over.look(sessions, self.here(), self.kept())
         now_over = self.over.now_over
         if now_over != self._said:
             self._said = now_over

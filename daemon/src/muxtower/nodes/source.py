@@ -169,6 +169,10 @@ class NodeSource(PaneInputSource):
                     out.append(self.view(node, session))
         return out
 
+    def kept_lists(self) -> dict[str | None, frozenset[str]]:
+        """`Nodes.kept_lists`, by the ids used here: also of one that another copy hides."""
+        return {name: frozenset(hub_id(name, s) for s in kept) for name, kept in self.nodes.kept_lists().items()}
+
     def get(self, session_id: str) -> Session:
         return self.view(*self._require(session_id))
 
