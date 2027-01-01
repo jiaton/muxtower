@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { BackLayer } from './back-stack'
 
@@ -73,6 +73,7 @@ export function DialogContent({
         className={cn(
           'fixed inset-x-0 bottom-0 z-[80] flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-lg border border-border bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-card',
           'sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg',
+          'has-data-dialog-foot:scroll-pb-28', // what is tabbed to does not come to rest under a foot
           fill && 'h-[85dvh] gap-2 overflow-hidden px-0 pb-0 sm:h-auto sm:max-h-[80dvh]',
           className,
         )}
@@ -125,5 +126,40 @@ export function DialogContent({
         )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
+  )
+}
+
+/**
+ * The end of a dialog's form that can be longer than a phone: its button, and what must be read before it is pressed. On a
+ * phone it stays at the sheet's lower edge while the form scrolls under it, with a rule above it as long as there is more
+ * below. With a keyboard open (the page is that much lower then, `interactive-widget`) it goes along with the form: it
+ * would take too much of what is left. The last child of a column with `gap-4`.
+ */
+export function DialogFoot({ children }: { children: ReactNode }) {
+  const end = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    if (!end.current || typeof IntersectionObserver === 'undefined') return
+    const seen = new IntersectionObserver(([entry]) => setMore(!entry!.isIntersecting))
+    seen.observe(end.current)
+    return () => seen.disconnect()
+  }, [])
+  return (
+    <>
+      <div
+        data-dialog-foot=""
+        data-more={more ? '' : undefined}
+        className={cn(
+          '-mx-5 -mt-3 flex flex-col gap-2 border-t border-transparent bg-surface px-5 pt-3',
+          // Its ground goes on below it, over the room the sheet keeps at its end.
+          'tall-phone:sticky tall-phone:bottom-0 tall-phone:z-10 tall-phone:data-more:border-border',
+          'tall-phone:after:absolute tall-phone:after:inset-x-0 tall-phone:after:top-full tall-phone:after:h-10 tall-phone:after:bg-surface',
+        )}
+      >
+        {children}
+      </div>
+      {/* where the form ends: out of sight, there is more below */}
+      <div ref={end} aria-hidden className="-mt-4 h-px" />
+    </>
   )
 }

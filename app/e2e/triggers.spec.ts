@@ -78,10 +78,59 @@ test('a new one on a short phone: the line about asking an agent leaves Create o
   await page.getByRole('button', { name: 'New', exact: true }).click()
   const form = page.getByRole('dialog', { name: 'New trigger' })
   await expect(form.getByText(/^Ask an agent in its session: /)).toBeVisible()
-  for (const kind of ['Once', 'Repeats', 'From outside']) {
+  for (const kind of ['Once', 'Repeats', 'A session…', 'From outside']) {
     await form.getByRole('radio', { name: kind }).click()
     await expect(form.getByRole('button', { name: 'Create' })).toBeInViewport({ ratio: 1 })
   }
+})
+
+/** What `el` scrolls in, scrolled to its start. */
+const toStart = (el: Element) => {
+  let at = el.parentElement!
+  while (!/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement!
+  at.scrollTop = 0
+}
+
+test('the longest form on a phone: Create and what is said above it stay in reach, and go along with it over a keyboard', async ({
+  browser,
+}) => {
+  const viewport = { width: 412, height: 740 }
+  const page = await openDemo(browser, '?events=round#/triggers', { viewport, screen: viewport, hasTouch: true, isMobile: true })
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'New trigger' })
+  await form.getByRole('radio', { name: 'A session…' }).click()
+  await form.getByLabel('Watched session', { exact: true }).selectOption('laptop~shop-api-ui')
+  for (const [n, id] of [[2, 'web-app'], [3, 'laptop~infra']] as const) {
+    await form.getByRole('button', { name: 'Another session' }).click()
+    await form.getByLabel(`Watched session ${n}`).selectOption(id)
+  } // prettier-ignore
+  await form.getByLabel('Session', { exact: true }).selectOption('docs-site')
+  const [circle, create, more] = [
+    form.getByText(/^Goes round with review-it/),
+    form.getByRole('button', { name: 'Create' }),
+    form.getByRole('button', { name: /^More/ }),
+  ]
+  const foot = page.locator('[data-dialog-foot]')
+  await create.evaluate(toStart)
+  for (const at of [circle, create]) await expect(at).toBeInViewport({ ratio: 1 })
+  await expect(foot).toHaveAttribute('data-more', '')
+  // What passes under it does not show below it.
+  const under = await create.evaluate((el) => {
+    const at = el.getBoundingClientRect()
+    return !!document.elementFromPoint(at.x + at.width / 2, at.bottom + 12)?.closest('[data-dialog-foot]')
+  })
+  expect(under).toBe(true)
+  // At its end nothing is under it, and no rule says so.
+  await create.evaluate(toEnd)
+  await expect(foot).not.toHaveAttribute('data-more', '')
+  const [last, first] = [(await more.boundingBox())!, (await circle.boundingBox())!]
+  expect(last.y + last.height).toBeLessThanOrEqual(first.y)
+  // A keyboard leaves about this much: the form has it for itself.
+  await page.setViewportSize({ width: 412, height: 540 })
+  await create.evaluate(toStart)
+  await expect(create).not.toBeInViewport()
+  await create.evaluate(toEnd)
+  await expect(create).toBeInViewport({ ratio: 1 })
 })
 
 /** What `el` scrolls in, scrolled as far as it goes: `scrollIntoView` stops short of the room kept at its end. */

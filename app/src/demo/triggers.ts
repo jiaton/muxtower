@@ -5,12 +5,14 @@ import type {
   Trigger,
   TriggerAsk,
   TriggerAction,
+  TriggerCheck,
   TriggerCondition,
   TriggerPatch,
   TriggerPlan,
   TriggerSpec,
 } from '@/lib/api/types'
 import { waitsForDevice, waitsForQuiet } from '@/features/triggers/model/timing'
+import { eventRuns, eventTriggers, roundWith, tellOf, watchedBy } from './events'
 import { WITH_CONCIERGE } from './scenes/concierge'
 import { DEMO_DAEMON, HOME, NODE, ago } from './scenes/session'
 import { Runs, ZONE, nextTime, planned, weeklyAt } from './timers'
@@ -196,6 +198,7 @@ function store(world: object): Store {
         plan: plan({ kind: 'daily', time: '18:00', days: onWeekdays.days }, null, full ? { ends: { when_done: true, runs: 50, on: '2027-03-31' } } : {}), rate_per_hour: null, created_at: ago(5), updated_at: ago(5),
       }), // prettier-ignore
     )
+  found.triggers.push(...eventTriggers(trigger, plan, minutes))
   if (WITH_CONCIERGE)
     found.triggers.push(
       ...(['todo-review', 'inbox-check'] as const).map(
@@ -237,7 +240,13 @@ function store(world: object): Store {
   notes.last_run = lastWeek
   call.run = runs.add(call, minutes(-12), { state: 'waiting', result: null, ended_at: null })
   call.last_run = null
-  for (const t of found.triggers) note(found, t.id)
+  for (const t of found.triggers) {
+    for (const [ago, more] of eventRuns(t)) {
+      const went = runs.add(t, minutes(-ago), more)
+      if (!went.stopped) t.last_run = went
+    }
+    note(found, t.id)
+  }
   STORES.set(world, found)
   return found
 }
@@ -380,12 +389,18 @@ export function triggers(
     aim(world, t)
     s.runs.catchUp(t)
   }
+  for (const t of s.triggers) tellOf(t, s.triggers, world.sessions())
   const limit = Number(query.get('limit') ?? 50)
   const before = query.has('before') ? Number(query.get('before')) : null
-  if (method === 'GET' && pathname === '/v1/triggers/timers') return json({ available: true, level: 2, zone: ZONE })
+  if (method === 'GET' && pathname === '/v1/triggers/timers') return json({ available: true, level: 3, zone: ZONE })
   if (method === 'GET' && pathname === '/v1/triggers/runs')
     return json(s.runs.page((r) => r.session_id === query.get('session_id'), limit, before))
-  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(firings|secret|test|approve|reject|runs|run))?)?$/.exec(pathname)
+  if (method === 'POST' && pathname === '/v1/triggers/check') {
+    const { id: own = null, action, events } = body as unknown as TriggerCheck
+    const itself = action.kind === 'deliver' && !!events.sessions?.includes(action.to)
+    return json({ round_with: roundWith(events, { action }, own, s.triggers, world.sessions()), itself })
+  }
+  const m = /^\/v1\/triggers(?:\/([^/]+)(?:\/(full-pace|watched|firings|secret|test|approve|reject|runs|run))?)?$/.exec(pathname)
   if (!m) return null
   const id = m[1] && decodeURIComponent(m[1])
   if (!id) {
@@ -411,6 +426,16 @@ export function triggers(
   if (id === 'start-modes' && method === 'GET' && !m[2]) return json(START_MODES)
   const t = s.triggers.find((x) => x.id === id)
   if (!t) return json({ detail: 'no such trigger' }, 404)
+  if (m[2] === 'watched' && method === 'GET')
+    return json(
+      t.plan?.events
+        ? watchedBy(t.plan.events, t, world.sessions()).map((x) => ({ session_id: x.id, name: x.name, machine: x.machine }))
+        : [],
+    )
+  if (m[2] === 'full-pace' && method === 'POST') {
+    t.slowed = null
+    return json(t)
+  }
   if (m[2] === 'firings' && method === 'GET') return json(s.firings.filter((f) => f.trigger_id === id).reverse())
   if (m[2] === 'runs' && method === 'GET') return json(s.runs.page((r) => r.trigger_id === id, limit, before))
   // It would start its session fresh, and the owner wrote there within the hour: nothing is done until they say so.

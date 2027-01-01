@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFoot } from '@/components/ui/dialog'
 import { Disclosure } from '@/components/ui/disclosure'
 import { Textarea } from '@/components/ui/input'
 import { ink } from '@/components/ui/intents'
@@ -296,11 +296,13 @@ export function TriggerEditor({
                 </Select>
               </Label>
             ) : null}
-            {error ? <Banner tone="error">{error.message}</Banner> : null}
-            {circle ? <p className={ink.hint}>{circle}</p> : null}
-            <Button type="submit" className="self-end" disabled={isPending}>
-              {was ? (starts ? 'Save and start' : 'Save') : 'Create'}
-            </Button>
+            <DialogFoot>
+              {error ? <Banner tone="error">{error.message}</Banner> : null}
+              {circle ? <p className={ink.hint}>{circle}</p> : null}
+              <Button type="submit" className="self-end" disabled={isPending}>
+                {was ? (starts ? 'Save and start' : 'Save') : 'Create'}
+              </Button>
+            </DialogFoot>
           </form>
         )}
         {/* Outside the form: what these send is not the form's to send. */}
