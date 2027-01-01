@@ -506,7 +506,7 @@ class HubClient:
             and self.store.load() is not None
             and not self.hub_accounts
         ):
-            raise HubOutdated("the hub does not advertise account selection")
+            raise NotSent("the hub does not advertise account selection")
         wait = START_ASK_SECONDS if tool == "start_session" else ASK_SECONDS
         # `owner`: whether the caller here is a device (the owner), so the hub types its words unchecked; a hub
         # from before it ignores it. Its caller is this thread's own: forwarded from inside its tool call.

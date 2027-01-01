@@ -235,7 +235,6 @@ def test_an_agent_is_told_to_update_the_hub_and_not_that_it_is_away(
     [
         ("approve", {"session_id": "a"}),
         ("start_session", {"model": "opus"}),
-        ("start_session", {"account_id": "default"}),
     ],
 )
 def test_what_else_an_older_hub_cannot_take_is_told_as_its_age(
