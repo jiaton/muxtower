@@ -31,5 +31,6 @@ def test_it_is_sent_and_a_node_that_does_not_send_it_has_it_all_the_same(marks: 
     assert now["listing"] == listing
     older = {k: v for k, v in now.items() if k != "listing"}
     for raw in (now, older, {**now, "listing": "something newer"}):
-        read = _parse([raw], "build-box")["s1"]
-        assert read.listing is Listing(listing) and read.model_dump(mode="json")["listing"] == listing
+        sessions, whole = _parse([raw], "build-box")
+        read = sessions["s1"]
+        assert read.listing is Listing(listing) and read.model_dump(mode="json")["listing"] == listing and whole
