@@ -9,6 +9,8 @@ from fastapi import FastAPI
 
 from muxtower.triggers.plans import PausedBy, RunState
 from tests.fakes import FakeTmux
+from tests.test_push import FakeSender
+from tests.test_push_devices import pair, revoke, save
 from tests.timers import Hub
 
 ONCE = {"kind": "once", "at": "2027-01-04T12:10:00+00:00"}
@@ -102,3 +104,26 @@ def test_the_owner_makes_one_of_any_timer_and_back(hub: Pusher) -> None:
     hub.patch(tid, action={"kind": "deliver", "to": agent})
     hub.at(20)
     assert len(hub.pushes) == 1 and len(hub.held()) == 1
+
+
+def test_it_goes_to_the_devices_paired_then(hub: Pusher) -> None:
+    """One device's pairing ends: the other still gets it. No device left: the run failed, and the timer stays on."""
+    push = hub.app.state.push
+    sender = push.sender = FakeSender()
+    hub.service.push = push.notify_trigger
+    laptop, tablet = pair(hub.app, "laptop"), pair(hub.app, "tablet")
+    assert save(hub.app, laptop, "laptop") == save(hub.app, tablet, "tablet") == 200
+    tid = hub.reminder()
+
+    def reached(minute: int) -> list[str]:
+        sent = len(sender.sent)
+        hub.at(minute)
+        assert all("Water the plants" in payload for _, payload in sender.sent[sent:])
+        return sorted(endpoint.rsplit("/", 1)[1] for endpoint, _ in sender.sent[sent:])
+
+    assert reached(10) == ["laptop", "tablet"]
+    assert revoke(hub.app, "tablet", laptop) == 204
+    assert reached(20) == ["laptop"] and hub.runs(tid)[-1][:3] == (2, "ended", "finished")
+    assert revoke(hub.app, "laptop", laptop) == 204  # itself
+    assert reached(30) == [] and hub.runs(tid)[-1][:3] == (3, "ended", "failed")
+    assert hub.run(tid).detail == "no device took the push" and hub.get(tid).enabled
