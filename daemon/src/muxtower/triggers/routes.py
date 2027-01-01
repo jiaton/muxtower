@@ -184,9 +184,13 @@ def list_triggers(request: Request, _: CurrentDevice) -> list[Trigger]:
 def create_trigger(body: NewTrigger, request: Request, device: CurrentDevice, audit: Audit) -> TriggerCreated:
     """A new trigger, and its secret, shown this once (a timer, with a `plan`: none). The owner's: approved as
     made."""
+    secret: str | None = None
     if body.plan is not None:
-        raise _service(request).no_timers()
-    trigger, secret = _store(request).create(body, approved_by=device.name)
+        if not _service(request).keeps_timers():
+            raise Conflict("timers are kept on the hub: make it there")
+        trigger = _service(request).planner.create(body, body.plan, device.name)
+    else:
+        trigger, secret = _store(request).create(body, approved_by=device.name)
     audit.record(device.name, "trigger_create", trigger.id, trigger.name)
     return TriggerCreated(trigger=_shown(request, trigger), secret=secret)
 
@@ -202,9 +206,7 @@ def update_trigger(
 ) -> Trigger:
     """The owner's change: an approved trigger stays approved (its approval now binds to this). An agent's timer
     becomes the owner's as `Origin` says."""
-    if body.plan is not None:
-        raise _service(request).no_timers()
-    trigger = _store(request).update(trigger_id, body, owner=True)
+    trigger = _service(request).planner.change(trigger_id, body, device.name)
     audit.record(device.name, "trigger_update", trigger_id, trigger.name)
     return _shown(request, trigger)
 
@@ -237,7 +239,10 @@ def delete_trigger(trigger_id: str, request: Request, device: CurrentDevice, aud
 @router.post("/triggers/{trigger_id}/secret")
 def rotate_secret(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> TriggerSecret:
     """A new secret, shown this once; the old one no longer fires it. A timer has none (409)."""
-    secret = _store(request).rotate(trigger_id)
+    store = _store(request)
+    if store.get(trigger_id).plan is not None:
+        raise Conflict("a timer takes no events: it has no secret")
+    secret = store.rotate(trigger_id)
     audit.record(device.name, "trigger_secret", trigger_id, "rotated")
     return TriggerSecret(secret=secret)
 
@@ -268,8 +273,9 @@ def trigger_runs(
 def run_trigger(trigger_id: str, request: Request, device: CurrentDevice, audit: Audit) -> TriggerRun:
     """Run now: a timer's run as its plan would make one, once its session is quiet. The plan does not move, and
     the run does not count for its end."""
-    _store(request).get(trigger_id)
-    raise Conflict("this trigger is not a timer: it has no Run now")
+    run = _service(request).planner.run_now(trigger_id)
+    audit.record(device.name, "trigger_run", trigger_id, run.name)
+    return run
 
 
 @router.post("/triggers/{trigger_id}/test")

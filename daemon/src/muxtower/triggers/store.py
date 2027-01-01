@@ -6,6 +6,7 @@ import json
 import secrets
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -65,7 +66,7 @@ class TriggerStore:
         self._asks_gen = 0  # raised by each change: an answer read across one is not kept
         self._asks_lock = threading.Lock()  # never held while the database is read (a caller may hold its lock)
 
-    def _touched(self) -> None:
+    def touched(self) -> None:
         with self._asks_lock:
             self._asks, self._asks_gen = None, self._asks_gen + 1
         if self.changed is not None:
@@ -197,7 +198,7 @@ class TriggerStore:
             )  # fmt: skip
             if plan is not None:
                 self.plans.save(trigger_id, plan)
-        self._touched()
+        self.touched()
         return self.get(trigger_id), secret
 
     def update(self, trigger_id: str, patch: TriggerPatch, owner: bool = True) -> Trigger:
@@ -227,7 +228,7 @@ class TriggerStore:
             )
             if owner and current.approval.state == "approved":
                 conn.execute("UPDATE triggers SET approved_hash = ? WHERE id = ?", (_content_of(spec), trigger_id))
-        self._touched()
+        self.touched()
         return self.get(trigger_id)
 
     def decide(self, trigger_id: str, state: ApprovalState, by: str, seen: str | None = None) -> Trigger:
@@ -237,6 +238,18 @@ class TriggerStore:
             current = self.get(trigger_id)
             if current.approval.state == "not_needed":
                 raise Conflict(f"{current.name} is its agent's own timer: it needs no approval")
+            row = self.plans.get(trigger_id)
+            if row is not None and row.whose == "agent" and state == "approved":
+                # An agent's timer rejected while an older daemon ran: free again, and kept as it was made, pending.
+                conn.execute(
+                    "UPDATE triggers SET approval = 'pending', approval_by = NULL, approval_at = NULL,"
+                    " approved_hash = NULL WHERE id = ?",
+                    (trigger_id,),
+                )
+                if row.when is not None and row.ended is None:
+                    self.plans.save(trigger_id, replace(row, next_at=None))  # worked out anew, from now
+                self.touched()
+                return self.get(trigger_id)
             if seen is not None and seen != current.content:
                 raise Conflict(f"{current.name} changed since you saw it: look at it again before you approve it")
             spec = TriggerSpec.model_validate(current.model_dump(include=set(TriggerSpec.model_fields)))
@@ -244,8 +257,22 @@ class TriggerStore:
                 "UPDATE triggers SET approval = ?, approval_by = ?, approval_at = ?, approved_hash = ? WHERE id = ?",
                 (state, by, _now().isoformat(), _content_of(spec), trigger_id),
             )
-        self._touched()
+        self.touched()
         return self.get(trigger_id)
+
+    def take_over(self, trigger_id: str, device: str) -> None:
+        """An agent's timer the owner changed is the owner's from now on, approved as it is; which session made it
+        stays known."""
+        with self.db.transaction() as conn:
+            spec = TriggerSpec.model_validate(
+                self.get(trigger_id).model_dump(include=set(TriggerSpec.model_fields))
+            )  # fmt: skip
+            conn.execute(
+                "UPDATE triggers SET origin = 'owner', approval = 'approved', approval_by = ?, approval_at = ?,"
+                " approved_hash = ? WHERE id = ?",
+                (device, _now().isoformat(), _content_of(spec), trigger_id),
+            )
+        self.touched()
 
     def settle_archived(self, session_id: str) -> list[Trigger]:
         """Its session archived: the triggers its agent made that wait for the owner are rejected (by
@@ -261,7 +288,7 @@ class TriggerStore:
                 conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (trigger_id,))  # noqa: S608 - fixed names
             self.plans.delete(trigger_id)
             self.runs.forget(trigger_id)
-        self._touched()
+        self.touched()
 
     def rename_project(self, old: str, new: str) -> list[str]:
         """A project renamed (`teams/renaming.py`): a trigger delivering to `role@old` delivers to `role@new`
@@ -292,23 +319,30 @@ class TriggerStore:
                 )
                 changed.append(row["name"])
         if changed:
-            self._touched()
+            self.touched()
         return changed
 
     def reaim(self, old: str, new: str) -> list[Trigger]:
         """A session that goes on as another (continued in a terminal, `continuing/carry.py`): the triggers its
-        agent made are the new one's, and deliver to it where they delivered to the old. What was approved stays
-        approved (a system carry, as `rename_project`), what waits still waits. The triggers changed."""
+        agent made are the new one's, and deliver to it where they delivered to the old. So does every timer aimed
+        at it, whoever made it, with its open run. What was approved stays approved (a system carry, as
+        `rename_project`), what waits still waits. The triggers changed."""
         moved: list[str] = []
-        with self.db.connect() as conn:
+        with self.db.transaction() as conn:
+            timers = {r["trigger_id"] for r in conn.execute("SELECT trigger_id FROM trigger_plans")}
             rows = conn.execute(
-                "SELECT id, name, spec, approved_hash FROM triggers WHERE origin = 'agent' AND origin_session = ?",
-                (old,),
+                "SELECT id, name, spec, origin, origin_session, approved_hash FROM triggers ORDER BY name"
             ).fetchall()
             for row in rows:
                 spec = json.loads(row["spec"])
-                was = _content_of(_parsed(row["name"], spec))
                 action = spec.get("action") or {}
+                made_it = row["origin_session"] == old
+                timer = row["id"] in timers
+                if not (made_it and (timer or row["origin"] == "agent")) and not (
+                    timer and action.get("kind") == "deliver" and action.get("to") == old
+                ):
+                    continue
+                was = _content_of(_parsed(row["name"], spec))
                 if action.get("kind") == "deliver" and action.get("to") == old:
                     action["to"] = new
                 kept = row["approved_hash"]
@@ -316,11 +350,12 @@ class TriggerStore:
                     kept = _content_of(_parsed(row["name"], spec))
                 conn.execute(
                     "UPDATE triggers SET spec = ?, origin_session = ?, approved_hash = ?, updated_at = ? WHERE id = ?",
-                    (json.dumps(spec), new, kept, _now().isoformat(), row["id"]),
+                    (json.dumps(spec), new if made_it else row["origin_session"], kept, _now().isoformat(), row["id"]),
                 )
+                self.runs.carry(row["id"], old, new)
                 moved.append(row["id"])
         if moved:
-            self._touched()
+            self.touched()
         return [self.get(trigger_id) for trigger_id in moved]
 
     def rotate(self, trigger_id: str) -> str:

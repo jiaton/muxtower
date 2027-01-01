@@ -337,6 +337,17 @@ class TaskService:
             with self._lock:
                 self._answers.pop(task.id, None)
 
+    def check_run(self, session: Session, text: str, from_label: str) -> None:
+        """Conflict when this could not be handed to it (`refuse_unowned_text`): asked before `add_run`."""
+        self.directory.refuse_unowned_text(
+            session, typed(Task(0, datetime.now(UTC), None, from_label, session.id, text, "held"))
+        )
+
+    def add_run(self, session_id: str, text: str, from_label: str, run_id: int) -> None:
+        """A timer's run (`triggers/engine.py`) among its tasks, in the caller's transaction: no lock of this service
+        is taken. Then `wake`."""
+        self.repo.add(Task(0, datetime.now(UTC), None, from_label, session_id, text, "held", run_id=run_id))
+
     def wake(self) -> bool:
         """From any thread: the delivery loop goes through the queue now. False while none runs."""
         if self._loop is None or self._wake is None:

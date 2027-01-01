@@ -1,7 +1,6 @@
 """What the API says of timers before their engine: the plan's shapes, which session a trigger is aimed at, what
 needs the owner, and a newer node on an older hub. Made-up data only."""
 
-import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -172,26 +171,6 @@ def test_a_browsers_zone_the_hub_does_not_know_counts_as_none(zone: str | None) 
     assert given.browser_zone is None
     known = NewPlan.model_validate({"when": {"kind": "every", "seconds": 600}, "browser_zone": " Europe/Berlin "})
     assert known.browser_zone == "Europe/Berlin"
-
-
-# --- until the engine is here -----------------------------------------------------------------------------
-
-
-def test_a_plan_is_refused_whole_until_there_are_timers(rig: Rig) -> None:
-    timers = rig.client.get("/v1/triggers/timers", headers=rig.auth).json()
-    assert timers == {"available": False, "zone": None}
-    plan = {"when": {"kind": "every", "seconds": 600}}
-    body = {"name": "check-ci", "instruction": "look", "action": {"kind": "deliver", "to": "buyer@acme/deals"}}
-    refused = rig.client.post("/v1/triggers", headers=rig.auth, json={**body, "plan": plan})
-    assert refused.status_code == 400 and "no timers yet" in refused.json()["detail"]
-    assert rig.client.get("/v1/triggers", headers=rig.auth).json() == []
-    tid, _ = rig.make(**body)
-    assert rig.client.patch(f"/v1/triggers/{tid}", headers=rig.auth, json={"plan": plan}).status_code == 400
-    assert rig.client.get(f"/v1/triggers/{tid}/runs", headers=rig.auth).json() == []
-    assert rig.client.get("/v1/triggers/runs?session_id=builder1", headers=rig.auth).json() == []
-    with rig.app.state.triggers.db.connect() as conn:  # the body's `plan` is no part of the kept spec
-        assert "plan" not in json.loads(conn.execute("SELECT spec FROM triggers").fetchone()["spec"])
-    assert rig.client.post(f"/v1/triggers/{tid}/run", headers=rig.auth).status_code == 409
 
 
 # --- a newer node on an older hub -------------------------------------------------------------------------

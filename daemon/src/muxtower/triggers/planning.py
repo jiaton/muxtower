@@ -1,0 +1,190 @@
+"""Making and changing timers: what the owner's devices and the agents' tools ask for, decided in one transaction
+with the plan it is about. When one goes off is the engine's (`engine.py`)."""
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from muxtower.errors import Conflict, Invalid
+from muxtower.triggers import clock
+from muxtower.triggers.models import DeliverAction, NewTrigger, Trigger, TriggerPatch, TriggerSpec
+from muxtower.triggers.plan_store import PlanRow
+from muxtower.triggers.plans import Ends, NewPlan, Once, PausedBy, RunBy, RunReason, TriggerRun, When
+from muxtower.triggers.run_store import Taken
+from muxtower.triggers.store import TriggerStore
+
+YEARS = range(2000, 3000)  # the calendar's own edges overflow in a zone
+NOT_YET = "a timer goes into a session that exists, for now: give its id or role@project"
+
+
+def following(plan: PlanRow, after: datetime) -> datetime | None:
+    """Its first time after `after`; None: none comes any more, by its `when`, its last day or its number of runs."""
+    assert plan.when is not None
+    if plan.ends.runs is not None and plan.runs >= plan.ends.runs and not isinstance(plan.when, Once):
+        return None
+    last_day = None if isinstance(plan.when, Once) else plan.ends.on
+    return clock.next_time(plan.when, ZoneInfo(plan.zone), plan.start, after, last_day)
+
+
+def _same(one: When | None, other: When) -> bool:
+    if isinstance(one, Once) and isinstance(other, Once):
+        return one.at == other.at  # the moment, however its offset is written
+    return one == other
+
+
+def _in_range(when: When, ends: Ends) -> None:
+    years = [when.at.year] if isinstance(when, Once) else []
+    if ends.on is not None:
+        years.append(ends.on.year)
+    if any(y not in YEARS for y in years):
+        raise Invalid(f"a date of a timer is in the years {YEARS.start} to {YEARS.stop - 1}")
+
+
+class Planner:
+    def __init__(self, store: TriggerStore, now: Callable[[], datetime]) -> None:
+        self.store = store
+        self.now = now
+        self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
+        self.system: Callable[[], str | None] = clock.system_zone
+
+    def owners_zone(self) -> str | None:
+        return clock.owners_zone(self.setting(), self.system())
+
+    def zone_for(self, browser: str | None) -> str:
+        """The zone a new plan is kept in. UTC, where this machine says only that, is the last resort."""
+        zone = clock.first_known([self.owners_zone(), browser, self.system()])
+        if zone is None:
+            raise Invalid("which time zone? muxtower knows none of yours: set one in Settings (inbox.timezone)")
+        return zone
+
+    # --- made, changed -------------------------------------------------------------------------------
+
+    def _planned(self, new: NewPlan, zone: str, row: PlanRow) -> PlanRow:
+        """`row` with the plan `new` from now on."""
+        _in_range(new.when, new.ends)
+        when = clock.settled(new.when, ZoneInfo(zone))
+        made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None)
+        first = following(made, self.now())
+        if first is None:
+            raise Invalid("that time has passed" if isinstance(when, Once) else "its last day is over before it starts")
+        return replace(made, next_at=first)
+
+    def create(self, spec: NewTrigger, new: NewPlan, device: str) -> Trigger:
+        """The owner's new timer."""
+        self._fits(spec)
+        row = PlanRow(new.when, "", new.ends, new.tell, "owner", self.now(), None)
+        row = self._planned(new, self.zone_for(new.browser_zone), row)
+        if not spec.enabled:
+            row = replace(row, next_at=None, paused_by=PausedBy.OWNER)
+        made = spec.model_copy(update={"rate_per_hour": None})
+        trigger, _ = self.store.create(made, approved_by=device, plan=row)
+        return trigger
+
+    @staticmethod
+    def _fits(spec: TriggerSpec) -> None:
+        if not isinstance(spec.action, DeliverAction):
+            raise Conflict(NOT_YET)
+        if spec.filter or spec.dedupe is not None:
+            raise Conflict("a timer takes no events: it has no filter and no dedupe")
+        if not (spec.instruction or "").strip():
+            raise Invalid("a timer needs its text: what to do when it goes off")
+
+    def change(self, trigger_id: str, patch: TriggerPatch, device: str) -> Trigger:
+        """The owner's change, of any trigger. An agent's timer is the owner's from then on, unless only its name, its
+        pushes or its pause changed."""
+        with self.store.db.transaction():
+            row = self.store.plans.get(trigger_id)
+            if row is None:
+                if patch.plan is not None:
+                    self.store.get(trigger_id)  # 404 before 409
+                    raise Conflict("this trigger is for events from outside: make a new one for a timer")
+                return self.store.update(trigger_id, patch, owner=True)
+            return self._change_timer(self.store.get(trigger_id), row, patch, device)
+
+    def _change_timer(self, was: Trigger, row: PlanRow, patch: TriggerPatch, device: str) -> Trigger:
+        now = self.now()
+        patch = patch.model_copy(update={"rate_per_hour": None, "clear_rate": False})
+        if patch.filter or patch.dedupe is not None:
+            raise Conflict("a timer takes no events: it has no filter and no dedupe")
+        if patch.action is not None and not isinstance(patch.action, DeliverAction):
+            raise Conflict(NOT_YET)
+        plan, owned = row, False
+        if patch.plan is not None:
+            plan, owned = self._replanned(row, patch.plan, was.enabled)
+            if (row.ended is not None or row.when is None) and patch.enabled is None:
+                patch = patch.model_copy(update={"enabled": True})  # it starts anew
+            if plan.start != row.start and was.run is not None and was.run.by is RunBy.PLAN:
+                self.store.runs.drop(was.run.id, now, RunReason.ENDED)  # the old plan's, if it still waits
+        elif patch.enabled and row.ended is not None:
+            raise Conflict(f"{was.name} has ended: give it a new time to start it again")
+        elif patch.enabled and row.when is None:
+            raise Conflict(f"{was.name} was made by a newer muxtower: give it a new time, or update muxtower")
+        changed = self.store.update(was.id, patch, owner=True)
+        self._fits(changed)
+        on = bool(patch.enabled) if patch.enabled is not None else was.enabled
+        if plan.when is not None and plan.ended is None:
+            plan = self._switched(was, plan, on, PausedBy.OWNER, now)
+        if changed.content != was.content and (changed.instruction, changed.action) != (was.instruction, was.action):
+            owned = True
+        if owned and was.origin.kind == "agent" and plan.when is not None:
+            self.store.take_over(was.id, device)
+            plan = replace(plan, whose="owner")
+        if plan != row:
+            self.store.plans.save(was.id, plan)
+        return self.store.get(was.id)
+
+    def _replanned(self, row: PlanRow, new: NewPlan, on: bool) -> tuple[PlanRow, bool]:
+        """The plan after the owner sent `new`, and whether its `when` or its ends are others than before."""
+        _in_range(new.when, new.ends)
+        zone = clock.known_zone(row.zone) or self.zone_for(new.browser_zone)
+        same = _same(row.when, clock.settled(new.when, ZoneInfo(zone)))
+        if not same or row.ended is not None:
+            return self._planned(new, zone, row), not same or new.ends != row.ends
+        plan = replace(row, ends=new.ends, tell=new.tell)
+        if new.ends != row.ends and not isinstance(plan.when, Once):
+            now = self.now()
+            later = following(plan, now)
+            if on and later is None:
+                raise Invalid("it would end at once: that day is over, or it ran that often already")
+            # A time that has come and is not acted on yet stays.
+            due = row.next_at is not None and row.next_at <= now
+            plan = replace(plan, next_at=row.next_at if due else later if on else None)
+        return plan, new.ends != row.ends
+
+    # --- paused, run now -----------------------------------------------------------------------------
+
+    def _switched(self, was: Trigger, plan: PlanRow, on: bool, by: PausedBy, now: datetime) -> PlanRow:
+        """Paused: nothing runs, a run that waits neither. On again: from now on, what was missed is not run."""
+        if not on:
+            if was.run is not None:
+                self.store.runs.drop(was.run.id, now, RunReason.PAUSED)
+            return replace(
+                plan, next_at=None, paused_by=by if was.enabled or plan.paused_by is None else plan.paused_by
+            )
+        if was.enabled and plan.paused_by is None:
+            return plan
+        again = replace(plan, paused_by=None)
+        if plan.next_at is None:
+            again = replace(again, next_at=following(again, now))
+            if again.next_at is None:
+                raise Conflict(f"{was.name}: its time passed while it was paused. Give it a new one")
+        return again
+
+    def run_now(self, trigger_id: str) -> TriggerRun:
+        """The owner's Run now: waits for its session as any run does. Its plan stays as it is."""
+        with self.store.db.transaction():
+            trigger, plan = self.store.get(trigger_id), self.store.plans.get(trigger_id)
+            if plan is None:
+                raise Conflict("this trigger is not a timer: it has no Run now")
+            if plan.ended is not None:
+                raise Conflict(f"{trigger.name} has ended")
+            if not trigger.enabled:
+                raise Conflict(f"{trigger.name} is paused")
+            if trigger.approval.state not in ("approved", "not_needed"):
+                raise Conflict(f"{trigger.name} is not approved")
+            run = self.store.runs.claim(trigger_id, trigger.name, RunBy.NOW, self.now())
+            if isinstance(run, Taken):
+                raise Conflict(f"a run of {trigger.name} waits or goes already")
+        self.store.touched()
+        return run

@@ -99,8 +99,9 @@ from muxtower.nodes.failures import FailuresTaken
 from muxtower.nodes.hub import Nodes
 from muxtower.nodes.labels import MachineLabels
 from muxtower.nodes.processes import NodeProcesses
+from muxtower.nodes.protocol import TIMERS_SINCE
 from muxtower.nodes.repository import SqliteNodeRepository
-from muxtower.nodes.source import NodeSource
+from muxtower.nodes.source import SEPARATOR, NodeSource
 from muxtower.nodes.store import HubStore
 from muxtower.nodes.update import Updater
 from muxtower.notify import notices
@@ -143,7 +144,7 @@ from muxtower.sessions.models import Session
 from muxtower.sessions.monitor import Monitor
 from muxtower.sessions.names import SessionNames
 from muxtower.sessions.placement import Placements
-from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSourcePort
+from muxtower.sessions.ports import ErrorReadingSource, HeadlessStarter, LoopedSource, SessionSource, SessionSourcePort
 from muxtower.sessions.repository import SqliteSessionRepository
 from muxtower.sessions.service import SessionConfig, SessionService
 from muxtower.sessions.stopping import StopEscalation
@@ -178,10 +179,12 @@ from muxtower.terminal.service import TerminalService
 from muxtower.terminal.session_frames import SessionFrames
 from muxtower.terminal.typed_repository import SqliteTypedInputs
 from muxtower.tokens.wiring import LocalTokens
+from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.models import Trigger
 from muxtower.triggers.modes import StartModes, shipped_start_modes
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.store import TriggerStore
+from muxtower.triggers.timer_loop import TimerLoop
 from muxtower.triggers.tools import TriggerTools
 from muxtower.tts.service import TtsService
 from muxtower.updates.versions import newer
@@ -539,6 +542,7 @@ def create_app(
                 "attachments": attachments.run_loop(),
                 "shared": shared.run_loop(),
                 "inbox": inbox_schedule.run_loop(),
+                "timers": timer_loop.run_loop(bus),
                 "plan-usage": plan_reader.run_loop(),
                 "update-check": update_check.run_loop(),
                 "update-runs": hub_installer.run_loop(),
@@ -658,7 +662,12 @@ def create_app(
     triggers = TriggerStore(db)  # outside events that reach an agent (`triggers/`): kept on the hub
     # A session whose agent's trigger waits for the owner's approval needs them: listed so, until it is decided.
     directory.trigger_asks = triggers.asks
-    triggers.changed = lambda: bus.publish("sessions", None)
+
+    def triggers_changed() -> None:
+        bus.publish("sessions", None)
+        timer_loop.wake()
+
+    triggers.changed = triggers_changed
     chip_groups, project_order = ChipGroupStore(db), ProjectOrderStore(db)
     # The owner's Inbox: kept on the hub, its due dates acted on by the hub's own loop (`inbox/`).
     inbox_store = InboxStore(db)
@@ -822,6 +831,25 @@ def create_app(
         lambda runtime: settings.launch.of(runtime)[0], lambda: settings.launch.agents_may_escalate,
     )  # fmt: skip
     trigger_service.modes = start_modes
+    # Timers: triggers that go off by the clock, by the hub's own loop (`triggers/engine.py`).
+    trigger_service.keeps_timers = lambda: hub_store.load() is None
+    trigger_service.planner.setting = lambda: settings.inbox.timezone
+    timer_engine = TimerEngine(trigger_service, team_tasks)
+    timer_engine.continuing = continuer.continuing
+
+    def has_tools(session: Session) -> bool:
+        """Whether its agent can call muxtower's tools, timers' words among them. On a node, which alone knows the
+        options it was started with: started by muxtower there, and new enough."""
+        record = sessions.repo.get(session.id)
+        if record is not None:
+            return fresh_starts.team_tools(record)
+        name, _, its_own = session.id.partition(SEPARATOR)
+        node = nodes.all().get(name) if its_own else None
+        link = node.link if node is not None else None
+        return link is not None and link.protocol_version >= TIMERS_SINCE and session.source == SessionSource.LAUNCHED
+
+    timer_engine.has_tools = has_tools
+    timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
     def ask_owner(trigger: Trigger, who: str) -> None:
@@ -834,6 +862,7 @@ def create_app(
         notices too. Its approved ones stay: a firing then fails to deliver, logged."""
         for t in triggers.settle_archived(session_id):
             audit.record("archive", "trigger_reject", t.id, f"{t.name} (its session was archived)")
+        timer_loop.wake()  # a timer aimed at it ends, or pauses
 
     archiver.archived = settle_triggers
     told_of_list = directory.listed
@@ -890,7 +919,7 @@ def create_app(
             SlashCommandStore(db), InstallKey(settings.state_dir / "slash_command_key", "the slash commands' key")
         ),
         search=search, indexer=indexer, listen=listen, tts=tts,
-        triggers=triggers, trigger_service=trigger_service,
+        triggers=triggers, trigger_service=trigger_service, timer_engine=timer_engine,
         fresh_failures=fresh_failures,
         account_logins=account_logins, node_sessions=node_sessions, mcp=mcp, asr=asr, asr_dictionary=dictionary_store,
         diagnostics=DiagnosticsService(settings.state_dir / "diagnostics"),

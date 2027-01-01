@@ -4,11 +4,12 @@ A row with a word this daemon does not know (a newer one wrote it) is still a ti
 runs, and nothing here writes over it but a new plan. Whoever decides by a plan reads it, decides and saves it in one
 `transaction`."""
 
+import json
 import logging
 import sqlite3
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -23,6 +24,14 @@ class _Spec(BaseModel):
     when: When
     ends: Ends
     tell: Tell
+
+
+def _all_read(kept: Any, read: Any) -> bool:
+    """Whether everything in the kept JSON is in what was read of it. A key a later version added would otherwise be
+    left out unsaid, and the timer go off by half its plan."""
+    if isinstance(kept, dict):
+        return isinstance(read, dict) and all(k in read and _all_read(v, read[k]) for k, v in kept.items())
+    return True
 
 
 @dataclass(frozen=True)
@@ -57,6 +66,8 @@ def moment(text: str | None) -> datetime | None:
 def _row(r: sqlite3.Row) -> PlanRow:
     """ValueError for one this daemon cannot read."""
     spec = _Spec.model_validate_json(r["spec"])
+    if not _all_read(json.loads(r["spec"]), spec.model_dump(mode="json")):
+        raise ValueError("an unknown key")
     if r["whose"] not in ("owner", "agent") or known_zone(r["zone"]) is None:
         raise ValueError("an unknown word")
     ended_at = moment(r["ended_at"])
@@ -99,8 +110,12 @@ class PlanStore:
         spec = _Spec(when=plan.when, ends=plan.ends, tell=plan.tell).model_dump_json()
         with self.db.connect() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO trigger_plans (trigger_id, spec, zone, whose, start, next_at, runs, paused_by,"
-                " ended_at, ended_why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                # never REPLACE: it would empty a column a later version adds
+                "INSERT INTO trigger_plans (trigger_id, spec, zone, whose, start, next_at, runs, paused_by,"
+                " ended_at, ended_why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (trigger_id) DO UPDATE SET"
+                " spec = excluded.spec, zone = excluded.zone, whose = excluded.whose, start = excluded.start,"
+                " next_at = excluded.next_at, runs = excluded.runs, paused_by = excluded.paused_by,"
+                " ended_at = excluded.ended_at, ended_why = excluded.ended_why",
                 (
                     trigger_id, spec, plan.zone, plan.whose, stamp(plan.start),
                     stamp(plan.next_at) if plan.next_at else None, plan.runs, plan.paused_by,

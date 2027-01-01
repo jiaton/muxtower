@@ -39,6 +39,23 @@ def system_zone(environ: Callable[[str], str | None] = os.environ.get, etc: Path
         return None
 
 
+# What a machine, most often a container, says where nobody set a zone. Not places that keep the same time all year.
+_UTC_NAMES = frozenset(
+    prefix + name
+    for prefix in ("", "Etc/")
+    for name in ("UTC", "UCT", "Zulu", "Universal", "Greenwich", "GMT", "GMT0", "GMT+0", "GMT-0")
+)
+
+
+def owners_zone(setting: str | None, system: str | None) -> str | None:
+    """The owner's zone as the hub knows it: the setting, whatever it says; else this machine's, unless that only
+    says UTC (then the browser knows better)."""
+    if zone := known_zone(setting):
+        return zone
+    zone = known_zone(system)
+    return None if zone in _UTC_NAMES else zone
+
+
 def first_known(names: Iterable[str | None]) -> str | None:
     return next((zone for name in names if (zone := known_zone(name))), None)
 

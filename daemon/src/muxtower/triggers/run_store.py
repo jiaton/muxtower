@@ -35,6 +35,7 @@ class Taken(Enum):
 
     TIME = "time"  # it has, or had, a run
     PLACE = "place"  # another run of the trigger waits or goes
+    CHAIN = "chain"  # the trigger is among those that led to it: A → B → A stops after one round
 
 
 class RunStore:
@@ -76,7 +77,11 @@ class RunStore:
         self, trigger_id: str, name: str, by: RunBy, planned_at: datetime, chain: Iterable[str] = (),
         session_id: str | None = None,
     ) -> TriggerRun | Taken:  # fmt: skip
-        """The run of this trigger for this time, waiting; or why there is none."""
+        """The run of this trigger for this time, waiting; or why there is none.
+        `chain`: the triggers that led to it."""
+        chain = list(chain)
+        if trigger_id in chain:
+            return Taken.CHAIN
         with self.db.transaction() as conn:
             cur = conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, chain, session_id)"
@@ -119,6 +124,42 @@ class RunStore:
                  times, json.dumps([trigger_id])),
             )  # fmt: skip
             self._trim(conn, trigger_id)
+
+    def drop(self, run_id: int, at: datetime, reason: RunReason) -> bool:
+        """A waiting run that will not go in: skipped, counted as `skip` does (Run now: in its own row). Whether it
+        still waited."""
+        with self.db.transaction() as conn:
+            run = self.get(run_id)
+            if run is None or run.state is not RunState.WAITING:
+                return False
+            if run.by is RunBy.NOW:
+                return self.set(run_id, [RunState.WAITING], state=RunState.ENDED, result=RunResult.SKIPPED,
+                                ended_at=at, reason=reason)  # fmt: skip
+            conn.execute("DELETE FROM trigger_runs WHERE id = ?", (run_id,))
+            self.skip(run.trigger_id, run.name, run.planned_at, at, reason)
+            return True
+
+    def carry(self, trigger_id: str, old: str, new: str) -> None:
+        """Its session goes on as another: so does its open run, and the run's task where it is not typed yet."""
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE team_tasks SET to_id = ? WHERE to_id = ? AND status = 'held' AND run_id IN"
+                " (SELECT id FROM trigger_runs WHERE trigger_id = ? AND state != 'ended')",
+                (new, old, trigger_id),
+            )
+            conn.execute(
+                "UPDATE trigger_runs SET session_id = ? WHERE trigger_id = ? AND session_id = ? AND state != 'ended'",
+                (new, trigger_id, old),
+            )
+
+    def orphans(self) -> set[str]:
+        """Triggers that are gone, deleted by an older daemon, which left their runs."""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT trigger_id FROM trigger_runs WHERE trigger_id NOT IN (SELECT id FROM triggers)"
+                " AND (state != 'ended' OR session_id IS NOT NULL OR number IS NULL)"
+            ).fetchall()
+        return {r["trigger_id"] for r in rows}
 
     def _trim(self, conn: Any, trigger_id: str) -> None:
         conn.execute(

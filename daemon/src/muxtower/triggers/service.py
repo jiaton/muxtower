@@ -19,6 +19,7 @@ from muxtower.teams.tasks import TaskService
 from muxtower.triggers import framing
 from muxtower.triggers.models import DeliverAction, Firing, NotifyAction, Outcome, StartAction, Trigger, Via
 from muxtower.triggers.modes import StartModes
+from muxtower.triggers.planning import Planner
 from muxtower.triggers.plans import Timers, TriggerRun
 from muxtower.triggers.rules import MISSING, field, text_of, why_filtered
 from muxtower.triggers.store import TriggerStore
@@ -46,20 +47,21 @@ class TriggerService:
         self.now: Callable[[], datetime] = lambda: datetime.now(UTC)
         self._pushed: dict[tuple[str, str], datetime] = {}  # (trigger id, kind) → when last pushed
         self._lock = threading.Lock()
+        self.planner = Planner(store, lambda: self.now())  # timers: made, changed, paused, run now
+        self.keeps_timers: Callable[[], bool] = lambda: True  # set by the app: this daemon is the hub
 
     def timers(self) -> Timers:
-        """Whether there are timers here: not before their loop is (the contract came first)."""
-        return Timers(available=False)
+        """Whether there are timers here, and the zone a new one's times are in."""
+        return Timers(available=True, zone=self.planner.owners_zone())
 
     def runs_in(self, session_id: str, limit: int, before: int | None) -> list[TriggerRun]:
         """The timers' runs that went to this session, newest first."""
         return self.store.runs.in_session(session_id, limit, before)
 
-    def no_timers(self) -> Invalid:
-        return Invalid("this muxtower has no timers yet: nothing was made or changed")
-
     def fire(self, trigger: Trigger, payload: Any, key: str | None, via: Via, size: int) -> Firing:
         """Blocking. What became of one event."""
+        if trigger.plan is not None:
+            raise Conflict(f"{trigger.name} is a timer: it goes off by the clock and takes no events (Run now runs it)")
         outcome, target, detail = self._decide(trigger, payload, key)
         firing = Firing(
             id=0, trigger_id=trigger.id, at=self.now(), via=via, key=key, outcome=outcome, target=target,
@@ -86,7 +88,7 @@ class TriggerService:
             hour_ago = self.now() - timedelta(hours=1)
             if self.store.count_since(trigger.id, hour_ago, PASSED) >= trigger.rate_per_hour:
                 over = self.store.count_since(trigger.id, hour_ago, ("rate_limited",)) + 1
-                self._push_once(trigger, "rate", f"{trigger.name}: {over} events over the rate limit in the last hour")
+                self.push_once(trigger, "rate", f"{trigger.name}: {over} events over the rate limit in the last hour")
                 return "rate_limited", None, f"rate limit {trigger.rate_per_hour}/h"
         done = self._act(trigger, payload)
         if dedupe_key is not None and done[0] != "failed":
@@ -115,7 +117,7 @@ class TriggerService:
                 from_label=trigger_label(trigger.name), wait=False,
             )  # fmt: skip
         except (NotFound, Conflict, Invalid) as exc:
-            self._push_once(trigger, "gone", f"{trigger.name}: could not deliver to {action.to} ({exc})")
+            self.push_once(trigger, "gone", f"{trigger.name}: could not deliver to {action.to} ({exc})")
             return "failed", None, f"target gone: {exc}"
         return "delivered", receiver.session.id, f"queued for {receiver.session.name}"  # sent by the task loop
 
@@ -140,7 +142,7 @@ class TriggerService:
         held = f" in default: {mode.held}" if mode is not None and mode.held else ""
         return "started", session_id, f"started {session_id}{held}"
 
-    def _push_once(self, trigger: Trigger, kind: str, text: str) -> None:
+    def push_once(self, trigger: Trigger, kind: str, text: str) -> None:
         """At most one push of this kind about this trigger an hour."""
         now = self.now()
         with self._lock:
