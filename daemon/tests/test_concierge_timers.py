@@ -1,6 +1,9 @@
 """The concierge's own timers: made for itself alone, and followed as any session's. Made-up data only."""
 
+import asyncio
+import json
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -9,8 +12,9 @@ from fastapi import FastAPI
 
 from muxtower.concierge.prompt import INSTRUCTIONS
 from muxtower.errors import NotFound
+from muxtower.infra.bus import OF_RUN
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.models import SessionRole
+from muxtower.sessions.models import ConversationItemKind, NotifyLevel, SessionRole
 from muxtower.teams.heads import trigger_head
 from muxtower.triggers.messages import first_line
 from muxtower.triggers.plans import EndReason, PausedBy
@@ -26,6 +30,8 @@ class Assistant(Own):
     """`sid` is the concierge's session."""
 
     def __init__(self, app: FastAPI, tmux: FakeTmux, folder: Path) -> None:
+        ends = app.state.timer_engine.results
+        self.wired = {n: getattr(ends, n) for n in ("announce", "announce_run", "push_held")}  # before the tests' own
         super().__init__(app, tmux, folder)
         self.other = self.sid
         assert app.state.concierge.ensure()
@@ -79,13 +85,126 @@ def test_its_timer_goes_off_in_its_session_and_takes_its_word(hub: Assistant) ->
     assert hub.get(made.id).plan.ended.why is EndReason.DONE  # type: ignore[union-attr]
 
 
-def test_a_finish_of_its_pushes_nothing_as_no_turn_of_its_does(hub: Assistant) -> None:
-    """Its replies are the conversation itself: the owner sees them there, unread, whoever started the turn."""
-    hub.turn(hub.makes(every=10), 10)
-    push = hub.app.state.push
-    assert hub.announced == [hub.sid] and push.notify_done(hub.sid) == 0
-    assert push.notify_runs(hub.sid, "check-ci: 2 runs finished") == 0 and hub.sender.sent == []
-    assert push.notify_done(hub.other) == 1
+class Phone:
+    """What the hub's own push loop sends, its app closed: the wiring between a run's end and the phone is the app's."""
+
+    def __init__(self, hub: Assistant) -> None:
+        self.hub, self.queue = hub, asyncio.Queue[tuple[str, Any]]()
+        hub.app.state.bus.subscribe("done:*", self.queue)
+        self.wire()
+
+    def wire(self) -> None:
+        for name, act in self.hub.wired.items():
+            setattr(self.hub.results, name, act)
+
+    def got(self) -> list[dict[str, Any]]:
+        """Since the last look."""
+        while not self.queue.empty():
+            topic, payload = self.queue.get_nowait()
+            asyncio.run(self.hub.app.state.push._finished(topic.split(":", 1)[1], payload == OF_RUN))
+        sent = [json.loads(payload) for _, payload in self.hub.sender.sent]
+        self.hub.sender.sent.clear()
+        return sent
+
+
+@pytest.fixture
+def phone(hub: Assistant) -> Phone:
+    return Phone(hub)
+
+
+def _replies(hub: Assistant) -> None:
+    """It answers the owner: a turn of no timer."""
+    hub.items.append((ConversationItemKind.PROMPT, "How is the release?"))
+    hub.shows(AgentState.BUSY, 10)
+    hub.items.append((ConversationItemKind.REPLY, "It is out"))
+    hub.shows(AgentState.IDLE, 60)
+
+
+def _once(hub: Assistant) -> str:
+    """ "Remind me at 9": made at noon, for ten past."""
+    at = (hub.clock + timedelta(minutes=10)).isoformat()
+    hub.calls("create_trigger", name="remind", instruction="Remind the owner of the call", at=at)
+    return str(hub.store.by_name("remind").id)
+
+
+def test_remind_me_at_nine_is_one_push_that_opens_it(hub: Assistant, phone: Phone) -> None:
+    tid = _once(hub)
+    hub.turn(tid, 10)
+    (push,) = phone.got()
+    assert push["kind"] == "done" and push["session_id"] == hub.sid
+    assert hub.result(tid) == "finished" and hub.unread()
+    hub.shows(AgentState.IDLE, 60)
+    hub.at(12)
+    hub.again()  # the hub started again
+    phone.wire()
+    hub.at(80)
+    hub.shows(AgentState.IDLE, 60)
+    assert phone.got() == []
+
+
+def test_an_ordinary_reply_of_its_pushes_nothing(hub: Assistant, phone: Phone) -> None:
+    """Its replies are the conversation itself, also the one that follows a run."""
+    hub.shows(AgentState.IDLE, 4)
+    _replies(hub)
+    assert hub.announced == [f"turn of {hub.sid}"] and phone.got() == []
+    hub.app.state.bus.publish(f"done:{hub.sid}", None)  # as the turn loop says it
+    assert phone.got() == []
+    hub.turn(_once(hub), 10)
+    assert len(phone.got()) == 1
+    _replies(hub)
+    hub.app.state.bus.publish(f"done:{hub.sid}", None)
+    assert phone.got() == []
+
+
+def test_the_push_loop_tells_a_run_from_a_reply(hub: Assistant) -> None:
+    async def told() -> int:
+        bus, push = hub.app.state.bus, hub.app.state.push
+        loop = asyncio.create_task(push.run_loop(bus))
+        await asyncio.sleep(0)  # it listens
+        bus.publish(f"done:{hub.sid}", None)
+        bus.publish(f"done:{hub.sid}", OF_RUN)
+        bus.publish(f"done:{hub.other}", None)
+        for _ in range(200):
+            if len(hub.sender.sent) >= 2:
+                break
+            await asyncio.sleep(0.01)
+        loop.cancel()
+        return len(hub.sender.sent)
+
+    hub.says(hub.sid, state=AgentState.IDLE)
+    assert asyncio.run(told()) == 2
+    assert sorted(json.loads(p)["session_id"] for _, p in hub.sender.sent) == sorted([hub.sid, hub.other])
+
+
+def test_a_run_another_message_joined_is_an_ordinary_reply(hub: Assistant, phone: Phone) -> None:
+    hub.starts(_once(hub), 10)
+    hub.shows(AgentState.BUSY, 6)
+    hub.items += [(ConversationItemKind.PROMPT, "And the weather?"), (ConversationItemKind.REPLY, "Call now; sunny")]
+    hub.shows(AgentState.IDLE, 60)
+    assert hub.unread() and phone.got() == []
+
+
+def test_its_runs_push_by_the_rules_of_any_session(hub: Assistant, phone: Phone) -> None:
+    tid = hub.makes(every=10)
+    hub.turn(tid, 10)
+    assert len(phone.got()) == 1
+    hub.turn(tid, 20)
+    hub.turn(tid, 30)
+    assert phone.got() == []  # one an hour from an agent that never says nothing_new
+    hub.at(75)
+    (held,) = phone.got()
+    assert held["session_id"] == hub.sid and "2 runs finished" in held["body"]
+    push, marks = hub.app.state.push, hub.marks
+    for level, sent in ((NotifyLevel.NEEDS, 0), (NotifyLevel.ALL, 1)):
+        hub.says(hub.sid, state=AgentState.IDLE, notify=level)
+        assert push.notify_done(hub.sid, True) == push.notify_runs(hub.sid, "check-ci") == sent
+    hub.says(hub.sid, state=AgentState.IDLE, auto_read=True)
+    assert push.notify_done(hub.sid, True) == push.notify_runs(hub.sid, "check-ci") == 0
+    hub.says(hub.sid, state=AgentState.IDLE, hidden=True)
+    assert push.notify_done(hub.sid, True) == push.notify_runs(hub.sid, "check-ci") == 0
+    hub.says(hub.sid, state=AgentState.IDLE)
+    marks.seen(hub.sid)
+    assert push.notify_done(hub.sid, True) == push.notify_runs(hub.sid, "check-ci") == 0  # someone is watching
 
 
 @pytest.mark.parametrize("whose", ["concierge", "other"])

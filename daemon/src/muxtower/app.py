@@ -76,7 +76,7 @@ from muxtower.inbox.store import InboxStore
 from muxtower.inbox.todo import todo_tool
 from muxtower.inbox.tools import InboxTools
 from muxtower.infra.audit import AuditLog
-from muxtower.infra.bus import EventBus
+from muxtower.infra.bus import OF_RUN, EventBus
 from muxtower.infra.db import Database
 from muxtower.infra.install_key import InstallKey
 from muxtower.infra.login_tmux import LoginTmux
@@ -869,6 +869,7 @@ def create_app(
     directory.quieting = results.quieting
     results.pass_on_read, results.push_held = directory.pass_on_read, push.notify_runs
     results.announce = lambda sid: bus.publish(f"done:{sid}", None)
+    results.announce_run = lambda sid: bus.publish(f"done:{sid}", OF_RUN)
     results.seen_at = lambda sid: directory.marks.get(sid).seen_at if directory.marks else None
     turn_watcher = TurnWatcher(directory.turn_finished, results)
     timer_engine.settling = turn_watcher.settling

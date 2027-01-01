@@ -54,7 +54,7 @@ class Agent(Metre):
         for name in ("finished", "quiet", "pass_on_read", "seen_at"):
             setattr(self.results, name, getattr(was, name))
         self.directory.quieting = self.results.quieting
-        self.results.announce = self.announced.append
+        self.results.announce = self.results.announce_run = self.announced.append
         self.results.push_held = lambda sid, text: self.late.append(text)
         self.watcher = TurnWatcher(self.directory.turn_finished, self.results)
         self.engine.settling = self.watcher.settling

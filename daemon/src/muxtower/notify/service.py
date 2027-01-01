@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from itertools import count
 from typing import Any, Literal, cast, get_args
 
-from muxtower.infra.bus import EventBus
+from muxtower.infra.bus import OF_RUN, EventBus
 from muxtower.notify.models import MAX_PUSH_BYTES, PushPayload, Subscribe, Subscription
 from muxtower.notify.ports import PushSender, ShownStore, StoredSubscription, SubscriptionRepository
 from muxtower.notify.text import attention_text, done_text, interrupted_text, login_expired_text
@@ -156,24 +156,26 @@ class PushService:
         title, body = attention_text(view)
         return self._send(view, "attention", title, body, lambda sub: view.state in sub.states)
 
-    def notify_done(self, session_id: str) -> int:
+    def notify_done(self, session_id: str, of_run: bool = False) -> int:
         """A session finished a turn: to devices that take finished turns (`done`), for a session set to all.
                 Not for one set to notify only when it needs the owner: it does that through its prompts (approvals,
                 questions, plans, trust, a message to deliver), never a finished turn. A turn's summary cannot say
                 whom it asks (a teammate's report ends with a question too). Nor for one whose turns are read as they
-        end (`auto_read`: its turn is settled already), the assistant (its replies are
-                the conversation itself), a session someone is watching, or one the owner hid."""
+        end (`auto_read`: its turn is settled already), the assistant (its replies are the conversation itself; not so
+        a timer's run there, `of_run`: nobody asked just then), a session someone is watching, or one the owner hid."""
         view = self.sessions.find(session_id)
         if view is None or view.state != AgentState.ERROR:
             with self._lock:
                 self._failed.pop(session_id, None)
-        if view is None or view.needs_attention or view.state == AgentState.BUSY or not self._tells_done(view):
+        if view is None or view.needs_attention or view.state == AgentState.BUSY or not self._tells_done(view, of_run):
             return 0
         title, body = done_text(view)
         return self._send(view, "done", title, body, lambda sub: sub.done)
 
-    def _tells_done(self, view: Session) -> bool:
-        if view.role == SessionRole.CONCIERGE or view.notify != NotifyLevel.ALL or view.auto_read or view.hidden:
+    def _tells_done(self, view: Session, of_run: bool) -> bool:
+        if view.role == SessionRole.CONCIERGE and not of_run:
+            return False
+        if view.notify != NotifyLevel.ALL or view.auto_read or view.hidden:
             return False
         marks = self.sessions.marks
         return not (marks and marks.seen_within(view.id, WATCHING_SECONDS))
@@ -182,7 +184,7 @@ class PushService:
         """A timer's runs that finished in this session and were held back (`triggers/results.py`): as its finished
         turns, whatever it does now."""
         view = self.sessions.find(session_id)
-        if view is None or not self._tells_done(view):
+        if view is None or not self._tells_done(view, of_run=True):
             return 0
         return self._send(view, "done", view.name, body, lambda sub: sub.done)
 
@@ -447,9 +449,9 @@ class PushService:
         view = self.sessions.find(key)
         return view is None or not (view.unread or view.needs_attention)
 
-    async def _finished(self, session_id: str) -> None:
+    async def _finished(self, session_id: str, of_run: bool = False) -> None:
         try:
-            await asyncio.to_thread(self.notify_done, session_id)
+            await asyncio.to_thread(self.notify_done, session_id, of_run)
         except Exception:
             logger.exception("push dispatch failed")
 
@@ -510,7 +512,7 @@ class PushService:
                     logger.exception("push dispatch failed")
                 continue
             if kind == "done":
-                task = asyncio.create_task(self._finished(session_id))
+                task = asyncio.create_task(self._finished(session_id, payload == OF_RUN))
                 waiting.add(task)
                 task.add_done_callback(waiting.discard)
                 continue

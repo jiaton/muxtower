@@ -1,6 +1,6 @@
 """In-process pub/sub. Topics: "sessions" (list changed), "screen:<id>" (a watched screen changed),
-"attention:<id>" (a session entered an attention state), "done:<id>" (a session finished a turn),
-"claude-login:expired" (Remote Control stopped working for the login).
+"attention:<id>" (a session entered an attention state), "done:<id>" (a session finished a turn;
+OF_RUN with it: a timer's run), "claude-login:expired" (Remote Control stopped working for the login).
 
 Published from anywhere: the event loop, or a worker thread (a store's `changed`, a request run in the thread
 pool). An asyncio.Queue belongs to the loop it is read on and is not thread-safe, so a frame published off that
@@ -12,6 +12,7 @@ from collections import defaultdict
 from typing import Any
 
 Frame = tuple[str, Any]
+OF_RUN = "run"
 BACKLOG = 100  # a stalled consumer drops frames instead of growing forever
 
 

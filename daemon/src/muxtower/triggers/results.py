@@ -87,6 +87,7 @@ class Results:
         self.quiet: Callable[[str, datetime], object] = lambda _sid, _at: None  # none for this one
         self.pass_on_read: Callable[[str], object] = lambda _sid: None
         self.announce: Callable[[str], object] = lambda _sid: None  # the push of a finished turn
+        self.announce_run: Callable[[str], object] = lambda _sid: None  # a run's own: also the concierge's pushes
         self.push_held: Callable[[str, str], object] = lambda _sid, _text: None
         self.seen_at: Callable[[str], datetime | None] = lambda _sid: None  # when the owner last opened it
         self._tracks: dict[int, _Track] = {}
@@ -285,8 +286,10 @@ class Results:
                 self._passing[session.id] = (track.looked or 0.0) + PASS_ON
             return
         self.finished(session.id)
-        if others or push:
+        if others:
             self.announce(session.id)
+        elif push:
+            self.announce_run(session.id)
         if push:
             self._pushed(run.trigger_id, [run.id], now)
 
