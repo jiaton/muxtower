@@ -76,6 +76,20 @@ describe.each(['badge', 'menu'] as const)('a session’s triggers, from its %s',
     expect(within(form).getByRole('combobox', { name: 'Session' })).toHaveValue('builder')
   })
 
+  it('Delete asks first, and Cancel keeps it', async () => {
+    const hub = show(way, [CI])
+    const box = await sheet(way)
+    const ask = async () => {
+      fireEvent.click(await within(box).findByRole('button', { name: 'Delete check-ci' }))
+      return screen.findByRole('alertdialog', { name: 'Delete check-ci?' })
+    }
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(hub.sent).toEqual([])
+    fireEvent.click(within(await ask()).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(hub.sent.map(([what]) => what)).toEqual(['DELETE /v1/triggers/check-ci']))
+  })
+
   it('its name opens it, with Edit', async () => {
     show(way, [CI])
     fireEvent.click(await within(await sheet(way)).findByText('check-ci'))

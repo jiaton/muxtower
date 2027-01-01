@@ -97,6 +97,12 @@ describe('what is sent', () => {
     expect(planAgain(timer('a', { plan: plan({ when: { kind: 'once', at: at(9).toISOString() }, ended }) }), now)).toBeNull()
     expect(planAgain(timer('a', { plan: plan({ ends: { when_done: false, on: '2026-12-29' }, ended }) }), now)).toBeNull()
   })
+
+  it('its last day is over by the clock of its zone, not by this device’s', () => {
+    const until = (zone: string) => planAgain(timer('a', { plan: plan({ zone, ends: { when_done: false, on: '2027-01-04' }, ended: { at: at(9).toISOString(), why: 'date' } }) }), Date.parse('2027-01-05T07:30:00Z')) // prettier-ignore
+    expect(until('America/Los_Angeles')).not.toBeNull() // Monday 23:30
+    expect(until('America/New_York')).toBeNull() // Tuesday 02:30
+  })
 })
 
 describe('what is wrong', () => {

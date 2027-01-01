@@ -3,7 +3,24 @@
 import type { NewPlan, Trigger, TriggerPlan, TriggerRun } from '@/lib/api/types'
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
-export const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
+/** The hub's zone: this browser's, or another's for a look at the two apart (`?zone=America/Los_Angeles`). */
+export const ZONE =
+  (typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('zone')) ??
+  Intl.DateTimeFormat().resolvedOptions().timeZone
+
+const WALL = new Intl.DateTimeFormat('en-CA', {
+  timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+}) // prettier-ignore
+/** What the hub's clock says at `at`, read as if it were UTC's. */
+function wall(at: number): number {
+  const of = Object.fromEntries(WALL.formatToParts(at).map((p) => [p.type, Number(p.value)])) as Record<string, number>
+  return Date.UTC(of.year!, of.month! - 1, of.day, of.hour, of.minute, of.second)
+}
+/** The moment the hub's clock says `said` (read as UTC's). Twice: the first guess may lie across a clock change. */
+function moment(said: number): number {
+  const guess = said + (said - wall(said))
+  return guess + (said - wall(guess))
+}
 
 /** The first time of `when` after `now`; `from`: where an "every" grid starts. */
 export function nextTime(when: NewPlan['when'], now: number, from = now): number | null {
@@ -14,20 +31,28 @@ export function nextTime(when: NewPlan['when'], now: number, from = now): number
   }
   const [hour, minute] = when.time.split(':').map(Number) as [number, number]
   for (let day = 0; day <= 7; day++) {
-    const at = new Date(now)
-    at.setDate(at.getDate() + day)
-    at.setHours(hour, minute, 0, 0)
-    if (at.getTime() > now && (!when.days?.length || when.days.includes(DAYS[at.getDay()]!))) return at.getTime()
+    const said = new Date(wall(now))
+    said.setUTCDate(said.getUTCDate() + day)
+    said.setUTCHours(hour, minute, 0, 0)
+    const at = moment(said.getTime())
+    if (at > now && (!when.days?.length || when.days.includes(DAYS[said.getUTCDay()]!))) return at
   }
   return null
 }
 
+/** "2027-01-04T09:00:00", with no zone of its own, is by the hub's clock; kept as the moment it is. */
+const placed = (when: NewPlan['when']): NewPlan['when'] =>
+  when.kind === 'once' && !/(Z|[+-]\d\d:\d\d)$/.test(when.at)
+    ? { ...when, at: new Date(moment(Date.parse(`${when.at}Z`))).toISOString() }
+    : when
+
 /** A plan as the hub keeps it. With the same `when` as `old`, a running one keeps its next time and its count. */
 export function planned(plan: NewPlan, old?: TriggerPlan | null): TriggerPlan {
-  const same = old && !old.ended && JSON.stringify(old.when) === JSON.stringify(plan.when)
-  const next = same ? old.next_at : nextTime(plan.when, Date.now())
+  const when = placed(plan.when)
+  const same = old && !old.ended && JSON.stringify(old.when) === JSON.stringify(when)
+  const next = same ? old.next_at : nextTime(when, Date.now())
   return {
-    when: plan.when,
+    when,
     zone: old?.zone ?? ZONE,
     ends: plan.ends ?? { when_done: false },
     tell: plan.tell,

@@ -144,7 +144,7 @@ export const sentPlan = (plan: Pick<NewPlan, 'when' | 'ends' | 'tell'>, browserZ
  *  past): the owner picks another. */
 export function planAgain({ plan }: Trigger, now: number): NewPlan | null {
   if (!plan?.when || plan.when.kind === 'once') return null
-  if (plan.ends.on && Date.parse(`${plan.ends.on}T23:59:59`) < now) return null
+  if (plan.ends.on && plan.ends.on < wallClock(now, plan.zone).day) return null // a day where its clock is
   return sentPlan({ when: plan.when, ends: plan.ends, tell: plan.tell })
 }
 

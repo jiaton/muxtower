@@ -17,12 +17,13 @@ import { StreamMark } from './stream-mark'
  *  machine at most a few words wide; as room runs out the project gives way first (a far larger shrink
  *  factor, so the others hardly move until it is at its least), then the role and the machine, each down to
  *  a letter (on a phone a long state, "Has a question", can leave them that little); past that the line is
- *  cut at its end. The state, first on a phone, never shrinks; the ⓘ, after the line, always shows. */
+ *  cut at its end. On a phone the role gives way first: what of the line is left is more the project's. The state, first on a phone, never shrinks; the ⓘ, after the line, always shows. */
 const FIT = {
   role: 'min-w-5 max-w-28 shrink truncate', // a letter and the ellipsis
   project: 'min-w-7 shrink-100', // its dot, a letter and the ellipsis
   machine: 'min-w-5 max-w-28 shrink truncate',
 } as const
+const FIT_PHONE = { ...FIT, role: 'min-w-5 max-w-28 shrink-100 truncate', project: 'min-w-7 shrink' } as const
 
 /** The top of a session page, on the header grid (`components/ui/header-grid.tsx`): in its lead zone what
  *  shows the panes the layout hides (`zone`, from the page; none while they show); then the title block,
@@ -52,6 +53,7 @@ export function SessionHeader({
   const phone = useMediaQuery(PHONE_QUERY)
   // On a phone the machine is left out of the line (the ⓘ still says it): the state takes its room.
   const tags = headerTags(session).filter((t) => !(phone && t.key === 'machine'))
+  const fit = phone ? FIT_PHONE : FIT
   const grouped = projectGroupOf(session) // where it belongs, when a project (`belongs.ts`' first step): its colour's key
   const hue = useProjectHue(grouped)
   const kind = session.needs_attention ? session.pending?.kind : null
@@ -92,11 +94,11 @@ export function SessionHeader({
           ) : null}
           {tags.map((t) =>
             t.key === 'project' ? (
-              <ProjectInk key={t.key} data-tag={t.key} title={t.title} hue={t.text === grouped ? hue : null} className={FIT.project}>
+              <ProjectInk key={t.key} data-tag={t.key} title={t.title} hue={t.text === grouped ? hue : null} className={fit.project}>
                 {t.text}
               </ProjectInk>
             ) : (
-              <span key={t.key} data-tag={t.key} title={t.title} className={FIT[t.key]}>
+              <span key={t.key} data-tag={t.key} title={t.title} className={fit[t.key]}>
                 {t.text}
               </span>
             ),

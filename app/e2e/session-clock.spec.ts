@@ -130,6 +130,20 @@ test('at 412 px the clock takes nothing from the role and the project, and leave
   const without = await widths()
   expect({ role: withClock.role, project: withClock.project }).toEqual({ role: without.role, project: without.project })
   expect(withClock.name).toBeGreaterThanOrEqual(96) // about a dozen letters
+  // The role gives way before the project, which keeps about 8 letters; beside the longest state about 4.
+  const letters = (key: string) =>
+    bar(page)
+      .locator(`[data-tag="${key}"]`)
+      .evaluate((el) => {
+        const text = el.querySelector('.truncate') ?? el
+        return Math.floor((text.textContent!.length * text.clientWidth) / text.scrollWidth)
+      })
+  await mark(page, { ...LONG, ...WORKING })
+  await expect(bar(page)).toContainText('Working')
+  expect(await letters('project')).toBeGreaterThanOrEqual(8)
+  await mark(page, { ...LONG, ...ASKING })
+  await expect(bar(page)).toContainText('Needs approval')
+  expect(await letters('project')).toBeGreaterThanOrEqual(4)
 })
 
 /** What a session's sheet says, line by line. */
