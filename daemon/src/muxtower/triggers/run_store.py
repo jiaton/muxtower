@@ -126,9 +126,10 @@ class RunStore:
             self._trim(conn, trigger_id)
 
     def drop(self, run_id: int, at: datetime, reason: RunReason) -> bool:
-        """A waiting run that will not go in: skipped, counted as `skip` does (Run now: in its own row). Whether it
-        still waited."""
+        """A run that waits, or stands among the tasks and is not typed yet, will not go in: skipped, counted as
+        `skip` does (Run now: in its own row). Whether it was not typed yet."""
         with self.db.transaction() as conn:
+            self.give_back(run_id)
             run = self.get(run_id)
             if run is None or run.state is not RunState.WAITING:
                 return False
@@ -138,6 +139,28 @@ class RunStore:
             conn.execute("DELETE FROM trigger_runs WHERE id = ?", (run_id,))
             self.skip(run.trigger_id, run.name, run.planned_at, at, reason)
             return True
+
+    def give_back(self, run_id: int) -> bool:
+        """Out of its session's tasks: as if it had never been handed over, its number and its count too, for nobody
+        saw them. Never one that is being typed."""
+        with self.db.transaction() as conn:
+            run = self.get(run_id)
+            if run is None or run.state is not RunState.QUEUED:
+                return False
+            conn.execute("DELETE FROM team_tasks WHERE run_id = ? AND status = 'held'", (run_id,))
+            if run.by is RunBy.PLAN:
+                conn.execute("UPDATE trigger_plans SET runs = MAX(0, runs - 1) WHERE trigger_id = ?", (run.trigger_id,))
+            return self.set(run_id, [RunState.QUEUED], state=RunState.WAITING, number=None, handed_at=None, late=0,
+                            reason=None)  # fmt: skip
+
+    def task_of(self, run_id: int) -> tuple[str | None, bool]:
+        """What became of its task (held, delivered, undeliverable; None: it has none), and whether it stands typed
+        in the input box, its Enter not taken, which its owner was told then."""
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT status, typed_id FROM team_tasks WHERE run_id = ? ORDER BY id DESC LIMIT 1", (run_id,)
+            ).fetchone()
+        return (str(row["status"]), row["typed_id"] is not None) if row else (None, False)
 
     def carry(self, trigger_id: str, old: str, new: str) -> None:
         """Its session goes on as another: so does its open run, and the run's task where it is not typed yet."""

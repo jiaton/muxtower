@@ -43,6 +43,7 @@ from muxtower.errors import (
     box_not_known,
     box_taken,
     input_disabled,
+    nothing_typed,
 )
 from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import OWNERS, SAID, ErrorKind
@@ -60,7 +61,7 @@ from muxtower.teams.heads import (
     session_label,
     strip_brought,
 )  # fmt: skip
-from muxtower.teams.ports import HeldReason, Task, TaskRepository
+from muxtower.teams.ports import HeldReason, RunMarks, Task, TaskRepository
 from muxtower.teams.releases import Releases
 from muxtower.teams.service import Member, TeamService
 from muxtower.terminal.models import Sender, SendInput
@@ -206,6 +207,7 @@ class TaskService:
         self.clock: Callable[[], float] = time.monotonic
         # The owner told that a task said not delivered went after all (set by the app: a push).
         self.corrected: Callable[[Task], None] = lambda task: None
+        self.runs: RunMarks | None = None  # timers' runs on their way in: set by the app
         self.changed: Callable[[], None] = lambda: None  # a task added, or what became of one: set by the app
 
     def answer_wait(self) -> float:
@@ -228,6 +230,8 @@ class TaskService:
                 continue  # the owner's, an agent's message: no task
             task.status, task.delivered_at, task.typed_id = "delivered", datetime.now(UTC), None
             self.repo.update(task)
+            if self.runs is not None and task.run_id is not None:
+                self.runs.going(task.run_id)
             logger.info("task %s to %s delivered after all", task.id, task.to_id)
             told = f"Your task {task.id} to {task.to_id}, said not delivered, was sent after all: do not send it again."
             self._say(task, told, partial(self.corrected, task))
@@ -367,7 +371,7 @@ class TaskService:
         for to_id, queue in queues.items():
             session = self.directory.find(to_id)
             for at, task in enumerate(queue):
-                outcome = self._send(task, session)
+                outcome = self._send(task, session) if task.run_id is None else self._send_run(task, session)
                 self._answer(task.id, outcome)
                 if outcome == "box_not_known":
                     for behind in queue[at:]:
@@ -388,6 +392,25 @@ class TaskService:
             told = f"Your task {task.id} to {name} waits. {unseen_note(session.name if session else task.to_id)}."
             self._say(task, f"{told} Do not send it again.", partial(self.waiting, task))
 
+    def _send_run(self, task: Task, session: Session | None) -> str:
+        """A task that carries a timer's run (`RunMarks`), never typed twice. As `_send`; given_back: its session is
+        archived or gone, and it waits for one beside the queue again."""
+        runs, run_id = self.runs, task.run_id
+        assert runs is not None and run_id is not None, "a run's task is delivered only where timers are kept"
+        if session is None or session.archived_at:
+            return "given_back" if runs.back(run_id) else self._dropped(task)
+        try:
+            return self._send(task, session)
+        finally:
+            runs.landed(run_id)
+
+    def _dropped(self, task: Task) -> str:
+        """A run's task that is not typed (again), unsaid: what became of the run says it."""
+        task.status = "undeliverable"
+        self.repo.update(task)
+        self.changed()
+        return "undeliverable"
+
     def _send(self, task: Task, session: Session | None) -> str:
         """Blocking. delivered, undeliverable, waiting (on the owner), box_taken (its input box holds text),
         box_in_shell (it is in shell mode), input_disabled (it takes no message now), box_not_known (the box is not
@@ -406,6 +429,8 @@ class TaskService:
             try:
                 self.directory.refuse_unowned_text(session, message)
             except Conflict as exc:
+                if self.runs is not None and task.run_id is not None:
+                    self.runs.refused(task.run_id, str(exc))
                 return self._undeliverable(task, str(exc).rstrip("."))
         if session.fresh_start is not None:  # nothing comes between its clear and its handover
             self._held(task, HeldReason.FRESH_START)
@@ -423,11 +448,22 @@ class TaskService:
                 return True
             return self.directory.send_if_no_dialog(session.id, body)
 
+        marks = self.runs if task.run_id is not None else None
+        run_id = task.run_id or 0
+        if marks is not None and not marks.typing(run_id):
+            return self._dropped(task)  # where it waits again, its task is deleted: nothing is written
         try:
             if not (self.releases.through(session, send) if failed else send()):
+                if marks is not None:
+                    marks.not_typed(run_id)
                 self._held(task, HeldReason.ERROR if failed else HeldReason.PROMPT)
                 return "waiting"
         except Exception as exc:  # noqa: BLE001 - held, and tried again: the loop must go on
+            if marks is not None:
+                if not nothing_typed(exc):  # it may have gone in: looked for, never typed again
+                    logger.warning("task %s to %s: not known whether it was typed: %s", task.id, session.id, exc)
+                    return self._dropped(task)
+                marks.not_typed(run_id)
             if box_in_shell(exc):
                 self._held(task, HeldReason.INPUT_BOX_SHELL)
                 return "box_in_shell"
@@ -458,6 +494,8 @@ class TaskService:
         error = session.pending.error if failed and session.pending else None
         task.failed_before = error.since if error else None
         self.repo.update(task)
+        if marks is not None:
+            marks.going(run_id)
         self.changed()
         return "delivered"
 

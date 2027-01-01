@@ -22,6 +22,7 @@ from muxtower.teams.heads import trigger_label
 from muxtower.teams.ports import HeldReason
 from muxtower.teams.tasks import MISSING_SECONDS, TaskService
 from muxtower.triggers import clock
+from muxtower.triggers.last_metre import ITEMS, LOOK_AGAIN, LastMetre
 from muxtower.triggers.messages import run_message
 from muxtower.triggers.models import DeliverAction, Trigger, TriggerPatch
 from muxtower.triggers.plan_store import PlanRow
@@ -58,6 +59,12 @@ class TimerEngine:
         self.clock: Callable[[], float] = time.monotonic
         self._missing: dict[int, float] = {}  # a run whose session is not found → since when
         self._started = False
+        directory = tasks.directory
+        self.metre = LastMetre(
+            self.runs, lambda sid: directory.find(sid), lambda sid: directory.conversation(sid, 0, ITEMS).items,
+            self.end, self._may_go_on, lambda: self.clock(),
+        )  # fmt: skip
+        self.metre.changed = self.store.touched
 
     # --- a round -------------------------------------------------------------------------------------
 
@@ -74,7 +81,11 @@ class TimerEngine:
         for run in self.runs.open():
             if run.state is RunState.WAITING:
                 self._alone(run.trigger_id, partial(self._hand_over, run, now))
+            elif run.state in (RunState.QUEUED, RunState.TYPING):
+                self._alone(run.trigger_id, partial(self._look_for, run, now))
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
+        if any(r.state is RunState.TYPING for r in self.runs.open()):
+            times.append(now + timedelta(seconds=LOOK_AGAIN))
         return min(times, default=None)
 
     @staticmethod
@@ -98,6 +109,13 @@ class TimerEngine:
             for gone in self.runs.orphans():
                 self.runs.forget(gone)
             self.runs.end_unreadable(now)
+
+    def _may_go_on(self, trigger_id: str) -> bool:
+        """Whether a run handed over may still be typed."""
+        try:
+            return _may_run(self.store.get(trigger_id))
+        except NotFound:
+            return False
 
     # --- its time ------------------------------------------------------------------------------------
 
@@ -124,7 +142,7 @@ class TimerEngine:
                 self._pause(trigger, plan, None, now)
                 say = f"{trigger.name} paused: a timer goes into a session, not into a new one or to a push alone"
             elif archived and plan.whose == "agent":
-                self._drop_waiting(trigger, now, RunReason.ENDED)
+                self._without_run(trigger, plan, now, RunReason.ENDED)
                 self.plans.end(trigger_id, now, EndReason.ARCHIVED)
             elif archived:
                 self._pause(trigger, plan, PausedBy.ARCHIVED, now)
@@ -144,20 +162,22 @@ class TimerEngine:
         session = self.tasks.directory.find(to)
         return session is not None and session.archived_at is not None and not self.continuing(session.id)
 
-    def _drop_waiting(self, trigger: Trigger, now: datetime, reason: RunReason) -> None:
-        if trigger.run is not None:
-            self.runs.drop(trigger.run.id, now, reason)
+    def _without_run(self, trigger: Trigger, plan: PlanRow, now: datetime, reason: RunReason) -> PlanRow:
+        """Its run dropped, if it is not typed yet; the plan as it stands then."""
+        if trigger.run is not None and self.runs.drop(trigger.run.id, now, reason):
+            return self.plans.get(trigger.id) or plan
+        return plan
 
     def _stand_still(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
         """Not enabled, whoever switched it off, or not approved (an older daemon's card, answered no): no time is
         told and no run waits."""
-        self._drop_waiting(trigger, now, RunReason.PAUSED)
+        plan = self._without_run(trigger, plan, now, RunReason.PAUSED)
         if plan.next_at is not None:
             self.plans.save(trigger.id, replace(plan, next_at=None))
 
     def _pause(self, trigger: Trigger, plan: PlanRow, by: PausedBy | None, now: datetime) -> None:
         self.store.update(trigger.id, TriggerPatch(enabled=False), owner=False)
-        self._drop_waiting(trigger, now, RunReason.PAUSED)
+        plan = self._without_run(trigger, plan, now, RunReason.PAUSED)
         self.plans.save(trigger.id, replace(plan, next_at=None, paused_by=by))
 
     def _move(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
@@ -293,11 +313,27 @@ class TimerEngine:
             return True, RunReason.PROMPT
         if session.unsent is not None:
             return True, RunReason.DRAFT
+        # Another timer's run is in there: two at once would share one turn, and one result.
+        if any(r.session_id == session.id and r.state in (RunState.TYPING, RunState.GOING) for r in self.runs.open()):
+            return True, RunReason.BUSY
         # Something else is on its way in, or stands before what keeps it out.
         held = next((t for t in self.tasks.repo.held() if t.to_id == session.id), None)
         if held is None:
             return False, None
         return True, _HELD.get(HeldReason(held.held_reason), RunReason.BUSY) if held.held_reason else RunReason.BUSY
+
+    def _look_for(self, run: TriggerRun, now: datetime) -> None:
+        """One that may have gone in (`last_metre.py`). Not known in the end: a single time is said once, as it will
+        not come again; a repeating one takes its next time."""
+        if self.metre.look(run, now) is not False:
+            return
+        _, told = self.runs.task_of(run.id)
+        if not self.end(run, RunResult.NOT_KNOWN) or told:
+            return
+        plan, trigger = self.plans.get(run.trigger_id), self.store.get(run.trigger_id)
+        if plan is not None and isinstance(plan.when, Once):
+            text = f"{trigger.name}: it cannot be told whether its run reached its session. Look there"
+            self.service.push_once(trigger, "not known", text)
 
     # --- its end -------------------------------------------------------------------------------------
 

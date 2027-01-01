@@ -115,6 +115,12 @@ class LoginExpired(Unavailable):
     (`claude /login`) brings it back."""
 
 
+def nothing_typed(exc: Exception) -> bool:
+    """Of a message that failed to go in: refused before its first key. Anything else (a node that did not answer, tmux
+    failing on the way) leaves it open."""
+    return isinstance(exc, Conflict | NotFound | Invalid | Forbidden | TooLarge | NotSent)
+
+
 # The status each domain error answers with (serving.py adds an adapter's own, such as tmux's).
 # 503, not 502: Cloudflare (a tunnel) swaps an origin's 502 for its own page, and the reason is lost.
 STATUSES: tuple[tuple[type[Exception], int], ...] = (

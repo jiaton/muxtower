@@ -849,6 +849,7 @@ def create_app(
         return link is not None and link.protocol_version >= TIMERS_SINCE and session.source == SessionSource.LAUNCHED
 
     timer_engine.has_tools = has_tools
+    team_tasks.runs = timer_engine.metre
     timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.

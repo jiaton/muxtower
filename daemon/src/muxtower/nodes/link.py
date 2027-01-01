@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from muxtower.agents.account_models import AccountInfo
-from muxtower.errors import TooLarge, Unavailable
+from muxtower.errors import NotSent, TooLarge, Unavailable
 from muxtower.nodes import protocol
 from muxtower.offers.models import Offers
 
@@ -32,7 +32,7 @@ class NodeLink:
 
     async def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
         if self.closed:
-            raise Unavailable(f"{self.name} is not connected")
+            raise NotSent(f"{self.name} is not connected")
         self._next += 1
         request_id = self._next
         frame = protocol.request(request_id, method, params)

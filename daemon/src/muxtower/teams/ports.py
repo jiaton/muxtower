@@ -81,6 +81,26 @@ class Release:
     signed_in_at: datetime | None = None  # the change of its sign-in that was for (`TurnError.signed_in_at`)
 
 
+class RunMarks(Protocol):
+    """What the delivery of a task that carries a timer's run marks on it, so that its text is never typed twice
+    (`triggers/last_metre.py`)."""
+
+    def typing(self, run_id: int) -> bool:
+        """Just before its first key. False: it must not be typed."""
+        ...
+
+    def not_typed(self, run_id: int) -> None: ...
+    def going(self, run_id: int) -> None: ...
+    def back(self, run_id: int) -> bool:
+        """Its session is archived or gone: it waits beside the queue again, its task deleted."""
+        ...
+
+    def refused(self, run_id: int, why: str) -> None: ...
+    def landed(self, run_id: int) -> None:
+        """The delivery is done with it, whatever came of it."""
+        ...
+
+
 class TaskRepository(Protocol):
     def releases(self) -> dict[str, Release]:
         """By session id."""

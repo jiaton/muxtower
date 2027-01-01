@@ -100,6 +100,9 @@ class Planner:
                     self.store.get(trigger_id)  # 404 before 409
                     raise Conflict("this trigger is for events from outside: make a new one for a timer")
                 return self.store.update(trigger_id, patch, owner=True)
+            if (run := self.store.runs.open_of(trigger_id)) is not None and self.store.runs.give_back(run.id):
+                # Not typed yet: it goes in with what the timer says now, where it aims now, if at all.
+                row = self.store.plans.get(trigger_id) or row
             return self._change_timer(self.store.get(trigger_id), row, patch, device)
 
     def _change_timer(self, was: Trigger, row: PlanRow, patch: TriggerPatch, device: str) -> Trigger:
