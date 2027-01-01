@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Concatenate
+from typing import Any, Concatenate, ParamSpec, TypeVar
 
 from muxtower.infra.db import Database
 from muxtower.nodes.source import SEPARATOR
@@ -39,7 +39,11 @@ class Cause:
     owner_at: datetime  # when the owner was last seen to write there, by the hub's clock
 
 
-def _logged[**P, R](otherwise: Callable[[], R]) -> Callable[
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def _logged(otherwise: Callable[[], R]) -> Callable[
     [Callable[Concatenate["Causes", P], R]], Callable[Concatenate["Causes", P], R]
 ]:  # fmt: skip
     """Whatever goes wrong in it stays in the log: a message waits for none of this."""
