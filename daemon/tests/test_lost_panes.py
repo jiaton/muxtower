@@ -245,4 +245,5 @@ def test_reused_pane_and_pid_cannot_overwrite_an_interrupted_session(app: FastAP
     prior.agent_id = "prior-conversation"
     app.state.sessions.repo.upsert(prior)
     assert not app.state.monitor.reconcile()
+    prior.owner_wrote_at = prior.created_at  # kept so for a new row: no words of the owner's are known in it
     assert app.state.sessions.repo.get(prior.id) == prior
