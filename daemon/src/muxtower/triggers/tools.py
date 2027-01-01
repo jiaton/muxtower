@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, GetJsonSchemaHandler, model_validator
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import CoreSchema
 
-from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.errors import Conflict, HubOutdated, Invalid, NotFound, Unavailable
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.team_tools import Forward
@@ -294,6 +294,8 @@ class TriggerTools:
                 return here(args)
             try:
                 answered = self.forward(name, args.model_dump(mode="json", exclude_none=True), CALLER.get().session_id)
+            except HubOutdated:
+                raise  # says itself what to do
             except Unavailable as exc:
                 raise Unavailable(f"the hub keeps triggers and is unreachable now ({exc}): try again later") from exc
             return here(args) if answered is None else answered

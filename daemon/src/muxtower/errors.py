@@ -134,6 +134,10 @@ class NotSent(Unavailable):
     """Unavailable before anything was asked (a node's link to its hub was down): nothing was done there."""
 
 
+class HubOutdated(NotSent):
+    """This node's hub is there, and too old for what was asked: trying again changes nothing until it is updated."""
+
+
 class LoginExpired(Unavailable):
     """The Claude login on the daemon's machine is missing or no longer works: only logging in again there
     (`claude /login`) brings it back."""

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from muxtower.errors import Invalid, NotSent
+from muxtower.errors import Invalid, NotSent, Unavailable
 from muxtower.nodes import protocol
 from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
@@ -204,6 +204,30 @@ def test_a_node_refuses_what_its_hub_would_make_a_plain_timer_of(joined: FastAPI
     hub._session.hub_protocol = PLACES_SINCE
     with pytest.raises(Invalid, match="sent"):
         hub.team_tool("create_trigger", {**given, field: True}, "worker")
+
+
+@pytest.mark.parametrize(
+    ("speaks", "more", "told"),
+    [
+        (PLACES_SINCE - 1, {"only_push": True}, "the hub must be updated before a trigger can take only_push: nothing"),
+        (TIMERS_SINCE - 1, {}, "the hub must be updated for timers: nothing was made or changed."),
+        (1, {}, "this machine is a node of the hub https://hub.example, which runs an older muxtower"),
+    ],
+)  # fmt: skip
+def test_an_agent_is_told_to_update_the_hub_and_not_that_it_is_away(
+    joined: FastAPI, speaks: int, more: dict[str, Any], told: str
+) -> None:
+    """Trying again would change nothing. A link that is down is told as it was."""
+    hub, create = joined.state.hub, joined.state.mcp.tools["create_trigger"]
+    hub._session, hub.hub_protocol = SimpleNamespace(hub_protocol=speaks), speaks
+    given = CreateArgs.model_validate({"name": "check-ci", "instruction": "look", "every": 60, **more})
+    with pytest.raises(Unavailable) as refused:
+        create.run(given)
+    assert str(refused.value).startswith(told)
+    assert "unreachable" not in str(refused.value) and "try again" not in str(refused.value)
+    hub.connected, hub.started = False, float("-inf")
+    with pytest.raises(Unavailable, match="^the hub keeps triggers and is unreachable now .*: try again later$"):
+        create.run(given)
 
 
 def test_an_older_hub_has_the_first_timers_alone() -> None:

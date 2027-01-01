@@ -21,7 +21,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 from websockets.typing import Subprotocol
 
-from muxtower.errors import Conflict, Invalid, NotSent, Unavailable
+from muxtower.errors import Conflict, HubOutdated, Invalid, NotSent, Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.mcp.caller import CALLER
 from muxtower.nodes import protocol
@@ -462,7 +462,7 @@ class HubClient:
             raise NotSent(self.link_down())
         if (self.hub_protocol or 1) < 2:
             joined = self.store.load()
-            raise NotSent(
+            raise HubOutdated(
                 f"this machine is a node of the hub {joined.url if joined else ''}, which runs an older muxtower "
                 "that answers no team tools: update the hub; other machines are not listed here"
             )
@@ -473,12 +473,12 @@ class HubClient:
         if _picks(params) and not self.hub_launch_prefs:  # an older hub would drop them unsaid
             raise NotSent("the hub runs an older muxtower that takes no model or effort: update the hub")
         if method == "team_tool" and _timer(params) and (session.hub_protocol or 1) < protocol.TIMERS_SINCE:
-            raise NotSent(
+            raise HubOutdated(
                 "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
                 "your CLI has for it"
             )
         if method == "team_tool" and (new := _places(params)) and (session.hub_protocol or 1) < protocol.PLACES_SINCE:
-            raise NotSent(f"the hub must be updated before a trigger can take {', '.join(new)}: nothing was made")
+            raise HubOutdated(f"the hub must be updated before a trigger can take {', '.join(new)}: nothing was made")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:
             return asked.result(timeout + 5)
