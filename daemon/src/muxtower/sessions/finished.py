@@ -226,6 +226,8 @@ class Turns:
         mark.held = False
         if session.state == AgentState.UNKNOWN:  # not read yet, or interrupted: it says nothing
             return None
+        if session.offline and session.state in APPROVABLE_STATES:
+            return None  # its last report, which needs nobody now: told once its computer is back, if it still does
         if not self.directory.limit_read(session):  # whether its agent goes on by itself is known in a moment
             mark.held = True
             return None

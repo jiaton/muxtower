@@ -12,6 +12,7 @@ from muxtower.app import create_app
 from muxtower.config import load_settings
 from muxtower.nodes.link import NodeLink
 from muxtower.nodes.protocol import PROTOCOL, Hello
+from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import CreateSession
 from muxtower.sources.remote_control.service import RemoteControlSource
 from tests.fakes import FakeTmux
@@ -224,6 +225,21 @@ def test_a_watcher_not_listed_yet_keeps_its_watches_and_hears_later(
     hub.watches.deliver()
     hub.start()
     assert hub.watches.recorded("mac~a1", 0) == []
+
+
+def test_a_question_it_last_reported_before_it_went_offline_is_told_after_the_start(hub: Hub) -> None:
+    hub.joins()
+    hub.links()
+    hub.lists(report(id="a1", state=AgentState.BUSY))
+    hub.watches.watch("lead", "mac~a1")
+    asks = report(id="a1", state=AgentState.NEEDS_PERMISSION, needs_attention=True)
+    hub.lists(asks)  # and the hub stops before it looked
+    hub.start()
+    assert hub.told() == []
+    hub.links()
+    hub.lists(asks)
+    [line] = hub.told()
+    assert "needs the owner" in line
 
 
 def test_one_that_goes_missing_while_it_is_watched_is_looked_at_again(hub: Hub) -> None:

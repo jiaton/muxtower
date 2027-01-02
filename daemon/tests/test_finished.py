@@ -47,6 +47,7 @@ class World:
         self.continues: Continues | None = None
         self.reading = False  # whether the screen of a limit just hit is still being read
         self.timed = True  # whether its items say when they were written
+        self.offline = False  # its computer: what is known of it is its last report
 
     def clock(self) -> datetime:
         return self.now
@@ -68,7 +69,7 @@ class World:
         return SimpleNamespace(
             id="w", name="worker", state=self.state, last_message=self.text, reply_summary=None, pending=self.pending,
             needs_attention=self.attention, archived_at=None, remote_id="rc", output_at=None, updated_at=self.now,
-            capabilities=SimpleNamespace(conversation=self.capable), continues=self.continues,
+            capabilities=SimpleNamespace(conversation=self.capable), continues=self.continues, offline=self.offline,
         )  # fmt: skip
 
     get = find
@@ -394,6 +395,18 @@ def test_one_watched_while_it_waits_is_told_only_when_it_has_not(caller: Caller,
     caller.watch()
     [line] = heard(caller, "waits", "over")
     assert OVER in line
+
+
+def test_a_question_last_reported_by_a_computer_gone_offline_is_told_once_it_is_back(
+    caller: Caller, world: World
+) -> None:
+    caller.watch()
+    world.state, world.offline = S.NEEDS_PERMISSION, True  # offline, a session needs nobody: nothing can be answered
+    assert caller.look() == []
+    world.offline, world.attention = False, True
+    [line] = caller.look()
+    assert "needs the owner" in line
+    assert caller.look() == []
 
 
 def test_words_before_a_dialog_are_not_a_finished_turn(caller: Caller, world: World) -> None:
