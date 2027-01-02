@@ -43,10 +43,10 @@ class EventLoop:
         if not self.is_hub():
             return
         with self._looking:
-            sessions = self.finder.directory.list()
+            now, sessions = self.finder.now(), self.finder.directory.list()
             if self.causes is not None:  # first: what the owner had begun there is no trigger's
                 self.causes.look(sessions)
-            came = self.finder.look(sessions)
+            came = self.finder.look(sessions, now)
             if self.causes is not None and not self.finder.waits:
                 self.causes.settle(sessions)
             if came:

@@ -122,11 +122,11 @@ class Finder:
 
     # --- a look --------------------------------------------------------------------------------------
 
-    def look(self, sessions: list[Session]) -> bool:
-        """Blocking. `sessions`: all of them, as just listed. Whether anything came of it that a run may tell, or that
-        ends a trigger."""
+    def look(self, sessions: list[Session], now: datetime) -> bool:
+        """Blocking. `sessions`: all of them, as listed from `now` on: a trigger made since is not told what they had
+        done before it. Whether anything came of it that a run may tell, or that ends a trigger."""
         self.waits = False
-        now, watching = self.now(), self._watching(sessions)
+        watching = self._watching(sessions)
         self.hears = bool(watching)
         came = False
         for w in watching:  # the owner may have been at it, which takes a slowing off

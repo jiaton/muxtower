@@ -1019,6 +1019,37 @@ def test_paused_for_running_so_much_it_still_listens(hub: Hub, do: Doings, monke
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("older", [False, True])
+def test_a_turn_that_ended_between_the_list_and_a_new_trigger_is_not_its(hub: Hub, do: Doings, older: bool) -> None:
+    """Of a session that only its state tells of. `older`: another trigger has listened all along, and hears of it."""
+    writer, pm = hub.agent("writer"), hub.agent("pm")
+    before = made(hub, pm, events(writer), name="before") if older else None
+    do.unread.add(writer)
+    hub.says(writer, state=AgentState.BUSY)
+    do.look()
+    directory, sessions, tids = hub.app.state.directory, hub.app.state.directory.list, []
+
+    def listed() -> list[Session]:
+        found: list[Session] = sessions()
+        if not tids:
+            do.later()
+            hub.says(writer, state=AgentState.IDLE, last_message="Done")
+            do.later()
+            tids.append(made(hub, pm, events(writer)))
+        return found
+
+    directory.list = listed
+    for _ in range(3):
+        do.look()
+    assert do.kept(tids[0]) == []
+    assert before is None or do.kept(before) == [("writer", "finished")]
+    hub.says(writer, state=AgentState.BUSY)
+    do.look()
+    hub.says(writer, state=AgentState.IDLE, last_message="The next one")
+    do.look()
+    assert do.kept(tids[0]) == [("writer", "finished")]
+
+
 def test_sessions_are_listed_once_a_look(hub: Hub, do: Doings) -> None:
     made(hub, hub.agent("pm"), events(hub.agent("writer")))
     directory, listed = hub.app.state.directory, 0
