@@ -20,6 +20,9 @@ HOUR, DAY = timedelta(hours=1), timedelta(hours=24)
 SLOW_AFTER = 50  # runs within a day
 HOURLY_AFTER = 100  # more, since it was slowed
 AWAY = timedelta(days=14)
+# The owner's mark may be this far ahead of a round's `now`: the round read it as it began, which can be seconds ago
+# where it handed over to others first. Further ahead, the clock was put back since.
+AHEAD = timedelta(minutes=5)
 
 
 def holds_back(trigger: Trigger, plan: PlanRow) -> bool:
@@ -92,8 +95,7 @@ class Nets:
 
     def _without_owner(self, trigger_id: str, within: timedelta, now: datetime) -> datetime:
         last = self.stand(trigger_id).owner_at
-        # Later than now: the clock was put back since, and it says nothing.
-        return max(now - within, last) if last is not None and last <= now else now - within
+        return max(now - within, last) if last is not None and last <= now + AHEAD else now - within
 
     def rounds(self, trigger_id: str, now: datetime) -> int:
         """How often its own work came back to it within the hour, and set it off, without the owner."""
