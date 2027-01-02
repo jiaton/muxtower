@@ -39,6 +39,10 @@ const empty = () => new Response(null, { status: 204 })
 const refuse = (status: number, detail: string) => json({ detail }, status)
 const tapped = (done: ReturnType<typeof tapLimit>) =>
   done ? json(done.continues) : json({ detail: 'its usage limit is not as it was', code: 'limit_changed' }, 409)
+/** An answer that names a request which is not the one waiting, refused as the daemon does. */
+const isAnother = (world: World, id: string, body: Record<string, unknown>) =>
+  typeof body.expected === 'string' && body.expected !== world.session(id)?.pending?.request_id
+const CHANGED = () => json({ detail: 'that request is not the one waiting now', code: 'request_changed' }, 409)
 const NOT_IN_DEMO = 'Not part of the demo: on your own daemon this works.'
 const SETTINGS = new DemoSettings(WITH_CONCIERGE)
 /** When this visit began: the security history's times are as of it, as the Todo item's incident. */
@@ -280,13 +284,15 @@ const SESSION_ROUTES: Record<string, Handler> = {
     return json({ session_id: id, items, latest_seq: items.at(-1)?.seq ?? 0, numbering: world.numbering(id) })
   },
   'POST approve': (world, id, body) => {
+    if (isAnother(world, id, body)) return CHANGED()
     // A held message has no default: Deliver or Deny is picked.
     if (world.session(id)?.pending?.kind === 'peer_message' && typeof body.option !== 'string') return refuse(422, 'pick Deliver or Deny')
     const done = world.approve(id, typeof body.option === 'string' ? body.option : null)
     if (!done) return refuse(409, 'the session is not waiting for an answer')
     return json({ session_id: id, state: done.pending.state, option: done.option })
   },
-  'POST deny': (world, id) => {
+  'POST deny': (world, id, body) => {
+    if (isAnother(world, id, body)) return CHANGED()
     const pending = world.deny(id)
     return pending ? json({ session_id: id, state: pending.state, option: null }) : refuse(409, 'nothing to deny')
   },

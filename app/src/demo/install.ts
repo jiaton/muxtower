@@ -15,7 +15,7 @@ import { DemoSocket } from './socket'
 import { LINKING, linking } from './linked-knob'
 import { isAway, limitFields, limitFooter, limitsKnob } from './limits-knob'
 import { pinsKnob } from './pins-knob'
-import { promptKnob } from './prompt-knob'
+import { CHANGED_PROMPT, promptKnob } from './prompt-knob'
 import { allowWaiting } from './pairing'
 import { installUploads } from './upload'
 import { type Step, World } from './world'
@@ -156,6 +156,12 @@ export function installDemo() {
   const askedLater = query.get('later')
   if (asked && query.has('late')) Object.assign(window, { muxtowerOptions: () => world.mark(asked.id, asked.fields) })
   if (asked && askedLater) Object.assign(window, { muxtowerAsk: () => world.mark(askedLater, asked.fields) })
+
+  if (asked && query.has('changes')) {
+    const none: Partial<Session> = { state: 'idle', needs_attention: false, needs_you: false, pending: null }
+    const change = (to?: null) => world.mark(asked.id, to === null ? none : { ...asked.fields, pending: CHANGED_PROMPT })
+    Object.assign(window, { muxtowerChange: change })
+  }
 
   // `?restart`: `window.muxtowerRestart(ms)` restarts the hub: its sockets close, and for `ms` it knows no
   // session yet (a conversation read or subscribed to is refused), as just after a real restart (e2e).

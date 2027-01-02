@@ -5,6 +5,8 @@ import type { PendingAction, Session } from '@/lib/api/types'
  *  `&later=<id>`, that session gets it, only when `window.muxtowerAsk()` is called (a prompt arriving while
  *  the owner types).
  *  With `&held=<n>`, n messages of the owner's wait for its question, which can be skipped for one of them.
+ *  With `&changes`, `window.muxtowerChange()` puts another permission in its place, and `muxtowerChange(null)` ends it (answered
+ *  elsewhere).
  *  Made-up text, some of it CJK, long enough to wrap. */
 const OPTION = (label: string, description?: string) => ({ label, description: description ?? null, preview: null })
 
@@ -167,4 +169,11 @@ export function promptKnob(query: URLSearchParams): { id: string; fields: Partia
         : {}),
     },
   }
+}
+
+/** The permission that takes the place of the one `?prompt=permission` shows (`&changes`). */
+export const CHANGED_PROMPT: PendingAction = {
+  ...PROMPTS.permission!,
+  detail: 'npm run db:migrate -- --env=staging --dry-run',
+  request_id: 'demo-changed',
 }
