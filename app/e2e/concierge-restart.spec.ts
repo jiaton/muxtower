@@ -40,12 +40,18 @@ async function restart(page: Page) {
   await expect(ask).toHaveCount(0)
 }
 
+/** Until no closed overlay's history entry is on top: each is taken back a moment after it closes, and a Back pressed
+ *  before that takes that entry alone. */
+const entriesGone = (page: Page) =>
+  expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerLayer ?? 0)).toBe(0)
+
 /** What the owner had set is set on the new one. */
 async function levelKept(page: Page, menu: (page: Page) => Promise<void>) {
   await menu(page)
   await expect(needsMe(page)).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
+  await entriesGone(page)
 }
 
 const SIZES = {
@@ -95,6 +101,7 @@ test.describe('two panes, its page beside the list', () => {
     await rowMenu(page)
     await restart(page)
     await expect(page).toHaveURL(NEW)
+    await entriesGone(page)
     await page.goBack()
     await expect(page).toHaveURL(LIST)
   })
