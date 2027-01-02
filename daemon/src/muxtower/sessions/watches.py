@@ -23,6 +23,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.archive_reminder import Reminder
 from muxtower.sessions.directory import SessionDirectory, by_remote_control
+from muxtower.sessions.faults import Faults
 from muxtower.sessions.finished import Mark, Turns
 from muxtower.sessions.missing import Missing
 from muxtower.sessions.models import Session
@@ -82,6 +83,7 @@ class SessionWatches:
         self.turns = Turns(directory)
         self.missing = Missing()
         self.releases: Releases | None = None  # when one whose last turn failed is told (set by the app)
+        self.faults = Faults(logger)
         self.unseen = Unseen()  # watchers whose events wait for an input box that is not seen
         self.box_unseen: Callable[[str], None] = lambda _: None  # the owner told of one: set by the app (a push)
         # Whether a watcher is reminded that it started this session (`archive_reminder.py`): set by the app.
@@ -125,12 +127,15 @@ class SessionWatches:
 
     def updates(self) -> None:
         """Blocking. An event for each watched session that finished a turn, started needing the owner, or
-        ended."""
+        ended. One that raises stays as it was and the others go on: no restart would end it, as it is kept."""
         with self._lock:
             watchers = [(k, w, list(w.watched.items())) for k, w in self._watchers.items()]
         for watcher_id, w, all_watched in watchers:
             for session_id, watched in all_watched:
-                self._look(watcher_id, w, session_id, watched)
+                try:
+                    self._look(watcher_id, w, session_id, watched)
+                except Exception as exc:  # noqa: BLE001 - logged, once
+                    self.faults.say(f"{watcher_id}'s watch of {session_id}", exc)
 
     def _look(self, watcher_id: str, w: Watcher, session_id: str, watched: Watched) -> None:
         session = self.directory.find(session_id)
@@ -202,54 +207,60 @@ class SessionWatches:
     def deliver(self) -> None:
         """Blocking. Each watcher's untold events as one message (the oldest that fit in one, the rest next time), once
         it shows no prompt and is not in the middle of its turn (that at most HOLD_SECONDS: one that works on and on is
-        told too); a watcher that ended or was archived is forgotten."""
+        told too); a watcher that ended or was archived is forgotten. One that raises does not stop the others."""
         with self._lock:
             watchers = dict(self._watchers)
         for watcher_id, w in watchers.items():
-            waiting = _fitting([t for t in w.events if not t.delivered])
-            watcher = self.directory.find(watcher_id)
-            if self.missing.gone(watcher_id, watcher) or (watcher is not None and watcher.archived_at):
-                self.forget(watcher_id)
-                continue
-            if watcher is None:
-                continue
-            if not waiting:
-                w.held_since = None
-                continue
-            if w.held_since is None:
-                w.held_since = time.monotonic()
-            if watcher.on_prompt or watcher.offline:
-                continue
-            if watcher.state == AgentState.BUSY and time.monotonic() - w.held_since < HOLD_SECONDS:
-                continue
-            # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
-            # is: one refused is dropped with those before it, logged; the ones after it go next time.
-            refused = None
-            for i, t in enumerate(waiting):
-                try:
-                    self.directory.refuse_unowned_text(watcher, t.line)
-                except Conflict as exc:
-                    refused = i
-                    logger.warning("events not typed into %s: %s", watcher_id, exc)
-                    break
-            if refused is not None:
-                self._delivered(waiting[: refused + 1])
-                continue
-            text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)[:SEND_CHARS]
             try:
-                if not send_event(self.directory, self.releases, watcher, text):
-                    continue
-            except Exception as exc:  # noqa: BLE001 - tried again on the next change
-                self.unseen.look(watcher_id, seen=not box_not_known(exc))
-                if self.unseen.due(watcher_id):
-                    self.box_unseen(watcher_id)
-                if box_not_known(exc):
-                    continue  # logged where it was looked at, once
-                logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)
-                continue
-            self.unseen.look(watcher_id, seen=True)
+                self._deliver_to(watcher_id, w)
+            except Exception as exc:  # noqa: BLE001 - logged, once
+                self.faults.say(f"telling {watcher_id}", exc)
+
+    def _deliver_to(self, watcher_id: str, w: Watcher) -> None:
+        waiting = _fitting([t for t in w.events if not t.delivered])
+        watcher = self.directory.find(watcher_id)
+        if self.missing.gone(watcher_id, watcher) or (watcher is not None and watcher.archived_at):
+            self.forget(watcher_id)
+            return
+        if watcher is None:
+            return
+        if not waiting:
             w.held_since = None
-            self._delivered(waiting)
+            return
+        if w.held_since is None:
+            w.held_since = time.monotonic()
+        if watcher.on_prompt or watcher.offline:
+            return
+        if watcher.state == AgentState.BUSY and time.monotonic() - w.held_since < HOLD_SECONDS:
+            return
+        # Never so (its lines quote a session's words on one line), but each is checked as any relay's text
+        # is: one refused is dropped with those before it, logged; the ones after it go next time.
+        refused = None
+        for i, t in enumerate(waiting):
+            try:
+                self.directory.refuse_unowned_text(watcher, t.line)
+            except Conflict as exc:
+                refused = i
+                logger.warning("events not typed into %s: %s", watcher_id, exc)
+                break
+        if refused is not None:
+            self._delivered(waiting[: refused + 1])
+            return
+        text = ("\n" if watcher.remote_id else " | ").join(t.line for t in waiting)[:SEND_CHARS]
+        try:
+            if not send_event(self.directory, self.releases, watcher, text):
+                return
+        except Exception as exc:  # noqa: BLE001 - tried again on the next change
+            self.unseen.look(watcher_id, seen=not box_not_known(exc))
+            if self.unseen.due(watcher_id):
+                self.box_unseen(watcher_id)
+            if box_not_known(exc):
+                return  # logged where it was looked at, once
+            logger.warning("could not tell %s about the sessions it watches: %s", watcher_id, exc)
+            return
+        self.unseen.look(watcher_id, seen=True)
+        w.held_since = None
+        self._delivered(waiting)
 
     def _delivered(self, events: list[Told]) -> None:
         for t in events:  # first: should it not be written down, they are not typed again before a restart

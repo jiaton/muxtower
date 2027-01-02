@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.sessions.archive_reminder import Reminder
+from muxtower.sessions.faults import SAY_AGAIN_SECONDS
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.watch_store import KEEP
 from tests.fakes import FakeTmux
@@ -59,9 +60,9 @@ class Two:
         self.watches.updates()
         self.watches.deliver()
 
-    def told(self) -> list[str]:
+    def told(self, watcher: str | None = None) -> list[str]:
         """The messages with events typed into the watcher, in all its time."""
-        return [text for _, text in self._pane(self.lead).sent if text.startswith("[muxtower event")]
+        return [text for _, text in self._pane(watcher or self.lead).sent if text.startswith("[muxtower event")]
 
 
 @pytest.fixture
@@ -134,8 +135,7 @@ def test_an_event_and_the_mark_it_comes_from_are_written_together(two: Two, monk
     with monkeypatch.context() as at_work:
         at_work.setattr(two.watches.store, "add", full)
         two.hook(two.worker, done("One."))
-        with pytest.raises(OSError, match="full"):
-            two.watches.updates()
+        two.watches.updates()
     assert rows(two, "SELECT mark FROM watches") == before and two.watches.recorded(two.lead, 0) == []
     two.look()  # nothing was taken for told: found again
     [told] = two.told()
@@ -243,3 +243,71 @@ def test_one_line_too_long_for_a_message_holds_up_nothing(two: Two) -> None:
     two.watches.deliver()
     two.watches.deliver()
     assert [len(text) == 15_000 for text in two.told()] == [True, False] and "Two." in two.told()[1]
+
+
+def _raises_for(monkeypatch: pytest.MonkeyPatch, on: Any, name: str, session_id: str) -> Callable[[Exception], None]:
+    """`on.name(session, …)` raises for that one session. What it raises can be changed."""
+    real, now = getattr(on, name), [Exception("made up")]
+
+    def call(session: Any, *args: Any) -> Any:
+        if session.id == session_id:
+            raise now[0]
+        return real(session, *args)
+
+    monkeypatch.setattr(on, name, call)
+    return lambda other: now.__setitem__(0, other)
+
+
+def test_a_watch_that_raises_does_not_stop_the_others(two: Two, monkeypatch: pytest.MonkeyPatch) -> None:
+    other, desk = two.new("other"), two.new("desk")
+    two.hook(desk, done("ok"))
+    two.call("watch_session", session_id=other)
+    two.watches.watch(desk, other)
+    with monkeypatch.context() as broken:
+        _raises_for(broken, two.watches.turns, "news", two.worker)
+        two.hook(two.worker, done("One."))
+        two.hook(other, done("Two."))
+        two.look()
+        assert ["Two." in t for t in two.told()] == ["Two." in t for t in two.told(desk)] == [True]
+    two.hook(two.lead, done("ok"))
+    two.look()
+    assert ["One." in t for t in two.told()] == [False, True]  # kept as it was: told once it can be
+
+
+def test_a_watcher_that_raises_does_not_stop_the_others(two: Two, monkeypatch: pytest.MonkeyPatch) -> None:
+    desk = two.new("desk")
+    two.hook(desk, done("ok"))
+    two.watches.watch(desk, two.worker)
+    with monkeypatch.context() as broken:
+        _raises_for(broken, two.watches.directory, "refuse_unowned_text", two.lead)
+        two.hook(two.worker, done("One."))
+        two.look()
+        assert two.told() == [] and len(two.told(desk)) == 1
+    two.look()
+    assert len(two.told()) == len(two.told(desk)) == 1
+
+
+def test_one_that_raises_at_every_look_does_not_fill_the_log(
+    two: Two, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    now = [1000.0]
+    two.watches.faults.clock = lambda: now[0]
+    raises = _raises_for(monkeypatch, two.watches.turns, "news", two.worker)
+
+    def said() -> int:
+        return sum("goes on with the others" in r.getMessage() for r in caplog.records)
+
+    for n in range(5):
+        raises(Exception(f"made up {n}"))  # the same fault, in other words
+        two.look()
+    assert said() == 1
+    for _ in range(3):  # another, and the first again: each said once
+        raises(ValueError("made up"))
+        two.look()
+        raises(Exception("made up"))
+        two.look()
+    assert said() == 2
+    now[0] += SAY_AGAIN_SECONDS + 1
+    two.look()
+    two.look()
+    assert said() == 3

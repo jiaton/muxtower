@@ -39,7 +39,7 @@ src/muxtower/
               resumes_store.py / resume_rounds.py / resume_routes.py / resumes_told.py: which ones the owner asked for, on the
               hub: kept, typed once their time came, tapped, and told of when they did not go on;
               watches.py / watch_store.py: sessions that watch sessions, kept over a restart; missing.py: when one that is
-              not listed counts as gone, for them and the concierge;
+              not listed counts as gone, for them and the concierge; faults.py: one that raises is logged once;
               former_bridges.py: Remote Control sessions on their own that a live session's conversation ran before, found by
               their first message and folded into it (a node's sessions too: the hub asks each node, `carries`)
   agents/     agent plugins beyond the terminal: which session a pane runs, its transcript format
