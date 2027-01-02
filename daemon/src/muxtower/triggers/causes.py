@@ -233,11 +233,14 @@ class Causes:
                 conn.executemany("UPDATE session_causes SET direct = 0 WHERE session_id = ?", [(s,) for s in over])
 
 
-def carry(conn: sqlite3.Connection, old: str, new: str) -> None:
-    """A session goes on as another, in the caller's transaction: so does what led to what it does."""
+def carry(conn: sqlite3.Connection, old: str, new: str, same: bool = True) -> None:
+    """A session goes on as another, in the caller's transaction: so does what led to what it does. `same` False: with a
+    new conversation, where nothing led to its first turn; only when the owner was last there goes along."""
     if old != new and conn.execute("SELECT 1 FROM session_causes WHERE session_id = ?", (old,)).fetchone():
         conn.execute("DELETE FROM session_causes WHERE session_id = ?", (new,))
         # When the owner wrote is the new one's own to say: a first value there is no change.
         conn.execute(
             "UPDATE session_causes SET session_id = ?, wrote_at = NULL, gone_at = NULL WHERE session_id = ?", (new, old)
         )
+        if not same:
+            conn.execute("UPDATE session_causes SET chain = '[]', direct = 0 WHERE session_id = ?", (new,))

@@ -432,7 +432,7 @@ class TriggerStore:
         stays with the old one, whose conversation the new one does not hold. The triggers changed."""
         moved: list[str] = []
         with self.db.transaction() as conn:
-            carry(conn, old, new)
+            carry(conn, old, new, same=typed)
             plans = self.plans.all()
             rows = conn.execute(
                 "SELECT id, name, spec, origin, origin_session, approved_hash FROM triggers ORDER BY name"
