@@ -108,6 +108,15 @@ describe.each(['badge', 'menu'] as const)('a session’s triggers, from its %s',
     expect(hub.sent).toEqual([])
   })
 
+  it('the name goes first in the sheet: why one rests is short there, and whole where it is opened', async () => {
+    const gone = timer('careful-work', { enabled: false, paused_by: 'mode', needs_owner: 'mode', plan: plan({ next_at: null }) })
+    show(way, [gone])
+    const box = await sheet(way)
+    expect(await within(box).findByText('Paused: mode is gone')).toBeInTheDocument()
+    fireEvent.click(within(box).getByText('careful-work'))
+    expect(await screen.findByText(/^Paused: its permission mode is gone/)).toBeInTheDocument()
+  })
+
   it('a run that waits for something else, or is under way, leaves no Run now', async () => {
     const busy = timer('busy', { run: run(1, at(14), { state: 'waiting', result: null, reason: 'busy', number: null, handed_at: null }) })
     const going = timer('going', { run: run(1, at(14), { state: 'going', result: null }) })

@@ -166,6 +166,17 @@ test('on a phone two examples and more stand in the form’s row, and the picked
   }
 })
 
+test('on a phone a name in the list is whole beside what its trigger waits for', async ({ page }) => {
+  await page.setViewportSize(SIZES.phone)
+  await openDemo(page, '#/triggers')
+  const row = page.locator('[data-trigger="weekly-notes"]')
+  await expect(row).toContainText('once quiet')
+  const name = row.getByText('weekly-notes', { exact: true })
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await name.click()
+  await expect(page.getByRole('dialog', { name: 'weekly-notes' }).getByText(/once API reference pages is quiet/)).toBeVisible()
+})
+
 for (const [where, viewport, path] of [
   ['opened on a phone', { width: 412, height: 915 }, '#/triggers'],
   ['opened in a low window', { width: 915, height: 412 }, '#/triggers'],

@@ -1,9 +1,10 @@
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import { wrapper } from '@/test/render'
 import { examplesFor } from '../model/examples'
-import { byEvents, NOW, outside, timer } from '../test/timers'
+import { at, byEvents, NOW, outside, run, timer } from '../test/timers'
+import { session } from '../test/hub'
 import { ExampleList } from './examples'
 import { TriggerLine } from './trigger-line'
 
@@ -28,4 +29,17 @@ it('beside the examples of the empty page, by their long names', () => {
   const { container } = render(<ExampleList examples={examplesFor({ level: 3 })} onPick={vi.fn()} />)
   expect(signs()).toEqual(['messages-square', 'messages-square', 'alarm-clock', 'alarm-clock', 'alarm-clock'])
   expect(container).toHaveTextContent('When the worker is done, wake the reviewer')
+})
+
+it('the name goes first: in a row, what it waits for is said without the session’s long name', () => {
+  const Wrapper = wrapper()
+  const waits = timer('weekly-notes', {
+    session_id: 'docs',
+    run: run(2, at(14), { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null }),
+  })
+  const docs = session('docs', { name: 'API reference pages', owner_wrote_at: at(14, 5).toISOString() })
+  const entry = { key: 'a', daemon: { id: 'd1' } as never, trigger: waits, timers: true }
+  render(<Wrapper><ul><TriggerLine entry={entry} now={NOW.getTime()} sessionOf={() => docs} onOpen={vi.fn()} /></ul></Wrapper>) // prettier-ignore
+  expect(screen.getByText('15:05, once quiet')).toBeInTheDocument()
+  expect(screen.queryByText(/API reference pages is quiet/)).toBeNull()
 })

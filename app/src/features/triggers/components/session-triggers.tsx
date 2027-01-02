@@ -17,7 +17,7 @@ import { useHasTimers, useSessionTriggers } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { makerText } from '../model/maker'
 import { countOf, hasClock, ordered, type TriggerEntry } from '../model/order'
-import { clockSaid, hasTwoClocks, heldBack, nextSaid, pausedItself, planText, type ClockSaid } from '../model/timing'
+import { clockSaid, hasTwoClocks, nextSaid, pausedShort, planText, type ClockSaid } from '../model/timing'
 import { AskAgent } from './ask-agent'
 import { DeleteTrigger } from './delete-trigger'
 import { FreshNow } from './fresh-now'
@@ -41,9 +41,7 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
       <Button variant="plain" onClick={onOpen} className="flex min-w-0 flex-col gap-0.5 text-left">
         <span className="flex w-full min-w-0 items-baseline justify-between gap-3">
           <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
-          <span className={cn(next.asks ? ink.asking : ink.body, ink.count, 'shrink-0')}>
-            {heldBack(t) ? next.words : (pausedItself(t) ?? next.words)}
-          </span>
+          <span className={cn(next.asks ? ink.asking : ink.body, ink.count, 'shrink-0')}>{pausedShort(t) ?? next.short ?? next.words}</span>
         </span>
         <MetaLine className={cn(twoClocks && 'whitespace-normal')}>
           <span className={cn(!twoClocks && 'truncate')}>{planText(t, now)}</span>

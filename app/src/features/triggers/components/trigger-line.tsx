@@ -67,7 +67,9 @@ export function TriggerLine({ entry, now, sessionOf, hub, onOpen, onEdit }: Trig
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-baseline justify-between gap-3">
               <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
-              <span className={cn(next.asks ? ink.asking : ended ? ink.hint : ink.body, ink.count, 'shrink-0')}>{next.words}</span>
+              <span className={cn(next.asks ? ink.asking : ended ? ink.hint : ink.body, ink.count, 'shrink-0')}>
+                {next.short ?? next.words}
+              </span>
               {!next.words && pace ? <span className={cn(ink.meta, ink.count, 'shrink-0')}>{pace}</span> : null}
             </span>
             {slowed ? <span className={ink.meta}>{[slowed.why, slowed.next].filter(Boolean).join(' · ')}</span> : null}

@@ -190,13 +190,13 @@ const isGoing = (run: TriggerRun) => run.state === 'typing' || run.state === 'go
 type Written = Pick<Session, 'name' | 'owner_wrote_at'>
 /** So long after the owner wrote in a session, a fresh start takes its conversation for done (the hub's rule). */
 const QUIET_MS = 3_600_000
-/** "15:05, once writer is quiet": when a run that waits for quiet can go at the earliest, and for whom. Null: it waits for
- *  something else, or the session is not known here. */
-function onceQuiet(run: TriggerRun, now: number, session?: Written): string | null {
+/** "15:05, once writer is quiet", in a row "15:05, once quiet": when a run that waits for quiet can go at the earliest, and
+ *  for whom. Null: it waits for something else, or the session is not known here. */
+function onceQuiet(run: TriggerRun, now: number, session?: Written): { words: string; short: string } | null {
   if (run.reason !== 'not_quiet' || !session) return null
   const from = session.owner_wrote_at ? Date.parse(session.owner_wrote_at) + QUIET_MS : 0
-  const words = `once ${session.name} is quiet`
-  return from > now ? `${dayTime(new Date(from).toISOString(), now)}, ${words}` : words
+  const at = from > now ? `${dayTime(new Date(from).toISOString(), now)}, ` : ''
+  return { words: `${at}once ${session.name} is quiet`, short: `${at}once quiet` }
 }
 
 /** How long ago the owner wrote, in whole words: "10 minutes ago", "just now". A clock a little ahead is no future. */
@@ -216,9 +216,9 @@ export const waitsForDevice = (run: TriggerRun | null | undefined) =>
   run?.state === 'waiting' && run.number != null && !!run.handed_at && run.session_id == null // a single time, only a push: one changed to go into a session meanwhile is none
 const TRIES_MS = 3_600_000
 
-/** What stands at a trigger's name: its next time, or why there is none. `asks`: it waits for the owner. `session`: the one
- *  it goes into. */
-export function nextSaid(t: Trigger, now: number, session?: Written): { words: string; asks: boolean } {
+/** What a trigger does next: its next time, or why there is none. `short`: beside its name in a row, where that says it in
+ *  fewer words: the name goes first. `asks`: it waits for the owner. `session`: the one it goes into. */
+export function nextSaid(t: Trigger, now: number, session?: Written): { words: string; short?: string; asks: boolean } {
   const quiet = (words: string) => ({ words, asks: false })
   if (t.plan?.ended) return quiet(endedText(t))
   if (t.approval.state === 'pending') return { words: 'waits for your approval', asks: true }
@@ -226,7 +226,7 @@ export function nextSaid(t: Trigger, now: number, session?: Written): { words: s
   if (isUnreadable(t)) return quiet('') // its line says so, and nothing about a time
   if (!t.enabled) return { words: heldBack(t)?.short ?? 'paused', asks: !!pausedItself(t) }
   if (waitsForDevice(t.run)) return quiet('no device yet')
-  if (t.run) return quiet(isGoing(t.run) ? 'running' : (onceQuiet(t.run, now, session) ?? 'waiting'))
+  if (t.run) return { ...quiet(isGoing(t.run) ? 'running' : 'waiting'), ...(isGoing(t.run) ? null : onceQuiet(t.run, now, session)) }
   return quiet(t.plan?.next_at ? timeUntil(t.plan.next_at, now) : '')
 }
 
@@ -238,6 +238,10 @@ const PAUSED_ITSELF = {
 /** Why it paused itself and waits for the owner; null: it did not. */
 export const pausedItself = ({ needs_owner: why }: Pick<Trigger, 'needs_owner'>): string | null =>
   why === 'failures' || why === 'mode' ? PAUSED_ITSELF[why] : (heldBack({ needs_owner: why })?.whole ?? null)
+
+/** The same beside its name in a row. */
+export const pausedShort = (t: Pick<Trigger, 'needs_owner'>): string | null =>
+  t.needs_owner === 'mode' ? 'Paused: mode is gone' : (heldBack(t)?.short ?? pausedItself(t))
 
 /** It ran a lot without the owner, or they were away long, and it stopped for that. */
 export const heldBack = ({ needs_owner: why }: Pick<Trigger, 'needs_owner'>) => (why === 'rounds' || why === 'away' ? HELD_BACK[why] : null)

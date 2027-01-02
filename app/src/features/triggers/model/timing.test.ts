@@ -178,12 +178,12 @@ it('says that a schedule cannot be read, and nothing about a time', () => {
 })
 
 it.each([
-  [at(14, 5), '15:05, once writer is quiet'],
-  [at(13, 10), 'once writer is quiet'], // an hour ago and more: the hub looks again in a moment
-  [null, 'once writer is quiet'],
-])('a run that waits until the owner has not written for an hour: %s', (wrote, words) => {
+  [at(14, 5), '15:05, once writer is quiet', '15:05, once quiet'],
+  [at(13, 10), 'once writer is quiet', 'once quiet'], // an hour ago and more: the hub looks again in a moment
+  [null, 'once writer is quiet', 'once quiet'],
+])('a run that waits until the owner has not written for an hour: %s; in a row without the name', (wrote, words, short) => {
   const t = timer('notes', { run: run(2, at(14), { state: 'waiting', result: null, reason: 'not_quiet', handed_at: null }) })
-  expect(nextSaid(t, now, { name: 'writer', owner_wrote_at: wrote?.toISOString() ?? null }).words).toBe(words)
+  expect(nextSaid(t, now, { name: 'writer', owner_wrote_at: wrote?.toISOString() ?? null })).toEqual({ words, short, asks: false })
   expect(nextSaid(t, now).words).toBe('waiting')
 })
 
