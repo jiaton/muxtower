@@ -56,8 +56,8 @@ class WatchedSession(NamedSession):
     gone: bool = Field(description="named one by one, and archived or not there any more: it stays in the plan")
 
 
-class WatchedThere(NamedSession):
-    machine: str = Field(description="the daemon it runs on")
+class WatchedThere(WatchedSession):
+    machine: str = Field(description="the daemon it runs on, or ran on")
 
 
 class Watched(BaseModel):

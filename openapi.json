@@ -12661,8 +12661,13 @@
       },
       "WatchedThere": {
         "properties": {
+          "gone": {
+            "description": "named one by one, and archived or not there any more: it stays in the plan",
+            "title": "Gone",
+            "type": "boolean"
+          },
           "machine": {
-            "description": "the daemon it runs on",
+            "description": "the daemon it runs on, or ran on",
             "title": "Machine",
             "type": "string"
           },
@@ -12679,6 +12684,7 @@
         "required": [
           "session_id",
           "name",
+          "gone",
           "machine"
         ],
         "title": "WatchedThere",
@@ -20201,7 +20207,7 @@
     },
     "/v1/triggers/{trigger_id}/watched": {
       "get": {
-        "description": "Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one\nfrom outside.",
+        "description": "Every session it goes by, as many as `Trigger.watched` counts and in that order. Empty for a timer and for one\nfrom outside.",
         "operationId": "trigger_watched_v1_triggers__trigger_id__watched_get",
         "parameters": [
           {

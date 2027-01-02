@@ -331,7 +331,7 @@ def trigger_runs(
 
 @router.get("/triggers/{trigger_id}/watched")
 def trigger_watched(trigger_id: str, request: Request, _: CurrentDevice) -> list[WatchedThere]:
-    """Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one
+    """Every session it goes by, as many as `Trigger.watched` counts and in that order. Empty for a timer and for one
     from outside."""
     trigger, around = _store(request).get(trigger_id), _service(request).around
     return around.watched(trigger) if around is not None else []

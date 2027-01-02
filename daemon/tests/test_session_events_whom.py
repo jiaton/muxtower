@@ -126,7 +126,7 @@ def test_one_that_is_gone_stays_by_its_last_name_and_is_marked(hub: Shop) -> Non
     hub.says(hub.writer, name="the writer", archived_at=hub.clock)
     for one in (tid, other):
         assert hub.first(one) == (2, [("the writer", True), ("tester", False)])
-        assert hub.all_of(one) == ["tester"]  # whose doing sets it off now
+        assert hub.all_of(one) == ["the writer", "tester"]
         assert row_of(hub, one).when == events(hub.writer, hub.tester)
 
 
@@ -156,6 +156,18 @@ def test_one_that_goes_on_as_another_is_not_gone(hub: Shop) -> None:
     tid = made(hub, hub.pm, events(hub.writer))
     hub.says(hub.writer, archived_at=hub.clock)
     assert hub.first(tid) == (1, [("writer", False)])
+
+
+def test_the_whole_list_has_all_that_are_counted_also_one_gone_beyond_the_first_three(hub: Shop) -> None:
+    named = [hub.agent(f"worker-{n}") for n in range(5)]
+    tid = made(hub, hub.pm, events(*reversed(named)))
+    hub.says(named[0], archived_at=hub.clock)
+    hub.look()
+    told = hub.told(tid)["watched"]
+    every = hub.client.get(f"/v1/triggers/{tid}/watched", headers=hub.auth).json()
+    assert told["count"] == len(every) == 5
+    assert [(s["session_id"], s["gone"]) for s in every] == [(sid, sid == named[0]) for sid in reversed(named)]
+    assert [{k: s[k] for k in ("session_id", "name", "gone")} for s in every[:3]] == told["first"]
 
 
 def test_a_timer_and_one_from_outside_have_none(hub: Shop) -> None:

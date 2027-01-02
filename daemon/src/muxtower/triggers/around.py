@@ -113,16 +113,15 @@ class Around:
         return TriggerChecked(round_with=round_with(link, circle), itself=names_itself(asked.action, asked.events))
 
     def watched(self, trigger: Trigger) -> list[WatchedThere]:
-        """Blocking. Every session whose doing sets it off now."""
+        """Blocking. Every session it goes by: all that `Watched.count` counts, in the same order."""
         if (events := _by_events(trigger)) is None:
             return []
         sessions = self.finder.directory.list()
         listed, everyone = {s.id: s for s in sessions}, self.tasks.teams.members(sessions)
         found = aimed([trigger], self.tasks, None, everyone)[0]
         return [
-            WatchedThere(session_id=w.session_id, name=w.name, machine=self._machine(w.session_id, listed))
+            WatchedThere(session_id=w.session_id, name=w.name, gone=w.gone, machine=self._machine(w.session_id, listed))
             for w in self._those(found, events, listed, everyone)
-            if not w.gone
         ]
 
     # --- one trigger -----------------------------------------------------------------------------------
