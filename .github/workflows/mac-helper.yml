@@ -1,0 +1,56 @@
+# Builds muxtower helper for macOS, twice, compares the two, and tries the app with tmux. Started by hand only.
+name: Build muxtower helper for macOS
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: build
+        run: bash scripts/mac-helper/build.sh
+      - id: digest
+        run: echo "sha256=$(shasum -a 256 "$FOLDER/helper.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        env:
+          FOLDER: ${{ steps.build.outputs.folder }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mac-helper-test-build
+          path: |
+            ${{ steps.build.outputs.folder }}/helper.zip
+            ${{ steps.build.outputs.folder }}/SHA256SUMS
+          retention-days: 1
+          if-no-files-found: error
+
+  try:
+    name: try (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mac-helper-test-build
+          path: built
+      - name: The same zip as built
+        run: echo "$SHA256  built/helper.zip" | shasum -a 256 -c
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+      - run: brew install tmux
+      - run: python3 scripts/mac-helper/prove.py built/helper.zip "$(brew --prefix)/bin/tmux" /usr/bin/python3
