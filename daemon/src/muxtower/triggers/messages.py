@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from muxtower.teams.heads import strip_brought, trigger_head
 from muxtower.triggers.event_store import KeptEvent
+from muxtower.triggers.nets import ROUNDS, SAY_FROM
 from muxtower.triggers.plan_store import Cause, PlanRow, Whose
 from muxtower.triggers.plans import Daily, Every, Once, Plan, RunBy
 from muxtower.triggers.session_events import SessionEvent, SessionEvents
@@ -121,11 +122,13 @@ def run_message(
     name: str, instruction: str, plan: PlanRow, number: int, by: RunBy, planned: datetime, now: datetime, *,
     last: bool, tools: bool, never_says: bool = False, not_fresh: bool = False,
     name_of: Callable[[str], str] = str, told: Sequence[KeptEvent] = (),
+    came_round: int | None = None,
 ) -> str:  # fmt: skip
     """`plan` as it stands once this run is counted. `last`: none comes after it. `tools`: its agent can call
     muxtower's. `never_says`: and did not say nothing_new of its last runs, so that they push once an hour.
     `not_fresh`: its session was to start fresh before it, and did not, as far as can be told. `name_of`: what a session
-    is called, for one that goes by what sessions do. `told`: what set it off."""
+    is called, for one that goes by what sessions do. `told`: what set it off. `came_round`: which time within the hour
+    its own work came back to it."""
     assert plan.when is not None
     own = plan.whose == "agent"
     since = min([planned, *(e.at for e in told)])  # what waited through a pause is older than its run
@@ -139,6 +142,10 @@ def run_message(
     if told:
         more = sum(e.times for e in told) - len(told[:LINES])
         lines += ["", *(e.line for e in told[:LINES]), *([f"and {more} more"] if more > 0 else [])]
+    if came_round is not None and came_round >= SAY_FROM:
+        then = "after it, it pauses" if came_round >= ROUNDS else f"after {ROUNDS} it pauses"
+        lines += ["", f"Its own work set it off again, by way of others: time {came_round} within an hour without the "
+                  f"owner; {then} until they let it go on."]  # fmt: skip
     if not_fresh:
         lines += ["", NOT_FRESH]
     if isinstance(plan.when, Once):

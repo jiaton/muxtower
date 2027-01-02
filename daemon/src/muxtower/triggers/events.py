@@ -20,6 +20,7 @@ from muxtower.sessions.finished import Mark, News, Turns
 from muxtower.sessions.models import Session
 from muxtower.teams.service import Member
 from muxtower.teams.tasks import TaskService
+from muxtower.triggers.causes import Cause
 from muxtower.triggers.event_store import Seen, dump
 from muxtower.triggers.messages import first_line
 from muxtower.triggers.models import DeliverAction, StartAction, Trigger
@@ -41,6 +42,7 @@ class Watching:
     plan: PlanRow
     events: SessionEvents
     sessions: frozenset[str]  # without the one it goes to
+    own: frozenset[str] = frozenset()
 
     def hears(self, what: str, seen: datetime) -> bool:
         wanted = bool(self.events.sessions) if what == ENDED else what in self.events.on
@@ -63,6 +65,7 @@ class Finder:
         # the place of one that is archived or gone.
         self.here: Callable[[], Mapping[str, bool]] = dict
         self.goes_on: Callable[[str], bool] = lambda _sid: False
+        self.cause: Callable[[str], Cause | None] = lambda _sid: None  # what its turn came from (`causes.py`)
         self.waits = False  # for something that no change may tell of
         self.hears = True  # whether any trigger goes by what sessions do, as last looked
         self._seen: dict[str, Seen] | None = None
@@ -93,7 +96,7 @@ class Finder:
             assert isinstance(plan.when, SessionEvents)
             means = set(plan.when.sessions) or self._of_project(plan.when.project or "", everyone)
             own = self.own(trigger, everyone)
-            found.append(Watching(trigger, plan, plan.when, frozenset(means - own)))
+            found.append(Watching(trigger, plan, plan.when, frozenset(means - own), frozenset(own)))
         return found
 
     def _of_project(self, project: str, everyone: list[Member]) -> set[str]:
@@ -125,6 +128,9 @@ class Finder:
         self.waits = False
         now, watching = self.now(), self._watching(sessions)
         self.hears = bool(watching)
+        came = False
+        for w in watching:  # the owner may have been at it, which takes a slowing off
+            came |= self.store.nets.wrote(w.trigger.id, w.sessions | w.own)
         if self._seen is None:
             self._seen = self.events.seen()
             self._kept = {sid: (dump(s.mark) if s.mark else "", s.at) for sid, s in self._seen.items()}
@@ -141,11 +147,10 @@ class Finder:
                 self._kept.pop(sid, None)
         self._needed = {sid: at for sid, at in self._needed.items() if sid in wanted}
         if not wanted:
-            return False
+            return came
         listed = {s.id: s for s in sessions}
         here, runs_in = self.here(), self.runs.going_in()
         self._name(watching, listed)
-        came = False
         for session_id in sorted(wanted):
             concerned = [w for w in watching if session_id in w.sessions]
             try:
@@ -264,12 +269,20 @@ class Finder:
             self._seen[session_id] = seen
             return False
         came = False
+        cause = self.cause(session_id) if event is not None and event[0] != ENDED else None  # its end is no turn
+        chain = cause.chain if cause is not None else []
         with self.db.transaction():
             if event is not None and before is not None:
                 what, at, name, line = event
                 for w in concerned:
-                    if w.hears(what, before) and self._as_read(w):
-                        came |= self.events.add(w.trigger.id, session_id, what, at, name, line)
+                    if not (w.hears(what, before) and self._as_read(w)):
+                        continue
+                    came_round = w.trigger.id in chain
+                    if came_round and cause is not None and cause.direct:  # straight of its own run
+                        self.runs.stopped(w.trigger.id, w.trigger.name, datetime.fromisoformat(at), seen.at)
+                        came = True
+                        continue
+                    came |= self.events.add(w.trigger.id, session_id, what, at, name, line, chain, came_round)
             self.events.see(session_id, seen)
         self._seen[session_id], self._kept[session_id] = seen, (as_text, seen.at)
         return came

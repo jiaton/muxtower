@@ -25,6 +25,7 @@ from muxtower.triggers.models import (
     TriggerPatch,
     TriggerSpec,
 )
+from muxtower.triggers.nets import Nets
 from muxtower.triggers.plan_store import Place, PlanRow, PlanStore
 from muxtower.triggers.plans import PausedBy, RunState, TriggerRun
 from muxtower.triggers.run_store import RunStore
@@ -106,6 +107,8 @@ class TriggerStore:
     def __init__(self, db: Database) -> None:
         self.db = db
         self.plans, self.runs = PlanStore(db), RunStore(db)  # timers' (migration 076)
+        self.nets = Nets(db)
+        self.now: Callable[[], datetime] = _now  # set by the service
         self.changed: Callable[[], object] | None = None  # set by the app: a trigger was made, changed or decided
         self._asks: dict[str, list[TriggerAsk]] | None = None  # by the session that made them; None: read again
         self._asks_gen = 0  # raised by each change: an answer read across one is not kept
@@ -160,7 +163,20 @@ class TriggerStore:
             needs = "failures"
         if plan is not None and not enabled and plan.paused_by is PausedBy.MODE:
             needs = "mode"
+        if plan is not None and not enabled and plan.paused_by is PausedBy.ROUNDS:
+            needs = "rounds"
+        if plan is not None and not enabled and plan.paused_by is PausedBy.AWAY:
+            needs = "away"
+        by_events = plan is not None and isinstance(plan.when, SessionEvents)
+        slowed = None
+        if by_events and plan is not None and plan.ended is None and enabled:
+            held = plan.hold_back or row["origin_session"] is not None  # as `holds_back`
+            slowed = self.nets.shown(row["id"], self.now()) if held else None
+        if plan is not None and row["origin_session"] is not None:
+            plan = replace(plan, hold_back=True)
         return Trigger(
+            runs_24h=self.nets.today(row["id"], self.now()) if by_events else None,
+            slowed=slowed,
             needs_owner=needs,
             plan=plan.shown() if plan else None,
             paused_by=plan.paused_by if plan and not enabled else None,  # `enabled` is what counts

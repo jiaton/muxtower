@@ -17,6 +17,7 @@ from muxtower.triggers.plans import NEW_REASONS, SHOWN_RUNS, RunBy, RunReason, R
 logger = logging.getLogger("muxtower.triggers")
 
 KEPT_RUNS = 500  # per trigger, its newest
+STOPPED = 0  # the `round` of one that was skipped because it would go round again
 # The run with the highest number of each name: kept whatever goes, so that no number is given twice to a name.
 _LAST_NUMBERS = (
     "SELECT id FROM (SELECT id, MAX(number) FROM trigger_runs WHERE number IS NOT NULL GROUP BY name)"  # its very row
@@ -56,6 +57,7 @@ def _run(r: sqlite3.Row) -> TriggerRun:
         result=r["result"], handed_at=moment(r["handed_at"]), ended_at=moment(r["ended_at"]), late=bool(r["late"]),
         reason=r["waits"] or r["reason"], times=r["times"], detail=r["detail"],
         fresh=r["fresh"] if r["fresh"] in (Clear.CLEARED, Clear.FAILED) else None,
+        round=r["round"] or None, stopped="round" if r["round"] == STOPPED else None,
     )  # fmt: skip
 
 
@@ -133,21 +135,22 @@ class RunStore:
             return run
 
     def skip(
-        self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason, times: int = 1,
-        detail: str | None = None, by: RunBy = RunBy.PLAN,
+        self, trigger_id: str, name: str, planned_at: datetime, at: datetime, reason: RunReason | None, times: int = 1,
+        detail: str | None = None, by: RunBy = RunBy.PLAN, came_round: int | None = None,
     ) -> None:  # fmt: skip
         """Planned times that never went in, from `planned_at` on. Right after others skipped for the same reason,
         they are counted on that row."""
         with self.db.transaction() as conn:
             last = conn.execute(
-                "SELECT id, by, result, COALESCE(waits, reason) AS reason FROM trigger_runs WHERE trigger_id = ?"
+                "SELECT id, by, result, round, COALESCE(waits, reason) AS reason FROM trigger_runs WHERE trigger_id = ?"
                 " ORDER BY id DESC LIMIT 1",
                 (trigger_id,),
             ).fetchone()
-            if last is not None and (last["by"], last["result"], last["reason"]) == (
+            if last is not None and (last["by"], last["result"], last["reason"], last["round"]) == (
                 by,
                 RunResult.SKIPPED,
                 reason,
+                came_round,
             ):
                 conn.execute("UPDATE trigger_runs SET times = times + ?, ended_at = ?, detail = ? WHERE id = ?",
                              (times, stamp(at), detail, last["id"]))  # fmt: skip
@@ -155,11 +158,16 @@ class RunStore:
             why = _why(reason)
             conn.execute(
                 "INSERT OR IGNORE INTO trigger_runs (trigger_id, name, by, planned_at, state, result, ended_at, reason,"
-                " waits, times, chain, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " waits, times, chain, detail, round) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (trigger_id, name, by, stamp(planned_at), RunState.ENDED, RunResult.SKIPPED, stamp(at),
-                 why["reason"], why["waits"], times, json.dumps([trigger_id]), detail),
+                 why["reason"], why["waits"], times, json.dumps([trigger_id]), detail,
+                 came_round),
             )  # fmt: skip
             self._trim(conn, trigger_id)
+
+    def stopped(self, trigger_id: str, name: str, at: datetime, now: datetime) -> None:
+        """What would have set it off came straight of its own run: told in its history, and no more."""
+        self.skip(trigger_id, name, at, now, None, by=RunBy.EVENT, came_round=STOPPED)
 
     def drop(self, run_id: int, at: datetime, reason: RunReason, detail: str | None = None, keep: bool = False) -> bool:
         """A run that waits, or stands among the tasks and is not typed yet, will not go in: skipped, counted as
@@ -341,7 +349,7 @@ class RunStore:
         columns = ", ".join(f"{name} = ?" for name in texts)  # names from this code alone, checked below
         assert texts.keys() <= {"number", "name", "session_id", "state", "result", "handed_at", "ended_at", "late",
                                 "reason", "waits", "detail", "said", "unread", "held_push", "fresh",
-                                "fresh_at", "seen_wrote_at", "made", "chain", "others"}  # fmt: skip
+                                "fresh_at", "seen_wrote_at", "made", "chain", "others", "round"}  # fmt: skip
         with self.db.connect() as conn:
             cur = conn.execute(
                 f"UPDATE trigger_runs SET {columns} WHERE id = ? AND state IN ({','.join('?' * len(states))})",  # noqa: S608

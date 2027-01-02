@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
+from muxtower.auth.ports import CLI_TOKEN_NAME
 from muxtower.errors import Unavailable
 from muxtower.infra.bus import EventBus
 from muxtower.mcp.caller import CALLER, Caller
@@ -153,16 +154,16 @@ def test_one_that_says_what_became_of_a_task_leaves_it_as_it_was(hub: Hub) -> No
     assert stands(hub, writer) == (["trg_a"], True) and BOUNCE_LABEL == "muxtower event"
 
 
-def test_one_from_nobody_known_has_none(hub: Hub) -> None:
-    """The command line, which an agent may have used, and the hub's own."""
+@pytest.mark.parametrize("device", [CLI_TOKEN_NAME, "phone"])
+def test_one_from_the_command_line_has_none_and_is_no_sign_of_the_owner(hub: Hub, device: str) -> None:
+    """An agent may have used that one. One of the owner's own devices is a sign of them."""
     writer = hub.agent("writer")
-    before = causes(hub)
     at(hub, writer, "trg_a")
-    began = before.read(writer)
-    send(hub, None, writer, device="cli")
+    hub.clock += timedelta(minutes=5)
+    send(hub, None, writer, device=device)
     deliver(hub)
-    after = before.read(writer)
-    assert began and after and (after.chain, after.owner_at) == ([], began.owner_at)  # the owner was not there
+    after = causes(hub).read(writer)
+    assert after and (after.chain, after.owner_at) == ([], hub.clock if device == "phone" else None)
 
 
 def test_what_did_not_go_in_is_not_written_and_what_may_have_is(hub: Hub) -> None:

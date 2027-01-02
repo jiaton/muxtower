@@ -37,6 +37,7 @@ def causes(
     found = Causes(engine.db, engine.store.runs, lambda sid: directory.find(sid), lambda: engine.service.now())
     found.is_hub = loop.is_hub
     loop.causes = engine.tasks.causes = found
+    loop.finder.cause = found.cause
     engine.metre.found = engine.new.began = found.run
     telling: set[asyncio.Task[None]] = set()
 

@@ -65,12 +65,13 @@ class _Spec(BaseModel):
     # is to run the plain ones.
     fresh: Fresh = Fresh.OFF
     place: Place = Place.SESSION
+    hold_back: bool = True
 
     def kept(self) -> str:
-        return self.model_dump_json(exclude={k for k in ("fresh", "place") if getattr(self, k) == _PLAIN[k]})
+        return self.model_dump_json(exclude={k for k, plain in _PLAIN.items() if getattr(self, k) == plain})
 
 
-_PLAIN = {"fresh": Fresh.OFF, "place": Place.SESSION}
+_PLAIN = {"fresh": Fresh.OFF, "place": Place.SESSION, "hold_back": True}
 
 
 def _as_kept(cause: Cause) -> Once | Every | Daily | _BySessions:
@@ -100,6 +101,7 @@ class PlanRow:
     failures: int = 0  # failed runs in a row
     fresh: Fresh = Fresh.OFF
     place: Place = Place.SESSION
+    hold_back: bool = True  # of one that goes by what sessions do (`nets.py`, `holds_back`)
 
     def asked_for(self) -> dict[str, Any] | None:
         """What an approval binds to beside the trigger's own; None for one that needs none."""
@@ -115,7 +117,7 @@ class PlanRow:
         when = None if isinstance(self.when, SessionEvents) else self.when
         return Plan(
             when=when, events=by_events, zone=self.zone, ends=self.ends, tell=self.tell, next_at=self.next_at,
-            runs=self.runs, ended=self.ended, fresh=self.fresh,
+            runs=self.runs, ended=self.ended, fresh=self.fresh, hold_back=self.hold_back,
         )  # fmt: skip
 
 
@@ -144,7 +146,7 @@ def _row(r: sqlite3.Row) -> PlanRow:
         start=datetime.fromisoformat(r["start"]), next_at=moment(r["next_at"]), runs=r["runs"],
         paused_by=PausedBy(r["paused_by"]) if r["paused_by"] else None,
         ended=Ended(at=ended_at, why=EndReason(r["ended_why"])) if ended_at else None,
-        failures=r["failures"], fresh=spec.fresh, place=spec.place,
+        failures=r["failures"], fresh=spec.fresh, place=spec.place, hold_back=spec.hold_back,
     )  # fmt: skip
 
 
@@ -177,7 +179,12 @@ class PlanStore:
         """The whole row: only inside the transaction `plan` was read in, or for a new one."""
         assert plan.when is not None, "a plan that cannot be read is never written back"
         spec = _Spec(
-            when=_as_kept(plan.when), ends=plan.ends, tell=plan.tell, fresh=plan.fresh, place=plan.place
+            when=_as_kept(plan.when),
+            ends=plan.ends,
+            tell=plan.tell,
+            fresh=plan.fresh,
+            place=plan.place,
+            hold_back=plan.hold_back,
         ).kept()
         with self.db.connect() as conn:
             conn.execute(

@@ -32,11 +32,12 @@ class KeptEvent:
     line: str
     chain: list[str]
     times: int  # more than 1: it also stands for older ones that were let go
+    came_round: bool = False  # its own trigger is among those that led to it, by way of an agent's message
 
 
 def _kept(r: sqlite3.Row) -> KeptEvent:
     return KeptEvent(r["id"], datetime.fromisoformat(r["at"]), r["trigger_id"], r["session_id"], r["what"], r["name"],
-                     r["line"], [str(t) for t in json.loads(r["chain"])], r["times"])  # fmt: skip
+                     r["line"], [str(t) for t in json.loads(r["chain"])], r["times"], bool(r["round"]))  # fmt: skip
 
 
 @dataclass
@@ -71,26 +72,35 @@ class EventStore:
     # --- events --------------------------------------------------------------------------------------
 
     def add(
-        self, trigger_id: str, session_id: str, what: str, at: str, name: str, line: str, chain: Iterable[str] = ()
+        self,
+        trigger_id: str,
+        session_id: str,
+        what: str,
+        at: str,
+        name: str,
+        line: str,
+        chain: Iterable[str] = (),
+        came_round: bool = False,
     ) -> bool:
         """False: it is kept already."""
         with self.db.transaction() as conn:
             cur = conn.execute(
-                "INSERT OR IGNORE INTO trigger_events (trigger_id, session_id, what, at, name, line, chain)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (trigger_id, session_id, what, at, name, line, json.dumps(list(chain))),
+                "INSERT OR IGNORE INTO trigger_events (trigger_id, session_id, what, at, name, line, chain, round)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (trigger_id, session_id, what, at, name, line, json.dumps(list(chain)), int(came_round)),
             )
             if cur.rowcount != 1:
                 return False
             waiting = conn.execute(
-                "SELECT id, times FROM trigger_events WHERE trigger_id = ? AND run_id IS NULL ORDER BY id",
+                "SELECT id, times, round FROM trigger_events WHERE trigger_id = ? AND run_id IS NULL ORDER BY id",
                 (trigger_id,),
             ).fetchall()
             if (over := len(waiting) - MOST_KEPT) > 0:  # the oldest go, counted on the one after them
                 conn.execute("DELETE FROM trigger_events WHERE trigger_id = ? AND run_id IS NULL AND id < ?",
                              (trigger_id, waiting[over]["id"]))  # fmt: skip
-                conn.execute("UPDATE trigger_events SET times = times + ? WHERE id = ?",
-                             (sum(r["times"] for r in waiting[:over]), waiting[over]["id"]))  # fmt: skip
+                conn.execute("UPDATE trigger_events SET times = times + ?, round = MAX(round, ?) WHERE id = ?",
+                             (sum(r["times"] for r in waiting[:over]), max(r["round"] for r in waiting[:over]),
+                              waiting[over]["id"]))  # fmt: skip
             return True
 
     def waiting(self, trigger_id: str, run_id: int | None = None) -> list[KeptEvent]:

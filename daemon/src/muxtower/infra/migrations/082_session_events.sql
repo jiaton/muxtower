@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS session_causes (
     chain TEXT NOT NULL,           -- JSON: the triggers that led to it
     direct INTEGER NOT NULL DEFAULT 0,  -- 1: the last step was a trigger, 0: an agent's own message
     wrote_at TEXT,                 -- the session's `owner_wrote_at` as last seen: another value, and the owner wrote
-    owner_at TEXT NOT NULL,        -- when that was seen to change, by the hub's clock
+    owner_at TEXT,                 -- when that was seen to change, by the hub's clock. NULL: not seen to write since
+                                   -- the hub knows it
     gone_at TEXT                   -- since when it is listed no more: after 30 days its row goes
 );
 -- Where a trigger stands that ran a lot without the owner.

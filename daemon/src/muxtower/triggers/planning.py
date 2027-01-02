@@ -98,10 +98,13 @@ def _same(one: Cause | None, other: Cause) -> bool:
 
 
 def _owners_no(timer: Trigger) -> str | None:
-    """What the owner did to stop it, which its agent does not undo. Rejected: on an older daemon, which asked."""
+    """Why its agent does not start it again, nor clear it away, in words: the owner stopped it, or it paused itself
+    for running so much without them, which only they lift. Rejected: on an older daemon, which asked."""
     if timer.approval.state == "rejected":
-        return "rejected"
-    return "paused" if timer.paused_by is PausedBy.OWNER else None
+        return f"the owner rejected {timer.name}"
+    if timer.paused_by is PausedBy.OWNER:
+        return f"the owner paused {timer.name}"
+    return f"{timer.name} ran a lot without the owner and is paused" if timer.paused_by in OURS else None
 
 
 def _not_endless(when: Cause, ends: Ends) -> None:
@@ -162,6 +165,11 @@ def cause_of(new: NewPlan, events_too: bool) -> Cause:
     return new.when
 
 
+def _held_back(new: NewPlan, row: PlanRow) -> bool:
+    """One it leaves out stays as it is. A timer always has the plain word, which is not kept."""
+    return True if new.events is None else row.hold_back if new.hold_back is None else new.hold_back
+
+
 def _in_range(when: Cause, ends: Ends) -> None:
     years = [when.at.year] if isinstance(when, Once) else []
     if ends.on is not None:
@@ -200,7 +208,7 @@ class Planner:
         if not isinstance(when, SessionEvents):
             when = clock.settled(when, ZoneInfo(zone))
         made = replace(row, when=when, zone=zone, ends=new.ends, tell=new.tell, start=self.now(), runs=0, ended=None,
-                       failures=0, fresh=new.fresh or row.fresh)  # fmt: skip
+                       failures=0, fresh=new.fresh or row.fresh, hold_back=_held_back(new, row))  # fmt: skip
         if _no_more(made, self.now()):
             raise Invalid("that time has passed" if isinstance(when, Once) else "its last day is over before it starts")
         return replace(made, next_at=following(made, self.now()))
@@ -217,6 +225,7 @@ class Planner:
             row = replace(row, next_at=None, paused_by=PausedBy.OWNER)
         made = spec.model_copy(update={"rate_per_hour": None})
         trigger, _ = self.store.create(made, approved_by=device, plan=row)
+        self.store.nets.owner(trigger.id, self.now())
         return trigger
 
     def from_outside(self, spec: NewTrigger, device: str) -> tuple[Trigger, str]:
@@ -326,7 +335,7 @@ class Planner:
             if was is None:
                 self._name_is_free(name, session_id)
             elif (no := _owners_no(was)) is not None:
-                raise Conflict(f"the owner {no} {name}: it stays as it is. Use another name")
+                raise Conflict(f"{no}: it stays as it is. Use another name")
             waiting = [t for t in made if t is not was and t.approval.state == "pending"]
             if whose == "asked" and len(waiting) >= MAX_PENDING:
                 raise Invalid(too_many_wait())
@@ -358,6 +367,8 @@ class Planner:
                 if let_go is None:
                     raise Conflict(f"{trigger.name}: its time has passed. Give it a new one, then approve it")
                 self.store.plans.save(trigger_id, let_go if trigger.enabled else replace(let_go, next_at=None))
+            if row is not None:
+                self.store.nets.owner(trigger_id, self.now())
         self.store.touched()
         return self.store.get(trigger_id)
 
@@ -381,7 +392,7 @@ class Planner:
             if row.ended is not None:
                 raise Conflict(f"{trigger.name} has ended: create_trigger with the same name starts it anew")
             if on and (no := _owners_no(trigger)) is not None:
-                raise Conflict(f"the owner {no} {trigger.name}: only they start it again")
+                raise Conflict(f"{no}: only they start it again")
             plan = self._switched(trigger, row, on, PausedBy.AGENT, self.now())
             self.store.update(trigger_id, TriggerPatch(enabled=on), owner=False)
             counted = self.store.plans.get(trigger_id) or plan  # a run that was not typed is not counted
@@ -393,9 +404,10 @@ class Planner:
         with self.store.db.transaction():
             trigger = self.store.get(trigger_id)
             if trigger.plan is not None:
-                no = "changed" if trigger.origin.kind == "owner" else _owners_no(trigger)
+                changed = f"the owner changed {trigger.name}"
+                no = changed if trigger.origin.kind == "owner" else _owners_no(trigger)
                 if no is not None:
-                    raise Conflict(f"the owner {no} {trigger.name}: only they delete it")
+                    raise Conflict(f"{no}: only they delete it")
             self.store.delete(trigger_id)
 
     def change(self, trigger_id: str, patch: TriggerPatch, device: str) -> Trigger:
@@ -414,7 +426,9 @@ class Planner:
             if (run := self.store.runs.open_of(trigger_id)) is not None and self.store.runs.give_back(run.id):
                 # Not typed yet: it goes in with what the timer says now, where it aims now, if at all.
                 row = self.store.plans.get(trigger_id) or row
-            return self._change_timer(self.store.get(trigger_id), row, patch, device)
+            self._change_timer(self.store.get(trigger_id), row, patch, device)
+            self.store.nets.owner(trigger_id, self.now())
+            return self.store.get(trigger_id)
 
     def _change_timer(self, was: Trigger, row: PlanRow, patch: TriggerPatch, device: str) -> Trigger:
         now = self.now()
@@ -430,6 +444,8 @@ class Planner:
             patch = patch.model_copy(update={"action": self._with_mode(action)})
         plan, owned = row, False
         if patch.plan is not None:
+            if patch.plan.hold_back is False and patch.plan.events is not None and was.origin.session_id is not None:
+                raise Conflict(f"{was.name} was made by an agent: it always holds back when it runs a lot without you")
             plan, owned = self._replanned(row, patch.plan, was.enabled)
             if (row.ended is not None or row.when is None) and patch.enabled is None:
                 patch = patch.model_copy(update={"enabled": True})  # it starts anew
@@ -472,7 +488,7 @@ class Planner:
         if not same or row.ended is not None:
             plan = self._planned(new, zone, row)
             return plan, not same or (new.ends, plan.fresh) != (row.ends, row.fresh)
-        plan = replace(row, ends=new.ends, tell=new.tell, fresh=new.fresh or row.fresh)
+        plan = replace(row, ends=new.ends, tell=new.tell, fresh=new.fresh or row.fresh, hold_back=_held_back(new, row))
         if new.ends != row.ends and not isinstance(plan.when, Once):
             now = self.now()
             later = following(plan, now)
@@ -487,6 +503,8 @@ class Planner:
 
     def _switched(self, was: Trigger, plan: PlanRow, on: bool, by: PausedBy, now: datetime) -> PlanRow:
         """Paused: nothing runs, a run that waits neither. On again: from now on, what was missed is not run."""
+        if not on and not was.enabled and plan.paused_by in OURS:
+            return plan  # changed while it is paused by itself: what waits for Go on waits on
         if not on:
             if was.run is not None:
                 self.store.runs.drop(was.run.id, now, RunReason.PAUSED)
@@ -508,11 +526,15 @@ class Planner:
         return let_go
 
     def full_pace(self, trigger_id: str) -> Trigger:
-        """The owner takes the slowing off: none is slowed yet."""
+        """The owner takes the slowing off."""
         trigger = self.store.get(trigger_id)
         if not trigger.enabled:
             raise Conflict(f"{trigger.name} is paused")
-        return trigger
+        if trigger.slowed is None:
+            return trigger
+        self.store.nets.owner(trigger_id, self.now())
+        self.store.touched()
+        return self.store.get(trigger_id)
 
     def run_now(self, trigger_id: str, shown: datetime | None = None) -> TriggerRun:
         """The owner's Run now: waits for its session as any run does. Its plan stays as it is. Where it would clear
@@ -559,6 +581,7 @@ class Planner:
                 self.store.runs.set(run.id, [RunState.WAITING], seen_wrote_at=at)
             if isinstance(run, Taken):
                 raise Conflict(f"a run of {trigger.name} waits or goes already")
+            self.store.nets.owner(trigger_id, self.now())
         if again:
             self.hurry(run.id)
         self.store.touched()

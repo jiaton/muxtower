@@ -29,6 +29,7 @@ from muxtower.triggers.fresh_runs import FreshRuns
 from muxtower.triggers.last_metre import ITEMS, LOOK_AGAIN, LastMetre
 from muxtower.triggers.messages import pushed, run_message
 from muxtower.triggers.models import DeliverAction, NotifyAction, StartAction, Trigger, TriggerPatch
+from muxtower.triggers.nets import ROUNDS, holds_back
 from muxtower.triggers.new_runs import NewRuns, skipped_text
 from muxtower.triggers.plan_store import OURS, Place, PlanRow, place_of
 from muxtower.triggers.planning import following, over
@@ -70,6 +71,7 @@ class TimerEngine:
         self.clock: Callable[[], float] = time.monotonic
         self._missing: dict[int, float] = {}  # a run whose session is not found → since when
         self._started = False
+        self._later: list[datetime] = []  # when one that is slowed down may go off again
         directory = tasks.directory
         self.metre = LastMetre(
             self.runs, lambda sid: directory.find(sid), lambda sid: directory.conversation(sid, 0, ITEMS).items,
@@ -106,6 +108,7 @@ class TimerEngine:
         """Blocking. What is due, then what waits. When the next time comes; None: none does."""
         now = self.service.now()
         self.fresh.again.clear()
+        self._later.clear()
         self.reminders.again.clear()
         if not self._started:
             self._started = True
@@ -121,7 +124,7 @@ class TimerEngine:
             if run.state in (RunState.QUEUED, RunState.TYPING):
                 self._alone(run.trigger_id, partial(self._look_for, run))
         times = [p.next_at for p in self.plans.all().values() if p.next_at is not None and p.next_at > now]
-        times += self.fresh.again + self.reminders.again
+        times += self.fresh.again + self.reminders.again + self._later
         if any(r.state is RunState.TYPING for r in self.runs.open()):
             times.append(now + timedelta(seconds=LOOK_AGAIN))
         self._alone("(pushes)", lambda: times.append(at) if (at := self.results.push_due(now)) else None)
@@ -173,6 +176,7 @@ class TimerEngine:
         archived = to is not None and self._archived(to)
         before = after = self.plans.get(trigger_id)
         say: str | None = None
+        kind = "paused"
         with self.db.transaction():
             plan = self.plans.get(trigger_id)
             if plan is None or plan.when is None or plan.ended is not None:
@@ -196,10 +200,11 @@ class TimerEngine:
                     start = now if isinstance(plan.when, SessionEvents) else plan.start  # a timer's grid stays
                     plan = replace(plan, paused_by=None, next_at=None, start=start)
                     self.plans.save(trigger_id, plan)
-                self._move(trigger, plan, now)
+                if (why := self._move(trigger, plan, now)) is not None:
+                    say, kind = f"{trigger.name} paused: {why}", f"held back {now}"  # each pause is told
             after = self.plans.get(trigger_id)
         if say is not None:
-            self.service.push_once(trigger, "paused", say)
+            self.service.push_once(trigger, kind, say)
         if after != before:
             self.store.touched()
 
@@ -229,21 +234,19 @@ class TimerEngine:
         plan = self._without_run(trigger, plan, now, by in OURS, RunReason.PAUSED)
         self.plans.save(trigger.id, replace(plan, next_at=None, paused_by=by))
 
-    def _move(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
+    def _move(self, trigger: Trigger, plan: PlanRow, now: datetime) -> str | None:
         """Claims its time, or skips it while its run before is under way, and moves the plan past every time that
-        has come, all in the caller's transaction."""
+        has come, all in the caller's transaction. Why it paused itself instead; None: it did not."""
         assert plan.when is not None
         under_way = self.runs.open_of(trigger.id)
         if isinstance(plan.when, SessionEvents):  # it never has a next time
-            if under_way is None:
-                self._take_up(trigger, plan, now)
-            return
+            return self._take_up(trigger, plan, now, under_way)
         if plan.next_at is None:  # its last run is under way or over, or an older daemon left none
             if under_way is None:
                 self._go_on(trigger.id, plan, now)
-            return
+            return None
         if plan.next_at > now or (under_way is not None and isinstance(plan.when, Once)):
-            return  # a single time is not lost to a Run now: it goes off after it
+            return None  # a single time is not lost to a Run now: it goes off after it
         planned, last_day = plan.next_at, None if isinstance(plan.when, Once) else plan.ends.on
         missed = clock.passed(plan.when, ZoneInfo(plan.zone), plan.start, planned, now, last_day)
         if under_way is None:
@@ -259,13 +262,28 @@ class TimerEngine:
             times = 1 + (missed[1] if missed else 0)
             self.runs.skip(trigger.id, trigger.name, planned, now, RunReason.PREVIOUS, times)
         self.plans.save(trigger.id, replace(plan, next_at=following(plan, now)))
+        return None
 
-    def _take_up(self, trigger: Trigger, plan: PlanRow, now: datetime) -> None:
+    def _take_up(self, trigger: Trigger, plan: PlanRow, now: datetime, under_way: TriggerRun | None) -> str | None:
         """What its sessions did and no run tells of yet: one run for all of it. Asked first whether it is over, which
-        nothing else may have noticed yet: what waits goes with its end."""
-        self._go_on(trigger.id, plan, now)
-        if kept := self.runs.events.waiting(trigger.id):
+        nothing else may have noticed yet: what waits goes with its end. Then whether it is held back (`nets.py`),
+        also for a run that waits: what came since may be its own work coming back."""
+        if under_way is not None and under_way.state is not RunState.WAITING:
+            return None
+        if under_way is None:
+            self._go_on(trigger.id, plan, now)
+        kept = self.runs.events.waiting(trigger.id, under_way.id if under_way is not None else None)
+        if kept and holds_back(trigger, plan):
+            found = self.store.nets.pauses(trigger.id, plan, any(e.came_round for e in kept), now)
+            if found is not None:
+                self._pause(trigger, plan, found[0], now)
+                return found[1]
+            if under_way is None and (later := self.store.nets.next_from(trigger.id, now)) is not None:
+                self._later.append(later)
+                return None
+        if kept and under_way is None:
             self.runs.claim(trigger.id, trigger.name, RunBy.EVENT, now, self._chain(trigger.id, kept))
+        return None
 
     @staticmethod
     def _chain(trigger_id: str, kept: list[KeptEvent]) -> list[str]:
@@ -417,8 +435,13 @@ class TimerEngine:
         if (found := self._may_go(trigger, run)) is None:
             return None
         plan, waiting = found
+        held = run.by is RunBy.EVENT and holds_back(trigger, plan)
+        if held and self._too_often(run, own, now):  # came since the last look: the next one pauses it
+            return None
         if run.by is RunBy.EVENT and not self._take(run, own, only):
             return None
+        came_round = held and any(e.came_round for e in self.runs.events.of(run.id))
+        rounds = self.store.nets.rounds(trigger.id, now) + 1 if came_round else None
         number = self.runs.next_number(trigger.id, trigger.name)
         if counts(run):
             plan = replace(plan, runs=plan.runs + 1)
@@ -427,11 +450,18 @@ class TimerEngine:
             self.plans.save(trigger.id, plan)
         late = counts(run) and now - run.planned_at >= LATE
         self.runs.set(run.id, [RunState.WAITING], number=number, name=trigger.name, handed_at=now, late=int(late),
-                      reason=waiting.reason if late else None, **values)  # fmt: skip
+                      reason=waiting.reason if late else None, round=rounds, **values)  # fmt: skip
+        if held:
+            self.store.nets.handed(trigger.id, now)
         none_after = plan.next_at is None
         if isinstance(plan.when, SessionEvents):
             none_after = over(plan, now) is not None or self._none_left(trigger.id, plan)
         return plan, number, counts(run) and none_after
+
+    def _too_often(self, run: TriggerRun, own: Set[str], now: datetime) -> bool:
+        kept = self.runs.events.waiting(run.trigger_id, run.id)
+        came_round = any(e.came_round for e in kept if e.session_id not in own)
+        return came_round and self.store.nets.rounds(run.trigger_id, now) >= ROUNDS
 
     def _not_sent(self, run: TriggerRun, why: str) -> None:
         """It failed before its agent had it. A single time has no next one, nor a task whose push would tell."""
@@ -545,6 +575,7 @@ class TimerEngine:
             trigger.name, trigger.instruction or "", plan, number, run.by, run.planned_at, now, last=last, tools=tools,
             never_says=never_says, not_fresh=not_fresh,
             name_of=partial(self._name_of, trigger.id), told=self.runs.events.of(run.id),
+            came_round=came.round if (came := self.runs.get(run.id)) is not None else None,
         )  # fmt: skip
 
     def _name_of(self, trigger_id: str, session_id: str) -> str:

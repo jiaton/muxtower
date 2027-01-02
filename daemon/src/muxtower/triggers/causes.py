@@ -36,7 +36,7 @@ TAKES_IT_IN = 10.0  # seconds after a message in which its session may still be 
 class Cause:
     chain: list[str]  # the triggers, in the order they came
     direct: bool  # the last step was a trigger itself, not an agent's message
-    owner_at: datetime  # when the owner was last seen to write there, by the hub's clock
+    owner_at: datetime | None  # when the owner was last seen to write there, by the hub's clock. None: never yet
 
 
 P = ParamSpec("P")
@@ -63,6 +63,10 @@ def _logged(otherwise: Callable[[], R]) -> Callable[
 
 
 def _nothing() -> None:
+    return None
+
+
+def _not_known() -> "Cause | None":
     return None
 
 
@@ -95,12 +99,15 @@ class Causes:
         with self.db.transaction() as conn:
             return _chain(self._seen(conn, session.id, _wrote(session))["chain"])
 
+    @_logged(_not_known)
+    def cause(self, session_id: str) -> Cause | None:
+        """`read`, for one who goes on without it."""
+        return self.read(session_id)
+
     def read(self, session_id: str) -> Cause | None:
         with self.db.connect() as conn:
             row = conn.execute("SELECT * FROM session_causes WHERE session_id = ?", (session_id,)).fetchone()
-        return (
-            Cause(_chain(row["chain"]), bool(row["direct"]), datetime.fromisoformat(row["owner_at"])) if row else None
-        )
+        return Cause(_chain(row["chain"]), bool(row["direct"]), moment(row["owner_at"])) if row else None
 
     # --- a message went in (or may have) -------------------------------------------------------------
 
@@ -177,8 +184,8 @@ class Causes:
         """Its row as it stands, with when the owner wrote there (`wrote`, by its machine's clock; None: not said). In
         the caller's transaction."""
         conn.execute(
-            "INSERT OR IGNORE INTO session_causes (session_id, chain, wrote_at, owner_at) VALUES (?, '[]', ?, ?)",
-            (session_id, wrote, stamp(self.now())),
+            "INSERT OR IGNORE INTO session_causes (session_id, chain, wrote_at) VALUES (?, '[]', ?)",
+            (session_id, wrote),
         )
         row = self._row(conn, session_id)
         if wrote is not None and row["wrote_at"] != wrote:
