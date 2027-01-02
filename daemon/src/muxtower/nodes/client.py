@@ -487,7 +487,7 @@ class HubClient:
             return asked.result(timeout + 5)
         except Invalid as exc:
             if "unknown method" in str(exc):
-                raise Unavailable(f"the hub runs an older muxtower that does not answer {method}: update it") from exc
+                raise HubOutdated(f"the hub runs an older muxtower that does not answer {method}: update it") from exc
             raise
 
     def add_todo(self, text: str, timeout: float = 1.5) -> None:

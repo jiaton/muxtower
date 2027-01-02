@@ -99,6 +99,7 @@ from muxtower.sessions.thoughts import Thinking, gone
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, kind_of
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turn_end import after_turn_end
+from muxtower.sessions.typed_keys import TypedKeys
 from muxtower.sessions.unseen import Unseen
 from muxtower.shared.directory import Sharing
 from muxtower.slash.service import parse as parse_slash
@@ -270,6 +271,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         # state written after each change, one write per session at a time (`_keep_held`), so the last one written is
         # the latest; a lock per stripe of sessions, so one's large pictures hold up no other.
         self.held_store: HeldInputStore | None = None
+        self.typed_keys: TypedKeys | None = None  # set by the app; None: a message's key is not looked at
         # The files of its pictures, set by the app before `load_held`; None: a held message keeps copies of them.
         self.held_pictures: HeldPictures | None = None
         self._keeping_locks = [threading.Lock() for _ in range(32)]
@@ -1021,9 +1023,14 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         wait = config.verdict_after + VERDICT_SLACK
         return self.terminal.submits.outcome(session_id, mark, wait)
 
-    def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
-        """Send a teammate's message only after checking the pane under the same lock as owner input."""
+    def send_if_no_dialog(self, session_id: str, body: SendInput, *, key: str | None = None) -> bool:
+        """Send a teammate's message only after checking the pane under the same lock as owner input. `key`: this very
+        message's; one that went in by it before is not typed again (True), nor one of which that is not known
+        (MaybeTyped). A second request for it waits at the lock until the first has ended."""
+        keys = self.typed_keys if key is not None else None
         with self._input_lock(session_id):
+            if keys is not None and keys.typed(key or ""):
+                return True
             if self._first_waiting(session_id) is not None or self.get(session_id).login_terminal:
                 return False
             state = self.get(session_id).state
@@ -1037,7 +1044,16 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
                 return False
             if after_error and not linked and not self._box_empty(session_id):
                 return False
-            self.send_input(session_id, body, sender=Sender.TEAM)
+            if keys is not None:
+                keys.begin(key or "")
+            try:
+                self.send_input(session_id, body, sender=Sender.TEAM)
+            except Exception:
+                if keys is not None:
+                    keys.end(key or "", went=False)
+                raise
+            if keys is not None:
+                keys.end(key or "", went=True)
             return True
 
     def _dialog_shows(self, session_id: str) -> bool:

@@ -210,7 +210,7 @@ def test_time_counts_and_not_rounds_and_one_good_try_forgets_it(three: Three, mo
         _rounds(three, 200, seconds=RAISED_SECONDS - 1)
         assert three.held()
     with monkeypatch.context() as asks:
-        asks.setattr(directory, "send_if_no_dialog", lambda *_: False)
+        asks.setattr(directory, "send_if_no_dialog", lambda *_, **__: False)
         _rounds(three, 1)
     _raises(three, monkeypatch, directory, "refuse_unowned_text")
     _rounds(three, 2, seconds=RAISED_SECONDS - 1)
@@ -320,7 +320,7 @@ def test_a_run_s_mark_is_put_back_at_each_raise(three: Three, monkeypatch: pytes
             raise sqlite3.OperationalError("database is locked")
         real(run_id)
 
-    def taken(*_: Any) -> bool:
+    def taken(*_: Any, **__: Any) -> bool:
         raise BoxTaken("text in its box")
 
     with monkeypatch.context() as broken:
@@ -349,7 +349,7 @@ def test_a_run_whose_mark_cannot_be_put_back_at_once_still_ends_as_failed(
         fault.append(False)
         real(run_id)
 
-    def taken(*_: Any) -> bool:
+    def taken(*_: Any, **__: Any) -> bool:
         fault[0] = True
         raise BoxTaken("text in its box")
 

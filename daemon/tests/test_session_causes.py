@@ -170,11 +170,11 @@ def test_what_did_not_go_in_is_not_written_and_what_may_have_is(hub: Hub) -> Non
     pm, writer, directory = hub.agent("pm"), hub.agent("writer"), hub.app.state.directory
     at(hub, pm, "trg_a")
     send(hub, pm, writer)
-    directory.send_if_no_dialog = lambda *_: False  # it waits on a prompt
+    directory.send_if_no_dialog = lambda *_, **__: False  # it waits on a prompt
     deliver(hub)
     assert stands(hub, writer) == ([], False)
 
-    def no_answer(*_: Any) -> bool:
+    def no_answer(*_: Any, **__: Any) -> bool:
         raise Unavailable("its computer did not answer")
 
     directory.send_if_no_dialog = no_answer

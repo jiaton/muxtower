@@ -149,7 +149,7 @@ def test_a_task_to_one_started_again_is_delivered_though_a_late_list_has_it_arch
     hub.on_event(name, "sessions", [archived("a1")])
     source, typed = app.state.node_sessions, []
 
-    def typed_in(sid: str, body: SendInput) -> bool:
+    def typed_in(sid: str, body: SendInput, key: str | None = None) -> bool:
         typed.append((sid, body.text))
         return True
 

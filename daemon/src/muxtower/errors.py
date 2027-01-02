@@ -141,6 +141,11 @@ class EnterWithheld(Exception):
     says that nothing was typed (`nothing_typed`) and would have it typed again."""
 
 
+class MaybeTyped(Exception):
+    """A message asked for again by its key (`sessions/typed_keys.py`), whose typing was begun before and never ended:
+    nothing is typed now, and nobody knows whether it went in then."""
+
+
 class HubOutdated(NotSent):
     """This node's hub is there, and too old for what was asked: trying again changes nothing until it is updated."""
 

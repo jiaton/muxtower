@@ -159,6 +159,7 @@ from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.titles import Titles
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turns import TurnWatcher
+from muxtower.sessions.typed_keys import TypedKeys
 from muxtower.sessions.watch_store import WatchStore
 from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
@@ -178,7 +179,7 @@ from muxtower.teams.remote_places import RemotePlaces
 from muxtower.teams.renaming import ProjectRenames
 from muxtower.teams.repository import SqliteTaskRepository, SqliteTeamRepository
 from muxtower.teams.service import TeamService
-from muxtower.teams.tasks import TaskService, corrected_text, stuck_text, undelivered_text, waiting_text
+from muxtower.teams.tasks import TaskService, corrected_text, stuck_text, undelivered_text, unsure_text, waiting_text
 from muxtower.teamtrust.conversed import ConversedWatch
 from muxtower.teamtrust.marks import TeamFolders, TeamMarks
 from muxtower.teamtrust.service import TeamTrust
@@ -355,6 +356,7 @@ def create_app(
     terminal.submits.key = InstallKey(settings.state_dir / "typed_input_key", "the typed messages' key")
     terminal.submits.read_back(SqliteTypedInputs(db))
     directory.held_pictures = HeldPictures(settings.state_dir / "held")
+    directory.typed_keys = TypedKeys(db)
     directory.load_held(SqliteHeldInputs(db))  # the owner's held messages, read back before anything sends
     shared = SharedStore(settings.state_dir / "shared", lambda: settings.attachments.max_mb * 1024 * 1024)
     directory.linked_max_bytes = lambda: settings.attachments.max_mb * 1024 * 1024  # files linked in replies
@@ -629,6 +631,7 @@ def create_app(
     allowed_origins = app_origins(settings.cors.allowed_origins, joined.url if joined else None)
     teams.changed = lambda: bus.publish("sessions", None)
     team_tasks.changed = lambda: bus.publish("sessions", None)  # the team diagram follows (activity)
+    team_tasks.unsure = lambda task: bus.publish(f"undelivered:{task.to_id}", unsure_text(task))
     team_tasks.undelivered = lambda task, why: bus.publish(f"undelivered:{task.to_id}", undelivered_text(task, why))
     team_tasks.corrected = lambda task: bus.publish(f"undelivered:{task.to_id}", corrected_text(task))
     team_tasks.waiting = lambda task: bus.publish(f"undelivered:{task.to_id}", waiting_text(task.to_id))

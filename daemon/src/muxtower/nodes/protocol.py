@@ -87,6 +87,9 @@ EVENTS_SINCE = 18
 EVENT_ARGS = frozenset({"when_session", "on"})
 # A text longer than `MAX_TEXT` by its head (`HeadedInput`): an older node refuses it, so it is not sent there.
 HEADED_SINCE = 19
+# `send_if_no_dialog`'s answer, beside true and false, to a `key` whose typing was begun there and never ended. Only a
+# hub that gave the key gets it; an older node reads no key.
+MAYBE_TYPED = "maybe_typed"
 PROTOCOL = 19
 assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE, HEADED_SINCE)
 OLDEST = 1  # the oldest it still speaks

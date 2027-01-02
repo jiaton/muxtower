@@ -20,10 +20,10 @@ from typing import Any
 
 from muxtower.approval.models import ApprovalResult
 from muxtower.continuing.ports import Place
-from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, TooLarge
+from muxtower.errors import Conflict, ConflictCode, Invalid, MaybeTyped, NotFound, TooLarge
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import HEADED_SINCE, MAX_FRAME_BYTES, supports
+from muxtower.nodes.protocol import HEADED_SINCE, MAX_FRAME_BYTES, MAYBE_TYPED, supports
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile, typed
@@ -443,14 +443,20 @@ class NodeSource(PaneInputSource):
             is True
         )
 
-    def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool | None:
+    def send_if_no_dialog(self, session_id: str, body: SendInput, key: str | None = None) -> bool | None:
+        """`key`: kept there (`SessionDirectory.send_if_no_dialog`); an older node does not read it, and types again."""
         node, session = self._require(session_id)
         link = self.nodes.link_of(node.record.name)
         if not supports(link.protocol_version, "send_if_no_dialog"):
             return None
         _takes_length(link, body)
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
-        return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
+        if key is not None:
+            params["key"] = key
+        said = self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS)
+        if said == MAYBE_TYPED:
+            raise MaybeTyped
+        return said is True
 
     def resolve_held_input(self, session_id: str, input_id: str, *, type_now: bool, box_unseen_ok: bool) -> None:
         node, session = self._require(session_id)

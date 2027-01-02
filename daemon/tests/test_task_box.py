@@ -121,7 +121,7 @@ def test_a_send_that_fails_otherwise_no_longer_blames_the_box(
 
     pane.screen = box("")
 
-    def down(*_: Any) -> bool:
+    def down(*_: Any, **__: Any) -> bool:
         raise RuntimeError("tmux went away")
 
     monkeypatch.setattr(app.state.directory, "send_if_no_dialog", down)

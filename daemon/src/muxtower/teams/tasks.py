@@ -22,6 +22,7 @@ shows (`held_note` for agents; the app words it itself). A send that fails stays
 restart goes on where it stopped. Nothing here schedules work; the record is for seeing what was asked of whom."""
 
 import asyncio
+import hashlib
 import logging
 import threading
 import time
@@ -41,6 +42,7 @@ from muxtower.errors import (
     NOT_SEEN,
     Conflict,
     Invalid,
+    MaybeTyped,
     NotFound,
     TooLarge,
     box_in_shell,
@@ -175,6 +177,18 @@ def stuck_text(session_id: str) -> tuple[str, str]:
     return f"{session_id}'s input box is stuck", said
 
 
+def unsure_text(task: Task) -> tuple[str, str]:
+    """The owner's push about a task of which nobody knows whether it went in (`TaskService.unsure`)."""
+    said = f"Look there before you send it again. From {task.from_label}: {excerpt(task.text)}"
+    return f"Not known whether a task reached {task.to_id}", said
+
+
+def task_key(task: Task) -> str:
+    """This very task's, to this receiver, wherever it is typed (`sessions/typed_keys.py`). Not by its id alone: a
+    database put back from a copy gives an id again, to another task."""
+    return hashlib.sha256(f"{task.id}\n{task.at.isoformat()}\n{task.to_id}".encode()).hexdigest()
+
+
 def from_owner(task: Task) -> bool:
     """Sent by a device (the owner's app or glasses), not by a session, a trigger, the Inbox, muxtower, or the
     `muxtower` command (`mcp/caller.py` `cli`: an agent can use it). A device's name is its own, so
@@ -219,6 +233,7 @@ class TaskService:
         # The owner told of a task not delivered whose sender cannot be (a device, a trigger, the Inbox, a session
         # gone): (the task, why). Set by the app (a push); unset: logged only.
         self.undelivered: Callable[[Task, str], None] = lambda task, why: None
+        self.unsure: Callable[[Task], None] = lambda task: None  # likewise, of one that may have gone (`_not_known`)
         self.unseen = Unseen(lambda: self.clock())  # tasks that wait for an input box that is not seen, by their id
         self.waiting: Callable[[Task], None] = lambda task: None  # the owner told of one of theirs (set by the app)
         self.clock: Callable[[], float] = time.monotonic
@@ -554,7 +569,7 @@ class TaskService:
             if by_remote_control(session):
                 self.directory.send_input(session.id, body, sender=Sender.TEAM)
                 return True
-            return self.directory.send_if_no_dialog(session.id, body)
+            return self.directory.send_if_no_dialog(session.id, body, key=task_key(task))
 
         marks = self.runs if task.run_id is not None else None
         run_id = task.run_id or 0
@@ -576,6 +591,8 @@ class TaskService:
                     logger.warning("task %s to %s: not known whether it was typed: %s", task.id, session.id, exc)
                     return self._dropped(task)
                 marks.not_typed(run_id)
+            if isinstance(exc, MaybeTyped):
+                return self._not_known(task, session)
             if isinstance(exc, TooLarge):  # its node runs an older muxtower: it would wait, and all behind it
                 return self._refused(task, str(exc))
             if box_in_shell(exc):
@@ -662,6 +679,19 @@ class TaskService:
         self.wake()
         self.changed()  # the others that send look again
         return True
+
+    def _not_known(self, task: Task, session: Session) -> str:
+        """Typed before, as far as anyone knows, by a daemon that stopped on the way: ended, and never typed again."""
+        self._missing.pop(task.id, None)
+        self.unseen.look(str(task.id), seen=True)
+        task.status = "undeliverable"
+        self.repo.update(task)
+        logger.warning("task %s to %s: not known whether it was typed", task.id, task.to_id)
+        name = f"{session.name} ({session.id})"
+        told = f"It is not known whether your task {task.id} reached {name}: look at {session.name} before you send it "
+        self._say(task, f"{told}again. It said: {excerpt(task.text)}", partial(self.unsure, task))
+        self.changed()
+        return "not_known"
 
     def _undeliverable(self, task: Task, why: str, then: str = "") -> str:
         """Marked so, and said: to its sender, a session still there (a task back), else to the owner. `then`:

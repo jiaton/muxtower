@@ -11,9 +11,10 @@ from pydantic import BaseModel, ValidationError
 
 from muxtower.agents.account_login.service import AccountLogins
 from muxtower.continuing.place import continuing_runtime, look
-from muxtower.errors import Invalid, Unavailable
+from muxtower.errors import Invalid, MaybeTyped, Unavailable
 from muxtower.folders.lister import FolderLister
 from muxtower.infra.audit import AuditLog
+from muxtower.nodes import protocol
 from muxtower.nodes.attachments import NodeUploads
 from muxtower.nodes.direct_keys import DirectKeys
 from muxtower.nodes.linked_file import linked_file_step
@@ -178,7 +179,11 @@ class NodeApi:
                 except ValidationError:
                     raise Invalid("invalid owner input") from None
                 if method == "send_if_no_dialog":
-                    return d.send_if_no_dialog(sid, body)
+                    key = params.get("key")
+                    try:
+                        return d.send_if_no_dialog(sid, body, key=key if isinstance(key, str) else None)
+                    except MaybeTyped:
+                        return protocol.MAYBE_TYPED
                 return d.send_or_hold(sid, body)
             case "resolve_held_input":
                 type_now, unseen_ok = params.get("type_now") is True, params.get("box_unseen_ok") is True

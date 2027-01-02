@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from muxtower.errors import HubOutdated, Invalid, Unavailable
+from muxtower.errors import HubOutdated, Invalid, NotSent, Unavailable
 from muxtower.mcp.caller import CALLER
 from muxtower.mcp.describe import NOT_THE_CONCIERGE, device, named, owner_mark, project_said
 from muxtower.mcp.fresh_start import FreshArgs, fresh_start
@@ -148,6 +148,11 @@ Forward = Callable[[str, dict[str, Any], str | None], str | None]
 READS = frozenset({"my_team", "read_playbook"})  # what this machine may answer itself while its hub is away
 
 
+# Of a tool that writes, asked of the hub and not answered: it may have been done there all the same.
+MAY_BE_DONE = {"send_task": "the task may have been taken. Look at my_team's recent tasks before you send it again"}
+MAY_BE = "it may have been changed all the same. Look at my_team before you try again"
+
+
 class TeamTools:
     def __init__(self, teams: TeamService, tasks: TaskService | None = None, forward: Forward | None = None) -> None:
         self.teams = teams
@@ -175,9 +180,11 @@ class TeamTools:
                 if isinstance(exc, HubOutdated) and name not in READS:
                     raise  # says itself what to do
                 if name not in READS:  # the hub keeps team data: written here, the two would part ways
-                    raise Unavailable(
-                        f"the hub is unreachable now ({exc}): try again when it is back; nothing was changed"
-                    ) from exc
+                    if isinstance(exc, NotSent):
+                        raise Unavailable(
+                            f"the hub is unreachable now ({exc}): try again when it is back; nothing was changed"
+                        ) from exc
+                    raise Unavailable(f"the hub did not answer ({exc}): {MAY_BE_DONE.get(name, MAY_BE)}") from exc
                 return f"NOTE: {exc}. Only this machine's sessions below.\n{here(args)}"
             return here(args) if answered is None else answered
 
@@ -278,6 +285,8 @@ class TeamTools:
             return f"{who} is waiting on the owner (a prompt): it gets the task as soon as that is answered."
         if outcome == "undeliverable":
             return f"Not delivered to {who}: a message from muxtower says why."
+        if outcome == "not_known":
+            return f"It is not known whether it reached {who}: look there before you send it again."
         if outcome == "box_taken":
             return f"Held: {box_note(to.session.name, to.session)} ({to.session.id})."
         if outcome == "box_in_shell":

@@ -189,10 +189,10 @@ class HubDirectory(SessionDirectory):
             return None  # its node checks what it types: not known here
         return super().sent_after(session_id, mark)
 
-    def send_if_no_dialog(self, session_id: str, body: SendInput) -> bool:
+    def send_if_no_dialog(self, session_id: str, body: SendInput, *, key: str | None = None) -> bool:
         if not self._on_node(session_id):
-            return super().send_if_no_dialog(session_id, body)
-        sent = self.nodes.send_if_no_dialog(session_id, body)
+            return super().send_if_no_dialog(session_id, body, key=key)
+        sent = self.nodes.send_if_no_dialog(session_id, body, key)
         if sent is not None:
             return sent
         # Older nodes accept plain input; use the state they last reported.

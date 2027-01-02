@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from muxtower.errors import HubOutdated, Unavailable
+from muxtower.errors import HubOutdated, NotSent
 from muxtower.mcp.sender import headed, sender_label
 from muxtower.sessions.models import CreateSession
 from tests.fakes import FakeTmux, mcp_bearer
@@ -103,7 +103,7 @@ def test_a_node_without_its_hub_changes_no_team_data_but_still_says_who_is_here(
     token = _mcp_token(tmux, me.id)
 
     def away(*_: Any) -> str | None:
-        raise Unavailable("the hub does not answer")
+        raise NotSent("the hub does not answer")
 
     app.state.mcp.team_tools.forward = away  # joined to a hub that does not answer now
     refused = _tool(client, token, "set_role", role="db")

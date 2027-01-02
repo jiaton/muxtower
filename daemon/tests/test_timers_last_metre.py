@@ -44,7 +44,7 @@ class Metre(Hub):
         self.directory.sent_after = lambda sid, mark: self.sent
         self.directory.conversation = self.conversation
 
-    def send(self, session_id: str, body: SendInput) -> bool:
+    def send(self, session_id: str, body: SendInput, key: str | None = None) -> bool:
         self.during()
         answer = self.answers.pop(0) if self.answers else True
         if isinstance(answer, Exception):
@@ -157,7 +157,7 @@ def test_stopped_at_each_mark_it_is_typed_once(hub: Metre, mark: str) -> None:
         class Stopped(BaseException):
             pass
 
-        def stop(session_id: str, body: SendInput) -> bool:
+        def stop(session_id: str, body: SendInput, key: str | None = None) -> bool:
             hub.keys.append(body.text or "")
             raise Stopped
 
