@@ -312,6 +312,30 @@ describe('the back stack', () => {
     expect(openLayers()).toBe(0)
   })
 
+  it('merged so while another one waits for it to land: both close, and the next Back leaves the page', async () => {
+    history.pushState(null, '', '/#/page') // a page to leave, over the one before
+    const outer = overlay()
+    const inner = openLayer(() => {})
+    const realGo = history.go.bind(history)
+    let waiting: ReturnType<typeof overlay> | undefined
+    const back = vi.spyOn(history, 'back').mockImplementationOnce(() => {
+      realGo(-2)
+      waiting = overlay()
+    })
+    const popped = nextPop()
+    inner()
+    await popped
+    await pastRearm()
+    back.mockRestore()
+    expect(outer.closed).toHaveBeenCalledOnce()
+    expect(waiting!.closed).toHaveBeenCalledOnce()
+    expect(openLayers()).toBe(0)
+    expect(where().mark).toBe(0)
+    expect(location.hash).toBe('#/page')
+    await pressBack()
+    expect(location.hash).toBe('#/')
+  })
+
   it('a popstate of ours that never comes: the reader’s next Backs still close the layers, one each', async () => {
     vi.useFakeTimers()
     overlay()
