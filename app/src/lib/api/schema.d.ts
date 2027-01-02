@@ -2772,7 +2772,7 @@ export interface paths {
         };
         /**
          * Trigger Watched
-         * @description Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one
+         * @description Every session it goes by, as many as `Trigger.watched` counts and in that order. Empty for a timer and for one
          *     from outside.
          */
         get: operations["trigger_watched_v1_triggers__trigger_id__watched_get"];
@@ -8900,7 +8900,7 @@ export interface components {
             gone: boolean;
             /**
              * Machine
-             * @description the daemon it runs on
+             * @description the daemon it runs on, or ran on
              */
             machine: string;
             /**
