@@ -67,7 +67,10 @@ function onPop(e: PopStateEvent) {
     // the reader's own Back went with it (the two traversals merged into one popstate): handled as theirs.
     // On an entry above them all whose layer is gone (a menu's, whose item opened the dialog just closed before the menu
     // itself was gone): that one is taken back too, else the next Back would do nothing but leave it.
-    if (topId() < at) return stepBack(1)
+    if (topId() < at) {
+      released.clear() // its own wait, still running, would take it back once more, off the page
+      return stepBack(1)
+    }
     if (topId() === at) return arm()
   }
   released.clear()

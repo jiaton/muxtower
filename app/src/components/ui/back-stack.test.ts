@@ -195,6 +195,27 @@ describe('the back stack', () => {
     expect(left).not.toHaveBeenCalled() // and no step further
   })
 
+  it('the one under it closed while the entry over it is being taken back, and the next landing slow: one step for it, the page stays', async () => {
+    history.replaceState({ page: 'list' }, '', '/#/')
+    history.pushState({ page: 'session' }, '', '/#/s')
+    const menu = overlay()
+    const dialog = overlay()
+    const back = history.back.bind(history)
+    const asked = vi
+      .spyOn(history, 'back')
+      .mockImplementationOnce(() => {
+        back()
+        menu.release()
+      })
+      .mockImplementationOnce(() => void setTimeout(back, TAKE_BACK_MS * 3)) // longer than the menu's own wait
+    const both = pops(2)
+    dialog.release()
+    await both
+    await settle()
+    expect(asked).toHaveBeenCalledTimes(2)
+    expect(history.state).toEqual({ page: 'session' })
+  })
+
   it('the reader’s Back pressed while both entries are being taken back: it leaves the page, and nothing is ignored later', async () => {
     history.replaceState({ page: 'list' }, '', '/#/')
     history.pushState({ page: 'session' }, '', '/#/s')
