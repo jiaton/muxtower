@@ -137,6 +137,50 @@ for (const played of SCENES)
       })
   })
 
+// A row above the view may stand a line taller for a moment as the page is laid out for the keyboard. The list makes up
+// for it on the scroller once the row is back: the text must not be left behind the message box by then.
+for (const back of ['as the keyboard is told', 'in that frame', 'once it is up'] as const)
+  test(`phone: the quoted text is in view though a row above it was a line taller as the keyboard came up, back ${back}`, async ({
+    browser,
+  }) => {
+    scene = SCENES[1]!
+    const LINE = 22
+    const { page, log } = await conversation(browser, KEYBOARD_DOWN)
+    const word = await select(log, (await log.boundingBox())!.height - 160)
+    await page.getByRole('button', { name: 'Reply', exact: true }).tap()
+    await expect(page.getByRole('textbox', { name: 'Reply to this quote' })).toBeFocused()
+
+    // The last row wholly above the view once the keyboard is up; seen at its greater height there, with that too.
+    const above = await log.evaluate(
+      (el, room) => {
+        const top = el.getBoundingClientRect().top + room
+        const rows = [...el.querySelectorAll<HTMLElement>('[data-index]')].filter((row) => row.getBoundingClientRect().bottom <= top)
+        return Math.max(...rows.map((row) => Number(row.dataset.index)))
+      },
+      KEYBOARD_DOWN - KEYBOARD_UP - (back === 'once it is up' ? LINE : 0),
+    )
+    const place = () => page.evaluate(() => document.querySelector('[data-picked]')!.closest<HTMLElement>('[data-index]')!.style.transform)
+    const before = await place()
+    const taller = await page.addStyleTag({ content: `[data-index="${above}"] { padding-bottom: ${LINE}px }` })
+    await expect.poll(place).not.toBe(before)
+    if (back !== 'once it is up')
+      await taller.evaluate((style: HTMLStyleElement, now) => {
+        const resized = () => (now ? style.remove() : requestAnimationFrame(() => style.remove()))
+        window.addEventListener('resize', resized, { once: true, capture: true })
+      }, back === 'as the keyboard is told')
+    await page.setViewportSize({ width: WIDTH, height: KEYBOARD_UP })
+    await expect.poll(() => log.evaluate((el) => el.clientHeight)).toBeLessThan(KEYBOARD_UP)
+    if (back === 'once it is up') {
+      await settled(log)
+      expect(await inView(log, word)).toBe(true)
+      await taller.evaluate((style: HTMLStyleElement) => style.remove())
+    }
+    await expect.poll(place).toBe(before)
+    await settled(log)
+    expect(await inView(log, word)).toBe(true)
+    await page.context().close()
+  })
+
 test('desktop: a draft of more lines after Reply leaves the conversation following its end', async ({ browser }) => {
   const page = await openDemo(browser, '?clip&long=400#/d/demo/s/plan-launch', { viewport: { width: 1280, height: 900 } })
   const log = page.getByRole('log', { name: 'Conversation' })

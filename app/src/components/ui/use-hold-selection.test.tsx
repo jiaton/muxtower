@@ -250,6 +250,41 @@ describe('useHoldSelection', () => {
     ).toBe(360)
   })
 
+  it('finds the text where it is now when a row above it grew between the letting go and the keyboard', () => {
+    for (const wait of [0, HOLD_AFTER_MS + 1]) {
+      Object.assign(g, { height: 300 + KEYBOARD, text: 900, scrollTop: 0 })
+      const s = setup()
+      s.scrollTo(360)
+      s.select()
+      s.unselect()
+      now += wait
+
+      g.text += 22
+      s.keyboard(true)
+      expect(s.at()).toBe(g.top + g.height - 20)
+
+      // The row is back at its height, and the list takes that off the scroller, as for any row above the view.
+      g.text -= 22
+      s.scrollTo(g.scrollTop - 22)
+      expect(s.at()).toBe(g.top + g.height - 20)
+      cleanup()
+    }
+  })
+
+  it('goes by where the text was last once its row is no longer drawn', () => {
+    g.height += KEYBOARD
+    const s = setup()
+    s.scrollTo(360)
+    s.select()
+    s.unselect()
+    s.el.querySelector('p')!.remove()
+    Range.prototype.getBoundingClientRect = () => new DOMRect() // as of a range left with nothing in it
+
+    s.keyboard(true)
+
+    expect(s.at()).toBe(g.top + g.height - 20)
+  })
+
   it('takes the box alone getting smaller late (a draft of more lines) for no keyboard', () => {
     const s = setup()
     s.scrollTo(700) // the end

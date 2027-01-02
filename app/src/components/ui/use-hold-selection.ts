@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react'
  *  up) is still held where it was. */
 export const HOLD_AFTER_MS = 1500
 
-/** Where the selection was: its top and bottom in the scroller's content, the top's place on screen (from
- *  the visual viewport's top), and the scroller's and the visual viewport's heights and its scrollTop then. */
+/** Where the selection was: its text (`range`, still there once the selection is let go), its top and bottom in the
+ *  scroller's content, the top's place on screen (from the visual viewport's top), and the scroller's and the visual
+ *  viewport's heights and its scrollTop then. */
 interface Held {
+  range: Range
   y: number
   bottom: number
   screen: number
@@ -61,7 +63,17 @@ export function useHoldSelection(ref: RefObject<HTMLElement | null>, onLate?: ()
       const selection = document.getSelection()
       if (!selection || selection.isCollapsed || !selection.rangeCount) return null
       const range = selection.getRangeAt(0)
-      return el.contains(range.commonAncestorContainer) ? range.getBoundingClientRect() : null
+      return el.contains(range.commonAncestorContainer) ? range : null
+    }
+    // Where the text is now in the content: it may have reflowed (a Fold unfolding), or a row above it changed its
+    // height. Its row no longer drawn, the range is left with nothing in it: where it was last stands.
+    const locate = (h: Held) => {
+      const range = selected() ?? h.range
+      if (range.collapsed || !el.contains(range.commonAncestorContainer)) return
+      const rect = range.getBoundingClientRect()
+      if (!rect.height) return
+      h.y = rect.top - vvTop() - boxTop() + el.scrollTop
+      h.bottom = h.y + rect.height
     }
     // Only the slack still on screen is kept: what is scrolled away goes without moving anything.
     const trim = () => {
@@ -70,10 +82,19 @@ export function useHoldSelection(ref: RefObject<HTMLElement | null>, onLate?: ()
       setSlack(Math.min(slack, el.scrollTop + el.clientHeight - end))
     }
     const record = () => {
-      const rect = selected()
-      if (rect) {
+      const range = selected()
+      if (range) {
+        const rect = range.getBoundingClientRect()
         const y = rect.top - vvTop() - boxTop() + el.scrollTop
-        held = { y, bottom: y + rect.height, screen: rect.top - vvTop(), ch: el.clientHeight, vh: vvHeight(), at: el.scrollTop }
+        held = {
+          range: range.cloneRange(),
+          y,
+          bottom: y + rect.height,
+          screen: rect.top - vvTop(),
+          ch: el.clientHeight,
+          vh: vvHeight(),
+          at: el.scrollTop,
+        }
         selecting = true
         movedOn = false
         return
@@ -98,12 +119,7 @@ export function useHoldSelection(ref: RefObject<HTMLElement | null>, onLate?: ()
         held = null
         return trim()
       }
-      // Still selected: where it is now in the content (it may have reflowed, a Fold unfolding).
-      const rect = selected()
-      if (rect) {
-        held.y = rect.top - vvTop() - boxTop() + el.scrollTop
-        held.bottom = held.y + rect.height
-      }
+      locate(held)
       let want = boxTop() + held.y - held.screen
       // Smaller now: what was selected stays in view, its top first.
       want = Math.max(want, held.bottom - el.clientHeight)
@@ -114,6 +130,7 @@ export function useHoldSelection(ref: RefObject<HTMLElement | null>, onLate?: ()
       if (!holding()) lateRef.current?.()
     }
     const settled = (h: Held) => {
+      locate(h)
       h.screen = boxTop() + h.y - el.scrollTop
       h.ch = el.clientHeight
       h.vh = vvHeight()
