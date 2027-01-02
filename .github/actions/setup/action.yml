@@ -1,11 +1,12 @@
 name: setup
 description: >-
   Python (3.12, or python-version) with poetry and the daemon installed, and Node 24 with the named packages' npm ci,
-  each from a cache (poetry's and npm's download caches, keyed on their lockfiles); optionally Playwright's Chromium,
-  its download cached by the locked Playwright version.
+  each from a cache keyed on its lockfile: npm's downloads, and poetry's virtual environments themselves, as the job
+  that saved them left them (so `poetry sync`, which also takes away what the lock does not know); optionally
+  Playwright's Chromium, its download cached by the locked Playwright version.
 inputs:
   daemon:
-    description: "\"true\": install Python, poetry and the daemon (poetry install)"
+    description: "\"true\": install Python, poetry and the daemon (poetry sync)"
     default: "false"
   python-version:
     description: >-
@@ -51,7 +52,7 @@ runs:
       shell: bash
       env:
         PYTHON_VERSION: ${{ inputs.python-version }}
-      run: cd daemon && poetry env use "python$PYTHON_VERSION" && poetry install
+      run: cd daemon && poetry env use "python$PYTHON_VERSION" && poetry sync
     - if: inputs.test-uv == 'true'
       shell: bash
       env:

@@ -5,7 +5,8 @@ name: release-candidate
 # (scripts/ci/rc-green.sh). Nothing heavy runs on the machine that lands.
 # Jobs: the private-term check first (the branch is public: it fails fast, though land checks it before pushing);
 # then, side by side, `make check` without the daemon's tests, those tests on 3.12, the floor and the newest Python, each
-# in DAEMON_PARTS parts (`daemon`; `daemon-proof` then shows that the parts ran every test, each once),
+# in DAEMON_PARTS parts (`daemon`; `daemon-proof` then shows that the parts ran every test, each once), and on 3.12 once
+# more with the newest libraries pyproject.toml allows, as an install on that day gets them: all else has poetry.lock's,
 # the muxtower command's socket and the opening of linked files on macOS (`daemon-macos`),
 # and the e2e suite: the app run sharded over E2E_SHARDS jobs, the speed run on a job of its own (its timing guards
 # want a quiet runner), and a report job that merges the shards' reports for scripts/e2e-flaky.mjs. Where
@@ -57,9 +58,10 @@ jobs:
           packages: app glasses site # make check lints the site too
       - run: make check-but-daemon-tests # the `daemon` job runs them
 
-  # The daemon's tests on 3.12, and on the floor and the newest Python that requires-python allows (ci.yml says more).
+  # The daemon's tests on 3.12, and on the floor and the newest Python that requires-python allows (ci.yml says more),
+  # with the locked libraries; on 3.12 also with the newest (daemon-parts.py newest; the test tools stay locked).
   daemon:
-    name: daemon (Python ${{ matrix.python }}, part ${{ matrix.part }})
+    name: daemon (Python ${{ matrix.python }}${{ matrix.libraries == 'newest' && ', newest libraries' || '' }}, part ${{ matrix.part }})
     needs: private
     runs-on: ubuntu-latest
     timeout-minutes: 30 # a part takes about 13 min on a slow machine, setup and mypy with it
@@ -67,7 +69,11 @@ jobs:
       fail-fast: false # every part's result, and its record for daemon-proof
       matrix:
         python: ["3.11", "3.12", "3.15"]
+        libraries: [locked, newest]
         part: [1, 2, 3] # 1..DAEMON_PARTS: change both together
+        exclude: # the newest libraries on one Python
+          - { python: "3.11", libraries: newest }
+          - { python: "3.15", libraries: newest }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -77,6 +83,10 @@ jobs:
           test-pip: "true" # the hub update's pipx test, on any pipx
           test-old-pipx: "true" # its cases on pipx 1.0.0 and 1.1.0
           test-uv: "true" # its uv and uv-backed pipx cases
+      - name: The newest libraries
+        if: matrix.libraries == 'newest'
+        working-directory: daemon
+        run: python ../scripts/ci/daemon-parts.py newest --into "$(poetry env info --executable)"
       - name: mypy on Python ${{ matrix.python }}
         if: matrix.part == 1 && matrix.python != '3.12' # once a Python; `check` has 3.12's
         run: cd daemon && poetry run mypy src
@@ -84,12 +94,12 @@ jobs:
         working-directory: daemon
         run: >-
           poetry run python ../scripts/ci/daemon-parts.py run ${{ matrix.part }}/${{ env.DAEMON_PARTS }}
-          --record "$RUNNER_TEMP/daemon-tests.json"
+          --record "$RUNNER_TEMP/daemon-tests.json" --libraries ${{ matrix.libraries }}
       - name: Keep the names of the tests that ran, for daemon-proof
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: daemon-tests-${{ matrix.python }}-${{ matrix.part }}
+          name: daemon-tests-${{ matrix.python }}-${{ matrix.libraries }}-${{ matrix.part }}
           path: ${{ runner.temp }}/daemon-tests.json
           retention-days: 7
           overwrite: true # "Re-run failed jobs" keeps the passed parts' and replaces the rerun one's
@@ -97,8 +107,10 @@ jobs:
 
   daemon-proof:
     # The parts were the whole: for each Python, the tests the parts ran against a fresh collection of every test.
-    # Red when one is missing or ran twice, and when a part is missing, was cut off, failed or was skipped.
-    name: daemon-proof (Python ${{ matrix.python }})
+    # Red when one is missing or ran twice, and when a part is missing, was cut off, failed or was skipped. The newest
+    # libraries' also when the tests are not the locked set's, by name, or one was skipped there alone; its log has both
+    # sets' packages side by side, and how many differ.
+    name: daemon-proof (Python ${{ matrix.python }}${{ matrix.libraries == 'newest' && ', newest libraries' || '' }})
     needs: daemon
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -106,7 +118,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.15"] # as in daemon
+        python: ["3.11", "3.12", "3.15"] # all as in daemon
+        libraries: [locked, newest]
+        exclude:
+          - { python: "3.11", libraries: newest }
+          - { python: "3.15", libraries: newest }
     steps:
       # A record may be an earlier attempt's ("Re-run all jobs"): the parts' own result counts too.
       - name: Every part ended well
@@ -122,15 +138,26 @@ jobs:
         with:
           daemon: "true"
           python-version: ${{ matrix.python }}
+      - name: The newest libraries
+        if: ${{ !cancelled() && matrix.libraries == 'newest' }}
+        working-directory: daemon
+        run: python ../scripts/ci/daemon-parts.py newest --into "$(poetry env info --executable)"
       - if: ${{ !cancelled() }}
         uses: actions/download-artifact@v4
         with:
-          pattern: daemon-tests-${{ matrix.python }}-*
+          pattern: daemon-tests-${{ matrix.python }}-${{ matrix.libraries }}-*
           path: daemon-tests # a folder for each part's
+      - if: ${{ !cancelled() && matrix.libraries == 'newest' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: daemon-tests-${{ matrix.python }}-locked-*
+          path: daemon-tests-locked
       - name: Each test ran in exactly one part
         if: ${{ !cancelled() }}
         working-directory: daemon
-        run: poetry run python ../scripts/ci/daemon-parts.py prove "$DAEMON_PARTS" --records ../daemon-tests
+        run: >-
+          poetry run python ../scripts/ci/daemon-parts.py prove "$DAEMON_PARTS" --records ../daemon-tests
+          --libraries ${{ matrix.libraries }} ${{ matrix.libraries == 'newest' && '--against ../daemon-tests-locked' || '' }}
 
   daemon-macos:
     # The muxtower command's socket on macOS, whose rules for sockets and for /tmp are its own: a real `muxtower serve`
