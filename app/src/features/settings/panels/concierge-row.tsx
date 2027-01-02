@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SettingRow } from '@/components/ui/setting-row'
+import { RESTART_HELP, RestartConciergeDialog } from '@/features/sessions/components/restart-concierge'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
 import { isAssistant } from '@/features/sessions/model/facets'
 import { useTimers, useTriggers } from '@/features/triggers/api/use-triggers'
@@ -10,7 +11,6 @@ import { afterConcierge } from '@/features/triggers/model/concierge-timers'
 import { hasPlaces } from '@/features/triggers/model/places'
 import type { SettingView } from '@/lib/api/types'
 import { useControlSize } from '@/lib/use-control-size'
-import { useRestartConcierge } from '../api/use-restart-concierge'
 import type { Changer } from '../components/group-view'
 
 export const CONCIERGE_KEY = 'concierge.enabled'
@@ -36,7 +36,6 @@ export function ConciergeRow({
   const triggers = useTriggers(daemonId).data
   const { entries, loading } = useSessionEntries()
   const session = entries.find((e) => e.daemon.id === daemonId && isAssistant(e.session) && !e.session.archived_at)?.session
-  const restart = useRestartConcierge(daemonId)
   // What is asked: to restart this very one, as the owner saw it then (another device may have put a new one in its place
   // meanwhile: the hub refuses then, and that one works on); or to set it to this value (false, or null: back to the
   // default, which is off).
@@ -53,27 +52,14 @@ export function ConciergeRow({
     <>
       {children(asked)}
       {isOn && places && session ? (
-        <SettingRow
-          id="concierge.restart"
-          label="Restart"
-          help="A new conversation; its timers and the sessions it watches are kept."
-          size={size}
-        >
+        <SettingRow id="concierge.restart" label="Restart" help={RESTART_HELP} size={size}>
           <Button variant="outline" size={size} onClick={() => setAsking({ restart: session.id })}>
             Restart
           </Button>
         </SettingRow>
       ) : null}
       {asking && 'restart' in asking ? (
-        <ConfirmDialog
-          weight="ending"
-          title="Restart the Concierge?"
-          description="A new conversation starts; the old one stays under Archived. Its timers and the sessions it watches are kept. What it is working on now is cut off."
-          action={<>Restart</>}
-          progress={restart}
-          onConfirm={() => restart.mutate(asking.restart, { onSuccess: close })}
-          onCancel={close}
-        />
+        <RestartConciergeDialog daemonId={daemonId} sessionId={asking.restart} onClose={close} />
       ) : asking ? (
         <ConfirmDialog
           weight="ending"

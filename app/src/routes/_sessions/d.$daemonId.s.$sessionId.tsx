@@ -42,6 +42,7 @@ import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessi
 import { useMentionSource } from '@/features/mentions/hooks/use-mention-source'
 import { useSlashSource } from '@/features/slash-commands/hooks/use-slash-source'
 import { SessionActionsMenu } from '@/features/sessions/components/session-actions-menu'
+import { useFollowRestart } from '@/features/sessions/hooks/use-follow-restart'
 import { SessionSkeleton } from '@/features/sessions/components/session-skeleton'
 import { ContinueLink } from '@/features/sessions/components/continue-dialog'
 import { StartingFresh } from '@/features/sessions/components/starting-fresh'
@@ -65,7 +66,7 @@ import { TerminalMenuItems } from '@/features/terminal/components/terminal-menu-
 import { TerminalView } from '@/features/terminal/components/terminal-view'
 import { useSendNow } from '@/features/terminal/hooks/use-send-now'
 import { useSessionTerminal } from '@/features/terminal/hooks/use-session-terminal'
-import { draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
+import { carryDraft, draftKey, useDrafts, useTerminalPrefs } from '@/features/terminal/store'
 import { MicButton } from '@/features/voice/components/mic-button'
 import { LiveBar, LiveButton, LiveChip, useLiveChipShown } from '@/features/voice/components/live'
 import { PlayButton, PlayMenuItem, ReadAloudDock } from '@/features/voice/components/play-button'
@@ -107,10 +108,7 @@ function useFollowFallback(daemonId: string, sessionId: string) {
   useEffect(() => {
     const to = directPlace(daemons, daemonId, sessionId, down)
     if (!to) return
-    const drafts = useDrafts.getState()
-    const [from, there] = [draftKey(daemonId, sessionId), draftKey(to.daemonId, to.sessionId)]
-    if (drafts.drafts[from] && !drafts.drafts[there]) drafts.setDraft(there, drafts.drafts[from])
-    if (drafts.quotes[from]?.length && !drafts.quotes[there]?.length) drafts.setQuotes(there, drafts.quotes[from])
+    carryDraft(draftKey(daemonId, sessionId), draftKey(to.daemonId, to.sessionId))
     void navigate({ to: '/d/$daemonId/s/$sessionId', params: to, search: true, replace: true })
   }, [daemons, daemonId, sessionId, down, navigate])
 }
@@ -122,6 +120,7 @@ const NO_ITEMS: ConversationItem[] = []
 function SessionPage() {
   const { daemonId, sessionId } = Route.useParams()
   useFollowFallback(daemonId, sessionId)
+  useFollowRestart(daemonId, sessionId)
   const query = useSession(daemonId, sessionId)
   return (
     <QueryState query={query} skeleton={<SessionSkeleton />} page>

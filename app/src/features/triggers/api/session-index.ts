@@ -32,3 +32,7 @@ export const useTriggerCount = (daemonId: string, sessionId: string) =>
 
 const hasTimers = (s: AllTriggers, daemonId: string) => s.shown && s.hubs.some((h) => h.timers && h.daemon.id === daemonId)
 export const useHasTimers = (daemonId: string) => useStore((s) => hasTimers(s, daemonId))
+
+/** Its hub can restart its concierge: as Settings offers it, by what its timers can do. */
+export const useCanRestartConcierge = (daemonId: string) =>
+  useStore((s) => s.shown && s.hubs.some((h) => h.places && h.daemon.id === daemonId))

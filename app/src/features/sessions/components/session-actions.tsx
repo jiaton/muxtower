@@ -13,6 +13,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  RefreshCw,
   SquarePlus,
   SquareTerminal,
   RotateCcw,
@@ -27,15 +28,18 @@ import { MENU_KEYS } from '@/lib/shortcuts'
 import { useHideSession, useMarkRead, usePinSession } from '../api/use-session-marks'
 import { useRecoverSessions } from '../api/use-recovery'
 import { presetForSession } from '../model/new-here'
+import { isAssistant } from '../model/facets'
+import { useFallback } from '@/lib/daemons/fallback'
 import { useNodeNames } from '@/lib/daemons/use-nodes'
 import { useSendInput } from '@/features/terminal/api/use-terminal'
-import { useTriggerCount } from '@/features/triggers/api/session-index'
+import { useCanRestartConcierge, useTriggerCount } from '@/features/triggers/api/session-index'
 import { SessionTriggersDialog } from '@/features/triggers/components/session-triggers'
 import { useNewSessionRequest } from '../store'
 import { ContinueDialog } from './continue-dialog'
 import { FreshStartDialog } from './fresh-start-dialog'
 import { PlaceDialog } from './place-dialog'
 import { RenameDialog } from './rename-dialog'
+import { RestartConciergeDialog } from './restart-concierge'
 import { ResumeDialog } from './resume-dialog'
 import { ArchiveDialog, DeleteDialog, HideInsteadDialog } from './session-dialogs'
 import { TeamDialog } from './team-dialog'
@@ -52,6 +56,7 @@ export interface SessionAction {
     | 'usage'
     | 'triggers'
     | 'fresh'
+    | 'restart'
     | 'continue'
     | 'hide'
     | 'archive'
@@ -76,7 +81,7 @@ export const ACTION_KEYS: Partial<Record<SessionAction['id'], string>> = MENU_KE
 
 /** What the owner can do to a session from anywhere it is shown (a list row's swipe tray or menu, the
  *  session's own menu): mark read or unread, pin or unpin, rename, move (say where it runs), continue in a terminal
- *  (a session only in the Claude app), start fresh (where its runtime can), hide or show, interrupt,
+ *  (a session only in the Claude app), start fresh (where its runtime can), restart (the Concierge), hide or show, interrupt,
  *  archive (the one way to end it: the agent ends, its history is kept); rename, move and archive only where
  *  its capabilities allow. An archived session can only be deleted from the archive;
  *  one a restart interrupted can be started again or archived. Renders
@@ -104,8 +109,10 @@ export function SessionActions({
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
   const triggers = useTriggerCount(daemonId, session.id)
+  const canRestart = useCanRestartConcierge(daemonId)
+  const hubDown = useFallback((f) => daemonId in f.down)
   const [dialog, setDialog] = useState<
-    'rename' | 'place' | 'team' | 'usage' | 'triggers' | 'fresh' | 'continue' | 'archive' | 'delete' | 'resume' | null
+    'rename' | 'place' | 'team' | 'usage' | 'triggers' | 'fresh' | 'restart' | 'continue' | 'archive' | 'delete' | 'resume' | null
   >(null)
   const ids = { daemonId, sessionId: session.id }
   const leaving = (then: () => void) => (open ? () => void navigate({ to: '/', search: true }).then(then) : then)
@@ -201,6 +208,17 @@ export function SessionActions({
         run: () => setDialog('fresh'),
         disabled: session.fresh_start ? 'Starting fresh now' : undefined,
       })
+    // The Concierge is never archived, only restarted: a new one in its place (asks first).
+    if (isAssistant(session) && canRestart)
+      live.push({
+        id: 'restart',
+        label: 'Restart',
+        icon: RefreshCw,
+        tone: 'neutral',
+        menuOnly: true,
+        run: () => setDialog('restart'),
+        disabled: hubDown ? 'Its hub does not answer now' : undefined,
+      })
     live.push(...continued(true))
     live.push(
       session.hidden
@@ -232,6 +250,7 @@ export function SessionActions({
       {dialog === 'usage' ? <UsageDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'triggers' ? <SessionTriggersDialog {...ids} onClose={() => setDialog(null)} /> : null}
       {dialog === 'fresh' ? <FreshStartDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'restart' ? <RestartConciergeDialog {...ids} onClose={() => setDialog(null)} /> : null}
       {dialog === 'team' ? <TeamDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'continue' ? <ContinueDialog daemonId={daemonId} session={session} onClose={() => setDialog(null)} /> : null}
       {dialog === 'archive' && session.capabilities.archive_ends === false ? (

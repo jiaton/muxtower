@@ -144,6 +144,14 @@ export const useDrafts = create<Drafts>()(
   ),
 )
 
+/** A session's page goes on as another's: what is typed for it and not sent goes along, its quotes too, unless something is
+ *  typed there already. Its own draft stays as well. Not its attachments. */
+export function carryDraft(from: string, to: string): void {
+  const { drafts, quotes, setDraft, setQuotes } = useDrafts.getState()
+  if (drafts[from] && !drafts[to]) setDraft(to, drafts[from])
+  if (quotes[from]?.length && !quotes[to]?.length) setQuotes(to, quotes[from])
+}
+
 const isRecord = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** What is stored, where another window wrote it since; null: nothing new, or nothing this version can read. */

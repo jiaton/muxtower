@@ -15,6 +15,7 @@ import { withKeys, type ShortcutId } from '@/lib/shortcuts'
 import { useShortcut } from '@/lib/use-shortcut'
 import { useUpdateSession } from '../api/use-session-mutations'
 import { NotifyItems } from './notify-items'
+import { RESTART_HELP } from './restart-concierge'
 import { machineShown, roleShown } from '../model/facets'
 import { ACTION_KEYS, SessionActions, type SessionAction } from './session-actions'
 
@@ -28,6 +29,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   usage: () => 'Context & usage…',
   triggers: () => 'Triggers',
   fresh: () => 'Fresh start…',
+  restart: () => 'Restart',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',
@@ -41,6 +43,7 @@ const DETAIL: Partial<Record<SessionAction['id'], (session: Session) => string>>
   team: (s) => roleShown(s) ?? 'No role yet',
   archive: () => 'Ends the agent, keeps the history',
   fresh: () => 'Clears its conversation, then tells it its role',
+  restart: () => RESTART_HELP,
   continue: (s) => `Closes it in the Claude app, goes on in a terminal on ${machineShown(s) ?? 'its machine'}`,
   resume: (s) => (s.archived_at ? 'Starts it again, its conversation where it left off' : ''),
 }

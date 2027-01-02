@@ -7,6 +7,7 @@ import type { Daemon } from '@/lib/daemons/types'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { bySession, entriesOf, type TriggerEntry } from '../model/order'
+import { hasPlaces } from '../model/places'
 
 /** How many firings the log shows. */
 export const LOG_SIZE = 50
@@ -68,6 +69,8 @@ function useHubs(): Daemon[] {
 export interface HubState {
   daemon: Daemon
   timers: boolean
+  /** its timers can do more than go into a session (`hasPlaces`), and its concierge can be restarted */
+  places: boolean
   isPending: boolean
   error: Error | null
 }
@@ -117,6 +120,7 @@ export function useReadTriggers(): AllTriggers {
         {
           daemon,
           timers: !!role?.timers,
+          places: hasPlaces(role?.timers),
           isPending: !error && !!(list?.isPending ?? true),
           error: error ?? list?.error ?? null,
           triggers: list?.data ?? [],
