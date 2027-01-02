@@ -394,7 +394,7 @@ function noteOf(run: TriggerRun, now: number, any: boolean): string {
 
 /** Its runs (newest first) as lines: equal ones in a row that had nothing to say (nothing new, skipped for the same
  *  reason, in one session) fold into one with their number; every finding and every failure keeps its own. `any`: it goes
- *  by any session of a project, so each run says whose doing it was; else only one that tells of several does. */
+ *  by more than one session, so each run says whose doing it was; else only one that tells of several does. */
 export function historyLines(newestFirst: readonly TriggerRun[], now: number, any = false): HistoryLine[] {
   const lines: (HistoryLine & { fold: string | null; count: number; newest: string; oldest: string })[] = []
   for (const run of newestFirst) {

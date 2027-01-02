@@ -113,7 +113,7 @@ export function TriggerOpened({ entry, onClose, onEdit }: { entry: TriggerEntry;
                   triggerId={t.id}
                   now={now}
                   started={t.action.kind === 'start' ? sessions : undefined}
-                  any={!!events?.project}
+                  any={!!events?.project || (events?.sessions?.length ?? 0) > 1}
                   onLeave={onClose}
                 />
               ) : (

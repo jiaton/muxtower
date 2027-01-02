@@ -4,7 +4,7 @@ import type { Trigger } from '@/lib/api/types'
 import { useDaemonsStore } from '@/lib/daemons/store'
 import { wrapper } from '@/test/render'
 import { fakeHub, session, type FakeHub } from '../test/hub'
-import { at, byEvents, NOW } from '../test/timers'
+import { at, byEvents, NOW, run } from '../test/timers'
 import { TriggerApprovalCard } from './approval-card'
 import { TriggerEditor } from './trigger-editor'
 import { TriggerLine } from './trigger-line'
@@ -219,6 +219,21 @@ it('opened, one that closes a circle says whom it goes round with, and one that 
   line.unmount()
   show(<TriggerOpened entry={entryOf(hub, byEvents('mend-it'))} onClose={vi.fn()} />)
   expect(screen.queryByText(/^Goes round with/)).toBeNull()
+})
+
+it('its history says whose doing each run was where it names several, and where it names one it does not repeat it', async () => {
+  const told = (...names: string[]) => ({ count: names.length, what: 'finished' as const, first: names.map((name) => ({ session_id: name, name })) }) // prettier-ignore
+  const runs = [
+    run(2, at(13, 50), { by: 'event', told: told('builder') }),
+    run(1, at(13, 40), { by: 'event', told: told('builder', 'writer') }),
+  ]
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS, runs })
+  const notes = async () => within(await screen.findByRole('list', { name: 'Runs' })).getAllByRole('listitem').map((li) => li.textContent) // prettier-ignore
+  const several = show(<TriggerOpened entry={entryOf(hub, byEvents('note-it', {}, events('writer', 'builder')))} onClose={vi.fn()} />)
+  expect(await notes()).toEqual([expect.stringContaining('builder finished'), expect.stringContaining('2 sessions finished')])
+  several.unmount()
+  show(<TriggerOpened entry={entryOf(hub, byEvents('mend-it', {}, events('builder')))} onClose={vi.fn()} />)
+  expect((await notes())[0]).not.toContain('builder')
 })
 
 it('opened, one that is gone is marked among the first few, and past them once all are shown', async () => {

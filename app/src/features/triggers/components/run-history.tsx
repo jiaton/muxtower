@@ -23,7 +23,7 @@ export function RunHistory({
   triggerId: string
   now: number
   started?: Session[]
-  /** it goes by any session of a project */
+  /** it goes by more than one session: each run says whose doing it was */
   any?: boolean
   onLeave?: () => void
 }) {

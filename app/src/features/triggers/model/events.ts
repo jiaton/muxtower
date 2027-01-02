@@ -62,6 +62,13 @@ export function slowedSaid(
   }
 }
 
+/** The same on one line, in a list and in a session's sheet; empty for one that is not slowed. */
+export function slowedLine(t: Trigger, now: number): string {
+  if (!t.enabled || t.plan?.ended || !t.slowed) return ''
+  const { why, next } = slowedSaid(t.slowed, now)
+  return [why, next].filter(Boolean).join(' · ')
+}
+
 /** Paused by itself because nobody was there: short in the list, whole where it is opened. */
 export const HELD_BACK = {
   rounds: { short: 'paused: 10 rounds', whole: 'Paused: 10 rounds in an hour without you' },

@@ -16,7 +16,7 @@ import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessi
 import { useHasTimers, useSessionTriggers, useTriggerEntries } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { makerText } from '../model/maker'
-import { doesText } from '../model/events'
+import { doesText, slowedLine } from '../model/events'
 import { countOf, hasClock, ordered, setOffBy, type TriggerEntry } from '../model/order'
 import { clockSaid, hasTwoClocks, nextSaid, pausedShort, planText, type ClockSaid } from '../model/timing'
 import { doesThere } from '../model/where'
@@ -38,6 +38,7 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
   const asks = t.approval.state === 'pending'
   const { session: made } = useSession(entry.daemon.id, t.origin?.session_id ?? '')
   const maker = makerText(t, () => made)
+  const slowed = slowedLine(t, now)
   return (
     <li className="flex flex-col gap-2 py-3" data-trigger={t.name}>
       <Button variant="plain" onClick={onOpen} className="flex min-w-0 flex-col gap-0.5 text-left">
@@ -45,6 +46,7 @@ function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpe
           <span className={cn(ink.strong, 'truncate')}>{t.name}</span>
           <span className={cn(next.asks ? ink.asking : ink.body, ink.count, 'shrink-0')}>{pausedShort(t) ?? next.short ?? next.words}</span>
         </span>
+        {slowed ? <span className={ink.meta}>{slowed}</span> : null}
         <MetaLine className={cn(twoClocks && 'whitespace-normal')}>
           <span className={cn(!twoClocks && 'truncate')}>{planText(t, now)}</span>
           {maker ? <span className="shrink-0">{maker}</span> : null}

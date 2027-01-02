@@ -204,6 +204,17 @@ it('what it sets off elsewhere stands under its own, by what it does; a tap open
   expect(await screen.findByRole('dialog', { name: 'next-piece' })).toBeInTheDocument()
 })
 
+it('one slowed down says so beside Full pace, in the words of the list; the others nothing', async () => {
+  const slowed = { gap: 600, runs: 50, next_from: at(14, 26).toISOString() } as const
+  const to = { session_id: 'builder', action: { kind: 'deliver', to: 'builder' } } as const
+  show('menu', [byEvents('next-piece', { ...to, slowed }), byEvents('review-it', to)])
+  const box = await sheet('menu')
+  const own = async (name: string) => (await within(box).findByText(name)).closest('li')!
+  expect(await own('next-piece')).toHaveTextContent('slowed down: 50 runs without you · next from 14:26')
+  expect(within(await own('next-piece')).getByRole('button', { name: 'Full pace' })).toBeInTheDocument()
+  expect(await own('review-it')).not.toHaveTextContent('slowed')
+})
+
 it('none: the sheet offers only New', async () => {
   show('menu', [])
   const box = await sheet('menu')
