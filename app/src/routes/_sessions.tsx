@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
-import { QuickApproval } from '@/features/approval/components/quick-approval'
+import { RowAnswer } from '@/features/approval/components/row-answer'
 import { Onboarding } from './-onboarding'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
 import { FirstVisitPrompt } from '@/features/settings/components/first-visit-prompt'
@@ -307,9 +307,9 @@ function SessionsLayout() {
                       folders: folderSplitsOf(entries, places),
                       replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                     }}
-                    extra={({ daemon, session }) => {
+                    extra={({ daemon, session }, refused) => {
                       const prompt = promptOf(session)
-                      return prompt ? <QuickApproval daemonId={daemon.id} sessionId={session.id} pending={prompt} /> : null
+                      return prompt || refused ? <RowAnswer daemonId={daemon.id} sessionId={session.id} pending={prompt} /> : null
                     }}
                   />
                 ) : loading ? (

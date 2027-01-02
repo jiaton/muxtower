@@ -1,9 +1,10 @@
 import type { Session } from '@/lib/api/types'
 import { hashKey, type QueryClient, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
-import { check, unwrap } from '@/lib/api/client'
+import { check, isRequestChanged, unwrap } from '@/lib/api/client'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
 import { samePrompt, type Asked } from '../model/prompt-id'
+import { refusalKey, useRefusals, type AnswerKind } from '../model/refusal'
 
 /** Every answer to a session's prompt (a choice, a form's answers, a no) is a mutation under this key, wherever it was
  *  pressed: what is under way, and how the last one ended, are read from there (`useAnswerState`), so a view switched, a
@@ -47,15 +48,18 @@ function followPrompt(client: QueryClient, daemonId: string, sessionId: string, 
   return attempt
 }
 
-const answering = (client: QueryClient, daemonId: string, sessionId: string, prompt?: Asked | null) => ({
+const answering = (client: QueryClient, daemonId: string, sessionId: string, prompt: Asked | null | undefined, answer: AnswerKind) => ({
   mutationKey: answerKey(daemonId, sessionId),
   onMutate: () => {
+    useRefusals.getState().clear(refusalKey(daemonId, sessionId))
     const attempt = prompt ? followPrompt(client, daemonId, sessionId, prompt) : null
     if (attempt) attempt.error = null
     return attempt
   },
   onError: (error: Error, _variables: unknown, attempt: Attempt | null | undefined) => {
-    if (attempt) attempt.error = error
+    // Said of the session, beside the request that took its place: words kept with the old one would go with it.
+    if (prompt && isRequestChanged(error)) useRefusals.getState().tell(refusalKey(daemonId, sessionId), { asked: prompt, answer })
+    else if (attempt) attempt.error = error
   },
   onSuccess: (_data: unknown, _variables: unknown, attempt: Attempt | null) => {
     if (attempt) attempt.accepted = true
@@ -89,7 +93,7 @@ export function useApprove(daemonId: string, sessionId: string, prompt?: Asked |
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt, 'approve'),
     mutationFn: async (option?: string) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
@@ -107,7 +111,7 @@ export function useSkipQuestion(daemonId: string, sessionId: string, prompt?: As
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt, 'form'),
     onError: undefined,
     mutationFn: async ({ id, asked }: { id: string; asked: string }) =>
       check(
@@ -131,7 +135,7 @@ export function useAnswer(daemonId: string, sessionId: string, prompt?: Asked | 
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt, 'form'),
     mutationFn: async ({ answers, typed }: Answer) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
@@ -147,7 +151,7 @@ export function useDeny(daemonId: string, sessionId: string, prompt?: Asked | nu
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt),
+    ...answering(queryClient, daemonId, sessionId, prompt, 'deny'),
     mutationFn: async () =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/deny', {

@@ -64,6 +64,13 @@ export class ApiError extends Error {
  *  owner may send it all the same (`box_unseen_ok`). */
 export const isBoxUnseen = (error: unknown) => error instanceof ApiError && error.conflict?.code === 'input_box_not_known'
 
+/** An answer refused because the request it named is not the one waiting (any more): nothing was pressed. A daemon from
+ *  before 0.1.425 says so of some requests, in its words alone. */
+export const isRequestChanged = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 409 &&
+  (error.conflict?.code === 'request_changed' || error.message === 'already answered where it runs')
+
 export function responseKind(res: Response): 'ok' | 'rejected' | 'blocked' | 'error' {
   if (res.ok) return 'ok'
   if (res.status === 401 && res.headers.has(DAEMON_AUTH_HEADER)) return 'rejected'

@@ -27,6 +27,9 @@ import {
 } from '@/features/approval/components/docked-prompt'
 import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { useAnswerState } from '@/features/approval/api/use-approval'
+import { RefusalNote } from '@/features/approval/components/refusal-note'
+import { usePromptReady } from '@/features/approval/hooks/use-prompt-ready'
+import { refusalKey } from '@/features/approval/model/refusal'
 import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { LimitStrip } from '@/features/approval/components/limit-strip'
 import { PanelStrip } from '@/features/approval/components/panel-strip'
@@ -327,6 +330,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   // so, and the key pad opens. "Reply" puts a docked one aside for the message box, until the next prompt.
   const prompt = promptOf(session)
   const promptId = prompt ? promptIdOf(prompt) : null
+  const promptReady = usePromptReady(refusalKey(daemonId, session.id), prompt)
   const inTerminal = !!prompt && !!screen && view === 'terminal' && !hidden
   const docked = !!prompt && !inTerminal
   const limit = prompt?.state === 'error' ? continuesOf(session) : null
@@ -588,12 +592,14 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
 
       <LimitStrip daemonId={daemonId} session={session} />
 
+      {(docked && !aside) || barred ? null : <RefusalNote daemonId={daemonId} sessionId={session.id} pending={prompt} place="footer" />}
       {docked && !aside ? (
         <DockedPrompt
           key={promptId} // each prompt its own: its digits armed anew
           daemonId={daemonId}
           session={session}
           pending={prompt}
+          ready={promptReady}
           agent={runtimeLabel(session)}
           folder={folderPath(session)}
           onReply={writable ? () => setAsideFor(promptId) : undefined}
@@ -606,6 +612,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
           daemonId={daemonId}
           session={session}
           pending={prompt}
+          ready={promptReady}
           agent={runtimeLabel(session)}
           folder={folderPath(session)}
           overTerminal

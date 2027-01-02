@@ -7,14 +7,15 @@ import type { RowNode } from '../model/list'
 import { useListPrefs } from '../store'
 import { SessionListRow } from './session-list-row'
 import { SideChats } from './side-chats'
+import { refusalKey, useRefusals } from '@/features/approval/model/refusal'
 import type { RowContext } from './session-row'
 import { TREE_INDENT_REM, TreeLines } from '@/components/ui/tree-lines'
 import { RowToggle } from '@/components/ui/row-toggle'
 import { listItemPlace } from '@/components/ui/intents'
 
-/** A slot under a row (quick actions). What it shows must depend on the entry alone: a row is drawn again
- *  only when its entry changed, not when this function did. */
-export type Extra = (entry: SessionEntry) => ReactNode
+/** A slot under a row (quick actions). What it shows must depend on the entry alone, and on whether its last answer was
+ *  refused (`useRefusals`): a row is drawn again only when one of them changed, not when this function did. */
+export type Extra = (entry: SessionEntry, refused: boolean) => ReactNode
 
 interface RowProps {
   node: RowNode
@@ -29,7 +30,8 @@ interface RowProps {
 export const RowView = memo(function RowView({ node, selectedKey, context, extra }: RowProps) {
   const toggle = useListPrefs((s) => s.toggleCollapsed)
   const { entry, depth } = node
-  const under = extra?.(entry)
+  const refused = useRefusals((s) => !!s.of[refusalKey(entry.daemon.id, entry.session.id)])
+  const under = extra?.(entry, refused)
   return (
     <>
       <div

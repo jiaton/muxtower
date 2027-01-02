@@ -9,6 +9,7 @@ import { cardOf, continuesOf, markState } from '@/lib/continues'
 import { useControlSize } from '@/lib/use-control-size'
 import { PROMPT_SHEET_ATTR } from '../hooks/use-pick-by-number'
 import { PendingActionCard } from './pending-action-card'
+import { RefusalNote } from './refusal-note'
 
 /** What a prompt asks, in a few words, for its "Needs you" line (cut there, never wrapped). `continues`: its session's. */
 export function promptTitle(pending: PendingAction, agent?: string, continues?: Continues | null): string {
@@ -61,7 +62,7 @@ export const keepsComposer = (pending: PendingAction) => !!pending.takes_text ||
  * put aside in one line (`AsideLine`); none where nothing can be written. A prompt that wants typed text
  * (`takes_text`), and a failed turn, keep the message box under them, so they offer no Reply. `overTerminal`: a
  * bar under the terminal that draws the prompt: its options and way out only, the message box under it, and no digit
- * picking from the page (one typed there is the box's or the terminal's). `folder`,
+ * picking from the page (one typed there is the box's or the terminal's). `ready`, `folder`,
  * `onTerminal`: as `PendingActionCard`'s.
  */
 export function DockedPrompt({
@@ -72,6 +73,7 @@ export function DockedPrompt({
   onReply,
   onTerminal,
   overTerminal = false,
+  ready,
   folder,
   ref,
 }: {
@@ -82,6 +84,7 @@ export function DockedPrompt({
   onReply?: () => void
   onTerminal?: () => void
   overTerminal?: boolean
+  ready?: boolean
   folder?: string | null
   ref?: Ref<HTMLElement>
 }) {
@@ -109,6 +112,7 @@ export function DockedPrompt({
         {(overTerminal ? barTitle : promptTitle)(pending, agent, continuesOf(session))}
       </NeedsYouLine>
       <PromptSheetBody>
+        <RefusalNote daemonId={daemonId} sessionId={session.id} pending={pending} place="sheet" />
         <PendingActionCard
           daemonId={daemonId}
           sessionId={session.id}
@@ -118,6 +122,7 @@ export function DockedPrompt({
           headed
           byNumber={!overTerminal}
           drawn={overTerminal}
+          ready={ready}
           onTerminal={onTerminal}
           folder={folder}
         />

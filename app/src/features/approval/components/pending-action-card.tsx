@@ -30,7 +30,8 @@ import { ink, look } from '@/components/ui/intents'
  *  over it shows what is asked, so only the choices are here, and for trust what is to be trusted, whole (the
  *  terminal is short with the choices up). `folder`: the session's, said for a trust prompt that names none, as what
  *  muxtower knows and not the prompt. `continues`: the session's, for a failed turn; `onTerminal` shows its terminal, where
- *  it has one and that is not in front. */
+ *  it has one and that is not in front. `ready`: false while it has just taken another's place (`usePromptReady`): its
+ *  buttons and digits take nothing yet. */
 export function PendingActionCard({
   daemonId,
   sessionId,
@@ -40,6 +41,7 @@ export function PendingActionCard({
   headed = false,
   byNumber = false,
   drawn = false,
+  ready = true,
   folder,
   onTerminal,
 }: {
@@ -51,6 +53,7 @@ export function PendingActionCard({
   headed?: boolean
   byNumber?: boolean
   drawn?: boolean
+  ready?: boolean
   folder?: string | null
   onTerminal?: () => void
 }) {
@@ -58,7 +61,8 @@ export function PendingActionCard({
   const approve = useApprove(daemonId, sessionId, pending)
   const answer = useAnswer(daemonId, sessionId, pending)
   const deny = useDeny(daemonId, sessionId, pending)
-  const { under: busy, isUnder, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
+  const { under, isUnder, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
+  const busy = under || !ready
   const options = pending.options ?? []
   const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
   const pick = (key: string) => !isUnder() && approve.mutate(key)
