@@ -102,6 +102,7 @@ it('slowed down: said in the list on a line of its own, and Full pace lifts it',
   show(<TriggerOpened entry={entry} onClose={vi.fn()} />)
   expect(screen.getByText('Slowed down: 50 runs without you')).toBeInTheDocument()
   expect(screen.getByText('Next from 14:26 · at most one in 10 minutes')).toBeInTheDocument()
+  expect(screen.queryByText('96 runs in 24 hours')).toBeNull()
   press('Full pace')
   await waitFor(() => expect(hub.sent).toEqual([['POST /v1/triggers/next-piece/full-pace', null]]))
 })
@@ -120,11 +121,20 @@ it('paused after ten rounds: Go on; and one not held back says so', () => {
   expect(screen.getByText('Not held back when it runs a lot without you.')).toBeInTheDocument()
 })
 
+it('opened, one that closes a circle says whom it goes round with, and one that does not says nothing of it', () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  const line = show(<TriggerOpened entry={entryOf(hub, byEvents('mend-it', { round_with: ['review-it'] }))} onClose={vi.fn()} />)
+  expect(screen.getByText('Goes round with review-it: one round, then it stops.')).toBeInTheDocument()
+  line.unmount()
+  show(<TriggerOpened entry={entryOf(hub, byEvents('mend-it'))} onClose={vi.fn()} />)
+  expect(screen.queryByText(/^Goes round with/)).toBeNull()
+})
+
 it('the approval card: what it goes by, whom that means now, and all of them by a tap', async () => {
   const first = ['a', 'b', 'c'].map((name) => ({ session_id: name, name, gone: false }))
   const asks = byEvents(
     'next-piece',
-    { approval: { state: 'pending' }, needs_owner: 'approval', watched: { count: 10, first } },
+    { content: 'c-next-piece', approval: { state: 'pending' }, needs_owner: 'approval', watched: { count: 10, first } },
     { events: { sessions: [], project: 'acme/shop', on: ['finished', 'failed'] } },
   )
   const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
@@ -134,4 +144,8 @@ it('the approval card: what it goes by, whom that means now, and all of them by 
   expect(card).toHaveTextContent('a, b, c and 7 more')
   fireEvent.click(within(card).getByRole('button', { name: 'and 7 more' }))
   await waitFor(() => expect(card).toHaveTextContent('builder, writer, keeper'))
+  fireEvent.click(within(card).getByRole('button', { name: 'Approve' }))
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: /Approve/ }))
+  // The hub takes a yes only from a page that showed them.
+  await waitFor(() => expect(hub.sent).toEqual([['POST /v1/triggers/next-piece/approve', { content: 'c-next-piece', events_shown: true }]]))
 })

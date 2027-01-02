@@ -83,6 +83,11 @@ export function fakeHub(
       hub.triggers = hub.triggers.map((t) => (t.id === params.id ? { ...t, slowed: null } : t))
       return HttpResponse.json(hub.triggers.find((t) => t.id === params.id))
     }),
+    http.post(`${url}/v1/triggers/:id/approve`, async ({ request, params }) => {
+      await note(request)
+      hub.triggers = hub.triggers.map((t) => (t.id === params.id ? { ...t, approval: { ...t.approval, state: 'approved' } } : t))
+      return HttpResponse.json(hub.triggers.find((t) => t.id === params.id) ?? null)
+    }),
     http.get(`${url}/v1/triggers/:id/watched`, () =>
       HttpResponse.json(hub.sessions.map((s) => ({ session_id: s.id, name: s.name, machine: name }))),
     ),
