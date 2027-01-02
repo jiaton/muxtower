@@ -103,7 +103,7 @@ class TerminalService:
         """`sender`: whose words they are, which decides what they may be typed at (`_check_box`). `into_dialog`: they
         answer the dialog it shows, where no input box is. `kept_once_sent`: known across a restart only from its Enter
         on, so that none is ever pressed for it by a daemon that did not type it; and that one only while the box shows
-        it alone (`_seen_alone`), else EnterWithheld. Always one paste, and only for an agent whose questions take none
+        it alone (`_enter_alone`), else EnterWithheld. Always one paste, and only for an agent whose questions take none
         of its letters (`RuntimeConfig.resume_after_limit`). `begun`: whether its agent told of more since, asked as the
         very last thing before that Enter: then none either."""
         record = self.sessions.record(session_id)
@@ -187,7 +187,7 @@ class TerminalService:
                 tmux.send_text(record.pane, text)
             if body.enter:
                 delay = runtime.config.enter_delay if runtime else 0.0
-                # `_seen_alone` waits by itself for what was pasted.
+                # `_enter_alone` waits by itself for what was pasted.
                 if pause := max(delay, PASTE_SECONDS if pasted and not only_alone else 0.0):
                     time.sleep(pause)
                 if pasted and checked and runtime is not None and not only_alone:
@@ -197,10 +197,13 @@ class TerminalService:
                         check_pane(self.sessions, record, runtime)
                     except Exception as exc:
                         raise Conflict("text was typed but Enter was withheld: check the screen") from exc
-                if only_alone:
-                    self._seen_alone(record, runtime, text, begun)  # nothing between this and the Enter
                 try:
-                    tmux.send_key(record.pane, "Enter")
+                    if only_alone:
+                        self._enter_alone(record, runtime, text, begun)
+                    else:
+                        tmux.send_key(record.pane, "Enter")
+                except EnterWithheld:
+                    raise
                 except Exception:
                     if not checked:
                         raise
@@ -210,38 +213,47 @@ class TerminalService:
         elif body.key is not None:
             tmux.send_key(record.pane, body.key)
 
-    def _seen_alone(self, record: SessionRecord, runtime: Runtime | None, text: str,
-                    begun: Callable[[], bool] | None) -> None:  # fmt: skip
-        """Blocking, `DRAWN_SECONDS` at most: until the input box shows `text`, just typed, and nothing else. An agent
-        may draw it late, so a box without it, or none, is looked at again. One capture must say all of it: what stands
-        in the box, that it is a box that takes a message (`BoxState.TAKEN`), and that its agent neither works nor asks,
-        as one that a command of its own woke just now. Then `begun`, which may know sooner than the screen.
-        EnterWithheld at once with the owner's text around it, in shell mode (it would run as a command), or at an agent
-        that went on; and when it was not seen in time. Nothing is taken out of the box. By a
-        note of its own: `submits` learns nothing from it."""
+    def _enter_alone(self, record: SessionRecord, runtime: Runtime | None, text: str,
+                     begun: Callable[[], bool] | None) -> None:  # fmt: skip
+        """Enter, once the input box shows `text`, just typed, and nothing else. Blocking, `DRAWN_SECONDS` at most.
+        An agent may draw it late, so a box without it, or none, is looked at again. One capture must say all of it:
+        what stands in the box, that it is a box that takes a message (`BoxState.TAKEN`), and that its agent neither
+        works nor asks, as one that a command of its own woke just now. Then `begun`, which may know sooner than the
+        screen. EnterWithheld at once with the owner's text around it, in shell mode (it would run as a command), or at
+        an agent that went on; and when it was not seen in time. Nothing is taken out of the box. By a note of its own:
+        `submits` learns nothing from it.
+        The Enter is pressed only while the cursor and the size are as that capture had them
+        (`TmuxPort.press_enter_at`); a letter drawn since has moved the cursor, and all of it is looked at again. What
+        its agent has not drawn yet is not seen. Any other error: it is not known whether it was pressed, and nothing
+        here presses again."""
         line = Typed(record.pane, flat(text), 0, math.inf)
         line.lines, line.chars = text.count("\n") + text.count("\r"), len(text)
         until, look, state = self.clock() + DRAWN_SECONDS, Look.NO_BOX, BoxState.NOT_KNOWN
-        went_on = False
+        went_on = moved = False
         while runtime is not None:
+            place: str | None = None  # that of a look at which all was well
             try:
                 captured = self.sessions.tmux.capture_box_sized(record.pane)
                 box = captured[:2] if captured is not None else None
                 look = line.look(runtime, runtime.typed_text(*box) if box is not None else None)
                 state = runtime.box_state(box)
                 went_on = captured is not None and _works_or_asks(runtime, captured[0], captured[2])
-                if look is Look.HELD and state is BoxState.TAKEN and not went_on:
-                    if begun is None or not begun():
-                        return
-                    went_on = True
+                if captured is not None and look is Look.HELD and state is BoxState.TAKEN and not went_on:
+                    went_on = begun is not None and begun()
+                    place = captured[3] if not went_on else None
             except Exception as exc:
                 raise EnterWithheld(NOT_ALONE) from exc
+            if place is not None:  # outside of that `try`: an error here may come after the Enter
+                if self.sessions.tmux.press_enter_at(record.pane, place):
+                    return
+                moved = True
             if went_on or state is BoxState.SHELL or look is Look.JOINED or self.clock() >= until:
                 break
             self.sleep(DRAWING_SECONDS)
         logger.warning(
-            "session %s: its line is not sent: %s, its box %s%s",
+            "session %s: its line is not sent: %s, its box %s%s%s",
             record.id, look.value, state.value, ", and its agent went on" if went_on else "",
+            ", changed between a look and its Enter" if moved else "",
         )  # fmt: skip
         raise EnterWithheld(NOT_ALONE)
 

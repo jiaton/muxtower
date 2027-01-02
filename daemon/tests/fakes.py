@@ -35,6 +35,9 @@ class FakePane:
     screen: str = ""
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
     width: int | None = None  # how wide the pane is; None: as wide as the frames drawn in it
+    height: int = 40
+    alternate: bool = False  # on the screen a full-screen program draws on
+    says_place: bool = True  # False: tmux does not say where its cursor is (`press_enter_at`)
     cursor: tuple[int, int] | None = None  # tmux's cursor (x, y), when a test gives one
     cursor_shown: bool | None = None  # whether its program shows the text cursor; None: tmux does not say
     scrolled: bool = False  # in a mode of tmux's own: its keys go there
@@ -171,9 +174,21 @@ class FakeTmux:
             return EMPTY_BOX.get(Path(found.argv[0]).name if found.argv else "", ""), None
         return (found.ansi if found.ansi is not None else found.screen), found.cursor
 
-    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None] | None:
+    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None, str | None] | None:
         captured = self.capture_box(pane)
-        return (*captured, None) if captured is not None else None
+        return (*captured, None, self.place(pane)) if captured is not None else None
+
+    def place(self, pane: PaneRef) -> str | None:
+        found = self.pane(pane)
+        x, y = found.cursor or (0, 0)
+        told = (x, y, int(found.cursor_shown is not False), found.width or 80, found.height, int(found.alternate))
+        return " ".join(map(str, told)) if found.says_place else None
+
+    def press_enter_at(self, pane: PaneRef, place: str) -> bool:
+        if self.place(pane) != place or self.pane(pane).scrolled:
+            return False
+        self.send_key(pane, "Enter")
+        return True
 
     def send_text(self, pane: PaneRef, text: str) -> None:
         self.pane(pane).sent.append(("text", text))

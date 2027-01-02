@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 
 from muxtower.errors import Conflict, EnterWithheld, Invalid, NotSent, Unavailable, nothing_typed
-from muxtower.infra.tmux import TmuxError
+from muxtower.infra.tmux import TmuxError, TmuxTimeout
 from muxtower.nodes.protocol import HUB_METHODS, METHOD_SINCE, METHODS, OLDEST, PROTOCOL, REACH_TOOLS, TEAM_TOOLS
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import AgentState
@@ -286,6 +286,113 @@ def test_one_drawn_late_is_sent_once_it_shows(one: Resuming, before: str) -> Non
     one.later[30] = lambda: setattr(one.pane, "screen", box(typed=LINE))
     assert one.go() == SENT
     assert one.pane.sent == [*TYPED, ("key", "Enter")] and one.slept == 30
+
+
+def between(one: Resuming, *happens: Callable[[], None]) -> list[str]:
+    """What happens after a look and before its Enter, one a look. The places it was to be pressed at."""
+    places: list[str] = []
+    left, press = list(happens), one.tmux.press_enter_at
+
+    def late(pane: Any, place: str) -> bool:
+        places.append(place)
+        if left:
+            left.pop(0)()
+        return press(pane, place)
+
+    one.patch.setattr(one.tmux, "press_enter_at", late)
+    return places
+
+
+def test_a_letter_drawn_after_the_look_gets_no_enter(one: Resuming) -> None:
+    def types() -> None:
+        one.pane.screen, one.pane.cursor = box(typed=LINE + "x"), (9, 3)
+
+    places = between(one, types)
+    assert one.go() == UNSENT and one.pane.sent == TYPED
+    assert len(places) == 1 and one.slept == 1  # and the next look stopped it, at once
+
+
+CHANGES: dict[str, dict[str, Any]] = {
+    "its cursor moved": {"cursor": (1, 1)},
+    "its cursor hidden": {"cursor_shown": False},
+    "narrower": {"width": 60},
+    "lower": {"height": 12},
+    "the other screen": {"alternate": True},
+}
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+def test_what_changed_after_the_look_is_looked_at_again(one: Resuming, change: dict[str, Any]) -> None:
+    """Its line still alone there, it is sent by the second look."""
+    places = between(one, lambda: one.pane.__dict__.update(change))
+    assert one.go() == SENT and one.pane.sent == [*TYPED, ("key", "Enter")]
+    assert len(places) == 2 and places[0] != places[1] and one.slept == 1
+
+
+def test_one_that_changes_for_a_moment_is_sent_by_the_next_look(one: Resuming) -> None:
+    def back() -> None:
+        one.pane.cursor = None
+
+    one.later[1] = back
+    places = between(one, lambda: one.pane.__dict__.update(cursor=(1, 1)))
+    assert one.go() == SENT and len(places) == 2 and places[0] == places[1]
+
+
+@pytest.mark.parametrize("how", ["changes at every look", "scrolled back", "no place told"])
+def test_never_the_same_for_two_seconds_it_is_not_sent(one: Resuming, how: str) -> None:
+    def scrolled() -> None:
+        one.pane.scrolled = True
+
+    steps = [partial(one.pane.__dict__.update, cursor=(n % 2 + 1, 1)) for n in range(99)]
+    places = between(one, *(steps if how == "changes at every look" else [scrolled]))
+    if how == "no place told":
+        one.pane.says_place = False
+    assert one.go() == UNSENT and one.pane.sent == TYPED and 2.0 <= one.at < 2.1
+    assert (len(places) > 30) is (how != "no place told")
+
+
+def test_what_a_hook_told_between_two_looks_stops_it(one: Resuming) -> None:
+    def asks() -> None:
+        one.pane.cursor = (1, 1)
+        one.hook("PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+
+    places = between(one, asks)
+    assert one.go() == UNSENT and one.pane.sent == TYPED and len(places) == 1
+
+
+@pytest.mark.parametrize("pressed", [False, True])
+@pytest.mark.parametrize("error", [TmuxError("gone"), TmuxTimeout("no answer")])
+@pytest.mark.parametrize("checked", [False, True])
+def test_not_known_whether_it_was_pressed_it_is_not_pressed_again(
+    one: Resuming, pressed: bool, error: Exception, checked: bool
+) -> None:
+    """Not told as `unsent`, which would say for certain that it was not."""
+    asked: list[str] = []
+    press = one.tmux.press_enter_at
+
+    def lost(pane: Any, place: str) -> bool:
+        asked.append(place)
+        if pressed:
+            press(pane, place)
+        raise error
+
+    one.patch.setattr(one.tmux, "press_enter_at", lost)
+    if checked:  # its check tells
+        one.patch.setattr(one.app.state.directory, "sent_after", lambda *_: pressed)
+        assert one.go() == (SENT if pressed else UNSENT)
+    else:
+        one.app.state.sessions.runtime_of(one.app.state.sessions.record(one.sid)).config.submit = None
+        with pytest.raises(type(error)) as said:
+            one.go()
+        assert not nothing_typed(said.value)
+    assert len(asked) == 1 and one.slept == 0
+    assert one.pane.sent == [*TYPED, *([("key", "Enter")] if pressed else [])]
+
+
+def test_another_message_is_pressed_as_before(one: Resuming) -> None:
+    one.patch.setattr(one.tmux, "press_enter_at", lambda *_: pytest.fail("asked"))
+    one.app.state.directory.terminal.send(one.sid, SendInput(text="mine", enter=True))
+    assert one.pane.sent == [("text", "mine"), ("key", "Enter")]
 
 
 def test_their_words_while_it_is_drawn_stop_it_at_once(one: Resuming) -> None:

@@ -127,6 +127,12 @@ class NoTerminalServer(TmuxError):
     """The server the owner's terminal starts (`TERMINAL_SERVER`) is not there, and is not started here."""
 
 
+# Where the cursor is and whether it shows, the pane's size, and which of its two screens it is on: six numbers.
+PLACE = "#{cursor_x} #{cursor_y} #{cursor_flag} #{pane_width} #{pane_height} #{alternate_on}"
+PLACED = re.compile(r"[0-9]+(?: [0-9]+){5}")
+PRESSED, HELD = "pressed", "held"  # what `press_enter_at` has tmux say
+
+
 def literal(arg: str) -> str:
     """An argument as tmux passes it on: tmux ends a command at any argument ending in ";" (dropping the ";"),
     and takes "\\;" there for a plain ";". So a prompt or typed text ending in ";" keeps it."""
@@ -466,18 +472,35 @@ class TmuxCli:
         captured = self.capture_box_sized(pane)
         return captured[:2] if captured is not None else None
 
-    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None] | None:
+    def capture_box_sized(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None, int | None, str | None] | None:
         result = self._run(
             pane.socket, "capture-pane", "-p", "-e", "-t", pane.pane_id,
-            ";", "display-message", "-p", "-t", pane.pane_id, "#{cursor_x} #{cursor_y} #{pane_width}",
+            ";", "display-message", "-p", "-t", pane.pane_id, PLACE,
             check=False,
         )  # fmt: skip
         if result.returncode != 0:
             return None  # pane is gone
         screen, _, said = result.stdout.rstrip("\n").rpartition("\n")
-        x, y, width = (*said.split(" "), "", "", "")[:3]
+        x, y, _, width = (*said.split(" "), "", "", "", "")[:4]
         cursor = (int(x), int(y)) if x.isdigit() and y.isdigit() else None
-        return screen.rstrip("\n"), cursor, int(width) if width.isdigit() else None
+        place = said if PLACED.fullmatch(said) else None
+        return screen.rstrip("\n"), cursor, int(width) if width.isdigit() else None, place
+
+    def press_enter_at(self, pane: PaneRef, place: str) -> bool:
+        if PLACED.fullmatch(place) is None:  # it goes into a format, where more than numbers could run a command
+            raise ValueError("no place of a pane")
+        # `if-shell -F` puts the command it chooses right behind itself in tmux's queue, which runs to its end before
+        # anything more is read from a pane or a client (read in tmux 2.6 to 3.5a): nothing comes in between.
+        target = f"-t {pane.pane_id}"
+        result = self._run(
+            pane.socket, "if-shell", "-F", "-t", pane.pane_id, f"#{{==:{PLACE} #{{pane_in_mode}},{place} 0}}",
+            f"send-keys {target} Enter ; display-message -p {target} {PRESSED}",
+            f"display-message -p {target} {HELD}", check=False,
+        )  # fmt: skip
+        said = result.stdout.strip()  # before its exit code: pressed is pressed, whatever failed after it
+        if said not in (PRESSED, HELD):
+            raise TmuxError(result.stderr.strip() or "tmux if-shell: it did not say whether Enter was pressed")
+        return said == PRESSED
 
     def scrolled(self, pane: PaneRef) -> bool | None:
         result = self._run(
