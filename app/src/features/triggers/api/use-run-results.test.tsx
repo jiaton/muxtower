@@ -32,10 +32,10 @@ it('by name and number, older ones only as far back as the conversation shows', 
   const asked: string[] = []
   serve('box', asked)
   const late = results(hub.id, at(8, 240).toISOString())
-  await waitFor(() => expect(late.current.get('check-ci 250')).toBe('nothing_new'))
+  await waitFor(() => expect(late.current.get('check-ci 250')?.result).toBe('nothing_new'))
   expect(asked).toEqual(['session_id=builder&limit=200'])
   const early = results(hub.id, at(8, 2).toISOString())
-  await waitFor(() => expect(early.current.get('check-ci 2')).toBe('nothing_new'))
+  await waitFor(() => expect(early.current.get('check-ci 2')?.result).toBe('nothing_new'))
   expect(asked.at(-1)).toBe('session_id=builder&limit=200&before=51')
 })
 

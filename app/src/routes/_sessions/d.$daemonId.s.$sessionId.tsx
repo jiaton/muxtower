@@ -205,7 +205,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const inLatest = jump !== null && (conversation.data ?? []).some((i) => i.seq === jump)
   const earlier = useConversationFrom(daemonId, session.id, jump !== null && conversation.data && !inLatest ? jump : null, numbering)
   const shownItems = earlier.data && jump !== null && !inLatest ? earlier.data : (conversation.data ?? NO_ITEMS)
-  // Its timers' runs among them: how each ended is the hub's to say.
+  // Its triggers' runs among them: how each ended, and whose doing it tells of, is the hub's to say.
   const results = useRunResults(
     daemonId,
     session.id,

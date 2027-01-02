@@ -6,10 +6,21 @@ import { Button } from '@/components/ui/button'
 import { Clamp } from '@/components/ui/clamp'
 import { Chevron, Spinner } from '@/components/ui/indicators'
 import { found, groupCard, ink } from '@/components/ui/intents'
-import { RESULT_WORDS, type Result } from '@/features/triggers/model/timing'
 import type { ConversationItem } from '@/lib/api/types'
 import { cn } from '@/lib/cn'
-import { runOf, runsLine, senderOf, teamBody, teamKey, teamLine, teamTitle, type RunResults, type TeamGroup } from '../model/team'
+import {
+  runOf,
+  runSaid,
+  runsLine,
+  senderOf,
+  teamBody,
+  teamKey,
+  teamLine,
+  teamTitle,
+  type RunResults,
+  type RunSaid,
+  type TeamGroup,
+} from '../model/team'
 
 /** "3 messages · muxtower, docs", and under it, quiet, when and the first words of its first and last
  *  messages ("in progress" while it goes on), on a card that fits them, its chevron beside them. A tap opens
@@ -48,32 +59,42 @@ export const TeamGroupRow = memo(function TeamGroupRow({
   )
 })
 
+/** So many lines of a run's message, unopened: its own first ones, and a line each of a few sessions it tells of. */
+const TOLD_LINES = 10
+
 /** A teammate's task or message, an event or a trigger's delivery inside an open group: "docs →" and their
- *  words, past muxtower's head. */
+ *  words, past muxtower's head; a run's with the line breaks it has, as it tells of each session on a line of its own. */
 export const TeamPrompt = memo(function TeamPrompt({
   item,
-  result,
+  said,
+  alone = false,
   focused = false,
   opened = false,
   onToggle,
 }: {
   item: ConversationItem
-  /** a timer's run: how it ended */
-  result?: Result
+  /** a run: what the hub says of it */
+  said?: RunSaid
+  /** it is the only one in its group, whose row says its name already */
+  alone?: boolean
   focused?: boolean
   opened?: boolean
   onToggle?: (open: boolean) => void
 }) {
   const run = runOf(item)
+  const words = said && runSaid(said)
+  const known = alone && !!said?.told
   return (
     <div className={cn(ink.body, 'flex flex-col gap-0.5', found(focused))} data-team-prompt>
-      <span className={ink.strong}>
-        {senderOf(item)?.name ?? 'Teammate'}
-        {run ? ` · run ${run.number}` : ''} →
-      </span>
-      {result ? <span className={ink.meta}>{RESULT_WORDS[result]}</span> : null}
-      <div className={ink.quiet}>
-        <Clamp key={String(focused)} lines={4} open={focused || opened} onToggle={onToggle}>
+      {known ? null : (
+        <span className={ink.strong}>
+          {senderOf(item)?.name ?? 'Teammate'}
+          {run ? ` · run ${run.number}` : ''} →
+        </span>
+      )}
+      {words && !known ? <span className={ink.meta}>{words}</span> : null}
+      <div className={cn(ink.quiet, run && 'break-words whitespace-pre-wrap')}>
+        <Clamp key={String(focused)} lines={said?.told ? TOLD_LINES : 4} open={focused || opened} onToggle={onToggle}>
           {teamBody(item)}
         </Clamp>
       </div>

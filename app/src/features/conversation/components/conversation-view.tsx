@@ -105,7 +105,7 @@ export function ConversationView({
   queued?: QueuedOffer
   /** The agent is at work: a team group at the end is still going on. */
   working?: boolean
-  /** How its timers' runs ended, as its hub says. */
+  /** What its hub says of its triggers' runs: how each ended, and whose doing it tells of. */
   results?: RunResults
   /** Its items were read (an empty conversation then says so; while they load, nothing is said). */
   loaded?: boolean
@@ -119,7 +119,7 @@ export function ConversationView({
   const outlined = focus === undefined ? undefined : focused // the search over (or its number another item's): none
   const [behind, setBehind] = useState(false)
   const shown = useMemo(() => byItems(rowsOf, items, conversationRows), [items])
-  const resultOf = (item: ConversationItem) => {
+  const saidOf = (item: ConversationItem) => {
     const run = runOf(item)
     return run ? results.get(runKey(run.name, run.number)) : undefined
   }
@@ -355,7 +355,8 @@ export function ConversationView({
             ) : senderOf(row.item) ? (
               <TeamPrompt
                 item={row.item}
-                result={resultOf(row.item)}
+                said={saidOf(row.item)}
+                alone={entry.group?.runs.length === 1}
                 focused={row.item.seq === outlined}
                 opened={wasOpened(key)}
                 onToggle={(open) => toggle(key, open)}

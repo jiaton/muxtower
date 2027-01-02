@@ -48,7 +48,7 @@ it("a timer's run by its name and number, and how it ended; no second line witho
   const run = [runMessage(1, 7), { seq: 2, kind: 'reply', text: 'Green.', at } as ConversationItem]
   const { rerender } = render(<ConversationView items={run} />)
   expect(screen.getByRole('button', { name: 'check-ci · run 7' }).textContent).toBe('check-ci · run 7')
-  rerender(<ConversationView items={run} results={new Map([['check-ci 7', 'nothing_new']])} />)
+  rerender(<ConversationView items={run} results={new Map([['check-ci 7', { result: 'nothing_new' }]])} />)
   expect(screen.getByRole('button', { name: /run 7/ }).textContent).toBe('check-ci · run 7nothing new')
   fireEvent.click(screen.getByRole('button', { name: /run 7/ }))
   expect(document.querySelector('[data-team-prompt]')!.textContent).toMatch(/^check-ci · run 7 →nothing newRun 7, planned 14:10/)
@@ -71,8 +71,41 @@ it('a run asked for with Run now stands among the planned ones', () => {
 
 it('several runs of one timer in a row are one line', () => {
   const runs = [5, 6, 7].map((n) => runMessage(n, n))
-  render(<ConversationView items={runs} results={new Map([['check-ci 5', 'nothing_new'], ['check-ci 6', 'nothing_new'], ['check-ci 7', 'failed']])} />) // prettier-ignore
+  render(<ConversationView items={runs} results={new Map([['check-ci 5', { result: 'nothing_new' }], ['check-ci 6', { result: 'nothing_new' }], ['check-ci 7', { result: 'failed' }]])} />) // prettier-ignore
   expect(screen.getByRole('button', { name: /check-ci/ }).textContent).toBe('check-ci · runs 5–7nothing new ×2, failed')
+})
+
+const TOLD = 'Run 4, set off just now. Your own, when one of 3 sessions finishes.\nGive each the next piece.\n\nbuilder finished: "The cart total is right."\nwriter finished: "The notes are in."\nkeeper finished: "Reviewed."' // prettier-ignore
+const three = { count: 3, what: 'finished' as const, first: [{ session_id: 's-builder', name: 'builder' }] }
+
+it('a run that tells of three sessions: so many and its name once, and a line for each as the message has it', () => {
+  const head = '[trigger next-piece] '
+  const item = { ...runMessage(1, 4), text: head + TOLD, team: { ...runMessage(1, 4).team!, name: 'next-piece', body_at: head.length } }
+  const view = (result: 'finished' | 'failed' | null) => (
+    <ConversationView items={[item]} results={new Map([['next-piece 4', { result, told: three }]])} />
+  )
+  const { rerender } = render(view('finished'))
+  const row = () => screen.getByRole('button', { name: /^next-piece/ })
+  expect(row().textContent).toBe('next-piece · run 43 sessions finished')
+  fireEvent.click(row())
+  const shown = document.querySelector('[data-team-prompt]')!
+  expect(shown.textContent).toBe(TOLD) // neither its name nor "3 sessions finished" again
+  expect(shown.querySelector('.whitespace-pre-wrap')).toHaveTextContent('keeper finished')
+  rerender(view('failed'))
+  expect(row().textContent).toBe('next-piece · run 43 sessions finished · failed')
+  rerender(view(null)) // not ended yet
+  expect(row().textContent).toBe('next-piece · run 43 sessions finished')
+})
+
+it('of several such runs in one group each says whose doing it tells of', () => {
+  const results = new Map([['check-ci 4', { result: 'finished' as const, told: three }], ['check-ci 5', { result: 'nothing_new' as const, told: { ...three, count: 1 } }]]) // prettier-ignore
+  render(<ConversationView items={[runMessage(1, 4), runMessage(2, 5)]} results={results} />)
+  const row = screen.getByRole('button', { name: /^check-ci/ })
+  expect(row.textContent).toBe('check-ci · runs 4–5finished, nothing new')
+  fireEvent.click(row)
+  const said = [...document.querySelectorAll('[data-team-prompt]')].map((e) => e.textContent)
+  expect(said[0]).toMatch(/^check-ci · run 4 →3 sessions finishedRun 4,/)
+  expect(said[1]).toMatch(/^check-ci · run 5 →builder finished · nothing newRun 5,/)
 })
 
 it('opens in order, the teammate named, and closes again from the same row; kept per session', () => {

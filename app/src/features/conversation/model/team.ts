@@ -1,6 +1,7 @@
-import type { ConversationItem, TeamSender, TeamSenderKind } from '@/lib/api/types'
+import type { ConversationItem, TeamSender, TeamSenderKind, TriggerRun } from '@/lib/api/types'
+import { toldText } from '@/features/triggers/model/events'
 import { runKey } from '@/features/triggers/model/run-key'
-import { RESULT_WORDS, type Result } from '@/features/triggers/model/timing'
+import { RESULT_WORDS } from '@/features/triggers/model/timing'
 import type { Row } from './rows'
 import { clock, dayLabel, timeOf } from './times'
 
@@ -9,8 +10,15 @@ import { clock, dayLabel, timeOf } from './times'
  *  show their deliveries as the owner's prompts are shown, take 'trigger' out of this line. */
 const FOLDED: ReadonlySet<TeamSenderKind> = new Set<TeamSenderKind>(['teammate', 'event', 'trigger'])
 
-/** How a session's runs ended, by `runKey`. */
-export type RunResults = ReadonlyMap<string, Result>
+/** What the hub says of a run: how it ended, and the sessions it tells of. */
+export type RunSaid = Pick<TriggerRun, 'result' | 'told'>
+/** The same of a session's runs, by `runKey`. */
+export type RunResults = ReadonlyMap<string, RunSaid>
+
+/** "nothing new"; of one set off by sessions first whose doing it tells of: "3 sessions finished", and how it ended only
+ *  where it did not just finish: "builder failed · nothing new". */
+export const runSaid = ({ result, told }: RunSaid): string =>
+  [toldText(told), result && !(told && result === 'finished') ? RESULT_WORDS[result] : ''].filter(Boolean).join(' · ')
 
 /** Who a prompt is from, when it is not the owner's own words and folds: the daemon's `team`, never the text.
  *  A daemon from before `kind` marks teammates only, and says no kind. */
@@ -131,13 +139,15 @@ export function teamTitle(group: TeamGroup): string {
   return `${what} · ${shown}${more}`
 }
 
-/** How a timer's runs ended, equal ones in a row as one: "nothing new ×2, finished". Empty where the hub says nothing. */
+/** How a timer's runs ended, equal ones in a row as one: "nothing new ×2, finished"; of one alone all that is said of it
+ *  (`runSaid`). Empty where the hub says nothing. */
 export function runsLine(group: TeamGroup, inProgress: boolean, results: RunResults): string {
   const ends: { words: string; times: number }[] = []
+  const alone = group.runs.length === 1
   for (const { name, number } of group.runs) {
-    const result = results.get(runKey(name, number))
-    if (!result) continue
-    const words = RESULT_WORDS[result]
+    const said = results.get(runKey(name, number))
+    const words = said && (alone ? runSaid(said) : said.result && RESULT_WORDS[said.result])
+    if (!words) continue
     const last = ends.at(-1)
     if (last?.words === words) last.times++
     else ends.push({ words, times: 1 })

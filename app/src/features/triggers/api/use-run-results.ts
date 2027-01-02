@@ -8,9 +8,9 @@ import { useHasTimers } from './session-index'
 import { triggersKey } from './use-triggers'
 
 const PAGE = 200
-const NONE: ReadonlyMap<string, NonNullable<TriggerRun['result']>> = new Map()
+const NONE: ReadonlyMap<string, TriggerRun> = new Map()
 
-/** How the runs that went into a session ended, by what their messages say of them (`runKey`), as far back as `since`
+/** The runs that went into a session, as the hub has them (how each ended, whose doing it tells of), by what their messages say of them (`runKey`), as far back as `since`
  *  (when the oldest one shown came in). Empty without one, and where its hub has no timers. */
 export function useRunResults(daemonId: string, sessionId: string, since: string | null) {
   const client = useDaemonClient(daemonId)
@@ -33,6 +33,6 @@ export function useRunResults(daemonId: string, sessionId: string, since: string
   }, [more, fetchNextPage])
   return useMemo(() => {
     const runs = data?.pages.flat() ?? []
-    return runs.length ? new Map(runs.flatMap((r) => (r.number && r.result ? [[runKey(r.name, r.number), r.result] as const] : []))) : NONE
+    return runs.length ? new Map(runs.flatMap((r) => (r.number ? [[runKey(r.name, r.number), r] as const] : []))) : NONE
   }, [data])
 }
