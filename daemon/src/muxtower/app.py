@@ -919,6 +919,7 @@ def create_app(
 
     if concierge is not None:
         concierge.starts.carry = hand_on
+        concierge.starts.carry_settings = carry.settings
 
     def has_tools(session: Session) -> bool:
         """Whether its agent can call muxtower's tools, timers' words among them. On a node, which alone knows the

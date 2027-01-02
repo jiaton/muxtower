@@ -52,6 +52,7 @@ class FileConciergeStore:
                 version_noticed=data.get("version_noticed") or None,
                 name=data.get("name") if isinstance(data.get("name"), str) else None,
                 handing=[str(s) for s in data.get("handing") or []],
+                settings_over=[str(s) for s in data.get("settings_over") or []],
             )
         except (OSError, ValueError, AttributeError, TypeError):
             return ConciergeState()

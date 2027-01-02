@@ -3,7 +3,8 @@
 its name (given at the start: `--name`), with its project, role and note, the names it went by, its marks
 (hidden, pinned, pushes, auto-read, read or unread), its place in the owner's chip groups and the triggers its
 agent made (`reaim`: approved or waiting, as they were). Kept on the hub,
-which lists every machine's sessions under these ids."""
+which lists every machine's sessions under these ids. What the owner set on it (`settings`) goes on with a concierge
+started again too, which is another conversation: nothing else of this does there."""
 
 from collections.abc import Callable
 
@@ -26,10 +27,16 @@ class CarryOver:
     def __call__(self, job: Job, started: Session) -> None:
         old, new = job.remote_id, started.id
         self.repo.note_remote_ids(new, [old])
+        self.settings(old, new, job.agent_id)
         if self.marks is not None:
-            self.marks.carry(old, new, job.unread)
-        self.teams.carried(old, new, job.agent_id)
-        if self.chips.replace_session(old, new):
-            self.changed("chip-groups")
+            self.marks.carry_read(old, new, job.unread)
         if self.reaim is not None:
             self.reaim(old, new)
+
+    def settings(self, old: str, new: str, agent_id: str | None = None) -> None:
+        """Its marks but for read and unread, its role, note and project, and its place in the chip groups."""
+        if self.marks is not None:
+            self.marks.carry(old, new)
+        self.teams.carried(old, new, agent_id)
+        if self.chips.replace_session(old, new):
+            self.changed("chip-groups")

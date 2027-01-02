@@ -38,8 +38,8 @@ WRITERS: dict[str, Callable[[SessionMarks], None]] = {
     "mark_unread": lambda m: m.mark_unread("s"),
     "turn_finished": lambda m: m.turn_finished("s", T0),
     "place": lambda m: m.place("s", "build-box", "/srv/acme"),
-    "carry_from_unmarked": lambda m: m.carry("plain", "s", unread=False),
-    "carry_onto_itself": lambda m: m.carry("s", "s", unread=True),
+    "carry_from_unmarked": lambda m: m.carry("plain", "s"),
+    "carry_onto_itself": lambda m: m.carry("s", "s"),
 }
 
 
@@ -117,7 +117,8 @@ def test_carry_copies_the_marks_onto_a_new_session(tmp_path: Path) -> None:
     m.hide("old", True)
     m.set_notify("old", "off")
     m.set_auto_read("old", True)
-    m.carry("old", "new", unread=True)
+    m.carry("old", "new")
+    m.carry_read("old", "new", unread=True)
     new = m.get("new")
     assert (new.pinned, new.hidden, new.notify, new.auto_read, new.marked_unread) == (True, True, "off", True, True)
 
@@ -128,6 +129,6 @@ def test_carry_never_resets_the_marks_the_new_session_already_has(tmp_path: Path
     m.pin("new", True)
     m.set_notify("new", "needs")
     m.set_auto_read("new", True)
-    m.carry("old", "new", unread=False)  # the old one had no marks at all
+    m.carry("old", "new")  # the old one had no marks at all
     for new in (m.get("new"), SessionMarks(SqliteMarksRepository(db)).get("new")):
         assert (new.pinned, new.notify, new.auto_read) == (True, "needs", True)

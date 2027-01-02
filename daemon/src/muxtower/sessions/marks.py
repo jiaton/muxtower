@@ -168,10 +168,10 @@ class SessionMarks:
             changes.update(notify=notify, auto_read=True)
         self._change(session_id, **changes)
 
-    def carry(self, old: str, new: str, unread: bool) -> None:
-        """A session that goes on as another (Continue in terminal): hidden, pinned, its pushes and auto-read
-        as they were, and unread if it was (else read now). Marks the new session already has of its own stay:
-        a carry only adds hidden, pinned or auto-read, and gives its pushes only to one at the default."""
+    def carry(self, old: str, new: str) -> None:
+        """A session in whose place another goes on (Continue in terminal, the concierge started again): hidden, pinned,
+        its pushes and auto-read as they were. Marks the new session already has of its own stay: a carry only adds
+        hidden, pinned or auto-read, and gives its pushes only to one at the default."""
         if old == new:
             return
         was, now = self.get(old), self.get(new)
@@ -183,6 +183,11 @@ class SessionMarks:
             changes["notify"] = was.notify
         if changes:
             self._change(new, **changes)
+
+    def carry_read(self, old: str, new: str, unread: bool) -> None:
+        """Where the conversation itself goes on (Continue in terminal): unread if it was, else read now."""
+        if old == new:
+            return
         if unread:
             self.mark_unread(new)
         else:

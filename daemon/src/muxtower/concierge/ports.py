@@ -31,6 +31,9 @@ class ConciergeState:
     name: str | None = None
     # Those before it whose triggers are still to go on with it, and which are then archived (`lifecycle.hand_on`).
     handing: list[str] = field(default_factory=list)
+    # Those of them whose pin, role and the like have gone over: once for each, as the owner may have changed them on
+    # the new one before the old one could be archived.
+    settings_over: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

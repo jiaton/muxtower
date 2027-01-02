@@ -152,8 +152,9 @@ class TeamService:
             self.taken_over(was.session_id, session_id)
         self._save(replace(was, session_id=session_id) if was else TeamRecord(session_id, agent_id=agent_id))
 
-    def carried(self, old: str, new: str, agent_id: str) -> None:
-        """A session that goes on as another (Continue in terminal): its role, note and project, and its names."""
+    def carried(self, old: str, new: str, agent_id: str | None) -> None:
+        """A session in whose place another goes on: its role, note and project, and the names it went by. `agent_id`:
+        the new one's conversation; None: not known yet, as it is another than the old one's."""
         with self._lock:
             was = self._records.get(old)
         self.taken_over(old, new)

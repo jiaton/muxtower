@@ -84,6 +84,8 @@ class ConciergeStarts:
         self._name_noted = False
         # The triggers of one before go on with the one started in its place (the app); safe to do twice.
         self.carry: Callable[[str, str], object] = lambda _old, _new: None
+        # What the owner set on one before (its pin, its role …) goes on with it too (the app); called once for each.
+        self.carry_settings: Callable[[str, str], object] = lambda _old, _new: None
         # Tells the owner (the app: a push) that one did not start in place of the one that runs: its session, and why.
         self.not_started: Callable[[str, str], object] = lambda _sid, _text: None
         self._told_not_started: str | None = None  # for what, until one starts: an upgrade's is tried again and again
@@ -206,6 +208,7 @@ class ConciergeStarts:
                 except FAILED as exc:
                     logger.warning("could not archive the concierge %s, turned off: %s", old, exc)
         self.state.handing.clear()
+        self.state.settings_over.clear()
         self.state.session_id = None
         watching = (self.state.watched, self.state.names, self.state.seen, self.state.cursors, self.state.told)
         for kept in watching:
@@ -246,13 +249,18 @@ class ConciergeStarts:
 
     def hand_on(self) -> None:
         """What each one before had set goes on with the one there is (`carry`), and only then is it archived, if it is
-        still there. What fails, or a stop of muxtower cut short, is done at the next `ensure`."""
+        still there. What fails, or a stop of muxtower cut short, is done at the next `ensure`. What the owner had set
+        on it goes along (`_hand_settings`), and never holds up the rest."""
         new = self.state.session_id
         for old in list(self.state.handing) if new else []:
             try:
                 self.carry(old, new or "")
+                aimed = True
             except Exception:  # not archived before it has worked: its timers would end with it
                 logger.exception("the triggers of the concierge before %s did not go on with it yet", new)
+                aimed = False
+            self._hand_settings(old, new or "")
+            if not aimed:
                 continue
             if self.sessions.repo.get(old):
                 try:
@@ -261,7 +269,28 @@ class ConciergeStarts:
                     logger.warning("could not archive the concierge before %s: %s", new, exc)
                     continue
             self.state.handing.remove(old)
+            self.state.settings_over.remove(old)
             self.store.save(self.state)
+
+    def _hand_settings(self, old: str, new: str) -> None:
+        """Once for each one before, also when it fails: later, the owner may have set the new one otherwise."""
+        if old in self.state.settings_over:
+            return
+        try:
+            self.carry_settings(old, new)
+        except Exception:
+            logger.exception("what the owner set on the concierge before %s did not all go on with it", new)
+        self.state.settings_over.append(old)
+        self.store.save(self.state)
+
+    def _name(self, before: str | None) -> str:
+        """What a new one is called: as the owner named the one before by hand (its name is not the one it was started
+        with), unless they changed `concierge.name` since it started. Asked before the state takes the new one's."""
+        name = self.settings.name
+        if before is None or self.launched_name() != name:
+            return name
+        session = self.directory.find(before)  # archived by now, maybe; None: its agent ended by itself
+        return session.name if session is not None and session.name.strip() else name
 
     def _start(self, message: str | None) -> Session:
         cfg = self.settings
@@ -271,15 +300,16 @@ class ConciergeStarts:
             raise Conflict(f"{runtime.name} cannot host the concierge")
         self._check_version(runtime.config.binary, host)
         file = self.store.write_private(INSTRUCTIONS_FILE, INSTRUCTIONS) if host.instructions_args else None
+        name = self._name(self.state.session_id)
         args = command(
-            host, model=cfg.model, instructions=file, name=cfg.name, reachable=cfg.remote_control, extra=cfg.args
+            host, model=cfg.model, instructions=file, name=name, reachable=cfg.remote_control, extra=cfg.args
         )
         cwd = cfg.cwd.expanduser()
         cwd.mkdir(parents=True, exist_ok=True)
         prompt = first_prompt(None if file else INSTRUCTIONS, message)
         stamp = self._stamp(runtime)  # before it starts: what it is started with
         with self.pending.starting() as candidate:
-            session = self.sessions.start_concierge(candidate, runtime.name, str(cwd), cfg.name, args, prompt=prompt)
+            session = self.sessions.start_concierge(candidate, runtime.name, str(cwd), name, args, prompt=prompt)
             # Keep the previous identity until both startup and persistence succeed.
             before = self.state.session_id
             handing = [*self.state.handing, *([before] if before else [])]  # kept until it is done (`hand_on`)
