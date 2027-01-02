@@ -165,7 +165,7 @@ def cause_of(new: NewPlan, events_too: bool) -> Cause:
     return new.when
 
 
-def _not_itself(action: Action, when: Cause) -> None:
+def not_itself(action: Action, when: Cause) -> None:
     """Named by id on both sides, in the owner's as in an agent's: it would wait for its own end. One that comes to be
     the same later, by its role or its project, is left out as it happens (`events.py`)."""
     if isinstance(action, DeliverAction) and isinstance(when, SessionEvents) and action.to in when.sessions:
@@ -232,7 +232,7 @@ class Planner:
         spec = spec.model_copy(update={"action": self._with_mode(spec.action)})
         self._fits(spec)
         when, place = cause_of(new, self.events_too), _placed(spec.action, new)
-        _not_itself(spec.action, when)
+        not_itself(spec.action, when)
         row = PlanRow(when, "", new.ends, new.tell, "owner", self.now(), None, place=place)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
@@ -335,7 +335,7 @@ class Planner:
         """Made, or made again under its name, in one transaction with what it is allowed by."""
         zone, now, name = self.zone_for(None), self.now(), spec.name
         self._fits(spec)
-        _not_itself(spec.action, when)
+        not_itself(spec.action, when)
         row = PlanRow(when, "", ends, Tell.ALWAYS, whose, now, None, place=place_of(spec.action))
         try:
             row = self._planned(_plan_of(when, ends, fresh), zone, row)
@@ -479,7 +479,7 @@ class Planner:
         if plan.when is not None:
             place = _placed(changed.action, patch.plan)
             if patch.plan is not None or patch.action is not None:
-                _not_itself(changed.action, plan.when)
+                not_itself(changed.action, plan.when)
             plan = replace(plan, place=place, fresh=plan.fresh if place is Place.SESSION else Fresh.OFF)
         on = bool(patch.enabled) if patch.enabled is not None else was.enabled
         if plan.when is not None and plan.ended is None:

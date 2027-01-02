@@ -48,7 +48,7 @@ from muxtower.triggers.models import (
     TriggerSpec,
 )
 from muxtower.triggers.plan_store import Cause
-from muxtower.triggers.planning import MAX_PENDING, Planner, too_many_wait
+from muxtower.triggers.planning import MAX_PENDING, Planner, not_itself, too_many_wait
 from muxtower.triggers.plans import CLOCK, Daily, Day, EndReason, Ends, Every, Once, PausedBy, Plan, When
 from muxtower.triggers.results import Results
 from muxtower.triggers.session_events import SessionEvent, SessionEvents
@@ -374,7 +374,7 @@ class TriggerTools:
             cause, ends = planned
             if args.fresh and not me.session.capabilities.fresh_start:
                 raise Conflict("your session cannot be started fresh from muxtower: leave `fresh` out")
-            action = self._elsewhere(me, args)
+            action = self._elsewhere(me, args, cause)
             if action is None and isinstance(cause, SessionEvents) and cause.project is not None:
                 action = DeliverAction(to=me.session.id)  # of sessions it never named, also those that join it later
             if action is not None:
@@ -412,10 +412,11 @@ class TriggerTools:
         except Exception:
             logger.exception("could not ask the owner to approve trigger %s", trigger.id)
 
-    def _elsewhere(self, me: Member, args: CreateArgs) -> Action | None:
+    def _elsewhere(self, me: Member, args: CreateArgs, cause: Cause) -> Action | None:
         """Where a timer goes that is not for the agent itself; None: it is. A new session is as the agent's own: its
         folder, machine, agent and project; the concierge's, where the owner named (`concierge_places.py`). What could
-        not be handed over there is refused now, not at its first run."""
+        not be handed over there is refused now, not at its first run. So is a role that one of the sessions it names
+        has now: nothing that one does would set it off."""
         text = f"{trigger_head(args.name)}\n{args.instruction}"
         if args.only_push:
             return NotifyAction()
@@ -431,6 +432,7 @@ class TriggerTools:
             if args.when_session is None:
                 raise Invalid("for another session: set_timer_for, when the owner asks for it")
             target, to = self._other(args.to, me.session.id)
+            not_itself(DeliverAction(to=target.session.id), cause)
             self.tasks.check_run(target.session, text, trigger_label(args.name))
             return DeliverAction(to=to)
         target = self.tasks.receiver(args.to, me)
@@ -438,6 +440,7 @@ class TriggerTools:
             return None
         if target.session.archived_at is not None:
             raise Invalid(f"{target.session.name} is archived")
+        not_itself(DeliverAction(to=target.session.id), cause)
         _aimed(me, target)
         self.tasks.check_run(target.session, text, trigger_label(args.name))
         by_id = " ".join(args.to.split()).lower() == target.session.id.lower()

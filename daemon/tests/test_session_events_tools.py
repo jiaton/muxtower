@@ -270,6 +270,14 @@ def test_to_a_session_it_names_is_refused_for_an_agent_and_for_the_owner(hub: Ag
     assert answer.status_code == 400 and match in answer.text and hub.store.all() == []
 
 
+def test_a_role_that_one_it_names_has_now_is_refused_too(hub: Agents) -> None:
+    for role in ("tester", f"Tester@{PROJECT}"):
+        hub.refused("goes to a session it names itself", to=role, when_session=[hub.writer, hub.tester])
+    trigger = hub.makes(to="tester")
+    assert trigger.action == DeliverAction(to=f"tester@{PROJECT}")
+    assert hub.makes(name="of-all", to="tester", when_session=f"project:{PROJECT}").plan is not None
+
+
 def test_nor_does_the_owners_change_make_it_so(hub: Agents) -> None:
     tid = made(hub, hub.pm, events(hub.writer))
     before = hub.get(tid)
@@ -328,6 +336,10 @@ def test_the_concierge_for_itself_at_once_and_for_others_by_approval(
     assert "waits for the owner's approval" in said and theirs.approval.state == "pending"
     assert theirs.action == DeliverAction(to=hub.other) and not theirs.origin.concierge
     hub.calls("create_trigger", name="itself", to=hub.sid, **given)
+    hub.app.state.teams.set_project(writer, PROJECT)
+    for to in (writer, f"writer@{PROJECT}"):
+        answer = hub.rpc("tools/call", name="create_trigger", arguments={**given, "name": "round", "to": to})
+        assert "goes to a session it names itself" in str(answer)
     answer = hub.rpc("tools/call", name="set_timer_for", arguments={**given, "name": "x", "to": hub.other, "every": 9})
     assert "create_trigger with `when_session`" in str(answer)
     assert {t.name for t in hub.store.all()} == {"own", "theirs"}
