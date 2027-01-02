@@ -165,6 +165,19 @@ def cause_of(new: NewPlan, events_too: bool) -> Cause:
     return new.when
 
 
+def _not_itself(action: Action, when: Cause) -> None:
+    """Named by id on both sides, in the owner's as in an agent's: it would wait for its own end. One that comes to be
+    the same later, by its role or its project, is left out as it happens (`events.py`)."""
+    if isinstance(action, DeliverAction) and isinstance(when, SessionEvents) and action.to in when.sessions:
+        raise Invalid("it goes to a session it names itself: leave that one out, or send it to another")
+
+
+def _plan_of(when: Cause, ends: Ends, fresh: Fresh) -> NewPlan:
+    if isinstance(when, SessionEvents):
+        return NewPlan(events=when, ends=ends, fresh=fresh)
+    return NewPlan(when=when, ends=ends, fresh=fresh)
+
+
 def _held_back(new: NewPlan, row: PlanRow) -> bool:
     """One it leaves out stays as it is. A timer always has the plain word, which is not kept."""
     return True if new.events is None else row.hold_back if new.hold_back is None else new.hold_back
@@ -219,6 +232,7 @@ class Planner:
         spec = spec.model_copy(update={"action": self._with_mode(spec.action)})
         self._fits(spec)
         when, place = cause_of(new, self.events_too), _placed(spec.action, new)
+        _not_itself(spec.action, when)
         row = PlanRow(when, "", new.ends, new.tell, "owner", self.now(), None, place=place)
         row = self._planned(new, self.zone_for(new.browser_zone), row)
         if not spec.enabled:
@@ -254,11 +268,11 @@ class Planner:
             raise Invalid("a timer needs its text: what to do when it goes off")
 
     def own(
-        self, session_id: str, name: str, instruction: str, when: When, ends: Ends | None, fresh: bool = False
+        self, session_id: str, name: str, instruction: str, when: Cause, ends: Ends | None, fresh: bool = False
     ) -> Trigger:
-        """An agent's timer for itself, at once and without approval, within its bounds. Made again under its name it
-        is the same one with a new plan. `ends` None: it named no end. `fresh`: it starts fresh before each run, by
-        quiet."""
+        """An agent's timer for itself, or its trigger by what sessions it names do: at once and without approval,
+        within its bounds. Made again under its name it is the same one with a new plan. `ends` None: it named no end.
+        `fresh`: it starts fresh before each run, by quiet."""
         ends = self._agents_end(when, ends)
         _not_endless(when, ends)
         spec = TriggerSpec(
@@ -267,17 +281,19 @@ class Planner:
         return self._agents(session_id, spec, when, ends, Fresh.QUIET if fresh else Fresh.OFF, "agent")
 
     def propose(
-        self, session_id: str, name: str, instruction: str, action: Action, when: When, ends: Ends | None
-    ) -> Trigger:
-        """An agent's timer for anywhere but its own session: nothing runs until the owner has approved it. What it
-        starts would run in the mode new timers are given, which is never above what the agent may start itself."""
+        self, session_id: str, name: str, instruction: str, action: Action, when: Cause, ends: Ends | None,
+        fresh: bool = False,
+    ) -> Trigger:  # fmt: skip
+        """An agent's timer for anywhere but its own session, or its trigger by what any session of a project does:
+        nothing runs until the owner has approved it. What it starts would run in the mode new timers are given, which
+        is never above what the agent may start itself."""
         ends = self._agents_end(when, ends)
         if not isinstance(when, Once) and ends != Ends():
             ends = ends.model_copy(update={"when_done": True})
         spec = TriggerSpec(
             name=name, instruction=instruction.strip(), action=self._with_mode(action), rate_per_hour=None
         )  # fmt: skip
-        return self._agents(session_id, spec, when, ends, Fresh.OFF, "asked")
+        return self._agents(session_id, spec, when, ends, Fresh.QUIET if fresh else Fresh.OFF, "asked")
 
     def for_other(
         self, concierge: str, name: str, instruction: str, to: DeliverAction, when: When, ends: Ends | None,
@@ -313,15 +329,16 @@ class Planner:
         return ends or Ends()
 
     def _agents(
-        self, session_id: str, spec: TriggerSpec, when: When, ends: Ends, fresh: Fresh, whose: Whose,
+        self, session_id: str, spec: TriggerSpec, when: Cause, ends: Ends, fresh: Fresh, whose: Whose,
         target: str | None = None, means: Callable[[Trigger], str | None] = lambda _: None,
     ) -> Trigger:  # fmt: skip
         """Made, or made again under its name, in one transaction with what it is allowed by."""
         zone, now, name = self.zone_for(None), self.now(), spec.name
         self._fits(spec)
+        _not_itself(spec.action, when)
         row = PlanRow(when, "", ends, Tell.ALWAYS, whose, now, None, place=place_of(spec.action))
         try:
-            row = self._planned(NewPlan(when=when, ends=ends, fresh=fresh), zone, row)
+            row = self._planned(_plan_of(when, ends, fresh), zone, row)
         except Invalid as exc:
             raise Invalid(f"{exc} (it is {now.astimezone(ZoneInfo(zone)):%Y-%m-%d %H:%M} in {zone})") from exc
         if whose == "asked":
@@ -461,6 +478,8 @@ class Planner:
         self._fits(changed)
         if plan.when is not None:
             place = _placed(changed.action, patch.plan)
+            if patch.plan is not None or patch.action is not None:
+                _not_itself(changed.action, plan.when)
             plan = replace(plan, place=place, fresh=plan.fresh if place is Place.SESSION else Fresh.OFF)
         on = bool(patch.enabled) if patch.enabled is not None else was.enabled
         if plan.when is not None and plan.ended is None:

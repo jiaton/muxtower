@@ -74,6 +74,14 @@ def send_event(directory: SessionDirectory, releases: "Releases | None", to: Ses
     )
 
 
+def watchable(directory: SessionDirectory, watcher: str, session_id: str) -> Session:
+    """The session an agent may hear of: any that is known, but not itself. Asked for a trigger of its own that goes by
+    what sessions do as well (`triggers/tool_events.py`)."""
+    if watcher == session_id:
+        raise Invalid("a session does not watch itself")
+    return directory.get(session_id)
+
+
 class SessionWatches:
     def __init__(self, directory: SessionDirectory) -> None:
         self.directory = directory
@@ -88,9 +96,7 @@ class SessionWatches:
         self._number = 0
 
     def watch(self, watcher: str, session_id: str) -> Session:
-        if watcher == session_id:
-            raise Invalid("a session does not watch itself")
-        session = self.directory.get(session_id)
+        session = watchable(self.directory, watcher, session_id)
         mark = self.turns.baseline(session)
         with self._lock:
             w = self._watchers.setdefault(watcher, Watcher())

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 
 from muxtower.errors import HubOutdated, Invalid, NotSent, Unavailable
 from muxtower.nodes import protocol
-from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
+from muxtower.nodes.protocol import EVENTS_SINCE, PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.store import Joined
 from muxtower.notify.models import MAX_PUSHED
 from muxtower.triggers import routes
@@ -148,7 +148,7 @@ def test_a_change_that_names_no_mode_keeps_the_one_it_has() -> None:
 def test_what_a_node_refuses_for_an_older_hub_is_none_where_it_is_not_given() -> None:
     """Any other default, and an older hub would get no plain timer from a node either."""
     fields = CreateArgs.model_fields
-    new = protocol.PLACE_ARGS | protocol.TIMER_ARGS
+    new = protocol.PLACE_ARGS | protocol.TIMER_ARGS | protocol.EVENT_ARGS
     assert new <= fields.keys() and {fields[name].default for name in new} == {None}
 
 
@@ -204,6 +204,25 @@ def test_a_node_refuses_what_its_hub_would_make_a_plain_timer_of(joined: FastAPI
     hub._session.hub_protocol = PLACES_SINCE
     with pytest.raises(Invalid, match="sent"):
         hub.team_tool("create_trigger", {**given, field: True}, "worker")
+
+
+def test_nor_does_one_without_session_events_get_a_trigger_by_them(joined: FastAPI) -> None:
+    hub, sent = joined.state.hub, []
+
+    def call(method: str, params: dict[str, Any], timeout: float) -> Any:
+        sent.append(params)
+        raise Invalid("sent")
+
+    hub._session = SimpleNamespace(hub_protocol=EVENTS_SINCE - 1, asks=SimpleNamespace(call=call))
+    given = {"name": "tell-me", "instruction": "look", "when_session": ["a"], "on": ["failed"], "only_push": True}
+    with pytest.raises(NotSent, match="must be updated before a trigger can take on, when_session: nothing was made"):
+        hub.team_tool("create_trigger", given, "worker")
+    with pytest.raises(NotSent, match="can take when_session: nothing"):  # none at all is no less asked for
+        hub.team_tool("create_trigger", {**given, "when_session": [], "on": None}, "worker")
+    assert sent == []
+    hub._session.hub_protocol = EVENTS_SINCE
+    with pytest.raises(Invalid, match="sent"):
+        hub.team_tool("create_trigger", given, "worker")
 
 
 @pytest.mark.parametrize(

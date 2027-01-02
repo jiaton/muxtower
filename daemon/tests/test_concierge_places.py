@@ -177,9 +177,11 @@ def test_what_it_reads_promises_just_that(hub: Proposes) -> None:
     tools = {t["name"]: t for t in hub.rpc("tools/list")["result"]["tools"]}
     shown = tools["create_trigger"]
     assert {"new_session", "project", "cwd", "machine"} <= shown["inputSchema"]["properties"].keys()
-    assert "to" not in shown["inputSchema"]["properties"] and "like yours" not in json.dumps(shown)
+    assert "with `when_session`" in shown["inputSchema"]["properties"]["to"]["description"]
+    assert "like yours" not in json.dumps(shown)
     assert "wait for the owner's approval" in shown["description"]
     assert "new_session" not in json.dumps(tools["set_timer_for"])
+    assert "when_session" not in json.dumps(tools["set_timer_for"])
     [rule] = [" ".join(r.split()) for r in INSTRUCTIONS.split("\n- ") if r.startswith("Make a timer")]
     assert "the project or folder the owner named (none named: ask)" in rule and "only once they approve it" in rule
     assert "What a tool refuses you, tell the owner" in rule

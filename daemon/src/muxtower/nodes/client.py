@@ -70,12 +70,14 @@ def _timer(params: dict[str, Any]) -> bool:
     return params.get("tool") == "change_trigger" and given.get("action") in protocol.TIMER_ACTIONS
 
 
-def _places(params: dict[str, Any]) -> list[str]:
-    """What is asked of the hub for a timer that a hub before `PLACES_SINCE` would drop unsaid."""
+def _newer(params: dict[str, Any]) -> dict[str, int]:
+    """What is asked of the hub for a trigger that one from before the protocol beside it would drop unsaid."""
     given = params.get("arguments") or {}
     if params.get("tool") != "create_trigger":
-        return []
-    return sorted(name for name in protocol.PLACE_ARGS if given.get(name) is not None)
+        return {}
+    since = dict.fromkeys(protocol.PLACE_ARGS, protocol.PLACES_SINCE)
+    since |= dict.fromkeys(protocol.EVENT_ARGS, protocol.EVENTS_SINCE)
+    return {name: version for name, version in sorted(since.items()) if given.get(name) is not None}
 
 
 class HubClient:
@@ -477,7 +479,8 @@ class HubClient:
                 "the hub must be updated for timers: nothing was made or changed. Tell the owner; until then use what "
                 "your CLI has for it"
             )
-        if method == "team_tool" and (new := _places(params)) and (session.hub_protocol or 1) < protocol.PLACES_SINCE:
+        newer = _newer(params) if method == "team_tool" else {}
+        if new := [name for name, version in newer.items() if (session.hub_protocol or 1) < version]:
             raise HubOutdated(f"the hub must be updated before a trigger can take {', '.join(new)}: nothing was made")
         asked = asyncio.run_coroutine_threadsafe(session.asks.call(method, params, timeout), loop)
         try:

@@ -36,8 +36,10 @@ pytestmark = pytest.mark.usefixtures("signed_in")  # the concierge on its automa
 # Its `to`, `new_session` and `only_push`, and that they wait for the owner's approval, raised both by 341.
 # The concierge is shown create_trigger without `to` and `new_session`; its own set_timer_for raised its by 970 in all.
 # Its create_trigger has `new_session` again, with the place the owner named (`project`, `cwd`, `machine`): 119 more.
-EVERYONES_BUDGET = 13787
-CONCIERGES_BUDGET = 20505
+# Triggers that go off by what other sessions do (create_trigger's `when_session` and `on`, and when to take them)
+# raised everyone's by 425 and the concierge's, which is shown `to` for them, by 540.
+EVERYONES_BUDGET = 14212
+CONCIERGES_BUDGET = 21045
 INSTRUCTIONS_BUDGET = 2691
 START_SESSION_BUDGET = 1930
 LOCAL_PLAYBOOK_BUDGET = 1416  # only the two extra tools on a direct connection to the hub

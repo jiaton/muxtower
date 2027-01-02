@@ -83,6 +83,8 @@ PLACES_SINCE = 16
 PLACE_ARGS = frozenset({"new_session", "only_push"})  # `fresh` and `to` it refuses itself
 # Triggers set off by what sessions do: an older node cannot read how they stand, and tells of no `wrote_to`.
 EVENTS_SINCE = 18
+# What a node's agent gives `create_trigger` for one of those: a hub from before would make a plain trigger of it.
+EVENT_ARGS = frozenset({"when_session", "on"})
 PROTOCOL = 18
 assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE)
 OLDEST = 1  # the oldest it still speaks

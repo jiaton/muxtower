@@ -651,7 +651,18 @@ A timer is a trigger that goes off by the clock (`triggers/`): once, every N, or
 - **Set by the concierge for another session** (`set_timer_for`, its alone), when the owner asks for it: at once, 20 in all and 5 for one session, told there as "Set by the Concierge for the owner". Every later concierge has them too; they go on when it is turned off. The hub cannot know that the owner asked: the count, the end, the list, the audit and the owner's pause limit that.
 - **Whose it is** is a word in the plan (`plan_store.Whose`): it decides what needs approval, what an archived session does to it and who ends it. What a muxtower from before cannot do is a word or a key in the plan that it does not know, so that it runs none of it.
 - **An archive cut off** by a stop between its entry and its terminal is undone at the next start (`Archiver.undo_cut_off`): listed again as it runs, nothing is ended by it.
-- **Not yet:** making an agent go on after a usage limit that does not do so by itself, a session's own events.
+- **Not yet:** making an agent go on after a usage limit that does not do so by itself.
+
+### Set off by what sessions do
+
+Such a trigger has no time: it goes off when a session it names, or any of a project, finishes a turn, needs the owner or fails (`session_events.py`). All else is a timer's: where it goes, its runs, its end.
+
+- **What an agent may do** (`create_trigger` with `when_session` and `on`; `tool_events.py`). For itself, by sessions it names: at once, as it may watch them with `watch_session`, by the same check. Any session of a project, and anywhere but its own session: once the owner approved it, which binds to the project or the names and to what they do. Its bounds are a timer's, 10 together with its timers, and it always has an end. Nobody's may go to a session it names itself.
+- **Held back when it runs a lot without the owner** (`nets.py`). What comes straight of its own run does not set it off. Round again by way of others it goes, ten times in an hour: then it is paused. After fifty runs in a day it goes once in ten minutes, after a hundred more once an hour, until the owner is at it: writes in a session it goes to or goes by, or changes it. Two weeks without a sign of the owner pause it. The owner can switch this off for their own, never for one an agent made; its agent does not lift such a pause.
+- **Known limits.**
+  - What led to a turn is known only where the hub sees it. Not seen: a message whose Enter goes in later, a circle by way of `muxtower trigger`, and some that are typed on a joined computer. There the number of runs in a day is what slows it.
+  - A message that goes in between a turn's end and the hub's look at it can give that turn the wrong cause: at worst one run is left out, or one is counted as a round, too many.
+  - An agent can delete its own trigger while it is slowed (not while it is paused for this) and make it under another name, where the counts begin at zero.
 
 ## Usage
 
