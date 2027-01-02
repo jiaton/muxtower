@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { session } from '../test/hub'
-import { goneOf, NOTHING_WATCHED, picked, toggled, watchable, watchProblems } from './watched'
+import { byEvents } from '../test/timers'
+import { NOTHING_WATCHED, picked, toggled, unseenOf, watchable, watchProblems } from './watched'
 
 it('live sessions by project, those without one last', () => {
   const found = watchable([
@@ -17,17 +18,29 @@ it('live sessions by project, those without one last', () => {
   ])
 })
 
-it('which of those named are gone, and what they were called', () => {
-  const first = [
-    { session_id: 'keeper', name: 'keeper', gone: true },
-    { session_id: 'far', name: 'far-away', gone: false }, // not in the list, but the hub knows it
-  ]
+const named = (id: string, gone = false) => ({ session_id: id, name: `the ${id}`, gone })
+const opened = (count: number, first: ReturnType<typeof named>[], ...sessions: string[]) =>
+  byEvents('a', { watched: { count, first } }, { events: { sessions, project: null, on: ['finished'] } })
+
+it('of those named, the ones not there to pick: gone, or only away', () => {
   const archived = session('old', { name: 'the old one', archived_at: '2027-01-01T00:00:00Z' })
   const w = { ...NOTHING_WATCHED, sessions: ['writer', 'keeper', 'far', 'old', 'lost', ''] }
-  const gone = (...args: Parameters<typeof goneOf>) => [...goneOf(...args)]
-  expect(gone(w, [session('writer'), archived], first)).toEqual([['keeper', 'keeper'], ['old', 'the old one'], ['lost', '']]) // prettier-ignore
-  expect(gone(w, [], first)).toEqual([['keeper', 'keeper']]) // the list has not come yet
-  expect(gone({ ...w, project: 'acme/shop' }, [session('writer')], first)).toEqual([])
+  const was = opened(2, [named('keeper', true), named('far')], 'keeper', 'far')
+  const unseen = (...args: Parameters<typeof unseenOf>) => [...unseenOf(...args)].map(([id, u]) => [id, u.name, u.gone])
+  expect(unseen(w, [session('writer'), archived], was)).toEqual([
+    ['keeper', 'the keeper', true],
+    ['far', 'the far', false], // not in the list, but the hub knows it: its computer is away
+    ['old', 'the old one', true],
+    ['lost', '', true], // picked just now, and gone since
+  ])
+  expect(unseen({ ...w, sessions: ['keeper', 'lost'] }, [], was)).toEqual([['keeper', 'the keeper', true], ['lost', '', false]]) // prettier-ignore
+  expect(unseen({ ...w, project: 'acme/shop' }, [session('writer')], was)).toEqual([])
+})
+
+it('a fourth one, of which the hub says nothing, is not said to be gone', () => {
+  const was = opened(4, ['a', 'b', 'c'].map((id) => named(id, true)), 'a', 'b', 'c', 'd') // prettier-ignore
+  const w = { ...NOTHING_WATCHED, sessions: ['a', 'd', 'e'] }
+  expect([...unseenOf(w, [session('writer')], was)].map(([id, u]) => [id, u.gone])).toEqual([['a', true], ['d', false], ['e', true]]) // prettier-ignore
 })
 
 it('what happens is switched one by one and keeps its order', () => {

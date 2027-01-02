@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { chip } from '@/components/ui/chip'
 import { Select } from '@/components/ui/select'
 import type { Session, SessionEvent } from '@/lib/api/types'
-import { HAPPENS, MOST_WATCHED, toggled, watchable, type Watched, type watchProblems } from '../model/watched'
+import { HAPPENS, MOST_WATCHED, toggled, watchable, type Unseen, type Watched, type watchProblems } from '../model/watched'
 import { Wrong } from './question'
 
 const LABELS: Record<SessionEvent, string> = { finished: 'Finished', needs_owner: 'Needs you', failed: 'Failed' }
@@ -18,14 +18,14 @@ export function WatchFields({
   set,
   errors,
   sessions,
-  gone,
+  unseen,
 }: {
   value: Watched
   set: (next: Watched) => void
   errors: ReturnType<typeof watchProblems>
   sessions: readonly Session[]
-  /** those named that are gone, by their last names (`goneOf`) */
-  gone: ReadonlyMap<string, string>
+  /** those named that are not there to pick (`unseenOf`) */
+  unseen: ReadonlyMap<string, Unseen>
 }) {
   const groups = useMemo(() => watchable(sessions), [sessions])
   const there = groups.flatMap((g) => g.sessions.map((s) => s.id))
@@ -49,9 +49,9 @@ export function WatchFields({
             onChange={(e) => pick(at, e.target.value)}
           >
             {id ? null : <option value="">Choose a session</option>}
-            {/* one that is gone, or a project with nobody in it now, stays what it is set to, and is offered nowhere else */}
+            {/* one that is gone or away, or a project with nobody in it now, stays what it is set to, and is offered nowhere else */}
             {id && !id.startsWith(ANY) && !known.has(id) ? (
-              <option value={id}>{gone.has(id) ? `${gone.get(id) || 'A session'} · gone` : id}</option>
+              <option value={id}>{`${unseen.get(id)?.name || 'A session'}${unseen.get(id)?.gone ? ' · gone' : ''}`}</option>
             ) : null}
             {id.startsWith(ANY) && !projects.some((g) => ANY + g.project === id) ? (
               <option value={id}>Any session of {short(id.slice(ANY.length))}</option>

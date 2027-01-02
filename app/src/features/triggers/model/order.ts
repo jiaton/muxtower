@@ -93,21 +93,25 @@ export function bySession(entries: readonly TriggerEntry[]): ReadonlyMap<string,
   return index
 }
 
+/** A project's name as the hub compares it: without regard to case, runs of spaces as one. */
+const projectKey = (name: string | null | undefined) => (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+
 /** The triggers a session sets off elsewhere by what it does, by what that is, each group in the page's order: those that
- *  name it, or any session of its project (a hidden or archived one is none of those). One that goes to the session itself
+ *  name it, or any session of its project (a hidden or archived one and the Concierge are none of those, by the hub's rule). One that goes to the session itself
  *  stands among its own; of the ended and the rejected nothing comes. */
 export function setOffBy(
   entries: readonly TriggerEntry[],
   daemonId: string,
-  session: Pick<Session, 'id' | 'project' | 'hidden' | 'archived_at'>,
+  session: Pick<Session, 'id' | 'project' | 'role' | 'hidden' | 'archived_at'>,
 ): { on: readonly SessionEvent[]; entries: TriggerEntry[] }[] {
   const groups = new Map<string, { on: readonly SessionEvent[]; entries: TriggerEntry[] }>()
+  const ofProjects = listingOf(session) === 'listed' && session.role !== 'concierge'
   for (const entry of ordered(entries).open) {
     const { trigger: t } = entry
     const events = t.plan?.events
     if (!events || entry.daemon.id !== daemonId || isRejected(t) || t.session_id === session.id) continue
     const means = events.project
-      ? events.project === session.project && listingOf(session) === 'listed'
+      ? ofProjects && projectKey(events.project) === projectKey(session.project)
       : events.sessions?.includes(session.id)
     if (!means) continue
     const key = events.on.join()

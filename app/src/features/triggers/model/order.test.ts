@@ -30,6 +30,17 @@ describe('what a session sets off elsewhere', () => {
     expect(names(all, 'd2', session('writer'))).toEqual([]) // another hub's session
   })
 
+  it('a project by its name as the hub compares it', () => {
+    const of = entries(byEvents('whole-shop', {}, events({ project: 'The  Shop' })))
+    expect(names(of, 'd1', session('writer', { project: 'the shop' }))).toEqual([['finished', 'whole-shop']])
+    expect(names(of, 'd1', session('writer', { project: 'theshop' }))).toEqual([])
+    expect(names(of, 'd1', session('writer', { project: null }))).toEqual([])
+  })
+
+  it('the Concierge is none of its project’s, and still one that is named', () => {
+    expect(names(all, 'd1', session('writer', { role: 'concierge' }))).toEqual([['failed', 'mend-it'], ['finished', 'tell-me']]) // prettier-ignore
+  })
+
   it('a hidden one is none of its project’s, and still one that is named', () => {
     expect(names(all, 'd1', session('writer', { hidden: true }))).toEqual([['failed', 'mend-it'], ['finished', 'tell-me']]) // prettier-ignore
   })

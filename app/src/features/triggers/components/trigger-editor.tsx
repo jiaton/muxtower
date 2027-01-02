@@ -38,7 +38,7 @@ import {
 import { canStartFresh, hasEvents, hasPlaces } from '../model/places'
 import { sessionsFor } from '../model/targets'
 import { endsText, isUnreadable } from '../model/timing'
-import { goneOf, NOTHING_WATCHED } from '../model/watched'
+import { NOTHING_WATCHED, unseenOf } from '../model/watched'
 import { clockNote, here, readable, wallClock, zoneNote } from '../model/zone'
 import { AskAgent } from './ask-agent'
 import { ExampleRow } from './examples'
@@ -137,8 +137,8 @@ export function TriggerEditor({
   const pushes = !outside && d.kind === 'notify'
   const length = lengthOf(d.instruction)
   const what = pushes ? 'What the push says' : 'What'
-  const gone = goneOf(d.watched, sessions, was?.trigger.watched?.first)
-  const found = formProblems(d, now, zone, was, gone)
+  const unseen = unseenOf(d.watched, sessions, was?.trigger)
+  const found = formProblems(d, now, zone, was, unseen)
   const errors = tried ? found : {}
   const { error, isPending } = was ? update : create
   // Neither the hub nor this browser could name a zone: the owner does.
@@ -198,7 +198,7 @@ export function TriggerEditor({
               errors={errors}
               kinds={kinds}
               sessions={sessions}
-              gone={gone}
+              unseen={unseen}
               today={wallClock(now, zone).day}
               city={clockNote(hubZone, d.when === 'once' ? 'moment' : 'days', now)}
               mine={timeHere(d, hubZone, now)}

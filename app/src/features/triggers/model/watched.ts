@@ -37,23 +37,31 @@ export const toggled = (on: readonly SessionEvent[], one: SessionEvent): Session
 /** The sessions picked, without the rows still empty. */
 export const picked = (w: Watched) => w.sessions.filter(Boolean)
 
-/** Of those named, the ones archived or not there any more, by id, with the name each had last ('' where nobody says it).
- *  A plan keeps them: what the owner approved does not become another by itself. `first`: what the hub said of them. While
- *  its sessions are not known (`sessions` is empty), only what the hub said counts. */
-export function goneOf(
-  w: Watched,
-  sessions: readonly Session[],
-  first: NonNullable<Trigger['watched']>['first'] = [],
-): Map<string, string> {
-  const gone = new Map<string, string>()
-  if (w.project !== null) return gone
+/** One that is named and cannot be picked now: the name it had last ('' where nobody says it), and whether it is gone. */
+export interface Unseen {
+  name: string
+  gone: boolean
+}
+
+/** Of those named, the ones that are not there to pick, by id. A plan keeps them: what the owner approved does not become
+ *  another by itself. Gone is an archived one, one the hub says is, and one picked in this form (`was`: the trigger as it was
+ *  opened) that has left the list since. Not in the list is not gone by itself: its computer may be away. The hub says it of
+ *  the first few only, so of one it left out nothing is said, nor of any while the list has not come (`sessions` is empty). */
+export function unseenOf(w: Watched, sessions: readonly Session[], was?: Pick<Trigger, 'plan' | 'watched'>): Map<string, Unseen> {
+  const unseen = new Map<string, Unseen>()
+  if (w.project !== null) return unseen
+  const { count = 0, first = [] } = was?.watched ?? {}
   for (const id of picked(w)) {
     const there = sessions.find((s) => s.id === id)
+    if (there) {
+      if (listingOf(there) === 'archived') unseen.set(id, { name: there.name, gone: true })
+      continue
+    }
     const said = first.find((s) => s.session_id === id)
-    if (there ? listingOf(there) === 'archived' : sessions.length ? !said || said.gone : !!said?.gone)
-      gone.set(id, there?.name ?? said?.name ?? '')
+    const leftOut = count > first.length && !!was?.plan?.events?.sessions?.includes(id)
+    unseen.set(id, { name: said?.name ?? '', gone: said ? said.gone : sessions.length > 0 && !leftOut })
   }
-  return gone
+  return unseen
 }
 
 /** So many sessions can be named one by one; more are a project's. */

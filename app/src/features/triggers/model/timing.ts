@@ -288,7 +288,8 @@ export function clockSaid(triggers: readonly Trigger[], now: number): ClockSaid 
     const at = next.plan!.next_at!
     return { words: clockWord(Date.parse(at), now), label: `Next run ${timeUntil(at, now)}: ${next.name}`, asks: false, sign: signOf(next) }
   }
-  if (active.length) return null
+  // a timer that will go off, its next time not told yet; one by what sessions do never has one, and hides no pause
+  if (active.some((t) => !t.plan!.events)) return null
   const paused = triggers.find((t) => pausedItself(t) && !t.plan?.ended)
   return paused ? { words: 'paused', label: `${pausedItself(paused)}: ${paused.name}`, asks: true, sign: signOf(paused) } : null
 }

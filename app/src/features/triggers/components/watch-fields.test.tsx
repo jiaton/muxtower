@@ -2,19 +2,20 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, it } from 'vitest'
 import { session } from '../test/hub'
-import { goneOf, NOTHING_WATCHED, watchProblems, type Watched } from '../model/watched'
+import { byEvents } from '../test/timers'
+import { NOTHING_WATCHED, unseenOf, watchProblems, type Watched } from '../model/watched'
 import { WatchFields } from './watch-fields'
 
 const SESSIONS = [session('builder'), session('writer'), session('buyer', { project: 'acme/deals' })]
 
-const FIRST = [{ session_id: 's-old', name: 'keeper', gone: true }]
+const WAS = byEvents('tell-me', { watched: { count: 1, first: [{ session_id: 's-old', name: 'keeper', gone: true }] } })
 
 function open(start: Watched = NOTHING_WATCHED) {
   const now = { value: start }
   function Form() {
     const [value, set] = useState(start)
     now.value = value
-    return <WatchFields value={value} set={set} errors={watchProblems(value)} sessions={SESSIONS} gone={goneOf(value, SESSIONS, FIRST)} />
+    return <WatchFields value={value} set={set} errors={watchProblems(value)} sessions={SESSIONS} unseen={unseenOf(value, SESSIONS, WAS)} />
   }
   render(<Form />)
   return now

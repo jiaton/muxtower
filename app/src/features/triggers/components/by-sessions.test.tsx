@@ -138,6 +138,18 @@ it('ended as all it names are gone: it starts again only with one that is there'
   expect(sent(hub)).toMatchObject({ enabled: true, plan: { events: { sessions: ['s-old', 'writer'] } } })
 })
 
+it('ended, and of a fourth one nobody says that it is gone: it may start again with it', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  const first = ['a', 'b', 'c'].map((name) => ({ session_id: name, name, gone: true }))
+  const over = { ended: { at: at(13).toISOString(), why: 'archived' as const } }
+  form(hub, byEvents('tell-me', { instruction: 'Read it.', watched: { count: 4, first } }, { ...events('a', 'b', 'c', 'd'), ...over }))
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Watched session 4' }).selectedOptions[0]!.text).toBe('A session')
+  press('Save and start')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub)).toMatchObject({ enabled: true, plan: { events: { sessions: ['a', 'b', 'c', 'd'] } } })
+})
+
 it('renamed, it still goes by the same: its events are sent as they were, and nothing else is switched', async () => {
   const hub = fakeHub('box', { level: 3, sessions: SESSIONS, triggers: [byEvents('tell-me')] })
   form(hub, hub.triggers[0])

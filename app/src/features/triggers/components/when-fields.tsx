@@ -10,6 +10,7 @@ import { WEEK, type FormDraft, type FormProblems } from '../model/form'
 import { DAY_NAMES } from '../model/timing'
 import { dayAfter } from '../model/zone'
 import type { Session } from '@/lib/api/types'
+import type { Unseen } from '../model/watched'
 import { Question, Wrong } from './question'
 import { WatchFields } from './watch-fields'
 
@@ -29,7 +30,7 @@ export function WhenFields({
   errors,
   kinds,
   sessions,
-  gone,
+  unseen,
   today,
   city,
   mine,
@@ -39,8 +40,8 @@ export function WhenFields({
   errors: FormProblems
   kinds: readonly FormDraft['when'][]
   sessions: readonly Session[]
-  /** those it names that are gone (`goneOf`) */
-  gone: ReadonlyMap<string, string>
+  /** those it names that are not there to pick (`unseenOf`) */
+  unseen: ReadonlyMap<string, Unseen>
   today: string
   city: string | null
   mine: string
@@ -132,7 +133,7 @@ export function WhenFields({
           ) : null}
         </>
       ) : d.when === 'session' ? (
-        <WatchFields value={d.watched} set={(watched) => set({ watched })} errors={errors} sessions={sessions} gone={gone} />
+        <WatchFields value={d.watched} set={(watched) => set({ watched })} errors={errors} sessions={sessions} unseen={unseen} />
       ) : (
         <p className={ink.hint}>A webhook, or a script.{kinds.length > 1 ? ' Its address and secret show once it is created.' : ''}</p>
       )}

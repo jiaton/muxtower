@@ -24,6 +24,12 @@ it('the clock is a timer’s sign alone, also in a session’s header', () => {
   expect(clockSaid([paused, timer('a')], now)).toMatchObject({ sign: 'clock' })
 })
 
+it('a timer paused after three failures is said beside one that goes by what sessions do', () => {
+  const failed = timer('backup', { enabled: false, paused_by: 'failures', needs_owner: 'failures', plan: plan({ next_at: null }) })
+  expect(clockSaid([failed, byEvents('tell-me')], now)).toMatchObject({ words: 'paused', asks: true })
+  expect(clockSaid([failed, timer('b', { plan: plan({ next_at: null }) })], now)).toBeNull() // between two runs of a timer
+})
+
 it('no clock for one without a time', () => {
   const entries = [{ key: 'a', trigger: byEvents('tell-me') } as TriggerEntry]
   expect([hasClock(entries), hasActiveTimer(entries)]).toEqual([false, false])
