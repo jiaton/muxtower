@@ -368,16 +368,22 @@ export function OutgoingView({
       <p
         role={failed ? 'alert' : offer?.note ? 'status' : undefined}
         className={cn(
-          'flex flex-wrap items-center justify-end gap-1',
+          'flex flex-wrap items-center justify-end',
+          offer?.action ? 'gap-2' : 'gap-1',
           failed ? ink.noteDanger : message.state === 'undelivered' || offer?.note ? ink.noteWarning : ink.meta,
         )}
       >
         {message.state === 'sending' ? <Spinner className="size-3" /> : null}
-        {failed && message.failed
-          ? `Not sent: ${message.failed}`
-          : message.state === 'held' && sessionName
-            ? `Waiting · goes in when ${sessionName} is back at its prompt`
-            : (offer?.note ?? OUTGOING_LABEL[message.state])}
+        {offer ? (
+          // Beside its action, on two lines if need be; the action goes under it where there is no room for that.
+          <span className="min-w-0 flex-1 basis-56 text-right text-balance">{offer.note ?? OUTGOING_LABEL.queued}</span>
+        ) : failed && message.failed ? (
+          `Not sent: ${message.failed}`
+        ) : message.state === 'held' && sessionName ? (
+          `Waiting · goes in when ${sessionName} is back at its prompt`
+        ) : (
+          OUTGOING_LABEL[message.state]
+        )}
         {lost ? ` · ${lost}` : null}
         {offer?.action}
         {(message.state === 'undelivered' || failed) && onResend && canSendAgain(message) ? (

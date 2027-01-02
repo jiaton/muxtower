@@ -44,13 +44,13 @@ async function tapsAround(button: Locator) {
   })
 }
 
-/** The other controls (or a message bubble) its 40 px hit box would cover. */
+/** The other controls (or a message bubble, or the line about it below) its 40 px hit box would cover. */
 async function under(button: Locator) {
   return button.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const [x, y, w] = [r.x + r.width / 2, r.y + r.height / 2, Math.max(r.width, 40)]
     const hit = { left: x - w / 2, right: x + w / 2, top: y - 20, bottom: y + 20 }
-    return [...document.querySelectorAll('button, a[href], input, textarea, [role="button"], [data-outgoing] > div:first-child')]
+    return [...document.querySelectorAll('button, a[href], input, textarea, [role="button"], [data-outgoing] > div')]
       .filter((o) => o !== el && !o.contains(el) && !el.contains(o) && o.getClientRects().length)
       .filter((o) => {
         const q = o.getBoundingClientRect()
@@ -82,12 +82,6 @@ for (const width of [390, 880]) {
     await settled(now.page()) // the chip its own size: not still coming in
     expect((await now.boundingBox())!.height).toBeCloseTo(40, 0)
     expect(await tapsAround(now)).toEqual(all)
-  })
-
-  test(`touch ${width}: Send now under a queued message does not reach the message`, async ({ browser }) => {
-    const page = await start(browser, width, true, '?queued=web-app')
-    await sendInConversation(page, 'Also add a legend to the chart')
-    await expectTarget(page.locator('[data-outgoing="queued"]').getByRole('button', { name: 'Send now' }))
   })
 
   test(`touch ${width}: Retry on a message that failed is clear of its Dismiss`, async ({ browser }) => {
@@ -127,6 +121,81 @@ for (const width of [390, 880]) {
     expect(panel.y).toBeGreaterThanOrEqual(link.y + link.height / 2 + 20 - 0.5)
   })
 }
+
+/** What is drawn of a button: its ink and ground, its text, its icon and its height. */
+const drawn = (button: Locator) =>
+  button.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return {
+      ground: s.backgroundColor,
+      ink: s.color,
+      edge: s.borderTopWidth,
+      text: s.fontSize,
+      icon: el.querySelector('svg')?.getBoundingClientRect().width ?? null,
+      height: Math.round(el.getBoundingClientRect().height),
+    }
+  })
+
+/** The room between the line's words, on two lines if need be, and the button beside them. */
+const gapTo = (button: Locator) =>
+  button.evaluate((el) => {
+    const range = document.createRange()
+    range.setStart(el.parentElement!, 0)
+    range.setEndBefore(el)
+    return Math.round(el.getBoundingClientRect().left - range.getBoundingClientRect().right)
+  })
+
+const CLEAR = 'rgba(0, 0, 0, 0)'
+
+// One action in two places, in one ink, and in each no bigger than what is around it; Send alone is filled with the accent.
+for (const width of [360, 412, 832])
+  for (const colorScheme of ['light', 'dark'] as const)
+    test(`touch ${width}, ${colorScheme}: Send now is as big as what is around it, in the toolbar and under its message`, async ({
+      browser,
+    }) => {
+      const page = await start(browser, width, true, '?queued=web-app')
+      await page.emulateMedia({ colorScheme })
+      const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`send-now-${name}-${width}-${colorScheme}.png`) })
+      await expect(inToolbar(page)).toBeVisible({ timeout: 15_000 })
+      await settled(page)
+      const toolbar = await drawn(inToolbar(page))
+      const photo = await drawn(page.getByRole('button', { name: 'Add photos' }))
+      // Its neighbours': no ground, no edge, their icon and their height; its words the toolbar's (`ToolbarChip`).
+      expect([photo.ground, photo.edge]).toEqual([CLEAR, '0px'])
+      expect(toolbar).toEqual({ ...photo, ink: toolbar.ink, text: '14px' })
+      expect(toolbar.ink).not.toBe(photo.ink)
+      await shot('toolbar')
+
+      await sendInConversation(page, 'Also add a legend to the chart')
+      const inMessage = page.locator('[data-outgoing="queued"]').getByRole('button', { name: 'Send now' })
+      await expectTarget(inMessage) // nor over the bubble, nor over the line below
+      const small = await drawn(inMessage)
+      const line = await inMessage.evaluate((el) => getComputedStyle(el.parentElement!).fontSize)
+      expect(small).toEqual({ ground: CLEAR, edge: '0px', ink: toolbar.ink, text: line, icon: 12, height: 24 })
+      expect(await gapTo(inMessage)).toBe(8)
+      const send = await drawn(page.locator('[data-component="composer"]').getByRole('button', { name: 'Send', exact: true }))
+      expect(send.ground).not.toBe(CLEAR)
+      await shot('message')
+    })
+
+// Live's chip beside it leaves it little room on a phone: its words come before its icon.
+for (const width of [360, 412])
+  test(`touch ${width}: Send now leaves its icon out while Live is on beside it, its look else the same`, async ({ browser }) => {
+    const page = await start(browser, width, true, '?clip&queued=web-app')
+    await expect(inToolbar(page)).toBeVisible({ timeout: 15_000 })
+    const alone = await drawn(inToolbar(page))
+    expect(alone.icon).toBeTruthy()
+    await page.evaluate(() => {
+      const { muxtowerClip } = window as unknown as { muxtowerClip: { live: (state: object) => void } }
+      muxtowerClip.live({ phase: 'listening', commands: { state: 'ready' } })
+    })
+    await expect(page.locator('[data-component="live chip"]')).toBeVisible()
+    await settled(page)
+    expect(await drawn(inToolbar(page))).toEqual({ ...alone, icon: null })
+    const words = await inToolbar(page).evaluate((el) => [el.querySelector('span')!.clientWidth, el.querySelector('span')!.scrollWidth])
+    test.info().annotations.push({ type: 'words shown of whole, px', description: words.join(' of ') })
+    await page.screenshot({ path: test.info().outputPath(`send-now-live-${width}.png`) })
+  })
 
 // With a mouse a small button's target is its own size, on a narrow window too.
 for (const width of [1280, 390]) {

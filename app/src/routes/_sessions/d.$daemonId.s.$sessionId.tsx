@@ -666,7 +666,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
                 liveChip || nowChip ? (
                   <>
                     {liveChip ? <LiveChip /> : null}
-                    {nowChip ? <SendNowChip now={now} short={phone} /> : null}
+                    {nowChip ? <SendNowChip now={now} short={phone} icon={!liveChip} /> : null}
                   </>
                 ) : null
               }
