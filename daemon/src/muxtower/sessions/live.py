@@ -53,6 +53,7 @@ class HookState:
     at: float  # monotonic
     tool_name: str | None = None
     detail: str | None = None
+    gist: str | None = None  # where `detail` is a whole input: the one field that a dialog drawn of it is known by
     detail_left_out: int | None = None  # as `PendingAction.detail_left_out`
     detail_is_notice: bool | None = None  # as `PendingAction.detail_is_notice`
     description: str | None = None  # what the agent says its tool call is for, drawn under `detail`; not stored
@@ -74,7 +75,7 @@ class HookState:
         age = time.monotonic() - self.at
         data: dict[str, object]
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
-                "detail_left_out": self.detail_left_out, "detail_is_notice": self.detail_is_notice,
+                "gist": self.gist, "detail_left_out": self.detail_left_out, "detail_is_notice": self.detail_is_notice,
                 "last_message": self.last_message, "replied_at": self.replied_at,
                 "questions": [q.model_dump() for q in self.questions],
                 "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
@@ -93,6 +94,7 @@ class HookState:
             at=time.monotonic() - float(data.get("age", 0)),
             tool_name=data.get("tool_name"),
             detail=data.get("detail"),
+            gist=data.get("gist"),
             detail_left_out=data.get("detail_left_out"),
             detail_is_notice=data.get("detail_is_notice"),
             last_message=data.get("last_message"),
@@ -345,13 +347,14 @@ def _told_of(live: LiveSession, told: Classification, screen: ScreenState, shown
 def _asked_for(hook: HookState, shown: Classification) -> bool:
     """Whether the dialog on screen is the one `hook` asked for: the same tool, and all it asks about the same (spaces
     aside: the screen wraps). What either does not say, or says cut short, is no agreement."""
-    if shown.part and shown.asks and hook.state == shown.state and hook.detail:
+    told = hook.gist or hook.detail
+    if shown.part and shown.asks and hook.state == shown.state and told:
         # Its top is not known: what still shows of it is how the hook's words end, or holds them all.
-        body, first, then = shown.asks[0], "".join(hook.detail.split()), "".join((hook.description or "").split())
+        body, first, then = shown.asks[0], "".join(told.split()), "".join((hook.description or "").split())
         return bool(body) and any(w.endswith(body) or body.endswith(w) for w in (first + then, then + first))
-    if hook.state != shown.state or not (hook.tool_name and hook.detail and shown.detail):
+    if hook.state != shown.state or not (hook.tool_name and told and shown.detail):
         return False
-    asked = "".join(f"{hook.detail} {hook.description or ''}".split())
+    asked = "".join(f"{told} {hook.description or ''}".split())
     return hook.tool_name == shown.tool_name and asked == "".join(shown.detail.split())
 
 

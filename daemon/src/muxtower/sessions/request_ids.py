@@ -63,10 +63,13 @@ def contradicts(hook: HookState, shown: Classification) -> bool:
         return False
     if shown.part or shown.cut or not shown.asks or not shown.detail or "…" in shown.asks[0]:
         return False
-    if not hook.detail or len(hook.detail) > DETAIL_LIMIT or hook.detail[0] in "{[":  # a whole input
+    # By its one field, never by a whole input (`detail` of a tool not known): a dialog draws that its own way, the
+    # fields in another order or written otherwise, and the right dialog would be taken for another.
+    told = hook.gist or hook.detail
+    if not told or len(told) > DETAIL_LIMIT or told[0] in "{[":  # a whole input
         return False
-    one_word = len(hook.detail.split()) == 1
-    asked = _letters(hook.detail.rsplit("/", 1)[-1] if one_word else hook.detail)
+    one_word = len(told.split()) == 1
+    asked = _letters(told.rsplit("/", 1)[-1] if one_word else told)
     return asked not in _letters(shown.asks[0])
 
 

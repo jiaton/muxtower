@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from muxtower.agent_text import call_id, describe_tool_input, left_out, questions_id, questions_of, truncate
+from muxtower.agent_text import call_id, describe_request, describe_tool_input, questions_id, questions_of, truncate
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
@@ -75,9 +75,13 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
                          replied_at=replied_at)  # fmt: skip
 
     def asks(s: AgentState) -> HookState:
-        asked = state(s, event.tool_name, describe_tool_input(event.tool_input))
+        own = event.tool_name in asking.questions or event.tool_name in asking.plans
+        detail, left_out = describe_request(event.tool_name, event.tool_input, own)
+        asked = state(s, event.tool_name, detail)
         asked.request_id = call_id(event.tool_name, event.tool_input)
-        asked.detail_left_out = left_out(event.tool_input)
+        asked.detail_left_out = left_out
+        short = describe_tool_input(event.tool_input)
+        asked.gist = short if short != detail else None
         return asked
 
     def notice(s: AgentState) -> HookState:

@@ -56,9 +56,9 @@ def test_a_plan_and_questions_are_counted_too(event: str) -> None:
     assert shown(asked("AskUserQuestion", questions, event)).detail_left_out == 5
 
 
-def test_an_input_told_as_json_is_counted_as_it_is_told() -> None:
-    tool_input = {"cells": "c" * LIMIT}
-    whole = json.dumps(tool_input, ensure_ascii=False, indent=1)
+def test_a_whole_input_is_counted_as_it_is_told() -> None:
+    tool_input = {"cells": "c" * LIMIT, "at": 3}
+    whole = f"cells: {'c' * LIMIT}\nat: 3"
     assert shown(asked("NotebookEdit", tool_input)).detail_left_out == len(whole) - LIMIT
 
 

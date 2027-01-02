@@ -8,6 +8,12 @@ from muxtower.runtimes.models import PendingQuestion, QuestionOption
 
 DETAIL_LIMIT = 4000
 
+# The agents' own tools that one field tells all about (`_one`): what else such a call holds is not shown of a request.
+TOLD_BY_ONE = frozenset(
+    "Bash Read Edit Write MultiEdit Glob Grep WebFetch WebSearch Task ExitPlanMode "  # Claude Code's
+    "shell local_shell exec_command apply_patch".split()  # Codex's
+)
+
 
 def truncate(text: str) -> str:
     return text if len(text) <= DETAIL_LIMIT else text[:DETAIL_LIMIT] + "…"
@@ -24,12 +30,32 @@ def describe_tool_input(tool_input: Any) -> str | None:
     return truncate(whole) if (whole := _whole(tool_input)) else None
 
 
-def left_out(tool_input: Any) -> int | None:
-    """How many characters `describe_tool_input` leaves out of it; None: none."""
-    return max(0, len(_whole(tool_input) or "") - DETAIL_LIMIT) or None
+def describe_request(tool: str | None, tool_input: Any, asking: bool = False) -> tuple[str | None, int | None]:
+    """What a call that waits for the owner asks, and how many characters were left out of it (None: none). Of a tool
+    not known (`TOLD_BY_ONE`), an MCP server's first of all, its whole input: any field of it may matter. `asking`: the
+    call is the agent's question or plan, known by its words."""
+    one = _one(tool_input) if asking or tool in TOLD_BY_ONE else None
+    whole = one or _fields(tool_input)
+    return (truncate(whole), max(0, len(whole) - DETAIL_LIMIT) or None) if whole else (None, None)
+
+
+def _fields(tool_input: Any) -> str | None:
+    """Every field, in the order given, its texts as they are. One text alone needs no name."""
+    if not isinstance(tool_input, dict):
+        return None
+    if len(tool_input) == 1 and isinstance(alone := next(iter(tool_input.values())), str) and alone.strip():
+        return alone
+    said = {k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in tool_input.items()}
+    return "\n".join(f"{name}: {value}" for name, value in said.items()) or None
 
 
 def _whole(tool_input: Any) -> str | None:
+    if one := _one(tool_input):
+        return one
+    return json.dumps(tool_input, ensure_ascii=False, indent=1) if tool_input and isinstance(tool_input, dict) else None
+
+
+def _one(tool_input: Any) -> str | None:
     if not isinstance(tool_input, dict):
         return None
     for key in ("command", "cmd", "file_path", "path", "url", "pattern", "query", "prompt", "plan"):
@@ -40,7 +66,7 @@ def _whole(tool_input: Any) -> str | None:
     if isinstance(questions, list):
         texts = [q.get("question", "") for q in questions if isinstance(q, dict)]
         return "\n".join(t for t in texts if t) or None
-    return json.dumps(tool_input, ensure_ascii=False, indent=1) if tool_input else None
+    return None
 
 
 def questions_of(tool_input: Any) -> list[PendingQuestion]:
