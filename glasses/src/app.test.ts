@@ -24,3 +24,15 @@ it('a list without the request ends the choice begun for it', () => {
   expect(store.getState().nav.armed).toBeNull()
   expect(current(store.getState().nav)).toEqual({ screen: 'session', id: 'a' })
 })
+
+it('another request in the place of the one on screen is said in the footer', () => {
+  const store = createAppStore()
+  const asks = waiting('a', '2026-10-18T11:00:00Z')
+  store.setState({ loaded: true, sessions: [asks], nav: { ...initialNav(), stack: [{ screen: 'session', id: 'a' }] } })
+  const config = { url: 'https://hub.test', gate: { headers: {} } } as unknown as HubConfig
+  const app = new GlassesApp({} as GlassesPort, config, store) as unknown as { applySessions: (list: Session[]) => void }
+  app.applySessions([asks])
+  expect(store.getState().notice).toBeNull()
+  app.applySessions([{ ...asks, pending: { ...asks.pending!, detail: 'make release' } }])
+  expect(store.getState().notice).toBe('The request changed')
+})

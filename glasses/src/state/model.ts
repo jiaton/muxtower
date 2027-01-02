@@ -20,9 +20,23 @@ export interface Nav {
   offset: number
   /** The option a first tap chose, and the request it is for; a second tap on it confirms. */
   armed: Armed | null
+  /** How far a long request was read (kept in memory). */
+  reading: Reading | null
   lastOpened: string | null
   /** A multiple-choice prompt answered one question at a time: what was picked so far (kept in memory). */
   draft: Draft | null
+}
+
+export interface Reading {
+  session: string
+  /** `wordsOf` the session then: of another request nothing was read. */
+  words: string
+  /** Which of its questions; 0 where it has none. */
+  question: number
+  /** Its first line shown. */
+  offset: number
+  /** A page with its last line was reached. */
+  read: boolean
 }
 
 export interface Armed {
@@ -101,6 +115,7 @@ export const initialNav = (): Nav => ({
   frozen: null,
   offset: 0,
   armed: null,
+  reading: null,
   lastOpened: null,
   draft: null,
 })
@@ -121,15 +136,18 @@ export const withCursor = (nav: Nav, cursor: string | undefined): Nav =>
 
 export const findSession = (state: AppState, id: string) => state.sessions.find((s) => s.id === id)
 
-/** What a session asks now, told from any other request: its id, and the words on screen (a hub before the ids has those
- *  alone). Null: it asks nothing. */
+/** What a session asks now, in its words, told from any other request: its id, and what is on screen of it (a hub before the
+ *  ids has that alone). Null: it asks nothing. */
+export function wordsOf({ needs_attention: asks, pending: p }: Session): string | null {
+  if (!asks || !p) return null
+  const questions = p.questions?.map((q) => [q.question, q.options.map((o) => o.label)])
+  return JSON.stringify([p.request_id, p.tool_name, p.detail, p.detail_left_out, p.detail_is_notice, questions])
+}
+
+/** The same with its options: what a choice is made of. They can come or change under the same words. */
 export function requestOf(session: Session): string | null {
-  const { needs_attention: asks, pending } = session
-  if (!asks || !pending) return null
-  const choices = pending.questions?.length
-    ? pending.questions.map((q) => [q.question, q.options.map((o) => o.label)])
-    : pending.options?.map((o) => [o.key, o.label])
-  return JSON.stringify([pending.request_id, pending.tool_name, pending.detail, choices])
+  const words = wordsOf(session)
+  return words && JSON.stringify([words, session.pending?.options?.map((o) => [o.key, o.label])])
 }
 
 /** How a command names the request it is for. */
@@ -138,12 +156,24 @@ export const naming = (session: Session) => (session.pending?.request_id ? { exp
 export const isArmed = ({ armed }: Nav, session: Session, option: string) =>
   armed?.session === session.id && armed.option === option && armed.request === requestOf(session)
 
-/** With a new list: a choice made for a request that is gone is forgotten, also should the same one come back. */
-export function keepArmed(nav: Nav, sessions: readonly Session[]): Nav {
-  const { armed } = nav
-  if (!armed) return nav
-  const session = sessions.find((s) => s.id === armed.session)
-  return session && requestOf(session) === armed.request ? nav : { ...nav, armed: null }
+/** A new list of sessions, taken in. What was read or chosen of a request that is gone is forgotten, also should the same one
+ *  come back; on the session in front it is said when another stands there. */
+export function follow(state: AppState, sessions: Session[]): Pick<AppState, 'sessions' | 'nav' | 'notice'> {
+  const now = (id: string | undefined, say: typeof wordsOf) => {
+    const session = sessions.find((s) => s.id === id)
+    return session ? say(session) : null
+  }
+  const { nav, notice } = state
+  const { armed, reading } = nav
+  const kept = {
+    ...nav,
+    armed: armed && now(armed.session, requestOf) === armed.request ? armed : null,
+    reading: reading && now(reading.session, wordsOf) === reading.words ? reading : null,
+  }
+  const place = current(nav)
+  const shown = place.screen === 'session' ? findSession(state, place.id) : undefined
+  const [was, is] = [shown ? wordsOf(shown) : null, now(shown?.id, wordsOf)]
+  return { sessions, nav: kept, notice: notice ?? (was && is && was !== is ? 'The request changed' : null) }
 }
 
 /** Where a session is listed, as the web app sorts them: with the others, set aside as interrupted (its

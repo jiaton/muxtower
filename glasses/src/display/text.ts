@@ -23,6 +23,21 @@ export function glyphs(text: string): string {
   return out
 }
 
+/** `text` with "[?]" for each run of what the font lacks, where leaving it out would hide that something stands there (what
+ *  is to be approved). How a symbol is drawn (a variation selector) is nothing of its own. */
+export function marked(text: string): string {
+  const lacks = (char: string) => !(char in STAND_INS) && (/[^\P{Cc}\n\r\t]/u.test(char) || missing(char))
+  let out = ''
+  let in_ = false
+  for (const char of text.replace(/[\uFE0E\uFE0F]/g, '')) {
+    const is = lacks(char)
+    if (!is) out += char
+    else if (!in_) out += '[?]'
+    in_ = is
+  }
+  return out
+}
+
 /** One line of display text from free text: `glyphs`, with runs of whitespace collapsed. */
 export const clean = (text: string) => glyphs(text.replace(/\s+/g, ' ')).trim()
 

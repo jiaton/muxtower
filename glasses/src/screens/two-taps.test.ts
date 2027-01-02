@@ -1,6 +1,6 @@
 import type { Session } from '@/hub/types'
 import { expect, it } from 'vitest'
-import { initialNav, keepArmed, type AppState } from '@/state/model'
+import { follow, initialNav, type AppState } from '@/state/model'
 import { NOW, appState, session, waiting } from '@/test/fixtures'
 import { menuAct } from '.'
 import { sessionAct, sessionView } from './session'
@@ -29,7 +29,7 @@ const tap = (state: AppState) => {
   const out = sessionAct(state, 'a', 'select')
   return { state: { ...state, nav: out.nav }, command: out.command }
 }
-const becomes = (state: AppState, s: Session): AppState => ({ ...state, sessions: [s], nav: keepArmed(state.nav, [s]) })
+const becomes = (state: AppState, s: Session): AppState => ({ ...state, ...follow(state, [s]), notice: null })
 
 it.each([
   ['the same request', asks('make build', 'c-1'), { type: 'approve', id: 'a', option: 'allow', expected: 'c-1' }],

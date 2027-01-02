@@ -3,68 +3,50 @@
  *  the same request. */
 import { BODY_LINES, TEXT_WIDTH } from '@/display/limits'
 import type { Screen } from '@/display/screen'
-import { columns, fit, pad, width, wrap } from '@/display/text'
-import type { PendingAction, PendingQuestion, Session } from '@/hub/types'
+import { columns, pad, width, wrap } from '@/display/text'
+import type { PendingQuestion, Session } from '@/hub/types'
 import type { Action } from '@/input/gestures'
-import { back, findSession, isArmed, naming, placeKey, requestOf } from '@/state/model'
-import type { AppState, Armed, Draft, Nav, Outcome } from '@/state/model'
+import { back, findSession, isArmed, naming, placeKey, requestOf, wordsOf } from '@/state/model'
+import type { AppState, Armed, Draft, Nav, Outcome, Reading } from '@/state/model'
 import { linkLabel } from './chrome'
 import { age, failedLine, plain } from './format'
 import { limitLine, stateWord } from './limit'
-import { answer, draftFor, oneTap, questionLayout, questionsOf, type Choice } from './questions'
+import { answer, draftFor, oneTap, questionLayout, questionsOf } from './questions'
+import { DENY, MARK, promptLayout, type Asked, type Choice } from './request'
 
 const READING = 'read'
-const PROMPT_LINES = 4
+/** The cursor is on no option yet, or went back up from them: the page shows the request itself (`Nav.reading`). */
+const REQUEST = 'request'
 const STEP = BODY_LINES - 1 // a page keeps one line of the previous one
-const MARK = width('> ')
 const NAME_PX = 380
 const FULL_REPLY = '── full reply ──'
-/** After the option the hub picks when none is given (`pending.recommended`). */
-const SUGGESTED = '  (suggested)'
 
 interface Layout {
   lines: string[]
   choices: Choice[]
   /** The questions being answered one at a time, when the prompt has them. */
   questions: PendingQuestion[]
+  request: Asked | null
+  /** Which question is at hand. */
+  question: number
 }
 
 /** Options are only offered while the session is actually waiting on them. */
 const pendingOf = (s: Session) => (s.needs_attention && s.pending?.options?.length ? s.pending : null)
 
-/** What it asks: the tool and what it would run, then its options, the suggested one marked. */
-function promptLayout(pending: PendingAction, session: Session) {
-  const lines: string[] = []
-  const choices: Choice[] = []
-  const tool = pending.tool_name && session.state !== 'needs_answer' ? `${pending.tool_name.toUpperCase()}  ` : ''
-  const prompt = wrap(`${tool}${pending.detail ?? ''}`, TEXT_WIDTH)
-  lines.push(...prompt.slice(0, PROMPT_LINES))
-  if (prompt.length > PROMPT_LINES) lines[PROMPT_LINES - 1] = fit(`${lines[PROMPT_LINES - 1]} …`, TEXT_WIDTH)
-  for (const option of pending.options ?? []) {
-    const suggested = option.key === pending.recommended && (pending.options?.length ?? 0) > 1
-    const room = TEXT_WIDTH - MARK - (suggested ? width(SUGGESTED) : 0)
-    choices.push({ key: option.key, label: option.label, line: lines.length })
-    lines.push(fit(option.label, room) + (suggested ? SUGGESTED : ''))
-  }
-  if (pending.more_choices) lines.push('More choices in the terminal')
-  return { lines, choices }
-}
-
 /** `now`: for the day a usage limit lifts on; without it, as on the day of its last activity. */
 export function layout(session: Session, draft: Draft | null = null, now = Date.parse(session.updated_at)): Layout {
   const lines: string[] = []
-  let choices: Choice[] = []
   const questions = questionsOf(session)
   const pending = pendingOf(session)
+  let request: Asked | null = null
+  let question = 0
   if (questions.length) {
-    const asking = questionLayout(questions, draftFor(session, draft), 0)
-    lines.push(...asking.lines, '')
-    choices = asking.choices
-  } else if (pending) {
-    const asking = promptLayout(pending, session)
-    lines.push(...asking.lines, '')
-    choices = asking.choices
-  }
+    const asking = questionLayout(questions, draftFor(session, draft), session.pending?.can_deny !== false)
+    request = asking
+    question = asking.index
+  } else if (pending) request = promptLayout(pending, session.state === 'needs_answer')
+  if (request) lines.push(...request.lines, '')
   if (session.terminal_closed) lines.push(...wrap('Its terminal is closed, but the agent still runs.', TEXT_WIDTH), '')
   const limit = limitLine(session, now)
   if (limit) lines.push(...wrap(limit, TEXT_WIDTH), '')
@@ -96,39 +78,67 @@ export function layout(session: Session, draft: Draft | null = null, now = Date.
   if (said.length && reply) lines.push('', session.reply_summary ? FULL_REPLY : '')
   lines.push(...wrap(reply, TEXT_WIDTH))
   if (!lines.some((l) => l.trim())) lines.push('Nothing to show yet.')
-  return { lines, choices, questions }
+  return { lines, choices: request?.choices ?? [], questions, request, question }
 }
 
 const armedFor = (session: Session, option: string): Armed => ({ session: session.id, option, request: requestOf(session) ?? '' })
 
 const keyOf = (id: string) => placeKey({ screen: 'session', id })
 
-/** The chosen option, or READING; with choices on offer and nothing remembered, the first choice. */
-function cursorOf(nav: Nav, id: string, choices: Choice[]): string {
+/** How far the request at hand was read: nothing of it, where what was read was another's. */
+function readingOf(nav: Nav, session: Session, question: number): Reading {
+  const words = wordsOf(session) ?? ''
+  const at = nav.reading
+  if (at && at.session === session.id && at.words === words && at.question === question) return at
+  return { session: session.id, words, question, offset: 0, read: false }
+}
+
+/** The chosen option, READING, or REQUEST: before a long one is read to its end no option can be it, whatever was remembered.
+ *  With choices on offer and nothing remembered, the first choice. */
+function cursorOf(nav: Nav, id: string, { choices, request }: Layout, read: boolean): string {
   const saved = nav.cursors[keyOf(id)]
+  const long = !!request?.long && choices.length > 0
+  if (long && (!read || saved === REQUEST)) return REQUEST
   if (saved === READING && choices.length) return READING
   return choices.find((c) => c.key === saved)?.key ?? choices[0]?.key ?? READING
 }
 
+/** The first line shown where the cursor is on this choice: all of its lines are. */
+const offsetAt = (choice: Choice | undefined) => Math.max(0, (choice?.end ?? 0) - BODY_LINES + 1)
+
+/** Where the last page of a request of so many lines starts. */
+const lastPage = (length: number) => Math.ceil(Math.max(0, length - BODY_LINES) / STEP) * STEP
+
 export function sessionView(state: AppState, id: string, now: number): Screen {
   const session = findSession(state, id)
   if (!session) return { header: 'Session ended', body: ['This session is gone.'], footer: '2× back' }
-  const { lines, choices } = layout(session, state.nav.draft, now)
-  const cursor = cursorOf(state.nav, id, choices)
+  const laid = layout(session, state.nav.draft, now)
+  const { lines, choices, request } = laid
+  const reading = readingOf(state.nav, session, laid.question)
+  const cursor = cursorOf(state.nav, id, laid, reading.read)
   const chosen = choices.find((c) => c.key === cursor)
   // While choosing, the page holds the cursor; while reading, it starts at the reading position.
-  const offset = chosen ? Math.max(0, chosen.line - BODY_LINES + 1) : Math.min(state.nav.offset, Math.max(0, lines.length - BODY_LINES))
+  const offset = chosen
+    ? offsetAt(chosen)
+    : cursor === REQUEST
+      ? reading.offset
+      : Math.min(state.nav.offset, Math.max(0, lines.length - BODY_LINES))
   const marked = lines.map((line, i) => {
-    const choice = choices.find((c) => c.line === i)
-    return choice ? pad(choice.key === cursor ? '>' : '', MARK) + line : line
+    const choice = choices.find((c) => c.line <= i && i <= c.end)
+    return choice ? pad(choice.key === cursor && choice.line === i ? '>' : '', MARK) + line : line
   })
   const body = marked.slice(offset, offset + BODY_LINES)
-  const pages = Math.max(1, Math.ceil(Math.max(0, lines.length - BODY_LINES) / STEP) + 1)
-  const page = Math.min(pages, Math.ceil(offset / STEP) + 1)
+  const paged = (last: number, then: string) =>
+    `${last > 0 ? `${Math.ceil(offset / STEP) + 1}/${Math.ceil(last / STEP) + 1} · ` : ''}${then}`
+  const end = lastPage(request?.length ?? 0)
+  const does =
+    cursor === REQUEST
+      ? paged(end, request?.cut ? 'tap: deny · 2× back' : offset < end ? 'scroll to the end' : 'swipe down to choose')
+      : chosen
+        ? 'tap choose · 2× back'
+        : paged(Math.max(0, lines.length - BODY_LINES), 'tap: talk · 2× back')
   const armed = choices.find((c) => isArmed(state.nav, session, c.key))
-  const footer = armed
-    ? `tap again: ${armed.label}`
-    : (state.notice ?? (chosen ? 'tap choose · 2× back' : `${pages > 1 ? `${page}/${pages} · ` : ''}tap: talk · 2× back`))
+  const footer = armed ? `tap again: ${armed.label}` : (state.notice ?? does)
   const since = ` ${age(session.updated_at, now)}`
   const status = linkLabel(state) ?? stateWord(session, now, TEXT_WIDTH - NAME_PX - width(since)) + since
   return { header: columns([session.name, status], [NAME_PX], TEXT_WIDTH), body, footer }
@@ -138,26 +148,45 @@ export function sessionAct(state: AppState, id: string, action: Action, now?: nu
   const { nav } = state
   const session = findSession(state, id)
   if (action === 'back' || !session) return { nav: action === 'back' ? back(nav) : nav, notice: null }
-  const { lines, choices, questions } = layout(session, nav.draft, now)
-  const cursor = cursorOf(nav, id, choices)
+  const laid = layout(session, nav.draft, now)
+  const { lines, choices, questions, request } = laid
+  const reading = readingOf(nav, session, laid.question)
+  const cursor = cursorOf(nav, id, laid, reading.read)
   const at = choices.findIndex((c) => c.key === cursor)
   const set = (patch: Partial<Nav>, to = cursor): Outcome => ({
     nav: { ...nav, cursors: { ...nav.cursors, [keyOf(id)]: to }, armed: null, ...patch },
     notice: null,
   })
   const lastOffset = Math.max(0, lines.length - BODY_LINES)
+  const under = offsetAt(choices[choices.length - 1]) // where the page stands on the last choice: below it, it goes on from there
+  const end = lastPage(request?.length ?? 0)
 
   switch (action) {
     case 'down':
+      if (cursor === REQUEST) {
+        if (reading.offset >= end) return set({ reading: { ...reading, read: true } }, choices[0].key)
+        const offset = reading.offset + STEP
+        return set({ reading: { ...reading, offset, read: reading.read || offset >= end } }, REQUEST)
+      }
       if (at >= 0 && at < choices.length - 1) return set({}, choices[at + 1].key)
-      if (at === choices.length - 1 && at >= 0) return set({ offset: Math.min(STEP, lastOffset) }, READING)
+      if (at === choices.length - 1 && at >= 0) return set({ offset: Math.min(under + STEP, lastOffset) }, READING)
       return set({ offset: Math.min(lastOffset, nav.offset + STEP) })
     case 'up':
+      if (cursor === REQUEST) return set({ reading: { ...reading, offset: Math.max(0, reading.offset - STEP) } }, REQUEST)
       if (at > 0) return set({}, choices[at - 1].key)
-      if (at === 0) return set({})
-      if (nav.offset > 0) return set({ offset: Math.max(0, nav.offset - STEP) })
+      if (at === 0) return request?.long ? set({ reading: { ...reading, offset: end } }, REQUEST) : set({})
+      if (nav.offset > under) return set({ offset: Math.max(under, nav.offset - STEP) })
       return choices.length ? set({ offset: 0 }, choices[choices.length - 1].key) : set({})
     case 'select': {
+      if (cursor === REQUEST && !request?.cut)
+        return {
+          nav: { ...nav, armed: null },
+          notice: reading.read || reading.offset >= end ? 'Swipe down to choose' : 'Scroll to the end first',
+        }
+      if (request?.cut && (cursor === REQUEST || at >= 0)) {
+        if (!isArmed(nav, session, DENY)) return { nav: { ...nav, armed: armedFor(session, DENY) }, notice: null }
+        return { nav: { ...nav, armed: null, reading: null }, notice: 'Denying…', command: { type: 'deny', id, ...naming(session) } }
+      }
       if (at < 0) return { nav, listen: 'start' } // reading: a tap answers by voice
       if (questions.length) return answerAct(nav, session, questions, cursor)
       if (isArmed(nav, session, cursor))
@@ -187,6 +216,6 @@ function answerAct(nav: Nav, session: Session, questions: PendingQuestion[], cur
       command: { type: 'answer', id: session.id, answers: answered.send, ...naming(session) },
     }
   const next = answered.draft.picked.length > draft.picked.length
-  const first = questionLayout(questions, answered.draft, 0).choices[0]?.key ?? READING
+  const first = questionLayout(questions, answered.draft).choices[0]?.key ?? READING
   return { nav: { ...nav, cursors: cursors(next ? first : cursor), armed: null, draft: answered.draft, offset: 0 }, notice: null }
 }
