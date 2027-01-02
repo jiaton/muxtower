@@ -102,7 +102,7 @@ it('its notifications say what is pushed of it', async () => {
   expect(levels()).toEqual([
     'AllWhen it needs you, and its finished timers',
     'Only when it needs meWhen it cannot go on without you',
-    'OffNothing from this session',
+    'OffOnly muxtower’s own notices about it',
   ])
 })
 
@@ -112,7 +112,7 @@ it('another session’s notifications say what they always did', async () => {
   expect(levels()).toEqual([
     'AllPrompts and every finished turn',
     'Only when it needs mePrompts, approvals and questions only',
-    'OffNothing from this session',
+    'OffOnly muxtower’s own notices about it',
   ])
 })
 

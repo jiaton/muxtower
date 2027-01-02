@@ -14,7 +14,7 @@ import { isAssistant } from '../model/facets'
 export const NOTIFY_LEVELS: { level: NotifyLevel; label: string; hint: string; icon: LucideIcon }[] = [
   { level: 'all', label: 'All', hint: 'Prompts and every finished turn', icon: Bell },
   { level: 'needs', label: 'Only when it needs me', hint: 'Prompts, approvals and questions only', icon: BellDot },
-  { level: 'off', label: 'Off', hint: 'Nothing from this session', icon: BellOff },
+  { level: 'off', label: 'Off', hint: 'Only muxtower’s own notices about it', icon: BellOff },
 ]
 
 /** What a level sends of the Concierge: never its replies (they are the conversation itself), and it asks for no approvals. */

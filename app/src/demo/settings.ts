@@ -32,7 +32,7 @@ const ROWS: Row[] = [
     choice_labels: ['When it needs me', 'Like any session', 'Silent'],
     help:
       'Set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, an error; ' +
-      'its finished turns are marked read. Silent: no notification, turns marked read',
+      "its finished turns are marked read. Silent: only muxtower's own notices, turns marked read",
   }),
   row('approval.plan', 'Plans', 'Plan approval', 'choice', 'now', 'auto', {
     choices: ['auto', 'manual'],

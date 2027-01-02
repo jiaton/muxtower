@@ -50,7 +50,7 @@ HUB_ONLY = ("notify.", "triggers.", "listen.", "tts.", "inbox.", "plan_usage.", 
 FIELDS: tuple[Field, ...] = (
     Field("notify.agent_started", "Notifications", "Sessions started by an agent", "choice", "now",
           "Set as each one starts (its menu changes it later). When it needs me: an approval, a question, a plan, "
-          "an error; its finished turns are marked read. Silent: no notification, turns marked read",
+          "an error; its finished turns are marked read. Silent: only muxtower's own notices, turns marked read",
           ("needs", "all", "off"), ("When it needs me", "Like any session", "Silent"),
           group="notifications.agent_started"),
     Field("recovery.mode", "After a restart", "Interrupted sessions", "choice", "now",
