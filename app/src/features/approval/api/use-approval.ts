@@ -1,5 +1,5 @@
 import type { Session } from '@/lib/api/types'
-import { hashKey, type QueryClient, useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
+import { hashKey, type QueryClient, useMutation, type UseMutationResult, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { check, isRequestChanged, unwrap } from '@/lib/api/client'
 import { useDaemonClient } from '@/lib/daemons/use-daemon-client'
 import { daemonKey } from '@/lib/query'
@@ -48,23 +48,45 @@ function followPrompt(client: QueryClient, daemonId: string, sessionId: string, 
   return attempt
 }
 
-const answering = (client: QueryClient, daemonId: string, sessionId: string, prompt: Asked | null | undefined, answer: AnswerKind) => ({
+function begin(client: QueryClient, daemonId: string, sessionId: string, prompt?: Asked | null): Attempt | null {
+  useRefusals.getState().clear(refusalKey(daemonId, sessionId))
+  const attempt = prompt ? followPrompt(client, daemonId, sessionId, prompt) : null
+  if (attempt) attempt.error = null
+  return attempt
+}
+
+const accepted = (_data: unknown, _variables: unknown, attempt: Attempt | null) => {
+  if (attempt) attempt.accepted = true
+}
+
+/** An answer, and the request it was tapped on. It goes with the answer: drawn anew with another request in that moment, a
+ *  mutation under way goes on with the functions of the newest render (TanStack Query), and would name that one. */
+interface Tapped<T> {
+  answer: T
+  asked: Asked | null
+}
+
+const answering = (client: QueryClient, daemonId: string, sessionId: string, kind: AnswerKind) => ({
   mutationKey: answerKey(daemonId, sessionId),
-  onMutate: () => {
-    useRefusals.getState().clear(refusalKey(daemonId, sessionId))
-    const attempt = prompt ? followPrompt(client, daemonId, sessionId, prompt) : null
-    if (attempt) attempt.error = null
-    return attempt
-  },
-  onError: (error: Error, _variables: unknown, attempt: Attempt | null | undefined) => {
+  onMutate: ({ asked }: Tapped<unknown>) => begin(client, daemonId, sessionId, asked),
+  onError: (error: Error, { asked }: Tapped<unknown>, attempt: Attempt | null | undefined) => {
     // Said of the session, beside the request that took its place: words kept with the old one would go with it.
-    if (prompt && isRequestChanged(error)) useRefusals.getState().tell(refusalKey(daemonId, sessionId), { asked: prompt, answer })
+    if (asked && isRequestChanged(error)) useRefusals.getState().tell(refusalKey(daemonId, sessionId), { asked, answer: kind })
     else if (attempt) attempt.error = error
   },
-  onSuccess: (_data: unknown, _variables: unknown, attempt: Attempt | null) => {
-    if (attempt) attempt.accepted = true
-  },
+  onSuccess: accepted,
 })
+
+/** The mutation, tapped on `prompt`: its caller gives the answer alone. */
+function tappedOn<T, R>(mutation: UseMutationResult<R, Error, Tapped<T>, Attempt | null>, prompt?: Asked | null) {
+  const asked = prompt ?? null
+  return {
+    error: mutation.error,
+    isPending: mutation.isPending,
+    mutate: (answer: T) => mutation.mutate({ answer, asked }),
+    mutateAsync: (answer: T) => mutation.mutateAsync({ answer, asked }),
+  }
+}
 
 /** Pending locks the session even if the prompt changes. Only the current prompt inherits the result.
  *  Key and tap handlers also read the cache synchronously, before React has drawn a change. */
@@ -92,17 +114,18 @@ export function useAnswerState(daemonId: string, sessionId: string, prompt: Aske
 export function useApprove(daemonId: string, sessionId: string, prompt?: Asked | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
-  return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt, 'approve'),
-    mutationFn: async (option?: string) =>
+  const mutation = useMutation({
+    ...answering(queryClient, daemonId, sessionId, 'approve'),
+    mutationFn: async ({ answer: option, asked }: Tapped<string | void>) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
-          body: { option: option ?? null, expected: prompt?.request_id ?? null },
+          body: { option: option ?? null, expected: asked?.request_id ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
+  return tappedOn(mutation, prompt)
 }
 
 /** The question the owner sees (`asked`, its `request_id`) skipped, and a held message sent in its place. An answer to it
@@ -111,8 +134,9 @@ export function useSkipQuestion(daemonId: string, sessionId: string, prompt?: As
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
   return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt, 'form'),
-    onError: undefined,
+    mutationKey: answerKey(daemonId, sessionId),
+    onMutate: () => begin(queryClient, daemonId, sessionId, prompt),
+    onSuccess: accepted,
     mutationFn: async ({ id, asked }: { id: string; asked: string }) =>
       check(
         await client!.POST('/v1/sessions/{session_id}/held-inputs/{input_id}/send', {
@@ -134,33 +158,35 @@ export interface Answer {
 export function useAnswer(daemonId: string, sessionId: string, prompt?: Asked | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
-  return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt, 'form'),
-    mutationFn: async ({ answers, typed }: Answer) =>
+  const mutation = useMutation({
+    ...answering(queryClient, daemonId, sessionId, 'form'),
+    mutationFn: async ({ answer: { answers, typed }, asked }: Tapped<Answer>) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/approve', {
           params: { path: { session_id: sessionId } },
-          body: { option: null, answers, ...(typed ? { typed } : {}), expected: prompt?.request_id ?? null },
+          body: { option: null, answers, ...(typed ? { typed } : {}), expected: asked?.request_id ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
+  return tappedOn(mutation, prompt)
 }
 
 export function useDeny(daemonId: string, sessionId: string, prompt?: Asked | null) {
   const client = useDaemonClient(daemonId)
   const queryClient = useQueryClient()
-  return useMutation({
-    ...answering(queryClient, daemonId, sessionId, prompt, 'deny'),
-    mutationFn: async () =>
+  const mutation = useMutation({
+    ...answering(queryClient, daemonId, sessionId, 'deny'),
+    mutationFn: async ({ asked }: Tapped<void>) =>
       unwrap(
         await client!.POST('/v1/sessions/{session_id}/deny', {
           params: { path: { session_id: sessionId } },
-          body: { expected: prompt?.request_id ?? null },
+          body: { expected: asked?.request_id ?? null },
         }),
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: daemonKey(daemonId, 'sessions') }),
   })
+  return tappedOn(mutation, prompt)
 }
 
 /** Try again on a session whose last turn failed: the first thing held for it goes. `held` false: nothing is. */
