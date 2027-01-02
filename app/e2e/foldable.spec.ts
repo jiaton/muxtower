@@ -14,8 +14,13 @@ const left = (page: Page, id: string) =>
 type Size = readonly [width: number, height: number]
 const touch = (browser: Browser, path: string, [width, height]: Size, screen: Size = [width, height]) =>
   openDemo(browser, path, { viewport: { width, height }, screen: { width: screen[0], height: screen[1] }, hasTouch: true, isMobile: true })
-/** Folded, unfolded or turned: Playwright gives the page a screen of the same size. */
-const turn = (page: Page, [width, height]: Size) => page.setViewportSize({ width, height })
+/** Folded, unfolded or turned: Playwright gives the page a screen of the same size. Until the page has drawn at it: a real
+ *  window gives a page a frame at each size, Playwright's override does not. Two sizes within one frame, and the browser
+ *  has cut the strip's scroll at the wider one while no observer ever hears of it. */
+async function turn(page: Page, [width, height]: Size) {
+  await page.setViewportSize({ width, height })
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
+}
 
 /** Tabs and no Pinned group, or the other way round; the bar over the session alone where the list is beside it. `strip`: in
  *  the list, on its page or in its drawer. */
