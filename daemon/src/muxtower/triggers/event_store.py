@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, cast, get_args
+from typing import Any, cast
 
 from muxtower.infra.db import Database
 from muxtower.sessions.finished import Mark
@@ -18,7 +18,7 @@ from muxtower.triggers.session_events import SHOWN_FIRST, NamedSession, SessionE
 logger = logging.getLogger("muxtower.triggers")
 
 MOST_KEPT = 500  # that wait for a run, per trigger
-_WHATS = {*(str(e) for e in SessionEvent), *(a for a in get_args(What) if isinstance(a, str))}
+_WHATS = {*(str(e) for e in SessionEvent), "ended"}  # `What`
 
 
 @dataclass(frozen=True)
