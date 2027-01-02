@@ -30,6 +30,7 @@ from typing import Any
 
 CLAUDE, WORKING, CODEX, ARCHIVED, REMOTE_IDS, CLIENTS = 23, 8, 6, 550, 512, 2
 WARM_UP = 20.0
+LEVEL = 5.0  # seconds the clients have, at the end, to hold the same list
 AGENT = """exec 9<> <(:)
 i=0
 while :; do
@@ -224,7 +225,8 @@ async def client(url: str, token: str, frames: list[str], changes: bool) -> None
 def listed_by(frames: list[str]) -> list[dict[str, Any]]:
     """The list a client holds after its frames, whole ones or changes."""
     held: dict[str, dict[str, Any]] = {}
-    for frame in map(json.loads, frames):
+    whole = [n for n, frame in enumerate(frames) if frame.startswith('{"type":"sessions",')]  # what was before is gone
+    for frame in map(json.loads, frames[whole[-1] if whole else 0 :]):
         if frame["type"] == "sessions":
             held = {s["id"]: s for s in frame["sessions"]}
             continue
@@ -233,6 +235,11 @@ def listed_by(frames: list[str]) -> list[dict[str, Any]]:
         if frame["order"] is not None:
             held = {sid: held[sid] for sid in frame["order"]}
     return list(held.values())
+
+
+def same_lists(warm: list[list[str]], got: list[list[str]]) -> bool:
+    first, *others = (listed_by(w + g) for w, g in zip(warm, got, strict=True))
+    return all(other == first for other in others)
 
 
 def report_sizes(frames: list[str]) -> None:
@@ -274,13 +281,16 @@ async def measure(
     took, after = time.monotonic() - began, cpu(process.pid)
     process.send_signal(signal.SIGUSR2)
     await asyncio.sleep(1)
+    ends = time.monotonic() + LEVEL  # the daemon goes on sending: one may have a frame the other has not read yet
+    while not (level := same_lists(warm, got)) and time.monotonic() < ends:
+        await asyncio.sleep(0.02)
     for task in clients:
         task.cancel()
     used = [(b - a) / took * 100 for a, b in zip(before, after, strict=True)]
     print(f"CPU, % of a core: daemon {used[0] + used[1]:.1f} (user {used[0]:.1f}, sys {used[1]:.1f}), "
           f"its children {used[2] + used[3]:.1f}")  # fmt: skip
+    assert level, "the clients hold different lists"
     listed = listed_by(warm[0] + got[0])
-    assert all(listed_by(w + g) == listed for w, g in zip(warm, got, strict=True)), "the clients hold different lists"
     states = [s["state"] for s in listed if not s["archived_at"]]
     live = ", ".join(f"{states.count(s)} {s}" for s in sorted(set(states)))
     again = sum(1 for s in listed if s["resume_blocked"] is None and s["archived_at"])
