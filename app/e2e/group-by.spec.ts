@@ -3,16 +3,13 @@ import { openDemo } from './demo'
 
 // The list's Group by menu (`GROUP_OPTIONS` in model/query.ts): each grouping with its one line, Project for
 // anyone who has not chosen, each pick grouping the demo's list, and a value kept by an older app still
-// meaning its grouping. The menu's order and gating are in `list-menu.test.tsx`.
+// meaning its grouping. Who still sees one that is offered no more is in `list-menu.test.tsx`.
 
 /** A group of the list each grouping shows in the demo (its header is a region named by it). */
 const SHOWS: Record<string, string> = {
   Project: 'acme/web-app',
-  Status: 'Needs you',
-  Role: 'PM',
   Machine: 'build-box',
-  Agent: 'Codex',
-  Source: 'muxtower',
+  Status: 'Needs you',
   'No grouping': 'Sessions',
 }
 
@@ -24,7 +21,7 @@ async function openMenu(page: Page) {
   await expect(page.getByRole('menu')).toBeVisible()
 }
 
-for (const width of [368, 1280]) {
+for (const width of [368, 412, 832, 1280]) {
   test(`${width}: every grouping says what it does, Project is the default, and each pick groups the list`, async ({ page }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width, height: 900 })
@@ -36,7 +33,7 @@ for (const width of [368, 1280]) {
       await expect(item.locator('[data-detail]')).toBeVisible()
       labels.push((await item.locator('[data-detail]').evaluate((d) => d.previousElementSibling?.textContent)) ?? '')
     }
-    expect(labels).toEqual(['Project', 'Status', 'Role', 'Machine', 'Agent', 'Source', 'No grouping']) // the demo has one account
+    expect(labels).toEqual(['Project', 'Machine', 'Status', 'No grouping'])
     await expect(option(page, 'Project')).toHaveAttribute('aria-checked', 'true')
     // Nothing runs past the screen, the sheet on a phone or the menu on a desktop.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
@@ -86,6 +83,20 @@ test('a link with an older grouping still opens it: ?group=folder is Machine', a
   await page.setViewportSize({ width: 1280, height: 900 })
   await openDemo(page, '#/?group=folder')
   await expect(page.getByRole('region', { name: 'build-box', exact: true }).first()).toBeVisible()
+})
+
+test('a device grouped by one the menu offers no more keeps it, and its entry, until another is picked', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 900 })
+  await withSaved(page, 'role')
+  await expect(page.getByRole('region', { name: 'PM', exact: true }).first()).toBeVisible()
+  await openMenu(page)
+  await expect(page.getByRole('menuitemradio')).toHaveCount(5)
+  await expect(option(page, 'Role')).toHaveAttribute('aria-checked', 'true')
+  await page.screenshot({ path: test.info().outputPath('group-by-fifth-412.png') })
+  await option(page, 'Project').click()
+  await expect(page.getByRole('region', { name: 'acme/web-app', exact: true }).first()).toBeVisible()
+  await openMenu(page)
+  await expect(page.getByRole('menuitemradio')).toHaveCount(4)
 })
 
 test('a device that kept the old default, status, stays on it; one that kept nothing known gets Project', async ({ browser }) => {

@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import type { Session } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import type { SessionEntry } from './facets'
+import { filterEntries } from './filter'
 import { rank, searchTerms } from './match'
 
 const hub = { id: 'hub', name: 'hub' } as Daemon
@@ -43,6 +44,24 @@ it('narrows by role: and project: terms, the rest as text', () => {
   expect(ids(rank(list, 'role:pm', NOW)).sort()).toEqual(['p1', 'p2'])
   expect(ids(rank(list, 'project:acme/web', NOW)).sort()).toEqual(['p1', 'w1'])
   expect(ids(rank(list, 'project:web role:pm', NOW))).toEqual(['p1']) // the project's last part will do
+})
+
+it('finds what the list is no longer offered grouped by: a role, an agent, a source, an account', () => {
+  const list = [
+    e('a', { team_role: 'reviewer', runtime: 'codex', runtime_label: 'Codex', account: 'me@work.test' }),
+    e('b', { team_role: 'worker', runtime_label: 'Claude Code', source: 'adopted', account: 'me@home.test' }),
+  ]
+  for (const [q, found] of [
+    ['role:reviewer', 'a'],
+    ['codex', 'a'],
+    ['claude code', 'b'],
+    ['tmux', 'b'],
+    ['me@work.test', 'a'],
+    ['home.test', 'b'],
+  ] as const) {
+    expect(ids(rank(list, q, NOW)), `the palette: ${q}`).toEqual([found])
+    expect(ids(filterEntries(list, { view: 'all', group: 'project', q })), `the list: ${q}`).toEqual([found])
+  }
 })
 
 it('finds CJK names by any part', () => {

@@ -1,8 +1,7 @@
 /**
  * What the session list shows: a view (what needs you, what works, everything), optionally narrowed to
  * one device (and one of its folders), one agent, one source or one account, and a search; grouped by
- * status, by device and folder, by agent or by account (each offered only when there is more than one),
- * or by source. Lives in the URL, so back, reload and links keep it.
+ * project, by device and folder, by status or not at all. Lives in the URL, so back, reload and links keep it.
  */
 import { belongingsOf, type Belongings } from './belongs'
 import type { ChipMembers } from './chip-groups'
@@ -37,22 +36,21 @@ export const VIEWS = ['all', 'needs', 'unread', 'working', 'hidden', 'archived',
 export type View = (typeof VIEWS)[number]
 
 /** One way to group the list, as the List options menu offers it: its key (in the URL and kept on the device),
- *  its label and what it does in one line, the values older apps saved for it (`aliases`), and when it is
- *  offered (`only`: there is more than one agent, or account, to tell apart). */
+ *  its label and what it does in one line, the values older apps saved for it (`aliases`), and whether it is
+ *  offered no more (`past`: only the search and the sidebar answer it now; it still groups, and `groupsOffered`
+ *  says who sees it). */
 export interface GroupOption<K extends string = string> {
   key: K
   label: string
   detail: string
   aliases?: readonly string[]
-  only?: 'agents' | 'accounts'
+  past?: true
 }
 
-/** The groupings, in the menu's order: the default first. Their descriptions say what a grouping does, never
- *  which runtimes, sources or roles there are (those come from registries and the owner). */
+/** The groupings, in the menu's order: the default first, those offered no more last. Their descriptions say what
+ *  a grouping does, never which runtimes, sources or roles there are (those come from registries and the owner). */
 const OPTIONS = [
   { key: 'project', label: 'Project', detail: 'Each project, across all machines' },
-  { key: 'status', label: 'Status', detail: 'Needs you, working, idle and the rest' },
-  { key: 'role', label: 'Role', detail: "Each session's team role" },
   {
     key: 'device',
     label: 'Machine',
@@ -61,10 +59,12 @@ const OPTIONS = [
     // this label.
     aliases: ['folder', 'machine'],
   },
-  { key: 'agent', label: 'Agent', detail: 'Each agent runtime', only: 'agents' },
-  { key: 'source', label: 'Source', detail: 'Where each session came from' },
-  { key: 'account', label: 'Account', detail: 'The account each runs as', only: 'accounts' },
+  { key: 'status', label: 'Status', detail: 'Needs you, working, idle and the rest' },
   { key: 'none', label: 'No grouping', detail: 'One list: what needs you, then the latest' },
+  { key: 'role', label: 'Role', detail: "Each session's team role", past: true },
+  { key: 'agent', label: 'Agent', detail: 'Each agent runtime', past: true },
+  { key: 'source', label: 'Source', detail: 'Where each session came from', past: true },
+  { key: 'account', label: 'Account', detail: 'The account each runs as', past: true },
 ] as const satisfies readonly GroupOption[]
 
 /** A grouping's key: one of the table's. */
@@ -85,6 +85,11 @@ export function groupOf(value: unknown): GroupBy | undefined {
   if (typeof value !== 'string') return undefined
   return GROUP_OPTIONS.find((o) => o.key === value || o.aliases?.includes(value))?.key
 }
+
+/** What the menu offers: one that is offered no more only while the list is grouped by it (`shown`: a link's) or the
+ *  device keeps it (`saved`), so until another is picked. */
+export const groupsOffered = (shown: GroupBy, saved: unknown): GroupOption<GroupBy>[] =>
+  GROUP_OPTIONS.filter((o) => !o.past || o.key === shown || o.key === groupOf(saved))
 
 export interface SessionQuery {
   view: View

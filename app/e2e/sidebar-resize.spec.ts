@@ -93,12 +93,11 @@ test('the keyboard and an abandoned drag announce the rendered width, also when 
 
 test('the narrowest docked list keeps its links, row name, project and marks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await openDemo(page, '?clip#/d/demo/s/web-app')
+  await openDemo(page, '?clip#/d/demo/s/web-app?group=role') // by its link: the menu offers it no more
   await page.getByRole('radio', { name: 'List and session', exact: true }).click()
   const list = page.locator('section[aria-label="Sessions"]').first()
   const header = list.locator('header').first()
-  await header.getByRole('button', { name: 'List options' }).click()
-  await page.getByRole('menuitemradio', { name: 'Role', exact: true }).click()
+  await expect(list.getByRole('region', { name: 'PM', exact: true })).toBeVisible()
   const project = 'acme/customer-tools'
   await page.evaluate((project) => {
     const clip = (window as unknown as { muxtowerClip: { add: (fields: Partial<Session>) => void } }).muxtowerClip

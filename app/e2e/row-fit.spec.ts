@@ -11,8 +11,8 @@ const ROLE = 'tech lead'
 
 type Clip = { hold: () => void; add: (fields: Partial<Session>) => void }
 
-async function open(page: Page) {
-  await openDemo(page, '?clip')
+async function open(page: Page, at = '') {
+  await openDemo(page, `?clip${at}`)
   await page.getByRole('button', { name: 'List options' }).waitFor()
   await page.evaluate(
     ({ folder, role }) => {
@@ -96,8 +96,8 @@ for (const width of [320, 368, 1280]) {
   test(`${width}: a long folder gives way before the role, in every grouping, with nothing running past the row`, async ({ page }) => {
     test.setTimeout(60_000) // three groupings of four rows, on a shared machine
     await page.setViewportSize({ width, height: 900 })
-    await open(page)
-    for (const grouping of ['Project', 'Status', 'Role']) {
+    await open(page, '#/?group=role') // the menu has Role only while the list is grouped by it: so that one first
+    for (const grouping of ['Role', 'Project', 'Status']) {
       await group(page, grouping)
       for (const id of ['long-folder', 'pinned-folder', 'no-role', 'no-folder']) {
         const link = row(page, id)

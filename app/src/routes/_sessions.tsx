@@ -234,13 +234,7 @@ function SessionsLayout() {
                   <>
                     {/* Where the sidebar is not docked, its Todo and Daemons one tap away (each with its own mark). */}
                     {panes.sidebarDocked ? null : <HeaderLinks />}
-                    <ListMenu
-                      query={query}
-                      unread={visible.filter((e) => e.session.unread)}
-                      agents={facets.agents.length > 0}
-                      accounts={facets.accounts.length > 0}
-                      size={controlSize}
-                    />
+                    <ListMenu query={query} unread={visible.filter((e) => e.session.unread)} size={controlSize} />
                     {/* The one place to start a session, on every layout (the sidebar is often hidden). */}
                     <NewSessionButton entries={entries} query={query} size={controlSize} />
                   </>

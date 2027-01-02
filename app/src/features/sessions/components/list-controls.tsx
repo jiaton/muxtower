@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { GROUP_OPTIONS, queryTitle, type GroupBy, type SessionQuery } from '../model/query'
+import { groupsOffered, queryTitle, type GroupBy, type SessionQuery } from '../model/query'
 import { useMarkRead } from '../api/use-session-marks'
 import type { SessionEntry } from '../model/facets'
 import { scopeOf, scopeSearch, type ListSearch } from '../model/search'
@@ -61,19 +61,15 @@ export function SearchField({ search }: { search: ListSearch }) {
 export function ListMenu({
   query,
   unread,
-  agents,
-  accounts,
   size,
 }: {
   query: SessionQuery
   unread: SessionEntry[]
-  /** There is more than one agent, or account, to group by. */
-  agents: boolean
-  accounts: boolean
   /** The header's control size (`useControlSize`), as its other icon buttons. */
   size: ControlSize
 }) {
   const navigate = useNavigate()
+  const saved = useListPrefs((s) => s.group)
   const setGroup = useListPrefs((s) => s.setGroup)
   const markRead = useMarkRead()
   return (
@@ -91,7 +87,7 @@ export function ListMenu({
             void navigate({ to: '.', search: (prev: ListSearch) => ({ ...prev, group }) })
           }}
         >
-          {GROUP_OPTIONS.filter((o) => !o.only || { agents, accounts }[o.only]).map((o) => (
+          {groupsOffered(query.group, saved).map((o) => (
             <DropdownMenuRadioItem key={o.key} value={o.key} detail={o.detail}>
               {o.label}
             </DropdownMenuRadioItem>

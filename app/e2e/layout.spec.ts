@@ -446,9 +446,7 @@ test('phone 412: the hub machine page keeps each label clear of its control', as
 
 test('a role row gives the name more room than a long project tag after its marks', async ({ page }) => {
   await page.setViewportSize({ width: 368, height: 844 })
-  await openDemo(page, '?clip')
-  await page.getByRole('button', { name: 'List options' }).click()
-  await page.getByRole('menuitemradio', { name: 'Role', exact: true }).click()
+  await openDemo(page, '?clip#/?group=role') // by its link: the menu offers it no more
   await expect(page.getByRole('region', { name: 'PM', exact: true })).toBeVisible()
   const project = 'acme/customer-tools'
   await page.evaluate((project) => {
