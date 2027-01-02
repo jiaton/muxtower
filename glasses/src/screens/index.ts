@@ -2,7 +2,7 @@
 import type { Screen } from '@/display/screen'
 import type { Action } from '@/input/gestures'
 import type { MenuItem } from '@/platform/port'
-import { HOME, current, findSession, type AppState, type Outcome } from '@/state/model'
+import { HOME, current, findSession, naming, type AppState, type Outcome } from '@/state/model'
 import { groupAct, groupView } from './group'
 import { homeAct, homeView } from './home'
 import { replyAct, replyView } from './reply'
@@ -50,7 +50,7 @@ export function menuAct(state: AppState, item: number): Outcome {
     if (session.pending.can_deny === false)
       // no key says no to it
       return { nav, notice: session.pending.options?.length ? 'Pick one of its choices' : 'Say no in its terminal' }
-    return { nav: { ...nav, armed: null }, notice: 'Denying…', command: { type: 'deny', id: session.id } }
+    return { nav: { ...nav, armed: null }, notice: 'Denying…', command: { type: 'deny', id: session.id, ...naming(session) } }
   }
   if (item === 2) {
     const keys = session.capabilities.keys

@@ -1,11 +1,13 @@
 /** One session: what it is asking (with its choices) first, then Anthropic's turn summary and the last
- *  reply, paged. Choosing takes two taps: the first picks an option, the second confirms it. */
+ *  reply, paged. Choosing takes two taps: the first picks an option, the second confirms it, both for
+ *  the same request. */
 import { BODY_LINES, TEXT_WIDTH } from '@/display/limits'
 import type { Screen } from '@/display/screen'
 import { columns, fit, pad, width, wrap } from '@/display/text'
 import type { PendingAction, PendingQuestion, Session } from '@/hub/types'
 import type { Action } from '@/input/gestures'
-import { back, findSession, placeKey, type AppState, type Draft, type Nav, type Outcome } from '@/state/model'
+import { back, findSession, isArmed, naming, placeKey, requestOf } from '@/state/model'
+import type { AppState, Armed, Draft, Nav, Outcome } from '@/state/model'
 import { linkLabel } from './chrome'
 import { age, failedLine, plain } from './format'
 import { limitLine, stateWord } from './limit'
@@ -97,6 +99,8 @@ export function layout(session: Session, draft: Draft | null = null, now = Date.
   return { lines, choices, questions }
 }
 
+const armedFor = (session: Session, option: string): Armed => ({ session: session.id, option, request: requestOf(session) ?? '' })
+
 const keyOf = (id: string) => placeKey({ screen: 'session', id })
 
 /** The chosen option, or READING; with choices on offer and nothing remembered, the first choice. */
@@ -121,7 +125,7 @@ export function sessionView(state: AppState, id: string, now: number): Screen {
   const body = marked.slice(offset, offset + BODY_LINES)
   const pages = Math.max(1, Math.ceil(Math.max(0, lines.length - BODY_LINES) / STEP) + 1)
   const page = Math.min(pages, Math.ceil(offset / STEP) + 1)
-  const armed = choices.find((c) => c.key === state.nav.armed)
+  const armed = choices.find((c) => isArmed(state.nav, session, c.key))
   const footer = armed
     ? `tap again: ${armed.label}`
     : (state.notice ?? (chosen ? 'tap choose · 2× back' : `${pages > 1 ? `${page}/${pages} · ` : ''}tap: talk · 2× back`))
@@ -156,13 +160,13 @@ export function sessionAct(state: AppState, id: string, action: Action, now?: nu
     case 'select': {
       if (at < 0) return { nav, listen: 'start' } // reading: a tap answers by voice
       if (questions.length) return answerAct(nav, session, questions, cursor)
-      if (nav.armed === cursor)
+      if (isArmed(nav, session, cursor))
         return {
           nav: { ...nav, armed: null },
           notice: 'Sending…',
-          command: { type: 'approve', id, option: cursor },
+          command: { type: 'approve', id, option: cursor, ...naming(session) },
         }
-      return { nav: { ...nav, cursors: { ...nav.cursors, [keyOf(id)]: cursor }, armed: cursor }, notice: null }
+      return { nav: { ...nav, cursors: { ...nav.cursors, [keyOf(id)]: cursor }, armed: armedFor(session, cursor) }, notice: null }
     }
     default:
       return { nav }
@@ -173,14 +177,14 @@ export function sessionAct(state: AppState, id: string, action: Action, now?: nu
 function answerAct(nav: Nav, session: Session, questions: PendingQuestion[], cursor: string): Outcome {
   const draft = draftFor(session, nav.draft)
   const cursors = (to: string) => ({ ...nav.cursors, [keyOf(session.id)]: to })
-  if (!oneTap(questions, draft, cursor) && nav.armed !== cursor)
-    return { nav: { ...nav, cursors: cursors(cursor), armed: cursor, draft }, notice: null }
+  if (!oneTap(questions, draft, cursor) && !isArmed(nav, session, cursor))
+    return { nav: { ...nav, cursors: cursors(cursor), armed: armedFor(session, cursor), draft }, notice: null }
   const answered = answer(questions, draft, cursor)
   if (answered.send)
     return {
       nav: { ...nav, armed: null, draft: null },
       notice: 'Sending…',
-      command: { type: 'answer', id: session.id, answers: answered.send },
+      command: { type: 'answer', id: session.id, answers: answered.send, ...naming(session) },
     }
   const next = answered.draft.picked.length > draft.picked.length
   const first = questionLayout(questions, answered.draft, 0).choices[0]?.key ?? READING

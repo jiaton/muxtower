@@ -35,7 +35,7 @@ it('approving takes two taps on the same choice', () => {
   let state = appState([waiting('a', '2026-10-18T11:00:00Z')], { nav })
   const first = sessionAct(state, 'a', 'select')
   expect(first.command).toBeUndefined()
-  expect(first.nav.armed).toBe('allow')
+  expect(first.nav.armed).toMatchObject({ session: 'a', option: 'allow' })
   state = { ...state, nav: first.nav }
   expect(sessionView(state, 'a', NOW).footer).toBe('tap again: Yes')
   const moved = sessionAct(state, 'a', 'down')

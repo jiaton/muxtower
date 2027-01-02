@@ -13,7 +13,7 @@ import type { GlassesPort } from '@/platform/port'
 import { MENU, act, menuAct, view } from '@/screens'
 import { pairingView } from '@/screens/pairing'
 import { launchNav } from '@/state/launch'
-import { conciergeOf, current, findSession, needsYou, type Outcome } from '@/state/model'
+import { conciergeOf, current, findSession, keepArmed, needsYou, type Outcome } from '@/state/model'
 import { loadSaved, saveNav, saveToken } from '@/state/persist'
 import type { AppStore } from '@/state/store'
 import { runCommand } from './commands'
@@ -142,7 +142,7 @@ export class GlassesApp {
       this.store.setState({ sessions, loaded: true, nav: launchNav(state.nav, sessions, state.hubName) })
       return
     }
-    this.store.setState({ sessions })
+    this.store.setState({ sessions, nav: keepArmed(state.nav, sessions) })
     if (newly.length) return this.notify(`! ${newly[0].name} needs you`)
     // The assistant answered while the owner is looking elsewhere.
     const was = conciergeOf(state)

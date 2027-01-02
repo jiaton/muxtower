@@ -4,7 +4,7 @@
 import { TEXT_WIDTH } from '@/display/limits'
 import { fit, width, wrap } from '@/display/text'
 import type { PendingQuestion, Session } from '@/hub/types'
-import type { Draft } from '@/state/model'
+import { requestOf, type Draft } from '@/state/model'
 
 const QUESTION_LINES = 3
 const MARK = width('> ')
@@ -18,15 +18,12 @@ export interface Choice {
   line: number
 }
 
-/** Which questions a draft belongs to: their wording and options. */
-export const askedOf = (questions: PendingQuestion[]) => JSON.stringify(questions.map((q) => [q.question, q.options.map((o) => o.label)]))
-
 /** The session's questions, while it is waiting on them. */
 export const questionsOf = (session: Session): PendingQuestion[] => (session.needs_attention ? (session.pending?.questions ?? []) : [])
 
 /** The draft for these questions, or a fresh one (another session's, or older questions', is dropped). */
 export function draftFor(session: Session, draft: Draft | null): Draft {
-  const asked = askedOf(questionsOf(session))
+  const asked = requestOf(session) ?? ''
   return draft && draft.session === session.id && draft.asked === asked ? draft : { session: session.id, asked, picked: [], ticked: [] }
 }
 

@@ -18,11 +18,18 @@ export interface Nav {
   frozen: string[] | null
   /** Reading position (first line shown) on a session screen. */
   offset: number
-  /** The option a first tap chose; a second tap on it confirms. */
-  armed: string | null
+  /** The option a first tap chose, and the request it is for; a second tap on it confirms. */
+  armed: Armed | null
   lastOpened: string | null
   /** A multiple-choice prompt answered one question at a time: what was picked so far (kept in memory). */
   draft: Draft | null
+}
+
+export interface Armed {
+  session: string
+  option: string
+  /** `requestOf` the session at that tap: an option of another request has the same key, and is not chosen. */
+  request: string
 }
 
 /** Answers to a session's questions, gathered one question at a time and sent together. */
@@ -68,9 +75,10 @@ export interface AppState {
 }
 
 export type Command =
-  | { type: 'approve'; id: string; option: string }
-  | { type: 'answer'; id: string; answers: string[][] }
-  | { type: 'deny'; id: string }
+  /** `expected`: the request it is for (`pending.request_id`), which the hub answers alone; a hub before the ids has none. */
+  | { type: 'approve'; id: string; option: string; expected?: string }
+  | { type: 'answer'; id: string; answers: string[][]; expected?: string }
+  | { type: 'deny'; id: string; expected?: string }
   | { type: 'input'; id: string; text?: string; key?: string }
   | { type: 'refresh' }
   | { type: 'exit' }
@@ -112,6 +120,31 @@ export const withCursor = (nav: Nav, cursor: string | undefined): Nav =>
   cursor === undefined ? nav : { ...nav, cursors: { ...nav.cursors, [placeKey(current(nav))]: cursor }, armed: null }
 
 export const findSession = (state: AppState, id: string) => state.sessions.find((s) => s.id === id)
+
+/** What a session asks now, told from any other request: its id, and the words on screen (a hub before the ids has those
+ *  alone). Null: it asks nothing. */
+export function requestOf(session: Session): string | null {
+  const { needs_attention: asks, pending } = session
+  if (!asks || !pending) return null
+  const choices = pending.questions?.length
+    ? pending.questions.map((q) => [q.question, q.options.map((o) => o.label)])
+    : pending.options?.map((o) => [o.key, o.label])
+  return JSON.stringify([pending.request_id, pending.tool_name, pending.detail, choices])
+}
+
+/** How a command names the request it is for. */
+export const naming = (session: Session) => (session.pending?.request_id ? { expected: session.pending.request_id } : {})
+
+export const isArmed = ({ armed }: Nav, session: Session, option: string) =>
+  armed?.session === session.id && armed.option === option && armed.request === requestOf(session)
+
+/** With a new list: a choice made for a request that is gone is forgotten, also should the same one come back. */
+export function keepArmed(nav: Nav, sessions: readonly Session[]): Nav {
+  const { armed } = nav
+  if (!armed) return nav
+  const session = sessions.find((s) => s.id === armed.session)
+  return session && requestOf(session) === armed.request ? nav : { ...nav, armed: null }
+}
 
 /** Where a session is listed, as the web app sorts them: with the others, set aside as interrupted (its
  *  machine restarted under it), or not at all (archived or hidden by the owner). */
