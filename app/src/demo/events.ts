@@ -73,7 +73,8 @@ export function eventTriggers(make: Make, plan: Plan, minutes: (n: number) => nu
     }),
     make('note-it', to('docs-site'), {
       instruction: 'Note what changed.', rate_per_hour: null, runs_24h: 61,
-      slowed: { gap: 600, runs: 50, next_from: new Date(minutes(6)).toISOString() }, plan: when({ sessions: [builder] }),
+      slowed: { gap: 600, runs: 50, next_from: new Date(minutes(6)).toISOString() },
+      plan: when({ sessions: [builder, 'web-app', 'pm', 'shop-api', 'old-1'] }), // the last one is archived: gone, past the first three
     }),
     make('have-a-look', { kind: 'notify' }, {
       instruction: 'Have a look.', rate_per_hour: null, plan: when({ project: 'acme/shop-api', on: ['needs_owner', 'failed'] }, { hold_back: false }),

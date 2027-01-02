@@ -8894,6 +8894,11 @@ export interface components {
         /** WatchedThere */
         WatchedThere: {
             /**
+             * Gone
+             * @description named one by one, and archived or not there any more: it stays in the plan
+             */
+            gone: boolean;
+            /**
              * Machine
              * @description the daemon it runs on
              */

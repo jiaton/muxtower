@@ -221,6 +221,24 @@ it('opened, one that closes a circle says whom it goes round with, and one that 
   expect(screen.queryByText(/^Goes round with/)).toBeNull()
 })
 
+it('opened, one that is gone is marked among the first few, and past them once all are shown', async () => {
+  const gone = { archived_at: at(9).toISOString() }
+  const sessions = [session('a'), session('b', gone), session('c'), session('d'), session('e', gone)]
+  const hub = fakeHub('box', { level: 3, sessions })
+  const first = [['a', false], ['b', true], ['c', false]].map(([id, gone]) => ({ session_id: `${id}`, name: `${id}`, gone: !!gone })) // prettier-ignore
+  show(
+    <TriggerOpened
+      entry={entryOf(hub, byEvents('mend-it', { watched: { count: 5, first } }, events('a', 'b', 'c', 'd', 'e')))}
+      onClose={vi.fn()}
+    />,
+  )
+  const more = screen.getByRole('button', { name: 'and 2 more' })
+  const line = more.parentElement!
+  expect(line).toHaveTextContent('a, b · gone, c and 2 more')
+  fireEvent.click(more)
+  await waitFor(() => expect(line).toHaveTextContent('a, b · gone, c, d, e · gone'))
+})
+
 it('the approval card: what it goes by, whom that means now, and all of them by a tap', async () => {
   const first = ['a', 'b', 'c'].map((name) => ({ session_id: name, name, gone: false }))
   const asks = byEvents(

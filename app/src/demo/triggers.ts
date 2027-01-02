@@ -429,7 +429,12 @@ export function triggers(
   if (m[2] === 'watched' && method === 'GET')
     return json(
       t.plan?.events
-        ? watchedBy(t.plan.events, t, world.sessions()).map((x) => ({ session_id: x.id, name: x.name, machine: x.machine }))
+        ? watchedBy(t.plan.events, t, world.sessions()).map((x) => ({
+            session_id: x.id,
+            name: x.name,
+            machine: x.machine,
+            gone: !!x.archived_at,
+          }))
         : [],
     )
   if (m[2] === 'full-pace' && method === 'POST') {

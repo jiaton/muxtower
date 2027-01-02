@@ -89,7 +89,7 @@ export function fakeHub(
       return HttpResponse.json(hub.triggers.find((t) => t.id === params.id) ?? null)
     }),
     http.get(`${url}/v1/triggers/:id/watched`, () =>
-      HttpResponse.json(hub.sessions.map((s) => ({ session_id: s.id, name: s.name, machine: name }))),
+      HttpResponse.json(hub.sessions.map((s) => ({ session_id: s.id, name: s.name, machine: name, gone: !!s.archived_at }))),
     ),
     http.post(`${url}/v1/triggers/:id/run`, async ({ request }) => {
       await note(request)
