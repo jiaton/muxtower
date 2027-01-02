@@ -18,6 +18,7 @@ class Screen(BaseModel):
 
 
 MAX_TEXT = 20_000
+HEAD_ROOM = 2_000  # for the line that says who a task is from, its sender's name and role in it
 MAX_IMAGES = 4
 MAX_IMAGE_BASE64 = 7_000_000  # ~5 MB of image; the app sends them scaled down, a few hundred KB each
 NO_PICTURES = "this session can't take pictures yet: nothing was sent"  # one whose messages carry text only
@@ -73,6 +74,13 @@ class SendInput(BaseModel):
         if self.key is not None and not KEY_RE.match(self.key):
             raise ValueError(f"unsupported key {self.key!r}")
         return self
+
+
+class HeadedInput(SendInput):
+    """A text muxtower itself has put a head on: what was written may fill `MAX_TEXT`, the head comes on top. Between a
+    hub and its nodes too (`nodes/protocol.py` HEADED_SINCE), never a client's."""
+
+    text: str | None = Field(default=None, max_length=MAX_TEXT + HEAD_ROOM)
 
 
 class Resize(BaseModel):

@@ -33,7 +33,7 @@ from muxtower.sessions.ports import ClaudeProcessPort, ConversationLookup
 from muxtower.settings.service import SettingsService
 from muxtower.subscriptions.reader import PlanReader
 from muxtower.teams.checkout import checkout
-from muxtower.terminal.models import Resize, Sender, SendInput
+from muxtower.terminal.models import HeadedInput, Resize, Sender
 from muxtower.usage.models import MachineUsage
 
 
@@ -158,7 +158,7 @@ class NodeApi:
             case "screen":
                 return _json(d.screen(sid, int(params.get("history", 200))))
             case "input" | "restricted_input":
-                body = SendInput.model_validate(params.get("body"))
+                body = HeadedInput.model_validate(params.get("body"))
                 if method == "restricted_input" and body.text is None:
                     raise Invalid("a restricted message needs text")
                 # Before protocol 13 even an MCP message could arrive marked as the owner's.
@@ -174,7 +174,7 @@ class NodeApi:
                 return _json(d.resume_after_limit(sid, since, check_only=check_only, though_running=running))
             case "owner_input" | "send_if_no_dialog":
                 try:
-                    body = SendInput.model_validate(params.get("body"))
+                    body = HeadedInput.model_validate(params.get("body"))
                 except ValidationError:
                     raise Invalid("invalid owner input") from None
                 if method == "send_if_no_dialog":

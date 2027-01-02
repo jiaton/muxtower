@@ -438,7 +438,7 @@ def test_its_link_sends_that_and_nothing_more() -> None:
 
 
 def test_no_computer_has_to_update() -> None:
-    assert EVENTS_SINCE == PROTOCOL == 18 and OLDEST == 1
+    assert EVENTS_SINCE == 18 <= PROTOCOL and OLDEST == 1
 
 
 # --- a message never waits for it --------------------------------------------------------------------------

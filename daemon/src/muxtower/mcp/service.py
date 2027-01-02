@@ -29,7 +29,7 @@ from muxtower.sessions.watches import SessionWatches
 from muxtower.shared.tool import ShareTool
 from muxtower.teams.service import NOTE_CHARS, TeamService
 from muxtower.teams.tasks import TaskService
-from muxtower.terminal.models import Sender, SendInput
+from muxtower.terminal.models import HeadedInput, Sender
 
 REPLY_CHARS = 20000  # a reply is relayed whole, within reason
 ITEM_CHARS = 1000
@@ -283,7 +283,7 @@ class McpTools:
         mark = self.directory.typed_mark()
         sender = Sender.OWNER if caller.is_owner else Sender.TEAM
         try:
-            self.directory.send_input(s.id, SendInput(text=text, enter=True), sender=sender, restricted=True)
+            self.directory.send_input(s.id, HeadedInput(text=text, enter=True), sender=sender, restricted=True)
         except NotFound as exc:  # already resolved locally, never forward a second attempt
             raise Conflict("the target disappeared while checking its prompt") from exc
         except Conflict as exc:

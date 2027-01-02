@@ -277,7 +277,7 @@ class TeamTools:
         if outcome == "waiting":
             return f"{who} is waiting on the owner (a prompt): it gets the task as soon as that is answered."
         if outcome == "undeliverable":
-            return f"Not delivered: {who} is gone."
+            return f"Not delivered to {who}: a message from muxtower says why."
         if outcome == "box_taken":
             return f"Held: {box_note(to.session.name, to.session)} ({to.session.id})."
         if outcome == "box_in_shell":

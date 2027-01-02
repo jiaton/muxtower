@@ -85,8 +85,10 @@ PLACE_ARGS = frozenset({"new_session", "only_push"})  # `fresh` and `to` it refu
 EVENTS_SINCE = 18
 # What a node's agent gives `create_trigger` for one of those: a hub from before would make a plain trigger of it.
 EVENT_ARGS = frozenset({"when_session", "on"})
-PROTOCOL = 18
-assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE)
+# A text longer than `MAX_TEXT` by its head (`HeadedInput`): an older node refuses it, so it is not sent there.
+HEADED_SINCE = 19
+PROTOCOL = 19
+assert PROTOCOL == max(*METHOD_SINCE.values(), TIMERS_SINCE, PLACES_SINCE, EVENTS_SINCE, HEADED_SINCE)
 OLDEST = 1  # the oldest it still speaks
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 CLOSE_REVOKED = 4401  # the hub no longer knows this node: it should stop trying

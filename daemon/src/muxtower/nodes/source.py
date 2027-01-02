@@ -23,7 +23,7 @@ from muxtower.continuing.ports import Place
 from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound, TooLarge
 from muxtower.nodes.hub import Node, Nodes
 from muxtower.nodes.link import NodeLink
-from muxtower.nodes.protocol import MAX_FRAME_BYTES, supports
+from muxtower.nodes.protocol import HEADED_SINCE, MAX_FRAME_BYTES, supports
 from muxtower.runtimes.box import BoxState
 from muxtower.runtimes.models import APPROVABLE_STATES, AgentState, Queue, RuntimeInfo
 from muxtower.sessions.images import ImageFile, typed
@@ -43,7 +43,7 @@ from muxtower.sessions.names import NameSeen
 from muxtower.sessions.ports import HeldNotSent, PaneInputSource, SessionSource
 from muxtower.sessions.request_ids import RequestChanged, told_id
 from muxtower.sessions.thoughts import Thinking
-from muxtower.terminal.models import ImageInput, Resize, Screen, Sender, SendInput
+from muxtower.terminal.models import MAX_TEXT, ImageInput, Resize, Screen, Sender, SendInput
 from muxtower.tokens.models import SessionUsage
 
 logger = logging.getLogger("muxtower.nodes")
@@ -87,6 +87,15 @@ class NodeOutdated(Conflict):
 
     def __init__(self, name: str, what: str = "this") -> None:
         super().__init__(f"Update the node {name}: its muxtower is too old for {what}.")
+
+
+def _takes_length(link: NodeLink, body: SendInput) -> None:
+    """TooLarge for a text an older node would refuse, before it is sent there."""
+    if len(body.text or "") > MAX_TEXT and link.protocol_version < HEADED_SINCE:
+        raise TooLarge(
+            f"{link.name} runs an older muxtower, which takes at most {MAX_TEXT} characters, the line that says who "
+            "it is from among them. Update it, or send less"
+        )
 
 
 class NodeSource(PaneInputSource):
@@ -351,6 +360,8 @@ class NodeSource(PaneInputSource):
     ) -> None:
         """`sender`: whose words they are, beside the request, never in it: no client says that of its own. A node older
         than the field ignores it, and types them as the owner's."""
+        node, _ = self._require(session_id)
+        _takes_length(self.nodes.link_of(node.record.name), body)
         params: dict[str, Any] = {"body": body.model_dump(mode="json"), "sender": sender.value}
         if not restricted and sender is Sender.OWNER:
             params["owner"] = True
@@ -437,6 +448,7 @@ class NodeSource(PaneInputSource):
         link = self.nodes.link_of(node.record.name)
         if not supports(link.protocol_version, "send_if_no_dialog"):
             return None
+        _takes_length(link, body)
         params = {"session_id": session.id, "body": body.model_dump(mode="json")}
         return self._call_link(link, "send_if_no_dialog", params, CALL_SECONDS) is True
 
