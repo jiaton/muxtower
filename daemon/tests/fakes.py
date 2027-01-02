@@ -34,6 +34,7 @@ class FakePane:
     process_env_readable: bool = True  # False: `agent_env` cannot read its process (no /proc)
     screen: str = ""
     ansi: str | None = None  # the screen with its colours, when a test gives one (else `screen`)
+    rows: str | None = None  # its rows as they stand, where tmux joins some of them in `screen` (else `screen`)
     width: int | None = None  # how wide the pane is; None: as wide as the frames drawn in it
     height: int = 40
     alternate: bool = False  # on the screen a full-screen program draws on
@@ -160,6 +161,14 @@ class FakeTmux:
             return None
         found = self.pane(pane)
         return text, found.width or drawn_width(text), found.cursor_shown
+
+    def capture_rows(self, pane: PaneRef) -> tuple[str, str, int | None, bool | None] | None:
+        captured = self.capture_sized(pane)
+        if captured is None:
+            return None
+        text, width, cursor = captured
+        rows = self.pane(pane).rows
+        return text, text if rows is None else rows, width, cursor
 
     def scrolled(self, pane: PaneRef) -> bool | None:
         found = self.panes.get((pane.socket, pane.pane_id))

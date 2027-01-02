@@ -23,6 +23,7 @@ from muxtower.infra.pane_reads import process_snapshot
 from muxtower.infra.procfs import one_parent_table
 from muxtower.infra.tmux import TmuxError
 from muxtower.runtimes.errors import ErrorKind
+from muxtower.runtimes.goes_on import Lines
 from muxtower.runtimes.models import AgentState, Queue
 from muxtower.runtimes.spec import Classification
 from muxtower.sessions import limit_waits
@@ -271,10 +272,10 @@ class Monitor(Reconciler):
             local = runtime is not None and runtime.config.hooks in FILE_HOOKS
             if not local and self._unchanged(record.id, pane, now):
                 continue
-            captured = svc.tmux.capture_sized(record.pane)
+            captured = svc.tmux.capture_rows(record.pane)
             if captured is None:
                 continue  # gone; the next reconcile drops it
-            text, width, cursor = captured
+            text, rows, width, cursor = captured  # `rows`: for what stands under its input box
             live = svc.live_of(record.id)
             offset = live.event_offset
             prior_hint = live.hook_transcript
@@ -402,7 +403,9 @@ class Monitor(Reconciler):
                 live.screen.outlived = stays_up(previous, live.screen, live.hook)
                 if runtime is not None and runtime.reads_goes_on and not live.shared and not live.linked:
                     failed_at = live.failure.since if live.failure else datetime.now(UTC)
-                    said = runtime.goes_on(text, failed_at, width)
+                    said = runtime.goes_on(rows, failed_at, width)
+                    if said.lines is Lines.UNKNOWN:  # no box in them: as below
+                        said = runtime.goes_on(text, failed_at, width)
                     working = classification.state == AgentState.BUSY
                     live.failure = limit_waits.looked(live.failure, said, live.hook, working)
                 entered = svc.refresh(record, live, before.state)
@@ -435,7 +438,9 @@ class Monitor(Reconciler):
             if queue != live.queue:
                 live.queue, result.sessions_changed = queue, True
             own = not live.shared and not live.linked  # its screen says what this session runs
-            running = runtime.background_tasks_of(text) if runtime and own else []
+            running = runtime.background_tasks_of(rows) if runtime and own else []
+            if runtime and own and not running:  # just made narrower, its rule is two rows until it is drawn anew
+                running = runtime.background_tasks_of(text)
             if running != live.background_tasks:
                 live.background_tasks, result.sessions_changed = running, True
             hint = hook_transcript = live.hook_transcript

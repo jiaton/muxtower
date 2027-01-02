@@ -3,6 +3,7 @@ name runs nothing. A real tmux, on a private socket in a folder of the test's ow
 
 import subprocess
 import tempfile
+import textwrap
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -120,6 +121,48 @@ def test_a_full_row_over_one_that_wrapped_is_joined_to_the_next(scratch: Path, w
             assert time.monotonic() < deadline, "the box never showed"
             time.sleep(0.02)
         joined, rows = tmux.capture_sized(pane), tmux.capture_box(pane)
-        assert joined is not None and rows is not None
+        both = tmux.capture_rows(pane)
+        assert joined is not None and rows is not None and both is not None
+        assert (both[0], both[2], both[3]) == joined
+        plain_rows = tmux._run(socket, "capture-pane", "-p", "-t", pane.pane_id).stdout
+        assert both[1] == plain_rows.rstrip("\n")
         assert any("─" in line and "❯" in line for line in joined[0].splitlines()) is (not clear)
         assert [line.rstrip() for line in rows[0].splitlines()][:3] == ["─" * 35, "❯", "─" * 35]
+
+
+def test_a_screen_is_told_from_its_own_rows_whatever_stands_on_it(scratch: Path) -> None:
+    """Full, empty, or with the very words tmux says of its size in its last rows."""
+    tmux, socket = PrivateTmux(), str(scratch / "a.sock")
+    sizes = "20 1 6"
+    shown = {
+        "its size's words": "\n".join([sizes] * 6),
+        "a long line": "x" * 50 + "\nlast",
+        "nothing": "",
+        "blank rows, then its size's words": "\n\n\n\n" + sizes,
+    }
+    for n, (what, text) in enumerate(shown.items()):
+        (scratch / f"text{n}").write_text(text.replace("\n", "\r\n"))
+        script = 'stty raw -echo; cat "$0"; echo > "$1"; exec sleep 30'
+        files = [str(scratch / f"{name}{n}") for name in ("text", "out")]
+        pane = tmux.new_session(socket, f"s{n}", str(scratch), ["/bin/sh", "-c", script, *files], {}, 20, 6)
+        _said(Path(files[1]))
+        time.sleep(0.2)
+        both = tmux.capture_rows(pane)
+        assert both is not None, what
+        rows = [part for line in text.split("\n") for part in textwrap.wrap(line, 20) or [""]]
+        assert both == (text, "\n".join(rows), 20, True), what
+    tmux.kill_pane(pane)
+    assert tmux.capture_rows(pane) is None
+
+
+def test_a_last_visible_row_that_wraps_is_read_whole_in_both(scratch: Path) -> None:
+    """Under a scroll region the line goes on nowhere: its row is marked as wrapped, and nothing stands below it."""
+    tmux, socket = PrivateTmux(), str(scratch / "a.sock")
+    (scratch / "text").write_text("top\x1b[1;3r\x1b[6;1H" + "x" * 20 + "y" * 20)
+    script = 'stty raw -echo; cat "$0"; echo > "$1"; exec sleep 30'
+    argv = ["/bin/sh", "-c", script, str(scratch / "text"), str(scratch / "out")]
+    pane = tmux.new_session(socket, "s", str(scratch), argv, {}, 20, 6)
+    _said(scratch / "out")
+    time.sleep(0.2)
+    whole = "top\n\n\n\n\n" + "y" * 20
+    assert tmux.capture_rows(pane) == (whole, whole, 20, True)

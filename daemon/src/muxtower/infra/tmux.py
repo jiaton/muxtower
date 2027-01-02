@@ -468,6 +468,28 @@ class TmuxCli:
         shown = {"1": True, "0": False}.get(cursor.strip())
         return screen.rstrip("\n"), int(width) if width.isdigit() else None, shown
 
+    def capture_rows(self, pane: PaneRef) -> tuple[str, str, int | None, bool | None] | None:
+        result = self._run(
+            pane.socket, "display-message", "-p", "-t", pane.pane_id, "#{pane_width} #{cursor_flag} #{pane_height}",
+            ";", "capture-pane", "-p", "-t", pane.pane_id,
+            ";", "capture-pane", "-p", "-J", "-t", pane.pane_id,
+            check=False,
+        )  # fmt: skip
+        if result.returncode != 0:
+            return None  # pane is gone
+        # Told apart by number, not by a mark, which the screen could hold too: unjoined, it is as many lines as the
+        # pane is high (tmux 2.6 to 3.5a). The joined one last: up to 3.0a its last row may come without a line end.
+        said, *lines = result.stdout.removesuffix("\n").split("\n")
+        width, cursor, height = (*said.split(" "), "", "", "")[:3]
+        high = int(height) if height.isdecimal() else 0
+        rows, joined = lines[:high], lines[high:]
+        if not 0 < len(joined) <= high:
+            sized = self.capture_sized(pane)  # another way of saying it: as it was read before
+            return (sized[0], *sized) if sized is not None else None
+        shown = {"1": True, "0": False}.get(cursor)
+        text, plain_text = ("\n".join(part).rstrip("\n") for part in (joined, rows))
+        return text, plain_text, int(width) if width.isdecimal() else None, shown
+
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         captured = self.capture_box_sized(pane)
         return captured[:2] if captured is not None else None

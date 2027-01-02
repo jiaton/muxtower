@@ -140,6 +140,12 @@ class TmuxPort(Protocol):
         None when the pane is gone."""
         ...
 
+    def capture_rows(self, pane: PaneRef) -> tuple[str, str, int | None, bool | None] | None:
+        """What `capture_sized` reads, with the same screen's rows as they stand after its text, in the same tmux call.
+        Joined, the rule and the input box of a pane that was resized may come as one line. Where the two cannot be told
+        apart, the joined text is given for both."""
+        ...
+
     def capture_box(self, pane: PaneRef) -> tuple[str, tuple[int, int] | None] | None:
         """The visible screen with its colours and, read in the same tmux call, the cursor (x, y: cells from the
         screen's left, its top line 0; None when tmux does not say). None when the pane is gone."""
