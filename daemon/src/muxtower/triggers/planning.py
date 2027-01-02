@@ -165,10 +165,15 @@ def cause_of(new: NewPlan, events_too: bool) -> Cause:
     return new.when
 
 
+def names_itself(action: Action, when: Cause) -> bool:
+    """It goes, by id, to a session it names by id."""
+    return isinstance(action, DeliverAction) and isinstance(when, SessionEvents) and action.to in when.sessions
+
+
 def not_itself(action: Action, when: Cause) -> None:
     """Named by id on both sides, in the owner's as in an agent's: it would wait for its own end. One that comes to be
     the same later, by its role or its project, is left out as it happens (`events.py`)."""
-    if isinstance(action, DeliverAction) and isinstance(when, SessionEvents) and action.to in when.sessions:
+    if names_itself(action, when):
         raise Invalid("it goes to a session it names itself: leave that one out, or send it to another")
 
 

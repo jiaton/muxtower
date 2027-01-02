@@ -85,8 +85,7 @@ class Finder:
         except (NotFound, Conflict):
             return {trigger.action.to}
 
-    def _watching(self, sessions: list[Session]) -> list[Watching]:
-        plans = self.store.plans.all()
+    def _watching(self, sessions: list[Session], plans: Mapping[str, PlanRow]) -> list[Watching]:
         if not any(isinstance(p.when, SessionEvents) and p.ended is None for p in plans.values()):
             return []
         on = [(t, p) for t in self.store.all() if hears_at_all(t, p := plans.get(t.id)) and p is not None]
@@ -94,12 +93,12 @@ class Finder:
         found = []
         for trigger, plan in on:
             assert isinstance(plan.when, SessionEvents)
-            means = set(plan.when.sessions) or self._of_project(plan.when.project or "", everyone)
+            means = set(plan.when.sessions) or self.of_project(plan.when.project or "", everyone)
             own = self.own(trigger, everyone)
             found.append(Watching(trigger, plan, plan.when, frozenset(means - own), frozenset(own)))
         return found
 
-    def _of_project(self, project: str, everyone: list[Member]) -> set[str]:
+    def of_project(self, project: str, everyone: list[Member]) -> set[str]:
         wanted = " ".join(project.split()).lower()
         return {
             m.session.id
@@ -110,7 +109,7 @@ class Finder:
             and m.session.archived_at is None
         }
 
-    def _gone(self, session_id: str, session: Session | None, here: Mapping[str, bool]) -> bool:
+    def gone(self, session_id: str, session: Session | None, here: Mapping[str, bool]) -> bool:
         """Only where that is certain. Missing from the lists says so only of a computer that is there, or that was
         taken off; a session on Remote Control alone can be missing for a while."""
         if session is not None:
@@ -126,7 +125,8 @@ class Finder:
         """Blocking. `sessions`: all of them, as listed from `now` on: a trigger made since is not told what they had
         done before it. Whether anything came of it that a run may tell, or that ends a trigger."""
         self.waits = False
-        watching = self._watching(sessions)
+        plans = self.store.plans.all()
+        watching = self._watching(sessions, plans)
         self.hears = bool(watching)
         came = False
         for w in watching:  # the owner may have been at it, which takes a slowing off
@@ -139,6 +139,8 @@ class Finder:
             if (seen := self._seen.pop(old, None)) is not None:
                 self._seen.setdefault(new, seen)
             self._kept.pop(old, None)
+        listed = {s.id: s for s in sessions}
+        self._name(plans, listed)
         wanted = {sid for w in watching for sid in w.sessions}
         if unwatched := self._seen.keys() - wanted:
             self.events.unsee(unwatched)
@@ -148,14 +150,12 @@ class Finder:
         self._needed = {sid: at for sid, at in self._needed.items() if sid in wanted}
         if not wanted:
             return came
-        listed = {s.id: s for s in sessions}
         here, runs_in = self.here(), self.runs.going_in()
-        self._name(watching, listed)
         for session_id in sorted(wanted):
             concerned = [w for w in watching if session_id in w.sessions]
             try:
                 session = listed.get(session_id)
-                if self._gone(session_id, session, here):
+                if self.gone(session_id, session, here):
                     came |= self._ended(session_id, session, concerned, now)
                 elif session is None or session.offline or session.archived_at is not None:
                     continue
@@ -166,14 +166,15 @@ class Finder:
                 self.waits = True
         return came
 
-    def _name(self, watching: list[Watching], listed: dict[str, Session]) -> None:
-        for w in watching:
-            if not w.events.sessions:
+    def _name(self, plans: Mapping[str, PlanRow], listed: dict[str, Session]) -> None:
+        """What those it names are called, for the time after them: also of a trigger that is paused or not approved."""
+        for trigger_id, plan in plans.items():
+            if not isinstance(plan.when, SessionEvents) or not plan.when.sessions or plan.ended is not None:
                 continue
-            known = self.events.names(w.trigger.id)
-            names = {sid: listed[sid].name if sid in listed else known.get(sid, sid) for sid in w.events.sessions}
+            known = self.events.names(trigger_id)
+            names = {sid: listed[sid].name if sid in listed else known.get(sid, sid) for sid in plan.when.sessions}
             if names != known:
-                self.events.call(w.trigger.id, names)
+                self.events.call(trigger_id, names)
 
     def _look_at(self, session: Session, concerned: list[Watching], now: datetime, run_goes: bool) -> bool:
         assert self._seen is not None

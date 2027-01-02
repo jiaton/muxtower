@@ -15,7 +15,7 @@ from muxtower.auth.service import TokenService
 from muxtower.errors import Conflict, ConflictResponse, Invalid, NotFound
 from muxtower.infra.audit import AuditLog
 from muxtower.mcp.caller import parse_session_token
-from muxtower.nodes.protocol import PLACES_SINCE, TIMERS_SINCE
+from muxtower.nodes.protocol import EVENTS_SINCE, PLACES_SINCE, TIMERS_SINCE
 from muxtower.nodes.source import SEPARATOR
 from muxtower.teams.service import TeamService
 from muxtower.teams.tasks import TaskService
@@ -38,8 +38,9 @@ from muxtower.triggers.models import (
     TriggerSecret,
 )  # fmt: skip
 from muxtower.triggers.modes import StartMode
+from muxtower.triggers.plan_store import OURS
 from muxtower.triggers.planning import NO_EVENTS
-from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, RunNow, Timers, TriggerRun
+from muxtower.triggers.plans import MAX_RUNS_PAGE, NEW_REASONS, SHOWN_RUNS, PausedBy, RunBy, RunNow, Timers, TriggerRun
 from muxtower.triggers.service import TriggerService
 from muxtower.triggers.session_events import WatchedThere
 from muxtower.triggers.store import NO_MESSAGE, TriggerStore
@@ -60,7 +61,15 @@ def _service(request: Request) -> TriggerService:
 
 def _shown(request: Request, trigger: Trigger) -> Trigger:
     """As the API tells it: with the session it is aimed at."""
-    return aimed([trigger], request.app.state.team_tasks, _service(request).started)[0]
+    return _told([trigger], _service(request), request.app.state.team_tasks, whole=False)[0]
+
+
+def _told(triggers: list[Trigger], service: TriggerService, tasks: TaskService, whole: bool = True) -> list[Trigger]:
+    """Each with the session it is aimed at; one that goes by what sessions do also with whose, and its circle. `whole`:
+    these are all there are."""
+    if service.around is None or not any(t.plan is not None and t.plan.events for t in triggers):
+        return aimed(triggers, tasks, service.started)
+    return service.around.told(triggers, whole)
 
 
 # On the hub, a node's request takes this long at most: a start may wait on another machine.
@@ -97,7 +106,7 @@ def answer(
         kept = store.all()
         if version < TIMERS_SINCE:  # it reads no `not_needed`, and its whole list would fail on one
             kept = [t for t in kept if t.plan is None]
-        found = kept if tasks is None else aimed(kept, tasks, service.started)
+        found = kept if tasks is None else _told(kept, service, tasks)
         return [_to_node(t, node, version).model_dump(mode="json") for t in found]
     if op == "timers":
         return service.timers().model_dump(mode="json")
@@ -107,8 +116,7 @@ def answer(
         runs = service.runs_in(
             f"{node}{SEPARATOR}{params.get('session')}", size, before if isinstance(before, int) else None
         )
-        own = {"session_id": params.get("session")}
-        return [_readable(r, version).model_copy(update=own).model_dump(mode="json") for r in runs]
+        return [_run_to_node(r, node, version).model_dump(mode="json") for r in runs]
     if op == "start_modes":
         return [m.model_dump(mode="json") for m in _modes(service)]
     if op == "fire":
@@ -125,21 +133,41 @@ def answer(
 
 def _readable(run: TriggerRun, version: int) -> TriggerRun:
     """Without a word a node of that protocol does not know: it would fail on the whole answer."""
-    if version >= PLACES_SINCE or run.reason not in NEW_REASONS:
-        return run
-    return run.model_copy(update={"reason": None})
+    new: dict[str, object] = {}
+    if version < PLACES_SINCE and run.reason in NEW_REASONS:
+        new["reason"] = None
+    if version < EVENTS_SINCE and run.by is RunBy.EVENT:
+        new["by"] = RunBy.PLAN
+    return run.model_copy(update=new) if new else run
+
+
+def _own(session_id: str, node: str) -> str:
+    """A session by the id that node knows it by, where it is one of its own."""
+    return session_id.removeprefix(f"{node}{SEPARATOR}")
+
+
+def _run_to_node(run: TriggerRun, node: str, version: int) -> TriggerRun:
+    new: dict[str, object] = {"session_id": _own(run.session_id, node) if run.session_id else None}
+    if run.told is not None:
+        first = [s.model_copy(update={"session_id": _own(s.session_id, node)}) for s in run.told.first]
+        new["told"] = run.told.model_copy(update={"first": first})
+    return _readable(run, version).model_copy(update=new)
 
 
 def _to_node(trigger: Trigger, node: str, version: int) -> Trigger:
-    """Its sessions (the one it is aimed at, its runs') that are the node's own by the ids the node knows them by."""
-
-    def own(session_id: str | None) -> dict[str, str | None]:
-        return {"session_id": session_id.removeprefix(f"{node}{SEPARATOR}") if session_id else None}
-
+    """Its sessions (the one it is aimed at, those it goes by, its runs') that are the node's own by the ids the node
+    knows them by."""
     runs = {"run": trigger.run, "last_run": trigger.last_run}
-    told: dict[str, object] = {
-        name: _readable(run, version).model_copy(update=own(run.session_id)) for name, run in runs.items() if run
-    }
+    told: dict[str, object] = {name: _run_to_node(run, node, version) for name, run in runs.items() if run}
+    told["session_id"] = _own(trigger.session_id, node) if trigger.session_id else None
+    if trigger.plan is not None and (events := trigger.plan.events) is not None:
+        named = events.model_copy(update={"sessions": [_own(s, node) for s in events.sessions]})
+        told["plan"] = trigger.plan.model_copy(update={"events": named})
+    if trigger.watched is not None:
+        first = [w.model_copy(update={"session_id": _own(w.session_id, node)}) for w in trigger.watched.first]
+        told["watched"] = trigger.watched.model_copy(update={"first": first})
+    if version < EVENTS_SINCE and trigger.paused_by in OURS:
+        told["paused_by"] = told["needs_owner"] = None
     if version < PLACES_SINCE:
         if trigger.paused_by is PausedBy.MODE:
             told["paused_by"] = None
@@ -147,7 +175,7 @@ def _to_node(trigger: Trigger, node: str, version: int) -> Trigger:
             told["needs_owner"] = None
         if isinstance(trigger.action, StartAction) and trigger.action.message is None:
             told["action"] = trigger.action.model_copy(update={"message": NO_MESSAGE})
-    return trigger.model_copy(update={**own(trigger.session_id), **told})
+    return trigger.model_copy(update=told)
 
 
 def _modes(service: TriggerService) -> list[StartMode]:
@@ -199,7 +227,7 @@ def list_triggers(request: Request, _: CurrentDevice) -> list[Trigger]:
     answered = _hubs(request, {"op": "list"})
     if answered is not None:
         return [Trigger.model_validate(t) for t in answered]
-    return aimed(_store(request).all(), request.app.state.team_tasks, _service(request).started)
+    return _told(_store(request).all(), _service(request), request.app.state.team_tasks)
 
 
 @router.post("/triggers", status_code=201)
@@ -222,7 +250,12 @@ def check_trigger(body: TriggerCheck, request: Request, _: CurrentDevice) -> Tri
     """What a trigger by what sessions do would come to, before it is saved: the triggers it would go round with, and
     whether saving it is refused, as it goes to a session it names. Nothing is saved or sent. 409 where
     `Timers.level` is below 3."""
-    raise Conflict(NO_EVENTS)
+    service = _service(request)
+    if not service.keeps_timers():
+        raise Conflict("timers are kept on the hub: make it there")
+    if service.around is None or not service.planner.events_too:
+        raise Conflict(NO_EVENTS)
+    return service.around.check(body)
 
 
 @router.get("/triggers/{trigger_id}")
@@ -300,8 +333,8 @@ def trigger_runs(
 def trigger_watched(trigger_id: str, request: Request, _: CurrentDevice) -> list[WatchedThere]:
     """Every session whose doing sets it off now (`Trigger.watched` has the first few). Empty for a timer and for one
     from outside."""
-    _store(request).get(trigger_id)
-    return []
+    trigger, around = _store(request).get(trigger_id), _service(request).around
+    return around.watched(trigger) if around is not None else []
 
 
 @router.post("/triggers/{trigger_id}/full-pace", responses={409: {"description": "it is paused"}})

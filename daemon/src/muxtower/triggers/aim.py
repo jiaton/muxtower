@@ -31,9 +31,11 @@ def started(
 
 
 def aimed(
-    triggers: list[Trigger], tasks: TaskService, new: Callable[[StartAction], Started] | None = None
-) -> list[Trigger]:
-    """Blocking. Each with the session it is aimed at, or why there is none; or with what it starts (`new`)."""
+    triggers: list[Trigger], tasks: TaskService, new: Callable[[StartAction], Started] | None = None,
+    everyone: list[Member] | None = None,
+) -> list[Trigger]:  # fmt: skip
+    """Blocking. Each with the session it is aimed at, or why there is none; or with what it starts (`new`).
+    `everyone`: as the caller has just read them."""
     if new is not None:
         triggers = [
             t.model_copy(update={"started": new(t.action)}) if isinstance(t.action, StartAction) else t
@@ -41,18 +43,19 @@ def aimed(
         ]
     if not any(isinstance(t.action, DeliverAction) for t in triggers):
         return triggers
-    everyone = tasks.teams.members()
+    everyone = tasks.teams.members() if everyone is None else everyone
     return [_aimed(t, tasks, everyone) for t in triggers]
 
 
 def _aimed(trigger: Trigger, tasks: TaskService, everyone: list[Member]) -> Trigger:
     if not isinstance(trigger.action, DeliverAction):
         return trigger
-    session_id, why = _target(trigger.action.to, tasks, everyone)
+    session_id, why = target(trigger.action.to, tasks, everyone)
     return trigger.model_copy(update={"session_id": session_id, "no_session": why})
 
 
-def _target(to: str, tasks: TaskService, everyone: list[Member]) -> tuple[str | None, NoSession | None]:
+def target(to: str, tasks: TaskService, everyone: list[Member]) -> tuple[str | None, NoSession | None]:
+    """The session it means now, or why it means none."""
     try:
         session = tasks.receiver(to, None, everyone).session
     except Conflict:

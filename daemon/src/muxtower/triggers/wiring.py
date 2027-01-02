@@ -10,6 +10,7 @@ from muxtower.mcp.service import McpTools
 from muxtower.nodes.hub import Nodes
 from muxtower.sessions.finished import Turns
 from muxtower.sessions.models import Session
+from muxtower.triggers.around import Around
 from muxtower.triggers.causes import Causes
 from muxtower.triggers.engine import TimerEngine
 from muxtower.triggers.event_loop import EventLoop
@@ -20,12 +21,14 @@ logger = logging.getLogger("muxtower.triggers")
 
 def event_loop(
     engine: TimerEngine, here: Callable[[], Mapping[str, bool]], goes_on: Callable[[str], bool],
-    is_hub: Callable[[], bool],
+    is_hub: Callable[[], bool], name: str,
 ) -> EventLoop:  # fmt: skip
     """`here`: each computer, with whether its link is up and its list came. `goes_on`: whether another session takes
-    the place of one that is archived or gone."""
+    the place of one that is archived or gone. `name`: this computer's."""
     finder = Finder(engine.store, engine.tasks, Turns(engine.tasks.directory), lambda: engine.service.now())
     finder.here, finder.goes_on = here, goes_on
+    engine.service.around = Around(finder, name)
+    engine.service.around.new = engine.service.started
     return EventLoop(finder, is_hub, engine.store.touched)
 
 

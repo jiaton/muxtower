@@ -673,7 +673,7 @@ def test_hidden_archived_and_others_projects_are_not_of_the_project(hub: Hub, do
     hub.app.state.teams.set_project(other, "acme/else")
     hub.says(hidden, hidden=True)
     made(hub, pm, events(project="Acme/Deals"))
-    [watching] = do.finder._watching(hub.app.state.directory.list())
+    [watching] = do.finder._watching(hub.app.state.directory.list(), hub.store.plans.all())
     assert watching.sessions == {writer}
 
 
@@ -685,7 +685,7 @@ def test_nor_are_the_concierge_and_the_sessions_it_started_itself(hub: Hub, do: 
     run = waiting(hub, tid)
     hub.store.runs.set(run.id, [RunState.WAITING], session_id=helper, made=1)
     assert do.finder.own(trigger) == {helper}
-    [watching] = do.finder._watching(hub.app.state.directory.list())
+    [watching] = do.finder._watching(hub.app.state.directory.list(), hub.store.plans.all())
     assert watching.sessions == {writer, helper}  # of one that starts none, the helper is as any
 
 

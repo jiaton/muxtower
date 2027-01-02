@@ -981,7 +981,7 @@ def create_app(
     turn_watcher = TurnWatcher(directory.turn_finished, results)
     timer_engine.settling = turn_watcher.settling
     timer_loop = TimerLoop(timer_engine, lambda: hub_store.load() is None)
-    trigger_events = event_loop(timer_engine, nodes.reporting, goes_on, lambda: hub_store.load() is None)
+    trigger_events = event_loop(timer_engine, nodes.reporting, goes_on, lambda: hub_store.load() is None, daemon_name)
     session_causes = causes(timer_engine, trigger_events, mcp, nodes, bus.publish)
 
     # An agent's own triggers, kept on the hub (a node's are asked of it), each waiting for the owner's approval.
