@@ -1,6 +1,6 @@
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
-import { axisOf, holdScroll, LAND_EASE, landing, landMs, sideways, Speed, type Pull } from './gesture'
+import { axisOf, followTouch, LAND_EASE, landing, landMs, sideways, Speed, wayUp, type Pull } from './gesture'
 
 const RESIST = 0.3 // past the last page a swipe moves the pages this much per pixel
 const WHEEL_PX = 60 // a trackpad's sideways scroll this far turns the page
@@ -12,6 +12,8 @@ type Gesture = {
   at: number
   axis?: 'x' | 'y'
   speed: Speed
+  /** What it began on, and around it. */
+  way: Element[]
   /** Pulling what is past the first page: from this far across, and how far it came since. */
   pull?: { from: number; at: number }
 }
@@ -89,7 +91,7 @@ export function Pager({
       const t = e.touches[0]
       gesture.current = null
       if (e.touches.length !== 1 || !t) return
-      gesture.current = { x: t.clientX, y: t.clientY, from: 0, at: 0, speed: new Speed() }
+      gesture.current = { x: t.clientX, y: t.clientY, from: 0, at: 0, speed: new Speed(), way: wayUp(e.target, el) }
       gesture.current.speed.add(t.clientX) // from the first touch: a short flick has few moves
     }
     const move = (e: TouchEvent) => {
@@ -101,7 +103,7 @@ export function Pager({
       if (!g.axis) {
         g.axis = axisOf(dx, t.clientY - g.y)
         if (!g.axis) return
-        if (g.axis === 'x' && sideways(e.target, el, dx)) g.axis = 'y' // that page scrolls it
+        if (g.axis === 'x' && sideways(g.way, el, dx)) g.axis = 'y' // that page scrolls it
         if (g.axis === 'y') return
         g.from = offset(track.current, el.clientWidth, state.current.shown) // caught mid-slide: from there
       }
@@ -135,18 +137,7 @@ export function Pager({
       const pages = Math.min(1, Math.round(Math.abs(to) / Math.max(1, el.clientWidth)))
       turn.current(state.current.shown - Math.sign(to) * pages, g.at, speed)
     }
-    el.addEventListener('touchstart', down, { passive: true })
-    el.addEventListener('touchmove', move, { passive: true })
-    el.addEventListener('touchend', up)
-    el.addEventListener('touchcancel', up)
-    const release = holdScroll(el, () => gesture.current?.axis === 'x') // after `move`: from the move that tells
-    return () => {
-      release()
-      el.removeEventListener('touchstart', down)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', up)
-      el.removeEventListener('touchcancel', up)
-    }
+    return followTouch(el, { down, move, up, active: () => gesture.current?.axis === 'x' })
   }, [])
 
   // A trackpad's sideways scroll, a page at a time.

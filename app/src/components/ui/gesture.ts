@@ -90,12 +90,12 @@ export function afterFrame(fn: () => void): void {
 /** Keeps the browser from scrolling under a touch while `active()`: once a gesture is a sideways swipe,
  *  a finger drifting up or down must not turn it into a scroll (which would cancel it). The listener is
  *  native and not passive, since React's touch listeners cannot prevent scrolling. */
-export function holdScroll(el: HTMLElement, active: () => boolean): () => void {
+export function holdScroll(el: HTMLElement | SVGElement, active: () => boolean): () => void {
   const move = (e: TouchEvent) => {
     if (active() && e.cancelable) e.preventDefault()
   }
-  el.addEventListener('touchmove', move, { passive: false })
-  return () => el.removeEventListener('touchmove', move)
+  el.addEventListener('touchmove', move as EventListener, { passive: false })
+  return () => el.removeEventListener('touchmove', move as EventListener)
 }
 
 /** A swipe handed on, as it goes, to what it pulls into view (a drawer pulled open by a swipe past a
@@ -105,10 +105,75 @@ export interface Pull {
   end: (px: number, speed: number) => void
 }
 
+/**
+ * Has `root` hear a finger that went down in it to its end. A touch belongs to the element it began on: one the page takes
+ * away under the finger (a line of output drawn anew) alone hears the rest, and nothing around it does. So that element is
+ * listened to as well, and heard once it is no longer in `root`; while it is, `root` hears all as ever. `active`: as
+ * `holdScroll` has it, for both. Gives what ends the listening.
+ */
+export function followTouch(
+  root: HTMLElement,
+  { down, move, up, active }: { down: Touched; move: Touched; up: Touched; active: () => boolean },
+): () => void {
+  let leave = () => {}
+  let heard: TouchEvent | undefined // one event may come by both: the element went while it was on its way
+  const once = (tell: Touched) => (e: TouchEvent) => {
+    if (e === heard) return
+    heard = e
+    tell(e)
+  }
+  const moved = once(move)
+  const ended = once(up)
+  const start = (e: TouchEvent) => {
+    leave() // the last one's end may never have come
+    down(e)
+    const on = e.target
+    if (on instanceof HTMLElement || on instanceof SVGElement) leave = follow(on)
+  }
+  const follow = (on: HTMLElement | SVGElement) => {
+    const gone = () => !root.contains(on)
+    const far = (e: TouchEvent) => gone() && moved(e)
+    const last = (e: TouchEvent) => {
+      if (gone()) ended(e)
+      leave()
+    }
+    const unlisten = listen(on, { touchmove: far, touchend: last, touchcancel: last })
+    const release = holdScroll(on, () => gone() && active()) // after `far`: from the move that tells
+    return () => {
+      unlisten()
+      release()
+      leave = () => {}
+    }
+  }
+  const unlisten = listen(root, { touchstart: start, touchmove: moved, touchend: ended, touchcancel: ended })
+  const release = holdScroll(root, active)
+  return () => {
+    leave()
+    unlisten()
+    release()
+  }
+}
+type Touched = (e: TouchEvent) => void
+
+function listen(el: HTMLElement | SVGElement, to: Partial<Record<'touchstart' | 'touchmove' | 'touchend' | 'touchcancel', Touched>>) {
+  const each = Object.entries(to) as [keyof typeof to, Touched][]
+  for (const [type, on] of each) el.addEventListener(type, on as EventListener, { passive: true })
+  return () => each.forEach(([type, on]) => el.removeEventListener(type, on as EventListener))
+}
+
+/** What the touch began on and all around it, up to `root`. Kept from its start, as an element the page takes away has
+ *  nothing around it any more. */
+export function wayUp(target: EventTarget | null, root: HTMLElement): Element[] {
+  const way: Element[] = []
+  for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement) way.push(el)
+  return way
+}
+
 /** Whether the touch began on something that scrolls sideways itself and can still go the way of `dx`
- *  (a finger moving right scrolls toward the start), up to `root`. */
-export function sideways(target: EventTarget | null, root: HTMLElement, dx: number): boolean {
-  for (let el = target instanceof Element ? target : null; el && el !== root; el = el.parentElement) {
+ *  (a finger moving right scrolls toward the start), up to `root`. `target`: what it began on, or its `wayUp` from then, of
+ *  which what is still in `root` counts. */
+export function sideways(target: EventTarget | null | Element[], root: HTMLElement, dx: number): boolean {
+  for (const el of Array.isArray(target) ? target.filter((el) => root.contains(el)) : wayUp(target, root)) {
     if (el.scrollWidth <= el.clientWidth + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue
     if (dx > 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true
   }
