@@ -17,7 +17,9 @@ interface LayoutDrawer {
   /** Closing also closes the sidebar over it. */
   setOpen: (open: boolean) => void
   pull: Pull | null
-  setPull: (pull: Pull | null) => void
+  /** `null` takes away `mine`, and only that: two drawers hand theirs here in turn (the sidebar's alone, the list's), and as
+   *  a foldable folds the one that goes may tidy up after the one that comes has put its own. */
+  setPull: (pull: Pull | null, mine?: Pull) => void
   /** Inside the list's drawer: where the sidebar goes, beside the list. */
   sidebarSlot: HTMLElement | null
   setSidebarSlot: (el: HTMLElement | null) => void
@@ -25,20 +27,23 @@ interface LayoutDrawer {
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
   sidebarPull: Pull | null
-  setSidebarPull: (pull: Pull | null) => void
+  setSidebarPull: (pull: Pull | null, mine?: Pull) => void
 }
+
+/** What is there once `next` is handed over: `null` leaves one that is not `mine`. */
+const after = (now: Pull | null, next: Pull | null, mine?: Pull) => (next || !mine || now === mine ? next : now)
 
 export const useLayoutDrawer = create<LayoutDrawer>()((set) => ({
   open: false,
   setOpen: (open) => set(open ? { open } : { open, sidebarOpen: false }),
   pull: null,
-  setPull: (pull) => set({ pull }),
+  setPull: (pull, mine) => set((s) => ({ pull: after(s.pull, pull, mine) })),
   sidebarSlot: null,
   setSidebarSlot: (sidebarSlot) => set({ sidebarSlot }),
   sidebarOpen: false,
   setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
   sidebarPull: null,
-  setSidebarPull: (sidebarPull) => set({ sidebarPull }),
+  setSidebarPull: (pull, mine) => set((s) => ({ sidebarPull: after(s.sidebarPull, pull, mine) })),
 }))
 
 /** How many drawer levels are open: 0, 1 (the drawer), 2 (the sidebar over the list's, on a phone). */

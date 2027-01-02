@@ -1,6 +1,7 @@
-import { act, renderHook } from '@testing-library/react'
+import { act, render, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openLayers, resetBackStack } from '@/components/ui/back-stack'
+import { Drawer } from '@/components/ui/drawer'
 import { drawerDepth, useDrawerHistory, useLayoutDrawer } from './layout-drawer'
 
 // The phone's two levels: the list's drawer, and the sidebar over it. Each has its own history entry, so Back
@@ -32,6 +33,54 @@ describe('the level stack', () => {
   it('a sidebar asked open with the list’s drawer shut is no level', () => {
     act(() => state().setSidebarOpen(true))
     expect(drawerDepth(state())).toBe(0)
+  })
+})
+
+describe('the pull, handed over by two drawers', () => {
+  // As the shell and the list's layout have them: the same drawer of the shell's holds the sidebar alone, then over the list's.
+  const Shell = ({ narrow }: { narrow: boolean }) => (
+    <Drawer drawer open={false} onOpenChange={() => {}} onPull={narrow ? state().setSidebarPull : state().setPull} label="Navigation">
+      sidebar
+    </Drawer>
+  )
+  const List = ({ narrow }: { narrow: boolean }) => (
+    <Drawer drawer={narrow} open={false} onOpenChange={() => {}} onPull={state().setPull} label="Sessions">
+      list
+    </Drawer>
+  )
+  const drawn = () => {
+    const shell = render(<Shell narrow={false} />)
+    const list = render(<List narrow={false} />)
+    return {
+      shell: (narrow: boolean) => shell.rerender(<Shell narrow={narrow} />),
+      list: (narrow: boolean) => list.rerender(<List narrow={narrow} />),
+    }
+  }
+
+  it.each(['the list first', 'the shell first'])('folded, %s: the list’s is there, and the sidebar’s over it', (first) => {
+    const { shell, list } = drawn()
+    const alone = state().pull
+    expect(alone).not.toBeNull()
+    for (const part of first === 'the list first' ? [list, shell] : [shell, list]) part(true)
+    expect(state().pull).not.toBeNull()
+    expect(state().pull).not.toBe(alone)
+    expect(state().sidebarPull).not.toBeNull()
+  })
+
+  it.each(['the list first', 'the shell first'])('unfolded, %s: the sidebar’s alone is there, and none over a list', (first) => {
+    const { shell, list } = drawn()
+    for (const part of [shell, list]) part(true)
+    const lists = state().pull
+    for (const part of first === 'the list first' ? [list, shell] : [shell, list]) part(false)
+    expect(state().pull).not.toBeNull()
+    expect(state().pull).not.toBe(lists)
+    expect(state().sidebarPull).toBeNull()
+  })
+
+  it('a drawer that goes takes its own away', () => {
+    const shell = render(<Shell narrow={false} />)
+    shell.unmount()
+    expect(state().pull).toBeNull()
   })
 })
 

@@ -34,7 +34,7 @@ export function Drawer({
   open: boolean
   onOpenChange: (open: boolean) => void
   label: string
-  onPull?: (pull: Pull | null) => void
+  onPull?: (pull: Pull | null, mine?: Pull) => void
   /** No drawer, and `children` stand beside an open page: shut into a drawer from there, a `DrawerContent` starts hidden.
    *  Not where they were the page itself (a phone's list, a session opened from it): Back is to have them at once. */
   beside?: boolean
@@ -196,13 +196,14 @@ function settle(push: RefObject<HTMLElement | null> | undefined) {
 }
 
 /** While `active` (the drawer shut), the `Pull` that opens it with the finger, handed to `onPull` (null
- *  otherwise): the drawer and scrim follow it and, let go, it opens or goes back by how far and how fast. */
+ *  otherwise, beside the one that is no more: where other drawers hand theirs too, only that one goes):
+ *  the drawer and scrim follow it and, let go, it opens or goes back by how far and how fast. */
 function usePullOpen(
   panel: RefObject<HTMLDivElement | null>,
   scrim: RefObject<HTMLDivElement | null>,
   active: boolean,
   open: () => void,
-  onPull?: (pull: Pull | null) => void,
+  onPull?: (pull: Pull | null, mine?: Pull) => void,
   push?: RefObject<HTMLElement | null>,
   /** A pull began: what the drawer holds is wanted now. */
   onStart?: () => void,
@@ -228,7 +229,7 @@ function usePullOpen(
       behind.style.opacity = String(dim(at, width, push))
       shift(push, at, ms, ease)
     }
-    onPull({
+    const pull: Pull = {
       move: (px) => {
         clearTimeout(timer)
         starting.current?.()
@@ -248,8 +249,9 @@ function usePullOpen(
         }, ms + 50)
         if (opened) afterFrame(() => opening.current()) // the render after the landing is under way
       },
-    })
-    return () => onPull(null)
+    }
+    onPull(pull)
+    return () => onPull(null, pull)
   }, [panel, scrim, active, onPull, push])
 }
 
