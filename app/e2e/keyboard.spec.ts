@@ -181,6 +181,55 @@ for (const back of ['as the keyboard is told', 'in that frame', 'once it is up']
     await page.context().close()
   })
 
+// A style rule the keyboard crosses (one that asks for the page's height, `scripts/check-css.mjs`) has the browser load the
+// page's fonts again. The rows' heights are a second look: they were the same here with such a rule too.
+test('phone: the keyboard up and down loads no font anew', async ({ browser }) => {
+  scene = SCENES[1]!
+  const { page, log } = await conversation(browser, KEYBOARD_DOWN)
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  await settled(log)
+  await log.evaluate((el) => {
+    const seen = { fonts: [] as string[], rows: [] as string[], looks: 0, stop: false }
+    Object.assign(window, { seen })
+    document.fonts.addEventListener('loading', () => seen.fonts.push(`loading at ${window.innerHeight}`))
+    const heights = new Map<string, number>()
+    const look = (when: string) => {
+      seen.looks++
+      for (const row of el.querySelectorAll<HTMLElement>('[data-index]')) {
+        const [index, now] = [row.dataset.index!, row.getBoundingClientRect().height]
+        const was = heights.get(index)
+        if (was !== undefined && Math.abs(was - now) > 0.5) seen.rows.push(`row ${index}, ${when}: ${was} to ${now}`)
+        heights.set(index, now)
+      }
+    }
+    look('at first')
+    // As the page is told of its new height, in each frame before it is drawn, and once it is.
+    window.addEventListener('resize', () => look('as the keyboard is told'), { capture: true })
+    const frame = () => {
+      look('in a frame')
+      const { port1, port2 } = new MessageChannel()
+      port1.onmessage = () => look('after a frame')
+      port2.postMessage(null)
+      if (!seen.stop) requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })
+  for (const height of [KEYBOARD_UP, KEYBOARD_DOWN, KEYBOARD_UP, KEYBOARD_DOWN]) {
+    await page.setViewportSize({ width: WIDTH, height })
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(height)
+    await settled(log)
+  }
+  const seen = await page.evaluate(() => {
+    const { seen } = window as unknown as { seen: { fonts: string[]; rows: string[]; looks: number; stop: boolean } }
+    seen.stop = true
+    return seen
+  })
+  expect(seen.looks).toBeGreaterThan(80)
+  expect(seen.fonts).toEqual([])
+  expect(seen.rows).toEqual([])
+  await page.context().close()
+})
+
 test('desktop: a draft of more lines after Reply leaves the conversation following its end', async ({ browser }) => {
   const page = await openDemo(browser, '?clip&long=400#/d/demo/s/plan-launch', { viewport: { width: 1280, height: 900 } })
   const log = page.getByRole('log', { name: 'Conversation' })

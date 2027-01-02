@@ -211,6 +211,7 @@ A daemon can also be a hub: other computers' daemons join it as nodes (`docs/des
   Button, Input, Select, Textarea, Checkbox, Switch, FilePicker, TextLink. `Button variant="plain"` wraps
   custom content whose look comes from other primitives; it adds none of its own.
 - A scrolling column is written `flex-col overflow-y-auto`, without variants: `styles/tokens.css` then keeps its children from being squashed, so no `shrink-0` on each.
+- No class and no stylesheet asks for the page's height (`@media` with `height`, `orientation`, `aspect-ratio`; `scripts/check-css.mjs` reads the built CSS): a phone's keyboard crosses it, and every style of the page is worked out anew and its fonts are loaded again. Ask in the component that needs it, while it is open (`useMediaQuery(TALL_PHONE_QUERY)`, as `DialogFoot`).
 - **Spacing scale.** Gap: 0.5 stacked lines, 1 tight, 1.5 an icon and its label, 2 default, 3 sections, 4 a
   page's blocks. Padding: 0, 0.5, 1, 1.5, 2, 3, 4, 6, and 8 or 10 to indent past an icon. Margin: 0, 0.5, 1,
   1.5, 2, 3, 4, auto. Nothing negative; arbitrary values only for the safe area (`env(...)`). Controls are

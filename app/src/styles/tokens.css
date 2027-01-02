@@ -2,12 +2,6 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
-/* A phone held upright with no keyboard open: one makes the page this much lower (`interactive-widget` in index.html). */
-@custom-variant tall-phone {
-  @media (width < 40rem) and (height >= 37.5rem) {
-    @slot;
-  }
-}
 
 /* Inter, shipped with the app (one variable file, every weight, latin only: 48 KB): without it a machine
    that has no Inter draws the interface in its own sans (DejaVu on Linux, Segoe on Windows). Other scripts

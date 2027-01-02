@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/cn'
+import { TALL_PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { BackLayer } from './back-stack'
 
 export const Dialog = DialogPrimitive.Root
@@ -136,6 +137,7 @@ export function DialogContent({
  * would take too much of what is left. The last child of a column with `gap-4`.
  */
 export function DialogFoot({ children }: { children: ReactNode }) {
+  const stays = useMediaQuery(TALL_PHONE_QUERY)
   const end = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
   useEffect(() => {
@@ -152,8 +154,7 @@ export function DialogFoot({ children }: { children: ReactNode }) {
         className={cn(
           '-mx-5 -mt-3 flex flex-col gap-2 border-t border-transparent bg-surface px-5 pt-3',
           // Its ground goes on below it, over the room the sheet keeps at its end.
-          'tall-phone:sticky tall-phone:bottom-0 tall-phone:z-10 tall-phone:data-more:border-border',
-          'tall-phone:after:absolute tall-phone:after:inset-x-0 tall-phone:after:top-full tall-phone:after:h-10 tall-phone:after:bg-surface',
+          stays && 'sticky bottom-0 z-10 after:absolute after:inset-x-0 after:top-full after:h-10 after:bg-surface data-more:border-border',
         )}
       >
         {children}

@@ -49,6 +49,12 @@ export const SIDEBAR_QUERY = '(min-width: 64rem)'
 /** Below Tailwind `sm`: a phone held upright. */
 export const PHONE_QUERY = '(max-width: 39.99rem)'
 
+/** A phone held upright with no keyboard open: one makes the page this much lower (`interactive-widget` in index.html).
+ *  The page's height is asked here, never in a class or the stylesheet (`scripts/check-css.mjs`): a keyboard crosses it, and
+ *  a rule there has the browser work out every style of the page anew and load its fonts again, whatever is open. Ask it
+ *  only in what needs it, while it is open. */
+export const TALL_PHONE_QUERY = '(width < 40rem) and (height >= 37.5rem)'
+
 /** A finger is the main pointer: a phone, a tablet, an unfolded foldable, not a laptop that also has a touch
  *  screen. Touch target sizes follow it, never the width (app/AGENTS.md › Spacing). In classes it is Tailwind's
  *  `pointer-coarse:`, the same query. */

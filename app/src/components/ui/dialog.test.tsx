@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TALL_PHONE_QUERY } from '@/lib/use-media-query'
 import { LAYER_MARK, openLayers } from './back-stack'
 import { Button } from './button'
-import { Dialog, DialogContent, DialogTrigger } from './dialog'
+import { Dialog, DialogContent, DialogFoot, DialogTrigger } from './dialog'
 import { SuggestInput } from './suggest-input'
 
 function Editing() {
@@ -181,5 +182,54 @@ describe('Back closes the top-most overlay', () => {
     await waitFor(() => expect((history.state as Record<string, unknown> | null)?.[LAYER_MARK]).toBeGreaterThan(0))
     expect(screen.getByRole('dialog', { name: 'Continue' })).toBeInTheDocument()
     expect(openLayers()).toBe(1)
+  })
+})
+
+describe('the foot of a long form', () => {
+  const real = window.matchMedia
+  afterEach(() => void (window.matchMedia = real))
+
+  /** A phone whose keyboard comes and goes: gives what has the page's height change, and how many ask for it. */
+  function phone(tall: boolean) {
+    const told = new Set<() => void>()
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query === TALL_PHONE_QUERY && tall
+      },
+      addEventListener: (_: string, on: () => void) => query === TALL_PHONE_QUERY && told.add(on),
+      removeEventListener: (_: string, on: () => void) => told.delete(on),
+    })) as unknown as typeof window.matchMedia
+    return { asked: () => told.size, keyboard: (open: boolean) => act(() => ((tall = !open), told.forEach((on) => on()))) }
+  }
+  const foot = () => screen.getByRole('button', { name: 'Create' }).closest('[data-dialog-foot]')!
+  const form = (
+    <DialogFoot>
+      <Button>Create</Button>
+    </DialogFoot>
+  )
+
+  it('stays at the lower edge on a phone, and goes along with the form while a keyboard is open', () => {
+    const { keyboard } = phone(true)
+    render(form)
+    expect(foot()).toHaveClass('sticky', 'bottom-0')
+    keyboard(true)
+    expect(foot()).not.toHaveClass('sticky')
+    expect(foot().className).not.toMatch(/after:|z-10/)
+    keyboard(false)
+    expect(foot()).toHaveClass('sticky', 'bottom-0')
+  })
+
+  it('goes along with the form anywhere else', () => {
+    phone(false)
+    render(form)
+    expect(foot()).not.toHaveClass('sticky')
+  })
+
+  it('asks for the page’s height only while it is there', () => {
+    const { asked } = phone(true)
+    const { unmount } = render(form)
+    expect(asked()).toBe(1)
+    unmount()
+    expect(asked()).toBe(0)
   })
 })
