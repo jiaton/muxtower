@@ -251,7 +251,7 @@ const YEAR = 366 * 86_400
 export function formProblems(d: FormDraft, now: number, zone: string, was?: Opened): FormProblems {
   const found = problems(d)
   const out: FormProblems = d.when === 'outside' ? found : { name: found.name, to: found.to, instruction: found.instruction }
-  if (found.to) out.to = 'Pick a session.'
+  if (found.to) out.to = 'Choose a session.'
   if (d.when !== 'outside') {
     if (!d.instruction.trim()) out.instruction = d.kind === 'notify' ? 'Say what the push says.' : 'Say what the agent should do.'
     else if (d.kind === 'notify' && lengthOf(d.instruction) > MAX_PUSHED) out.instruction = `A push shows at most ${MAX_PUSHED} characters.`

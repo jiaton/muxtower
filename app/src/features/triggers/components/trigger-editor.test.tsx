@@ -53,7 +53,7 @@ it('a new timer: three questions, its name from the text, and it is made', async
   expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['When', 'Where', 'What', 'More'])
   press('Create')
   expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
-    'Pick a session.',
+    'Choose a session.',
     'Say what the agent should do.',
     'Give it a name.',
   ])
@@ -347,11 +347,7 @@ it('the examples in a row under what an agent can be asked; one tapped fills in 
   const row = await screen.findByRole('group', { name: 'Examples' })
   expect(screen.getByText(ASK).compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   const chips = within(row).getAllByRole('button')
-  expect(chips.map((b) => b.textContent)).toEqual([
-    'Every morning at 9 in a new session',
-    'Every Monday, fresh start first',
-    'Check the CI until it is green',
-  ])
+  expect(chips.map((b) => b.textContent)).toEqual(['Every morning at 9', 'Every Monday, fresh', 'Check CI until green'])
   choose('Once') // what was chosen before gives way
   fireEvent.click(chips[2]!)
   expect(chips[2]).toHaveAttribute('aria-pressed', 'true')

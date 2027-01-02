@@ -23,7 +23,7 @@ it('what happens is switched one by one and keeps its order', () => {
 })
 
 it('says what is missing, and an empty row beside a picked one is nothing', () => {
-  expect(watchProblems(NOTHING_WATCHED)).toEqual({ watched: 'Pick a session.' })
+  expect(watchProblems(NOTHING_WATCHED)).toEqual({ watched: 'Choose a session.' })
   expect(watchProblems({ sessions: [''], project: 'acme/shop', on: [] })).toEqual({ on: 'Pick what happens.' })
   const two = { ...NOTHING_WATCHED, sessions: ['builder', ''] }
   expect(watchProblems(two)).toEqual({})

@@ -43,7 +43,7 @@ export const MOST_WATCHED = 50
 /** What is missing, said for the field it is about. */
 export function watchProblems(w: Watched): { watched?: string; on?: string } {
   return {
-    ...(w.project === null && !picked(w).length ? { watched: 'Pick a session.' } : {}),
+    ...(w.project === null && !picked(w).length ? { watched: 'Choose a session.' } : {}),
     ...(w.on.length ? {} : { on: 'Pick what happens.' }),
   }
 }

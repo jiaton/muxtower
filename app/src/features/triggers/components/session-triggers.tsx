@@ -23,6 +23,7 @@ import { DeleteTrigger } from './delete-trigger'
 import { FreshNow } from './fresh-now'
 import { TriggerEditor } from './trigger-editor'
 import { OpenedTrigger, type OpenTrigger } from './trigger-list'
+import { TriggerSign } from './trigger-sign'
 
 /** One of a session's triggers: what it does next, when it goes off, and its actions as buttons. Its name opens it. */
 function Block({ entry, now, onOpen }: { entry: TriggerEntry; now: number; onOpen: () => void }) {
@@ -198,7 +199,7 @@ function SessionClock({
   )
   const [kept, setKept] = useState<ClockSaid | null>(said)
   if (said && (said.words !== kept?.words || said.label !== kept.label)) setKept(said)
-  const shown = said ?? (due ? kept : null) ?? { words: '', label: 'Triggers', asks: false }
+  const shown = said ?? (due ? kept : null) ?? { words: '', label: 'Triggers', asks: false, sign: 'clock' as const }
   const count = countOf(entries)
   return (
     <>
@@ -208,7 +209,7 @@ function SessionClock({
         align="end"
         onOpenChange={setSheet}
         trigger={
-          <HeaderClock label={shown.label}>
+          <HeaderClock label={shown.label} icon={<TriggerSign kind={shown.sign} className="size-3 shrink-0" />}>
             {shown.words ? <span className={cn(shown.asks && ink.asking, ink.count)}>{shown.words}</span> : null}
             {!phone && count > 1 ? <span className={ink.count}>· {count}</span> : null}
           </HeaderClock>

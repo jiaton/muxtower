@@ -23,12 +23,12 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 it('one session, then another: a picked one is not offered twice, and a row can go again', () => {
   const now = open()
-  expect(screen.getByRole('alert')).toHaveTextContent('Pick a session.')
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose a session.')
   expect(screen.queryByRole('button', { name: 'Another session' })).toBeNull() // the first is still to be picked
   pick('Watched session', 'builder')
   expect(screen.queryByRole('alert')).toBeNull()
   press('Another session')
-  expect(options('Watched session 2')).toEqual(['Pick a session', 'buyer · deals', 'writer · shop'])
+  expect(options('Watched session 2')).toEqual(['Choose a session', 'buyer · deals', 'writer · shop'])
   pick('Watched session 2', 'writer')
   expect(now.value.sessions).toEqual(['builder', 'writer'])
   press('Remove watched session 1')

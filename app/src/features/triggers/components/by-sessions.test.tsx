@@ -27,7 +27,8 @@ function show(node: React.ReactNode) {
   const Wrapper = wrapper()
   return render(<Wrapper>{node}</Wrapper>)
 }
-const form = (hub: FakeHub, trigger?: Trigger) => show(<TriggerEditor hubs={[daemonOf(hub)]} trigger={trigger} onClose={vi.fn()} />)
+const form = (hub: FakeHub, trigger?: Trigger, to?: string) =>
+  show(<TriggerEditor hubs={[daemonOf(hub)]} trigger={trigger} to={to} onClose={vi.fn()} />)
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
 const sent = (hub: FakeHub) => hub.sent[0]![1] as Trigger
@@ -44,7 +45,7 @@ it('a new one: whose doing, which, and whom it goes round with is said before it
   form(hub)
   fireEvent.click(await screen.findByRole('radio', { name: 'A session…' }))
   press('Create')
-  expect(screen.getAllByText('Pick a session.')).toHaveLength(2) // whose doing, and where it goes
+  expect(screen.getAllByText('Choose a session.')).toHaveLength(2) // whose doing, and where it goes
   await screen.findAllByRole('option', { name: 'writer · shop' })
   pick('Watched session', 'writer')
   pick('Session', 'writer')
@@ -57,6 +58,42 @@ it('a new one: whose doing, which, and whom it goes round with is said before it
   await waitFor(() => expect(hub.sent).toHaveLength(1))
   expect(sent(hub).plan).toMatchObject({ when: null, events: { sessions: ['writer'], project: null, on: ['finished', 'failed'] } })
   expect(sent(hub).plan).not.toHaveProperty('hold_back')
+})
+
+it('an example picks no session: both are asked for, and the picked chip is brought into view', async () => {
+  const seen = vi.fn()
+  Element.prototype.scrollIntoView = seen
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  form(hub)
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  press('Wake the reviewer')
+  expect(seen.mock.contexts).toEqual([screen.getByRole('button', { name: 'Wake the reviewer' })])
+  const chosen = () =>
+    ['Watched session', 'Session'].map((name) => screen.getByRole<HTMLSelectElement>('combobox', { name }).selectedOptions[0]!.text)
+  expect(chosen()).toEqual(['Choose a session', 'Choose a session'])
+  press('Create')
+  expect(screen.getAllByText('Choose a session.')).toHaveLength(2)
+  pick('Watched session', 'writer') // one is known: only the other is asked for
+  expect(screen.getAllByText('Choose a session.')).toHaveLength(1)
+  press('Check CI until green')
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('')
+  expect(screen.getByText('Choose a session.')).toBeInTheDocument()
+  press('Wake the reviewer') // and the one chosen is not lost
+  expect(chosen()).toEqual(['writer · shop', 'Choose a session'])
+  expect(hub.sent).toEqual([])
+})
+
+it('from a session’s sheet: an example by what it does watches it, and asks whom to wake', async () => {
+  form(fakeHub('box', { level: 3, sessions: SESSIONS }), undefined, 'builder')
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('builder')
+  press('Wake the reviewer')
+  expect(screen.getByRole('combobox', { name: 'Watched session' })).toHaveValue('builder')
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('')
+  press('Create')
+  expect(screen.getAllByText('Choose a session.')).toHaveLength(1)
+  press('Every Monday, fresh')
+  expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('builder')
 })
 
 it('renamed, it still goes by the same: its events are sent as they were, and nothing else is switched', async () => {

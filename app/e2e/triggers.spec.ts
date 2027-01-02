@@ -141,6 +141,31 @@ const toEnd = (el: Element) => {
 }
 
 // A phone upright, one on its side, and one with its keyboard open.
+test('on a phone two examples and more stand in the form’s row, and the picked one is seen whole, clear of the fading edges', async ({
+  page,
+}) => {
+  await page.setViewportSize(SIZES.phone)
+  await openDemo(page, '#/triggers')
+  await page.getByRole('button', { name: 'New', exact: true }).click()
+  const row = page.getByRole('dialog', { name: 'New trigger' }).getByRole('group', { name: 'Examples' })
+  const whole = () =>
+    row.evaluate((group) => {
+      const box = group.querySelector('[data-scroll-row]')!
+      const [left, right] = [box.getBoundingClientRect().left, box.getBoundingClientRect().right]
+      const fade = (side: string) => parseFloat(getComputedStyle(box).getPropertyValue(`--fade-${side}`)) * 16
+      const inside = (b: Element, by = 0) =>
+        b.getBoundingClientRect().left >= left + by * fade('start') - 1 && b.getBoundingClientRect().right <= right - by * fade('end') + 1
+      const chips = [...group.querySelectorAll('[aria-pressed]')]
+      const picked = chips.find((c) => c.getAttribute('aria-pressed') === 'true')
+      return { chips: chips.filter((c) => inside(c)).length, picked: !!picked && inside(picked, 1) }
+    })
+  expect((await whole()).chips).toBeGreaterThanOrEqual(2)
+  for (const chip of await row.locator('[aria-pressed]').all()) {
+    await chip.click()
+    await expect.poll(async () => (await whole()).picked).toBe(true)
+  }
+})
+
 for (const [where, viewport, path] of [
   ['opened on a phone', { width: 412, height: 915 }, '#/triggers'],
   ['opened in a low window', { width: 915, height: 412 }, '#/triggers'],

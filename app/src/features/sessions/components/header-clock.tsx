@@ -1,4 +1,4 @@
-import { AlarmClock } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { Button, type ButtonProps } from '@/components/ui/button'
 import { ink } from '@/components/ui/intents'
 import { cn } from '@/lib/cn'
@@ -12,8 +12,8 @@ const HIT_FIRST_LINE = 'h-5 pointer-coarse:after:-top-1.5 pointer-coarse:after:-
 const HIT_SECOND_LINE = 'h-6 pointer-coarse:after:-top-4 pointer-coarse:after:bottom-0'
 
 /** The clock in a session's header: when its next trigger runs (`children`, as short as it can be said),
- *  `label` saying it whole. A button, for a `Popover`'s trigger. */
-export function HeaderClock({ label, children, className, ...props }: ButtonProps & { label: string }) {
+ *  `label` saying it whole, `icon` the sign of what sets that one off. A button, for a `Popover`'s trigger. */
+export function HeaderClock({ label, icon, children, className, ...props }: ButtonProps & { label: string; icon: ReactNode }) {
   const phone = useMediaQuery(PHONE_QUERY)
   return (
     <Button
@@ -24,7 +24,7 @@ export function HeaderClock({ label, children, className, ...props }: ButtonProp
       className={cn('flex shrink-0 items-center gap-1', ink.meta, HIT, phone ? HIT_FIRST_LINE : HIT_SECOND_LINE, className)}
       {...props}
     >
-      <AlarmClock aria-hidden className="size-3 shrink-0" />
+      {icon}
       {children}
     </Button>
   )

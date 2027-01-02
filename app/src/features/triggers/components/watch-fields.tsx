@@ -44,7 +44,7 @@ export function WatchFields({
             aria-invalid={!!errors.watched}
             onChange={(e) => pick(at, e.target.value)}
           >
-            {id ? null : <option value="">Pick a session</option>}
+            {id ? null : <option value="">Choose a session</option>}
             {/* one that is gone, or a project with nobody in it now, stays what it is set to */}
             {id && !id.startsWith(ANY) && !known.has(id) ? <option value={id}>{id}</option> : null}
             {id.startsWith(ANY) && !projects.some((g) => ANY + g.project === id) ? (

@@ -1,4 +1,4 @@
-import { AlarmClock, Play, Webhook } from 'lucide-react'
+import { Play } from 'lucide-react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { ink, listItem } from '@/components/ui/intents'
@@ -10,11 +10,12 @@ import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { paceText, slowedSaid } from '../model/events'
 import { makerText } from '../model/maker'
 import { isEnded, type TriggerEntry } from '../model/order'
-import { hasTwoClocks, lastSaid, nextSaid, scheduleText } from '../model/timing'
+import { hasTwoClocks, lastSaid, nextSaid, scheduleText, signOf } from '../model/timing'
 import { FRESH_FIRST, whereText } from '../model/where'
 import { FreshNow } from './fresh-now'
 import { ResultMark } from './result-mark'
 import { TriggerMenu } from './trigger-menu'
+import { TriggerSign } from './trigger-sign'
 
 export interface TriggerLineProps {
   entry: TriggerEntry
@@ -56,13 +57,12 @@ export function TriggerLine({ entry, now, sessionOf, hub, onOpen, onEdit }: Trig
   // The Concierge's own, for itself: where it goes says it already.
   const maker = goesTo && isAssistant(goesTo) && t.origin?.session_id === goesTo.id ? null : makerText(t, sessionOf)
   const twoClocks = !!t.plan && hasTwoClocks(t.plan, now)
-  const Source = t.plan ? AlarmClock : Webhook
   return (
     <li className={listItem({})} data-trigger={t.name}>
       <div className="flex items-center gap-1 pr-2 pl-4 sm:pr-3 sm:pl-6">
         <Button variant="plain" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-2 py-2 text-left">
           <span className={cn(ink.quiet, 'flex h-6 items-center')}>
-            <Source aria-hidden className="size-4" />
+            <TriggerSign kind={signOf(t)} className="size-4" />
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-baseline justify-between gap-3">

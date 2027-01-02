@@ -127,7 +127,7 @@ export function WhereFields({
               if (e.target.value !== OTHER) set({ to: e.target.value })
             }}
           >
-            {to ? null : <option value="">Pick a session</option>}
+            {to ? null : <option value="">Choose a session</option>}
             {/* what it is aimed at stays a choice when nobody is there now */}
             {to && !values.has(to) && !typing ? <option value={to}>{to}</option> : null}
             {byProject.map(([project, own]) => (

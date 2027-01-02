@@ -118,7 +118,11 @@ describe('the session header', () => {
     expect([...meta.querySelectorAll('[data-tag]')].map((t) => t.getAttribute('data-tag'))).toEqual(['role', 'project'])
   })
 
-  const clock = <HeaderClock label="Next run in 4 min, 2 triggers">4 min</HeaderClock>
+  const clock = (
+    <HeaderClock label="Next run in 4 min, 2 triggers" icon={null}>
+      4 min
+    </HeaderClock>
+  )
 
   it('on a phone, has the clock beside the name, so the role and the project keep their line', async () => {
     phone()

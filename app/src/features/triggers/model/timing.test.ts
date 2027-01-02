@@ -215,7 +215,7 @@ describe('the clock in a session’s header', () => {
   })
 
   it('the soonest of several, named whole in its label', () => {
-    expect(clockSaid([next(at(9, 0, 4, 0, 2027), 'far'), next(at(14, 24), 'near')], now)).toEqual({ words: '4 min', label: 'Next run in 4 min: near', asks: false }) // prettier-ignore
+    expect(clockSaid([next(at(9, 0, 4, 0, 2027), 'far'), next(at(14, 24), 'near')], now)).toEqual({ words: '4 min', label: 'Next run in 4 min: near', asks: false, sign: 'clock' }) // prettier-ignore
   })
 
   it('a run that goes or waits before any time; why it waits is in the label', () => {
@@ -227,7 +227,7 @@ describe('the clock in a session’s header', () => {
 
   it('none that will go off: only one that paused itself is said', () => {
     const failed = timer('a', { enabled: false, paused_by: 'failures', needs_owner: 'failures', plan: plan({ next_at: null }) })
-    expect(clockSaid([failed], now)).toEqual({ words: 'paused', label: 'Paused after 3 failures: a', asks: true })
+    expect(clockSaid([failed], now)).toEqual({ words: 'paused', label: 'Paused after 3 failures: a', asks: true, sign: 'clock' })
     expect(words(failed, next(at(14, 24)))).toBe('4 min')
     expect(words(timer('a', { enabled: false, paused_by: 'owner' }), outside('b'))).toBeUndefined()
     expect(words(timer('a', { plan: plan({ next_at: null }) }))).toBeUndefined() // for a moment, between two runs

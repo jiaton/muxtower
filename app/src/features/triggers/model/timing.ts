@@ -145,6 +145,10 @@ const UNREADABLE = "This muxtower can't read its schedule"
  *  do has no `when` either, and can be read. */
 export const isUnreadable = ({ plan }: Pick<Trigger, 'plan'>) => !!plan && !plan.when && !plan.events
 
+/** What sets it off, by the sign it has (`TriggerSign`): the clock, what a session does, or an event from outside. */
+export type SignKind = 'clock' | 'session' | 'outside'
+export const signOf = ({ plan }: Pick<Trigger, 'plan'>): SignKind => (!plan ? 'outside' : plan.events ? 'session' : 'clock')
+
 /** How often it goes off in a day; 0 for one that does so once. */
 export function runsADay(when: When): number {
   if (when.kind === 'every') return Math.round(86_400 / when.seconds)
@@ -245,6 +249,8 @@ export interface ClockSaid {
   label: string
   /** it waits for the owner */
   asks: boolean
+  /** of the trigger it speaks of */
+  sign: SignKind
 }
 
 const SOON_MS = 12 * 3_600_000
@@ -264,18 +270,23 @@ function clockWord(at: number, now: number): string {
 export function clockSaid(triggers: readonly Trigger[], now: number): ClockSaid | null {
   const active = triggers.filter((t) => t.plan && t.enabled && !t.plan.ended && t.approval.state !== 'rejected')
   const going = active.find((t) => t.run && isGoing(t.run))
-  if (going) return { words: 'now', label: `Runs now: ${going.name}`, asks: false }
+  if (going) return { words: 'now', label: `Runs now: ${going.name}`, asks: false, sign: signOf(going) }
   const waiting = active.find((t) => t.run)
   if (waiting)
-    return { words: 'waits', label: `Waits: ${[waiting.name, waitsFor(waiting.run!, now)].filter(Boolean).join(', ')}`, asks: false }
+    return {
+      words: 'waits',
+      label: `Waits: ${[waiting.name, waitsFor(waiting.run!, now)].filter(Boolean).join(', ')}`,
+      asks: false,
+      sign: signOf(waiting),
+    }
   const next = active.filter((t) => t.plan!.next_at).sort((a, b) => Date.parse(a.plan!.next_at!) - Date.parse(b.plan!.next_at!))[0]
   if (next) {
     const at = next.plan!.next_at!
-    return { words: clockWord(Date.parse(at), now), label: `Next run ${timeUntil(at, now)}: ${next.name}`, asks: false }
+    return { words: clockWord(Date.parse(at), now), label: `Next run ${timeUntil(at, now)}: ${next.name}`, asks: false, sign: signOf(next) }
   }
   if (active.length) return null
   const paused = triggers.find((t) => pausedItself(t) && !t.plan?.ended)
-  return paused ? { words: 'paused', label: `${pausedItself(paused)}: ${paused.name}`, asks: true } : null
+  return paused ? { words: 'paused', label: `${pausedItself(paused)}: ${paused.name}`, asks: true, sign: signOf(paused) } : null
 }
 
 export type Result = NonNullable<TriggerRun['result']>

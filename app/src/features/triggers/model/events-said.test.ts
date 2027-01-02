@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest'
-import { at, byEvents, NOW, plan, run, timer } from '../test/timers'
+import { at, byEvents, NOW, outside, plan, run, timer } from '../test/timers'
 import { hasActiveTimer, hasClock, type TriggerEntry } from './order'
 import { planAgain, sentPlan } from './form'
-import { historyLines, isUnreadable, nextSaid, planText, wholeEnd } from './timing'
+import { clockSaid, historyLines, isUnreadable, nextSaid, planText, signOf, wholeEnd } from './timing'
 
 const now = NOW.getTime()
 const ended = (why: 'archived' | 'runs') => ({ ended: { at: at(13).toISOString(), why } })
@@ -14,6 +14,14 @@ it('one that goes by what sessions do has no time, and can be read all the same'
   expect(planText(tell, now)).toBe('when writer finishes')
   expect(planText(byEvents('few', {}, { ends: { when_done: false, runs: 50 } }), now)).toBe('when writer finishes, 50 runs')
   expect([wholeEnd(tell, now), nextSaid(tell, now)]).toEqual(['never', { words: '', asks: false }])
+})
+
+it('the clock is a timer’s sign alone, also in a session’s header', () => {
+  const paused = byEvents('tell-me', { enabled: false, needs_owner: 'rounds' })
+  expect([timer('a'), byEvents('b'), outside('c')].map(signOf)).toEqual(['clock', 'session', 'outside'])
+  expect(signOf(timer('odd', { plan: plan({ when: null }) }))).toBe('clock') // a timer nobody can read now
+  expect(clockSaid([paused], now)).toMatchObject({ words: 'paused', sign: 'session' })
+  expect(clockSaid([paused, timer('a')], now)).toMatchObject({ sign: 'clock' })
 })
 
 it('no clock for one without a time', () => {

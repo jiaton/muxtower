@@ -21,7 +21,7 @@ import { useCheck, useCreateTrigger, useRotateSecret, useStartModes, useTimers, 
 import { useLayer } from '../hooks/use-layer'
 import { lengthOf, MAX_PUSHED } from '../model/draft'
 import { circleText } from '../model/events'
-import { examplesFor, withExample, type Example } from '../model/examples'
+import { examplesFor, filledBy, withExample, type Example } from '../model/examples'
 import {
   changed,
   checkOf,
@@ -60,7 +60,7 @@ const MORE = ['name', 'count', 'lastDay', 'message', 'filter', 'dedupe', 'rate']
  * held here alone, as the trigger was when it opened: a list read again, a hub that goes away or a page folded does not
  * touch it. Nothing is said wrong until a save is tried.
  *
- * `hubs`: where a new one can be made, the first chosen. `to`: the session it is for already. `example`: what it begins
+ * `hubs`: where a new one can be made, the first chosen. `to`: the session whose sheet it is opened in. `example`: what it begins
  * filled in with.
  */
 export function TriggerEditor({
@@ -90,7 +90,7 @@ export function TriggerEditor({
   const [start] = useState(Date.now)
   const [typed, setTyped] = useState<Partial<FormDraft>>({})
   const [example, setExample] = useState(begins)
-  const draft: FormDraft = { ...(was?.form ?? newForm(start, zone, to)), ...example?.fills, ...typed }
+  const draft: FormDraft = { ...(was?.form ?? newForm(start, zone, to)), ...(example ? filledBy(example, to) : {}), ...typed }
   const set = (patch: Partial<FormDraft>) => setTyped((d) => ({ ...d, ...patch }))
   const [tried, setTried] = useState(false)
   const [more, setMore] = useState(false)

@@ -263,7 +263,7 @@ describe('what is wrong', () => {
     expect(wrong({ when: 'repeats', unit: 'days', days: [] })).toEqual({ days: 'Pick a day.' })
     expect(wrong({ when: 'repeats', ends: 'count', count: 'x' }).count).toBeTruthy()
     expect(wrong({ when: 'repeats', ends: 'date', lastDay: '2026-12-29' }).lastDay).toBe('This day is past.')
-    expect(wrong({ when: 'repeats', instruction: ' ', to: '' })).toMatchObject({ instruction: expect.any(String), to: 'Pick a session.' })
+    expect(wrong({ when: 'repeats', instruction: ' ', to: '' })).toMatchObject({ instruction: expect.any(String), to: 'Choose a session.' })
     // what is only for events from outside is not asked of a timer
     expect(wrong({ when: 'repeats', rate: '0', dedupe: true })).toEqual({})
     expect(wrong({ when: 'outside', rate: '0', instruction: '' })).toEqual({ rate: expect.any(String) })
