@@ -27,6 +27,10 @@ const scrollerOf = (el: Locator) =>
     return at!
   })
 
+/** Until the entry on top says so many layers are open on it: what closed has had its entry taken back. */
+const layersLeft = (page: Page, n: number) =>
+  expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerLayers ?? 0)).toBe(n)
+
 /** The picture shown large: its stage inside the viewer. */
 const preview = (page: Page) => page.getByTestId('image-stage')
 
@@ -114,6 +118,37 @@ test('a dialog opened from the sessions drawer: Back closes the dialog, then the
   await expect(page).toHaveURL(LIST)
 })
 
+test('one dialog over another, or over the sessions drawer, closed by its own button: the next Back closes what is under it', async ({
+  page,
+}) => {
+  await openConversation(page)
+  await page.getByRole('button', { name: 'Session details' }).click()
+  const details = page.getByRole('dialog', { name: 'Session details' })
+  await details.getByRole('button', { name: /Context & usage/ }).click()
+  const dialogs = page.locator('[role="dialog"]:not([data-drawer])')
+  await expect(dialogs).toHaveCount(2)
+  await dialogs.last().getByRole('button', { name: 'Close' }).click()
+  await expect(dialogs).toHaveCount(1)
+  await layersLeft(page, 1)
+  await page.goBack()
+  await expect(dialogs).toHaveCount(0)
+  await expect(page).toHaveURL(SESSION)
+
+  await page.getByRole('button', { name: /^Show sessions/ }).click()
+  const drawer = page.locator('[data-drawer][aria-label="Sessions"]')
+  await drawer.getByRole('button', { name: 'New session', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /New session/ })
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await layersLeft(page, 1)
+  await expect(drawer).toHaveAttribute('aria-modal', 'true')
+  await page.goBack()
+  await expect(drawer).not.toHaveAttribute('aria-modal', 'true')
+  await expect(page).toHaveURL(SESSION)
+  await page.goBack()
+  await expect(page).toHaveURL(LIST)
+})
+
 test('the side chat: Back closes it, the session stays', async ({ page }) => {
   await openDemo(page, '#/')
   await page.locator('a[href$="/s/docs"]').first().click()
@@ -154,6 +189,23 @@ test('a menu shown as a sheet: Back closes it, the session stays; an item openin
   await page.goBack()
   await expect(rename).toHaveCount(0)
   await expect(page).toHaveURL(SESSION)
+  await page.goBack()
+  await expect(page).toHaveURL(LIST)
+})
+
+test('a dialog opened from a menu’s sheet and closed by its own button leaves no entry: the next Back leaves the session', async ({
+  page,
+}) => {
+  await openConversation(page)
+  await page.getByRole('button', { name: 'More actions' }).click()
+  await page
+    .locator('[role="menu"][data-sheet]')
+    .getByRole('menuitem', { name: /^Rename/ })
+    .click()
+  const rename = page.getByRole('dialog', { name: /Rename/ })
+  await rename.getByRole('button', { name: 'Close' }).click()
+  await expect(rename).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => (history.state as Record<string, unknown> | null)?.muxtowerLayer ?? 0)).toBe(0)
   await page.goBack()
   await expect(page).toHaveURL(LIST)
 })

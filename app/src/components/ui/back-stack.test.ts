@@ -180,6 +180,42 @@ describe('the back stack', () => {
     expect(mark()).toBe(0)
   })
 
+  it('one opened over another that is gone only then (a menu’s item opening a dialog), closed by the page: no entry of either is left', async () => {
+    const menu = overlay()
+    const dialog = overlay() // over it: the menu is there yet
+    menu.release()
+    await settle()
+    expect(openLayers()).toBe(1)
+    const both = pops(2)
+    dialog.release()
+    await both
+    expect(mark()).toBe(0) // on the page's own entry: the next Back leaves it
+    const left = vi.spyOn(history, 'back')
+    await settle()
+    expect(left).not.toHaveBeenCalled() // and no step further
+  })
+
+  it('the reader’s Back pressed while both entries are being taken back: it leaves the page, and nothing is ignored later', async () => {
+    history.replaceState({ page: 'list' }, '', '/#/')
+    history.pushState({ page: 'session' }, '', '/#/s')
+    const menu = overlay()
+    const dialog = overlay()
+    menu.release()
+    await settle()
+    // The browser merges our second back() with the reader's: one traversal, two entries down, one popstate.
+    const [back, realGo] = [history.back.bind(history), history.go.bind(history)]
+    vi.spyOn(history, 'back')
+      .mockImplementationOnce(back)
+      .mockImplementationOnce(() => realGo(-2))
+    const both = pops(2)
+    dialog.release()
+    await both
+    expect(history.state).toEqual({ page: 'list' })
+    const next = overlay()
+    await pressBack()
+    expect(next.closed).toHaveBeenCalledOnce()
+  })
+
   it('closed by a route change: nothing taken back; Back from the new page steps over the stale entry', async () => {
     const release = openLayer(() => {})
     history.pushState({ router: 1 }, '', '/#/settings') // the router's navigation

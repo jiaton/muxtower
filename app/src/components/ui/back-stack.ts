@@ -65,7 +65,10 @@ function onPop(e: PopStateEvent) {
     ours--
     // Ours only ever lands at or above every open layer (it takes back entries over them all). Landing under one,
     // the reader's own Back went with it (the two traversals merged into one popstate): handled as theirs.
-    if (topId() <= at) return arm()
+    // On an entry above them all whose layer is gone (a menu's, whose item opened the dialog just closed before the menu
+    // itself was gone): that one is taken back too, else the next Back would do nothing but leave it.
+    if (topId() < at) return stepBack(1)
+    if (topId() === at) return arm()
   }
   released.clear()
   const closing: Layer[] = []
@@ -130,6 +133,11 @@ function takeBack() {
   released.clear()
   if (!ids.length || href === undefined || !ids.includes(at) || location.href !== href) return
   if (performance.now() - linked < LINK_MS) return
+  stepBack(ids.length)
+}
+
+/** Back by the stack itself, over `entries` of layers that are gone: its popstate is ours. */
+function stepBack(entries: number) {
   ours++
   clearTimeout(oursTimer)
   // One that never came (merged into another) is not waited for.
@@ -137,8 +145,8 @@ function takeBack() {
     ours = 0
     arm()
   }, OURS_MS)
-  if (ids.length === 1) history.back()
-  else history.go(-ids.length)
+  if (entries === 1) history.back()
+  else history.go(-entries)
 }
 
 /** Opens a layer: its entry pushed (or a just-closed layer's, still on top, taken over). `close` is called
