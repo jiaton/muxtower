@@ -49,14 +49,15 @@ const MEDIAN_BUDGETS = { sessionSwitch: 4, longConversation: 4.5 }
  *  - the 4-core machine it was made on: 270-285 / 1320-1470 ms (the longest, the app's script evaluating, not
  *    a render); 690-730 / 2000-2040 ms while the shut drawers' list and sidebar were drawn with the session in
  *    one task;
- *  - GitHub's 4-core runner: 209 / 995 ms, about 0.77 of the first, so about 545 ms for the old drawing.
- *  450 ms leaves about 2.15× the runner's longest and 1.65× the first machine's, and the old drawing fails on
- *  both. The CPU is a backstop against a gross regression only (about 2× the first machine, 2.8× the runner).
- *  These ms hold on GitHub alone: a slower machine took 495-518 ms for what took the runner 173 (2027-01). Elsewhere the
+ *  - GitHub's 4-core runner, the one these ms are for: a median of 204 / 813 ms over nine release-candidate runs
+ *    (2027-01, 0.1.416 to 0.1.421), from 162 / 660 to 258 / 1018 as the runner's speed varies;
+ *    about 545 ms for the old drawing.
+ *  The limits are 1.75 times that median, which leaves 1.4 times the slowest of the nine, and the old drawing fails.
+ *  They hold on GitHub alone: a slower machine took 495-518 ms for what took the runner 173 (2027-01). Elsewhere the
  *  last release is built and opened in turn with this build, and neither may be over `COLD_OVER_RELEASE` times its.
  *  The test prints both, with the machine's cores. */
-const COLD_TASK_BUDGET_MS = 450
-const COLD_BUDGET_MS = 2800
+const COLD_TASK_BUDGET_MS = 360
+const COLD_BUDGET_MS = 1420
 const COLD_OVER_RELEASE = 1.2
 
 const REPORT = !!process.env.MUXTOWER_SWITCH_REPORT
