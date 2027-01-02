@@ -18,7 +18,7 @@ from muxtower.triggers.plans import EndReason, PausedBy, RunBy, TriggerRun
 from muxtower.triggers.session_events import SessionEvents
 from tests.fakes import FakeTmux
 from tests.session_doings import Doings
-from tests.session_triggers import events, made, row_of, takes_events, waiting
+from tests.session_triggers import events, made, row_of, waiting
 from tests.timers import Hub
 
 SHOP = "acme/shop"
@@ -27,7 +27,6 @@ SHOP = "acme/shop"
 class Shop(Hub):
     def __init__(self, app: FastAPI, tmux: FakeTmux, folder: Path) -> None:
         super().__init__(app, tmux, folder)
-        takes_events(self)
         Doings(self)  # their conversations can be read
         self.pm, self.writer, self.tester = (self.agent(n, n) for n in ("pm", "writer", "tester"))
         for session in (self.pm, self.writer, self.tester):

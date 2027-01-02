@@ -21,7 +21,7 @@ from muxtower.triggers.session_events import MAX_NAMED, SessionEvent, SessionEve
 from muxtower.triggers.tool_events import asked_for
 from tests.fakes import FakeTmux
 from tests.session_doings import Doings
-from tests.session_triggers import events, made, row_of, takes_events
+from tests.session_triggers import events, made, row_of
 from tests.test_concierge_timers import Assistant
 from tests.timers import Hub
 
@@ -33,7 +33,6 @@ class Agents(Hub):
 
     def __init__(self, app: FastAPI, tmux: FakeTmux, folder: Path) -> None:
         super().__init__(app, tmux, folder)
-        takes_events(self)
         self.pm, self.writer, self.tester, self.other = (
             self.agent(name, name) for name in ("pm", "writer", "tester", "other")
         )
@@ -325,7 +324,6 @@ def test_the_concierge_for_itself_at_once_and_for_others_by_approval(
     make_app: Callable[..., FastAPI], tmux: FakeTmux, tmp_path: Path
 ) -> None:
     hub = Assistant(make_app(**{"concierge.enabled": True, "concierge.cwd": tmp_path / "home"}), tmux, tmp_path)
-    takes_events(hub)
     writer = hub.agent("writer", "writer")
     hub.app.state.teams.set_project(hub.other, PROJECT)
     given = {"instruction": "Look", "when_session": [writer]}

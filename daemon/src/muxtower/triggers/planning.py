@@ -202,7 +202,7 @@ class Planner:
         self.now = now
         self.setting: Callable[[], str] = lambda: ""  # the owner's zone as set (`inbox.timezone`); set by the app
         self.system: Callable[[], str | None] = clock.system_zone
-        self.events_too = False  # whether this hub has triggers that go by what sessions do (`Timers.level` 3)
+        self.events_too = True  # whether this hub has triggers that go by what sessions do (`Timers.level` 3)
         self.modes: Callable[[], StartModes | None] = lambda: None  # what a new session's mode is, where none is named
         self.hurry: Callable[[int], None] = lambda _run_id: None  # a reminder's next try: now; set by the engine
         self.session: Callable[[str], Session | None] = lambda _to: None  # whom a delivery reaches now; set by the app

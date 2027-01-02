@@ -16,7 +16,7 @@ from muxtower.triggers.plan_store import stamp
 from muxtower.triggers.plans import Every, NewPlan, PausedBy, RunBy, RunResult, RunState
 from tests.fakes import FakeTmux
 from tests.session_doings import Doings
-from tests.session_triggers import events, made, row_of, takes_events
+from tests.session_triggers import events, made, row_of
 from tests.timers import Hub
 
 MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
@@ -24,7 +24,7 @@ MINUTE, HOUR = timedelta(minutes=1), timedelta(hours=1)
 
 @pytest.fixture
 def hub(app: FastAPI, tmux: FakeTmux, tmp_path: Path) -> Hub:
-    hub = takes_events(Hub(app, tmux, tmp_path))
+    hub = Hub(app, tmux, tmp_path)
     hub.app.state.session_causes.clock = lambda: hub.seconds
     return hub
 

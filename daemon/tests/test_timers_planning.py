@@ -101,7 +101,7 @@ def test_the_zone_told_is_the_zone_kept(
     planner = hub.service.planner
     planner.setting, planner.system = lambda: setting, lambda: system
     timers = hub.client.get("/v1/triggers/timers", headers=hub.auth).json()
-    assert timers == {"available": True, "zone": told, "level": 2}
+    assert timers == {"available": True, "zone": told, "level": 3}
     plan = {"when": DAILY, "browser_zone": browser}
     if kept is None:
         assert "which time zone" in refused(hub, 400, plan=plan)

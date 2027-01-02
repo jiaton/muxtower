@@ -1,5 +1,5 @@
-"""What the API says of triggers set off by what sessions do, before they are built: the shapes, what is refused, and
-the tables. Made-up data only."""
+"""What the API says of triggers set off by what sessions do: the shapes, what is refused, and the tables.
+Made-up data only."""
 
 import json
 from pathlib import Path
@@ -70,7 +70,8 @@ def test_a_plan_goes_by_the_clock_or_by_events(rig: Rig, plan: dict[str, Any]) -
     assert answer.status_code == 400 and rig.app.state.triggers.get(made.id) == made
 
 
-def test_a_hub_that_has_none_yet_makes_none(rig: Rig) -> None:
+def test_a_hub_where_they_are_switched_off_makes_none(rig: Rig) -> None:
+    rig.service.planner.events_too = False
     level = rig.client.get("/v1/triggers/timers", headers=rig.auth).json()["level"]
     status, why = asked(rig, EVENTS)
     assert (level, status) == (2, 409) and "what sessions do" in why

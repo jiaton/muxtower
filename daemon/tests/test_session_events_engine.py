@@ -16,7 +16,7 @@ from muxtower.triggers.plans import EndReason, PausedBy, RunBy, RunReason, RunSt
 from muxtower.triggers.session_events import SessionEvents
 from muxtower.triggers.tools import TriggerTools
 from tests.fakes import FakeTmux
-from tests.session_triggers import events, made, ran, row_of, takes_events, waiting
+from tests.session_triggers import events, made, ran, row_of, waiting
 from tests.timers import NOON, Hub
 
 
@@ -200,7 +200,6 @@ def test_its_line_in_an_agents_list(hub: Hub) -> None:
 
 
 def test_the_owner_makes_and_changes_one(hub: Hub) -> None:
-    takes_events(hub)
     writer, other, pm = hub.agent("writer"), hub.agent("other"), hub.agent("pm")
     plan = {"events": {"sessions": [writer], "on": ["finished"]}}
     body = {"name": "tell-pm", "instruction": "look", "action": {"kind": "deliver", "to": pm}, "plan": plan}
