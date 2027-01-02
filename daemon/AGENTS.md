@@ -66,6 +66,8 @@ src/muxtower/
               hosts.py the Host check on its listeners, name.py the .local name; its keys come from the file only.
               A router lookup here that can come back empty returns why (`Unknown`), never a silent None, and the CLI says it
               with one next step (`router.py` `next_step`)
+  mac_helper/ muxtower helper for macOS, a small app that is the parent of a tmux server: helper.c, Info.plist, bundle.py (what
+              the built app holds, to the byte); built and tried by `scripts/mac-helper`. Nothing starts it yet
   connection/ how a request reached the daemon, for display only (`GET /v1/connection`): registry.py (which headers mean
               what, a table), classify.py (pure), serve_config.py (what this machine's Tailscale serves, pure), words.py;
               service.py also turns Tailscale Funnel off. Nothing else may import it: a label is never an input to a
