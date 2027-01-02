@@ -23,6 +23,9 @@ const of = (s: AllTriggers, daemonId: string, sessionId: string) => s.index.get(
 export const useSessionTriggers = (daemonId: string, sessionId: string): readonly TriggerEntry[] =>
   useStore((s) => of(s, daemonId, sessionId))
 
+/** Every hub's, to look for those a session sets off elsewhere (`setOffBy`). */
+export const useTriggerEntries = (): readonly TriggerEntry[] => useStore((s) => s.entries)
+
 /** A session has a timer that will go off: its row's clock. */
 export const useHasActiveTimer = (daemonId: string, sessionId: string) => useStore((s) => hasActiveTimer(of(s, daemonId, sessionId)))
 

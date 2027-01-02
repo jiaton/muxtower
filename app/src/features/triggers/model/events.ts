@@ -30,11 +30,15 @@ export function doingText({ project, on }: SessionEvents, watched: Trigger['watc
           first.map((s) => s.name),
           'or',
         )
-  return `${who} ${list(
+  return doesText(who, on)
+}
+
+/** "writer finishes", "writer needs you or fails". */
+export const doesText = (who: string, on: readonly SessionEvent[]) =>
+  `${who} ${list(
     on.map((one) => DOES[one]),
     'or',
   )}`
-}
 
 /** From here on the line says how often it ran. */
 const OFTEN = 24

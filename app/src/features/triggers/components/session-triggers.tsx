@@ -1,5 +1,5 @@
 import { History, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Banner } from '@/components/ui/banner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -12,12 +12,14 @@ import { useDaemon } from '@/lib/daemons/store'
 import { PHONE_QUERY, useMediaQuery } from '@/lib/use-media-query'
 import { useNow } from '@/lib/use-now'
 import { HeaderClock } from '@/features/sessions/components/header-clock'
-import { useSession } from '@/features/sessions/api/use-sessions'
-import { useHasTimers, useSessionTriggers } from '../api/session-index'
+import { useDaemonSessions, useSession } from '@/features/sessions/api/use-sessions'
+import { useHasTimers, useSessionTriggers, useTriggerEntries } from '../api/session-index'
 import { useTriggerActions } from '../hooks/use-trigger-actions'
 import { makerText } from '../model/maker'
-import { countOf, hasClock, ordered, type TriggerEntry } from '../model/order'
+import { doesText } from '../model/events'
+import { countOf, hasClock, ordered, setOffBy, type TriggerEntry } from '../model/order'
 import { clockSaid, hasTwoClocks, nextSaid, pausedShort, planText, type ClockSaid } from '../model/timing'
+import { doesThere } from '../model/where'
 import { AskAgent } from './ask-agent'
 import { DeleteTrigger } from './delete-trigger'
 import { FreshNow } from './fresh-now'
@@ -79,7 +81,46 @@ function AskItsAgent({ daemonId, sessionId }: { daemonId: string; sessionId: str
   return timers && session?.source === 'launched' && !session.archived_at && !session.login_terminal ? <AskAgent /> : null
 }
 
-/** `empty`: what stands under "No triggers yet". */
+/** The triggers this session sets off elsewhere, under what it does for that: each with what it does there. A tap opens one;
+ *  the rest is done where it goes, or on the page. */
+function Elsewhere({
+  daemonId,
+  name,
+  groups,
+  onOpen,
+}: {
+  daemonId: string
+  /** the session's */
+  name: string
+  groups: ReturnType<typeof setOffBy>
+  onOpen: (open: OpenTrigger) => void
+}) {
+  const sessions = useDaemonSessions(daemonId).data
+  return groups.map(({ on, entries: own }) => {
+    const title = `When ${doesText(name, on)}`
+    return (
+      <section key={title} aria-label={title} className="flex flex-col pt-3">
+        <h3 className={cn(ink.eyebrow, 'break-words')}>{title}</h3>
+        <ul className={cn(look.rows, 'flex flex-col')}>
+          {own.map(({ key, trigger: t }) => (
+            <li key={key}>
+              <Button
+                variant="plain"
+                onClick={() => onOpen({ key, editing: null })}
+                className="flex w-full min-w-0 items-baseline justify-between gap-3 py-2 text-left"
+              >
+                <span className={cn(ink.body, 'max-w-3/5 shrink-0 truncate')}>{t.name}</span>
+                <span className={cn(ink.meta, 'truncate')}>{doesThere(t, (id) => sessions?.find((s) => s.id === id)?.name)}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  })
+}
+
+/** `empty`: what stands there while none is aimed at it. */
 function Blocks({ entries, empty, onOpen }: { entries: readonly TriggerEntry[]; empty: ReactNode; onOpen: (open: OpenTrigger) => void }) {
   const now = useNow()
   const [showEnded, setShowEnded] = useState(false)
@@ -87,13 +128,7 @@ function Blocks({ entries, empty, onOpen }: { entries: readonly TriggerEntry[]; 
   const block = (entry: TriggerEntry) => (
     <Block key={entry.key} entry={entry} now={now} onOpen={() => onOpen({ key: entry.key, editing: null })} />
   )
-  if (!entries.length)
-    return (
-      <div className="flex flex-col gap-1">
-        <p className={ink.hint}>No triggers yet</p>
-        {empty}
-      </div>
-    )
+  if (!entries.length) return <div className="flex flex-col gap-1">{empty}</div>
   return (
     <div>
       {open.length ? (
@@ -120,11 +155,14 @@ function Blocks({ entries, empty, onOpen }: { entries: readonly TriggerEntry[]; 
   )
 }
 
-/** A session's triggers, the one sheet of them: every one aimed at it, and New with the session chosen. Its parts, for
+/** A session's triggers, the one sheet of them: every one aimed at it, those it sets off elsewhere, and New with the session chosen. Its parts, for
  *  the two ways in: `over` is drawn outside what holds the list, so that it stays when a popover closes under it. */
 function useSheet(daemonId: string, sessionId: string) {
   const daemon = useDaemon(daemonId)
   const entries = useSessionTriggers(daemonId, sessionId)
+  const all = useTriggerEntries()
+  const { session } = useSession(daemonId, sessionId)
+  const elsewhere = useMemo(() => (session ? setOffBy(all, daemonId, session) : []), [all, daemonId, session])
   const [open, setOpen] = useState<OpenTrigger | null>(null)
   const [making, setMaking] = useState(false)
   return {
@@ -136,10 +174,24 @@ function useSheet(daemonId: string, sessionId: string) {
         <Plus /> New
       </Button>
     ),
-    list: <Blocks entries={entries} empty={<AskItsAgent daemonId={daemonId} sessionId={sessionId} />} onOpen={setOpen} />,
+    list: (
+      <>
+        <Blocks
+          entries={entries}
+          empty={
+            <>
+              {elsewhere.length ? null : <p className={ink.hint}>No triggers yet</p>}
+              <AskItsAgent daemonId={daemonId} sessionId={sessionId} />
+            </>
+          }
+          onOpen={setOpen}
+        />
+        <Elsewhere daemonId={daemonId} name={session?.name ?? ''} groups={elsewhere} onOpen={setOpen} />
+      </>
+    ),
     over: (
       <>
-        <OpenedTrigger entries={entries} open={open} onChange={setOpen} />
+        <OpenedTrigger entries={all} open={open} onChange={setOpen} />
         {making && daemon ? <TriggerEditor hubs={[daemon]} to={sessionId} onClose={() => setMaking(false)} /> : null}
       </>
     ),

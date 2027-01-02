@@ -1,12 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import type { Trigger } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
-import { at, outside, plan, run, timer } from '../test/timers'
-import { bySession, countOf, entriesOf, hasActiveTimer, hasClock, needsOwner, ordered } from './order'
+import { session } from '../test/hub'
+import { at, byEvents, outside, plan, run, timer } from '../test/timers'
+import { bySession, countOf, entriesOf, hasActiveTimer, hasClock, needsOwner, ordered, setOffBy } from './order'
 
 const hub = (id: string) => ({ id, name: id, url: `http://${id}.test`, token: 't' }) as Daemon
 const ended = (why: 'done' | 'runs', hour: number) => plan({ next_at: null, ended: { at: at(hour).toISOString(), why } })
 const entries = (...triggers: Trigger[]) => entriesOf([{ daemon: hub('d1'), triggers, timers: true }])
+
+describe('what a session sets off elsewhere', () => {
+  const events = (more: object) => ({ events: { sessions: [], project: null, on: ['finished' as const], ...more } })
+  const all = entries(
+    byEvents('tell-me', {}, events({ sessions: ['writer', 'keeper'] })),
+    byEvents('mend-it', {}, events({ sessions: ['writer'], on: ['failed'] })),
+    byEvents('whole-shop', {}, events({ project: 'acme/shop' })),
+    byEvents('of-another', {}, events({ sessions: ['keeper'] })),
+    byEvents('its-own', { session_id: 'writer' }, events({ project: 'acme/shop' })),
+    byEvents('over', {}, { ...events({ sessions: ['writer'] }), ...ended('runs', 9) }),
+    byEvents('no-thanks', { approval: { state: 'rejected' } }, events({ sessions: ['writer'] })),
+    timer('by-the-clock'),
+    outside('from-outside'),
+  )
+  const names = (...args: Parameters<typeof setOffBy>) =>
+    setOffBy(...args).map((g) => [g.on.join(), ...g.entries.map((e) => e.trigger.name)])
+
+  it('those that name it, or any of its project, by what it does', () => {
+    expect(names(all, 'd1', session('writer'))).toEqual([['failed', 'mend-it'], ['finished', 'tell-me', 'whole-shop']]) // prettier-ignore
+    expect(names(all, 'd2', session('writer'))).toEqual([]) // another hub's session
+  })
+
+  it('a hidden one is none of its project’s, and still one that is named', () => {
+    expect(names(all, 'd1', session('writer', { hidden: true }))).toEqual([['failed', 'mend-it'], ['finished', 'tell-me']]) // prettier-ignore
+  })
+})
 
 describe('the page’s order', () => {
   it('what needs the owner, then by next time, from outside, paused; ended apart, the newest first', () => {

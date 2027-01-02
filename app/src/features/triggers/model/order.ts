@@ -1,6 +1,7 @@
 /** The triggers of every hub as the app lists them: each once, in the page's order, and by the session they are
  *  aimed at. */
-import type { Trigger } from '@/lib/api/types'
+import { listingOf } from '@/lib/api/listing'
+import type { Session, SessionEvent, Trigger } from '@/lib/api/types'
 import type { Daemon } from '@/lib/daemons/types'
 import { pausedItself } from './timing'
 
@@ -90,6 +91,31 @@ export function bySession(entries: readonly TriggerEntry[]): ReadonlyMap<string,
     else index.set(key, [entry])
   }
   return index
+}
+
+/** The triggers a session sets off elsewhere by what it does, by what that is, each group in the page's order: those that
+ *  name it, or any session of its project (a hidden or archived one is none of those). One that goes to the session itself
+ *  stands among its own; of the ended and the rejected nothing comes. */
+export function setOffBy(
+  entries: readonly TriggerEntry[],
+  daemonId: string,
+  session: Pick<Session, 'id' | 'project' | 'hidden' | 'archived_at'>,
+): { on: readonly SessionEvent[]; entries: TriggerEntry[] }[] {
+  const groups = new Map<string, { on: readonly SessionEvent[]; entries: TriggerEntry[] }>()
+  for (const entry of ordered(entries).open) {
+    const { trigger: t } = entry
+    const events = t.plan?.events
+    if (!events || entry.daemon.id !== daemonId || isRejected(t) || t.session_id === session.id) continue
+    const means = events.project
+      ? events.project === session.project && listingOf(session) === 'listed'
+      : events.sessions?.includes(session.id)
+    if (!means) continue
+    const key = events.on.join()
+    const group = groups.get(key) ?? { on: events.on, entries: [] }
+    group.entries.push(entry)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
 }
 
 /** How many of a session's triggers the menu says: all but the ended and the rejected, of which nothing comes. */

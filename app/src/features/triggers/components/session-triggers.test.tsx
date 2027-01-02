@@ -8,7 +8,7 @@ import { server } from '@/test/server'
 import { useFollowSessions } from '../api/use-follow-sessions'
 import { useSession } from '@/features/sessions/api/use-sessions'
 import { fakeHub, session } from '../test/hub'
-import { at, NOW, outside, plan, run, timer } from '../test/timers'
+import { at, byEvents, NOW, outside, plan, run, timer } from '../test/timers'
 import { SessionTriggersDialog, useSessionClock } from './session-triggers'
 
 beforeEach(() => {
@@ -185,6 +185,23 @@ describe.each(['badge', 'menu'] as const)('a session’s triggers, from its %s',
     fireEvent.click(await within(await sheet(way)).findByText('check-ci'))
     expect(within(await screen.findByRole('dialog', { name: 'check-ci' })).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   })
+})
+
+it('what it sets off elsewhere stands under its own, by what it does; a tap opens it', async () => {
+  const on = (sessions: string[], what: 'finished' | 'failed') => ({ events: { sessions, project: null, on: [what] } })
+  show('menu', [
+    byEvents('next-piece', { session_id: 'planner', action: { kind: 'deliver', to: 'planner' } }, on(['builder'], 'finished')),
+    byEvents('tell-me', { session_id: null, action: { kind: 'notify' } }, on(['builder'], 'finished')),
+    byEvents('mend-it', { session_id: 'keeper', action: { kind: 'deliver', to: 'keeper' }, enabled: false }, on(['builder'], 'failed')),
+  ])
+  const box = await sheet('menu')
+  const rows = (name: string) => within(within(box).getByRole('region', { name })).getAllByRole('button').map((b) => b.textContent) // prettier-ignore
+  await within(box).findByText('next-piece')
+  expect(rows('When builder finishes')).toEqual(['next-piecewakes planner', 'tell-mea push to you'])
+  expect(rows('When builder fails')).toEqual(['mend-itwakes keeper · paused'])
+  expect(within(box).queryByText('No triggers yet')).toBeNull() // it has some, if none of its own
+  fireEvent.click(within(box).getByText('next-piece'))
+  expect(await screen.findByRole('dialog', { name: 'next-piece' })).toBeInTheDocument()
 })
 
 it('none: the sheet offers only New', async () => {
