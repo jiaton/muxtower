@@ -56,9 +56,10 @@ On a Mac, macOS may block an agent muxtower's background service starts in Docum
 
 ## Triggers
 
-A trigger gives an agent work by the clock, or when something happens outside muxtower. Add them in the app, under *Triggers*. They are kept on the hub.
+A trigger gives an agent work by the clock, by what another session does, or when something happens outside muxtower. Add them in the app, under *Triggers*. They are kept on the hub.
 
 - **Once**, or **Repeats** (every 10 minutes, or at a time on the days you pick): a session you choose gets your instruction at that time, started fresh first if you like. Or each run starts a new session, or is only a push. An agent can set one up for its own session: ask it in its conversation ([Teams](teams.md)).
+- **A session…**: when one or several sessions you pick, or any of a project, finish, need you or fail. Where it goes and how it ends are as for a time. One that runs a lot without you is slowed or paused; you can switch that off for your own.
 - **From outside**: an event becomes a task for a session, a new session, or a push. The rest of this section is about these. On a node, `muxtower trigger` passes the event on to the hub.
 
 From a script on any of your machines (a watcher, a cron job):
