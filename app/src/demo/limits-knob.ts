@@ -18,6 +18,9 @@ const ROWS = {
   not_known: { state: 'not_known', in: -5 },
   over: { state: 'over', in: -14, taps: ['now'] },
   away: { state: 'over', in: -14, unseen: true, taps: ['cancel'], offline: true },
+  running: { state: 'blocked', in: -4, why: 'running', taps: ['now', 'cancel'] },
+  running_due: { state: 'waits', in: -1, why: 'running', taps: ['now', 'cancel'] },
+  unsent: { state: 'over', in: -5, why: 'unsent' },
   late: { state: 'over', in: -13 * 60, why: 'late', taps: ['now'] },
   late_away: { state: 'over', in: -13 * 60, why: 'late', unseen: true, offline: true },
   agent: { state: 'waits', in: 85, by: 'agent' },
@@ -53,11 +56,16 @@ export function limitFields(row: LimitRow, now = Date.now()): Partial<Session> {
 }
 
 const UNSENT = 'Then look at the failed refunds too'
+const IN_THE_BOX: { [row in LimitRow]?: string } = {
+  draft: UNSENT,
+  unsent: `[muxtower resume] The usage limit is over. Pick up the task where it stopped; if a later message gave other work, do that. Look at the files first.${UNSENT}`,
+} // typed as it came
 /** What its terminal shows under what was said: its input box, empty but for what stands in the way. Null: as it is. */
 export function limitFooter(row: LimitRow | undefined): Line[] | null {
   if (!row || row === 'menu') return null // the dialog the demo's story has there
   if (row === 'unseen') return []
-  return row === 'draft' ? [rule(gray), para(UNSENT, '❯ ', '  '), rule(gray), gray('  ? for shortcuts')] : claudeInput
+  const text = IN_THE_BOX[row]
+  return text ? [rule(gray), para(text, '❯ ', '  '), rule(gray), gray('  ? for shortcuts')] : claudeInput
 }
 
 /** The rows `?limits=` asks for, by session. */

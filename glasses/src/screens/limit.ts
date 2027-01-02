@@ -16,8 +16,10 @@ const continuesOf = ({ continues: c }: Session) => (c && KNOWN[c.by]?.includes(c
 /** Its limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => !!c.taps?.includes('at')
 
-/** muxtower's own line is due: its time has passed, and is not said as one to come. */
-const isDue = (c: Continues, now: number) => c.state === 'waits' && c.by === 'muxtower' && Date.parse(c.at) <= now
+/** muxtower's own line is due: its time has passed, and is not said as one to come. The hub tells that time: where it offers
+ *  to resume now, it has passed, whatever this clock says. */
+const isDue = (c: Continues, now: number) =>
+  c.state === 'waits' && c.by === 'muxtower' && (!!c.taps?.includes('now') || Date.parse(c.at) <= now)
 
 /** Marked "!" and first in its group: by the hub's `needs_you` for such a session, which is right for one that only waits
  *  and for one whose computer is offline; else while its agent is stopped on something. */
@@ -47,7 +49,10 @@ export function stateWord(session: Session, now: number, px: number): string {
   return width(whole) <= px ? whole : 'limit'
 }
 
+const RUNNING = 'Something still runs in this session. Look, then resume.'
+
 const BLOCKED = {
+  running: RUNNING,
   draft: 'There is unsent text in the terminal: send or clear it, then it continues.',
   menu: 'A menu is open in the terminal. Answer what it asks there, then it continues.',
   unseen: "The terminal's input box is not showing. Open the terminal to see why; it continues once the box is back.",
@@ -62,6 +67,7 @@ export function limitLine(session: Session, now: number): string | null {
   const c = continuesOf(session)
   const { screen } = session.capabilities
   const open = (why: string) => (screen ? ` Open the terminal to see${why}.` : '')
+  const running = c?.why === 'running' && c.taps?.includes('now') // as its phone says it beside Resume now
   switch (c?.state) {
     case undefined:
       return null
@@ -71,12 +77,16 @@ export function limitLine(session: Session, now: number): string | null {
     case 'typing':
       return 'Continuing…'
     case 'offered':
-      return isAhead(c!) ? `Usage limit. Resets ${atTime(c!.at, now)}.` : 'The limit is over. It has not continued.'
+      if (isAhead(c!)) return `Usage limit. Resets ${atTime(c!.at, now)}.`
+      return `The limit is over. ${running ? RUNNING : 'It has not continued.'}`
     case 'blocked':
       return `The limit is over. ${(screen ? BLOCKED : BARE)[c!.why as keyof typeof BLOCKED] ?? `It has not continued yet.${open(' why')}`}`
     case 'not_known':
       return `The limit is over. It may have continued.${open('')}`
     case 'over':
+      if (c!.why === 'unsent')
+        return "The limit is over. muxtower's line was typed in the terminal but not sent. Send or clear what is in the input box."
+      if (running) return `The limit is over. ${RUNNING}`
       if (c!.why === 'late') return 'The limit was over long ago, so it did not continue by itself.'
       return `The limit is over. ${c!.unseen ? 'Its computer is offline, so it may have continued or not.' : 'It has not continued. Send a message to go on.'}`
   }

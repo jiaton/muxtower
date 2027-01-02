@@ -1,6 +1,18 @@
 import { expect, it } from 'vitest'
 import type { Continues, Session } from '@/lib/api/types'
-import { asksForTerminal, cardOf, continuesOf, markState, promptOf, quietLine, rowLine, shownState, tapLabel, tapsOf } from './continues'
+import {
+  asksForKeys,
+  asksForTerminal,
+  cardOf,
+  continuesOf,
+  markState,
+  promptOf,
+  quietLine,
+  rowLine,
+  shownState,
+  tapLabel,
+  tapsOf,
+} from './continues'
 
 // Each row of what the hub says of a resume after a usage limit, and what the app makes of it.
 const now = new Date(2027, 0, 6, 14, 20).getTime()
@@ -26,6 +38,10 @@ const LOUD: Row[] = [
   ['over, its computer offline, still set', { state: 'over', unseen: true, taps: ['cancel'] }, 'The limit is over', 'Its computer is offline, so it may have continued or not.', 'Limit over, its computer is offline', 'Limit over, computer offline', 'Needs you'],
   ['late', { state: 'over', why: 'late', taps: ['now'] }, 'The limit is over', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
   ['late, its computer offline', { state: 'over', why: 'late', unseen: true }, 'The limit is over', 'The limit was over long ago, so it did not continue by itself.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
+  ['blocked, something still runs in it', { state: 'blocked', why: 'running', taps: ['now', 'cancel'] }, 'The limit is over', 'Something still runs in this session. Look, then resume.', 'Limit over, something still runs in it', 'Limit over, still running', 'Needs you'],
+  ['offered after the reset, something still runs in it', { state: 'offered', why: 'running', taps: ['now'] }, 'The limit is over', 'Something still runs in this session. Look, then resume.', 'Limit over, something still runs in it', 'Limit over, still running', 'Needs you'],
+  ['over, something still runs in it', { state: 'over', why: 'running', taps: ['now'] }, 'The limit is over', 'Something still runs in this session. Look, then resume.', 'Limit over, something still runs in it', 'Limit over, still running', 'Needs you'],
+  ['its line typed and not sent', { state: 'over', why: 'unsent' }, 'The limit is over', 'muxtower’s line was typed in the terminal but not sent. Send or clear what is in the input box.', 'Limit over, muxtower’s line was not sent', 'Limit over, line not sent', 'Needs you'],
   ['over, by its agent', { state: 'over', by: 'agent', taps: ['now'] }, 'The limit is over', 'It has not continued. Send a message to go on.', 'Limit over, not continued', 'Limit over, not continued', 'Needs you'],
 ] // prettier-ignore
 
@@ -103,6 +119,64 @@ it('a reason not known here: its state’s card without it', () => {
     expect(rowLine(blocked, now)).toEqual({ whole: 'Limit over, not continued', short: 'Limit over, not continued' })
     expect(asksForTerminal(blocked)).toBe(true)
   }
+})
+
+it('over, for a reason not known here: in the list too it has just not continued, and asks for no keys', () => {
+  const over = { ...ours, state: 'over', why: 'moon' } as unknown as Continues
+  expect(rowLine(over, now)).toEqual({ whole: 'Limit over, not continued', short: 'Limit over, not continued' })
+  expect([asksForKeys(over), asksForTerminal(over)]).toEqual([false, false])
+})
+
+it('its line typed and not sent: keys in its terminal end that, and its words stand where no terminal can be opened', () => {
+  const unsent = { ...ours, state: 'over', why: 'unsent' } as const
+  expect([asksForKeys(unsent), asksForTerminal(unsent)]).toEqual([true, true])
+  expect(cardOf(unsent, now, false)).toEqual(cardOf(unsent, now, true))
+  const empty = { ...unsent, why: null, taps: ['now' as const] } // the box is empty again
+  expect([asksForKeys(empty), asksForTerminal(empty)]).toEqual([false, false])
+})
+
+it('set and due, something still runs in it: said beside its Resume now, and the list says only that it comes', () => {
+  const at = Date.parse(ours.at)
+  const due = { ...ours, why: 'running', taps: ['now', 'cancel'] } as Continues
+  expect(quietLine(due, at)).toBe('Usage limit. Continues soon. Something still runs in this session. Look, then resume.')
+  expect(quietLine({ ...due, taps: ['cancel'] }, at)).toBe('Usage limit. Continues soon.') // no tap to say it for
+  for (const behind of [10_000, 180_000]) {
+    // this clock is behind the hub's, which offers Resume now already
+    expect(quietLine(due, at - behind)).toBe('Usage limit. Continues soon. Something still runs in this session. Look, then resume.')
+    expect(quietLine({ ...due, why: null }, at - behind)).toBe('Usage limit. Continues soon.')
+    expect(rowLine(due, at - behind)).toEqual({ whole: 'Continues soon', short: 'Limit · soon' })
+  }
+  expect(rowLine(due, at)).toEqual({ whole: 'Continues soon', short: 'Limit · soon' })
+})
+
+// The rule itself: the hub takes the tap on Resume now as the owner's yes to what still runs there.
+const STATES: Record<Continues['state'], true> = {
+  offered: true, waits: true, typing: true, blocked: true, not_known: true, over: true,
+} // prettier-ignore
+it.each(Object.keys(STATES) as Continues['state'][])('never Resume now beside words that leave out what still runs: %s', (state) => {
+  const at = Date.parse(ours.at)
+  for (const when of [at - 180_000, at - 10_000, at, at + 60_000])
+    for (const by of ['muxtower', 'agent'] as const)
+      for (const unseen of [false, true])
+        for (const taps of [['now'], ['now', 'cancel'], ['at', 'now']] as Continues['taps'][])
+          for (const opens of [true, false]) {
+            const c: Continues = { ...ours, state, by, unseen, taps, why: 'running' }
+            expect(quietLine(c, when) ?? cardOf(c, when, opens)?.then).toContain('Something still runs in this session. Look, then resume.')
+          }
+})
+
+it('something still runs in it: to its terminal, and no keys; not said where nothing would resume it', () => {
+  for (const [state, taps] of [
+    ['blocked', ['now', 'cancel']],
+    ['offered', ['now']],
+    ['over', ['now']],
+  ] as const) {
+    const c = { ...ours, state, why: 'running', taps: [...taps] } as Continues
+    expect([asksForKeys(c), asksForTerminal(c)]).toEqual([false, true])
+  }
+  const gone = { ...ours, state: 'over', why: 'running', unseen: true } as Continues
+  expect(cardOf(gone, now, true)?.then).toBe('Its computer is offline, so it may have continued or not.')
+  expect(asksForTerminal(gone)).toBe(false)
 })
 
 it('offers what the hub names and nothing else: no word not known here, and nothing without the failure it is for', () => {

@@ -732,6 +732,23 @@ describe('a usage limit muxtower resumes', () => {
     },
   )
 
+  it('its line typed and not sent: from the card to its terminal and the key pad; the box empty again, it is offered anew', async () => {
+    const { ask } = open('limit unsent', { terminal: true })
+    await screen.findByRole('heading', { name: 'Tidy the tests' })
+    fireEvent.click(screen.getByRole('radio', { name: /Conversation/ }))
+    await ask(failed, null, { continues: { ...ours, state: 'over', why: 'unsent', taps: [], failed_since: null } })
+    expect(card()).toHaveTextContent('typed in the terminal but not sent. Send or clear what is in the input box.')
+    fireEvent.click(within(card()).getByRole('button', { name: 'Open terminal' }))
+    expect(screen.queryByRole('region', { name: 'Needs you' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Hide keys/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: /Conversation/ }))
+    await ask(failed, null, { continues: { ...ours, state: 'over', why: null, taps: ['now'] } })
+    expect(card()).toHaveTextContent('It has not continued.')
+    expect(card()).not.toHaveTextContent('not sent')
+    expect(within(card()).getByRole('button', { name: 'Resume now' })).toBeEnabled()
+    expect(within(card()).queryByRole('button', { name: 'Open terminal' })).toBeNull()
+  })
+
   it('with a terminal alone, all can be tapped there', async () => {
     const { ask } = open('limit bare', { bare: true })
     await screen.findByRole('heading', { name: 'Tidy the tests' })

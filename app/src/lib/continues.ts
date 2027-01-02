@@ -50,13 +50,20 @@ const timeOf = ({ at }: Continues, now: number) => clockAt(Date.parse(at), now)
 const atTime = (c: Continues, now: number) => timeOf(c, now).replace(/^(?=\d)/, 'at ')
 
 /** muxtower's own line is due: its time has passed, and the line comes as soon as it can go in. That time is never said as
- *  one to come. */
-const isDue = (c: Continues, now: number) => c.state === 'waits' && c.by === 'muxtower' && Date.parse(c.at) <= now
+ *  one to come. The hub tells that time: where it offers to resume now, it has passed, whatever this clock says. */
+const isDue = (c: Continues, now: number) =>
+  c.state === 'waits' && c.by === 'muxtower' && (tapsOf(c).includes('now') || Date.parse(c.at) <= now)
+
+/** Words with what still runs there, wherever the tap on Resume now stands beside them: the hub takes that tap as the
+ *  owner's yes to it. */
+const withRunning = (c: Continues, words: string) => (isRunning(c) && !words.includes(RUNNING.card) ? `${words} ${RUNNING.card}` : words)
 
 /** Over the message box, while nobody is needed; null: the owner is (`cardOf`). */
 export function quietLine(c: Continues, now: number): string | null {
+  return isQuiet(c) ? withRunning(c, goesOnLine(c, now)) : null
+}
+function goesOnLine(c: Continues, now: number): string {
   if (c.state === 'typing') return 'Continuing…'
-  if (c.state !== 'waits') return null
   if (isDue(c, now)) return 'Usage limit. Continues soon.'
   return `Usage limit. Continues ${c.by === 'agent' ? 'by itself ' : ''}${atTime(c, now)}.`
 }
@@ -68,7 +75,15 @@ interface Reason {
   row: string
   short: string
 }
+/** Something may still run in its background, and could ask for a permission as the line goes in: said wherever it can be
+ *  resumed now all the same. */
+const RUNNING: Reason = {
+  card: 'Something still runs in this session. Look, then resume.',
+  row: 'something still runs in it',
+  short: 'still running',
+}
 const BLOCKED: Partial<Record<string, Reason>> = {
+  running: RUNNING,
   draft: {
     card: 'There is unsent text in the terminal: send or clear it, then it continues.',
     row: 'unsent text in the terminal',
@@ -100,16 +115,29 @@ const NO_REASON: Reason = {
 /** A reason not known here is none. */
 const blockedBy = ({ why }: Continues) => BLOCKED[why ?? ''] ?? NO_REASON
 
+/** muxtower's line was typed, but something else stood in the input box by then: not sent, and nothing cleared. Its words are
+ *  true without a terminal to open too. */
+const UNSENT: Reason = {
+  card: 'muxtower’s line was typed in the terminal but not sent. Send or clear what is in the input box.',
+  row: 'muxtower’s line was not sent',
+  short: 'line not sent',
+}
+const isUnsent = ({ state, why }: Continues) => state === 'over' && why === 'unsent'
+
 /** The limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => tapsOf(c).includes('at')
+
+/** What still runs there is to be said: Resume now is offered beside it. */
+export const isRunning = (c: Continues) => c.why === 'running' && tapsOf(c).includes('now')
 
 /** Where the owner is needed: the card's title and what it says; null: nobody is (`quietLine`). `opens`: the card can open
  *  the session's terminal; else it sends nobody there. */
 export function cardOf(c: Continues, now: number, opens: boolean): { title: string; then: string } | null {
-  const over = (then: string) => ({ title: 'The limit is over', then })
+  const over = (then: string) => ({ title: 'The limit is over', then: withRunning(c, then) })
   switch (c.state) {
     case 'offered':
-      return isAhead(c) ? { title: 'Usage limit', then: `Resets ${atTime(c, now)}.` } : over('It has not continued.')
+      if (isAhead(c)) return { title: 'Usage limit', then: withRunning(c, `Resets ${atTime(c, now)}.`) }
+      return over(isRunning(c) ? RUNNING.card : 'It has not continued.')
     case 'blocked': {
       const { card, bare = card } = blockedBy(c)
       return over(opens ? card : bare)
@@ -117,6 +145,8 @@ export function cardOf(c: Continues, now: number, opens: boolean): { title: stri
     case 'not_known':
       return over(`It may have continued.${opens ? ' Open the terminal to see.' : ''}`)
     case 'over':
+      if (isUnsent(c)) return over(UNSENT.card)
+      if (isRunning(c)) return over(RUNNING.card)
       if (c.why === 'late') return over('The limit was over long ago, so it did not continue by itself.')
       if (c.unseen) return over('Its computer is offline, so it may have continued or not.')
       return over('It has not continued. Send a message to go on.')
@@ -128,7 +158,8 @@ export function cardOf(c: Continues, now: number, opens: boolean): { title: stri
 /** The same in a list's row, and shorter for a narrow one. */
 export function rowLine(c: Continues, now: number): { whole: string; short: string } {
   const one = (whole: string) => ({ whole, short: whole })
-  const stopped = one('Limit over, not continued')
+  const because = ({ row, short }: Reason) => ({ whole: `Limit over, ${row}`, short: `Limit over, ${short}` })
+  const stopped = isRunning(c) ? because(RUNNING) : one('Limit over, not continued')
   switch (c.state) {
     case 'waits':
       if (isDue(c, now)) return { whole: 'Continues soon', short: 'Limit · soon' }
@@ -138,10 +169,11 @@ export function rowLine(c: Continues, now: number): { whole: string; short: stri
     case 'offered':
       return isAhead(c) ? one(`Usage limit. Resets ${timeOf(c, now)}`) : stopped
     case 'blocked':
-      return { whole: `Limit over, ${blockedBy(c).row}`, short: `Limit over, ${blockedBy(c).short}` }
+      return because(blockedBy(c))
     case 'not_known':
       return { whole: 'Limit over, may have continued', short: 'It may have continued' }
     case 'over':
+      if (isUnsent(c)) return because(UNSENT)
       if (!c.unseen || c.why === 'late') return stopped
       return { whole: 'Limit over, its computer is offline', short: 'Limit over, computer offline' }
   }
@@ -162,11 +194,12 @@ export function tapLabel(tap: Tap, c: Continues, now: number): string {
 export const waitsForHeld = (c: Continues) => c.state === 'blocked' && blockedBy(c) === BLOCKED.held
 
 /** What keeps it from going on is ended by keys in its terminal. */
-export const asksForKeys = ({ state, why }: Continues) => state === 'blocked' && (why === 'draft' || why === 'menu')
+export const asksForKeys = (c: Continues) => isUnsent(c) || (c.state === 'blocked' && (c.why === 'draft' || c.why === 'menu'))
 
 /** Something in its terminal keeps it from going on, or only that shows whether it did. Not a message of the owner's held for
  *  it: that stands on its page, with what sends or drops it. */
-export const asksForTerminal = (c: Continues) => c.state === 'not_known' || (c.state === 'blocked' && !waitsForHeld(c))
+export const asksForTerminal = (c: Continues) =>
+  c.state === 'not_known' || isUnsent(c) || isRunning(c) || (c.state === 'blocked' && !waitsForHeld(c))
 
 /** Try again lets what waits through: nothing could go in where its computer is offline. */
 export const canTryAgain = ({ holds, unseen }: Continues) => !!holds && !unseen

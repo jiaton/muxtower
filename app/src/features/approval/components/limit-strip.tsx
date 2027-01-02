@@ -1,7 +1,8 @@
 import { Clock } from 'lucide-react'
 import { ink, look } from '@/components/ui/intents'
 import type { Session } from '@/lib/api/types'
-import { continuesOf, quietLine } from '@/lib/continues'
+import { continuesOf, isRunning, quietLine } from '@/lib/continues'
+import { cn } from '@/lib/cn'
 import { useNow } from '@/lib/use-now'
 import { LimitTaps } from './limit-taps'
 
@@ -14,7 +15,7 @@ export function LimitStrip({ daemonId, session }: { daemonId: string; session: S
   if (!line) return null
   return (
     <div className={`${look.rule.top} flex min-h-10 flex-wrap items-center gap-x-2 px-3 py-1 sm:px-4`}>
-      <span role="status" className={`${ink.hint} flex min-w-0 flex-1 items-center gap-2`}>
+      <span role="status" className={cn(ink.hint, 'flex min-w-0 flex-1 items-center gap-2', isRunning(continues) && 'basis-full')}>
         <Clock aria-hidden className="size-4 shrink-0" />
         {line}
       </span>

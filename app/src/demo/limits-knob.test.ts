@@ -24,9 +24,22 @@ function at(row: LimitRow) {
 
 it('each row as the hub lists it: whom it needs, and a failure to send back only where something can be tapped', () => {
   const needs = (row: LimitRow) => [at(row).now().needs_attention, at(row).now().needs_you]
-  for (const row of ['offered', 'reset', 'draft', 'menu', 'unseen', 'held', 'not_known', 'over', 'late', 'agent_over'] as const)
+  for (const row of [
+    'offered',
+    'reset',
+    'draft',
+    'menu',
+    'unseen',
+    'held',
+    'not_known',
+    'over',
+    'running',
+    'unsent',
+    'late',
+    'agent_over',
+  ] as const)
     expect(needs(row)).toEqual([true, true])
-  for (const row of ['set', 'due', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
+  for (const row of ['set', 'due', 'running_due', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
   for (const row of ['away', 'late_away'] as const) expect(needs(row)).toEqual([false, true])
   expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['cancel']) // not before its reset
   expect(at('typing').now().continues?.failed_since).toBeNull()

@@ -84,6 +84,14 @@ it.each([
   ['over, its computer offline', { state: 'over', unseen: true, holds: true, taps: ['cancel'] }, ['Cancel']],
   ['late', { state: 'over', why: 'late', taps: ['now'] }, ['Resume now']],
   ['late, its computer offline', { state: 'over', why: 'late', unseen: true, taps: [] }, []],
+  [
+    'something still runs in it',
+    { state: 'blocked', why: 'running', taps: ['now', 'cancel'] },
+    ['Resume now', 'Open terminal', 'Don’t continue'],
+  ],
+  ['offered, and something still runs in it', { state: 'offered', why: 'running', taps: ['now'] }, ['Resume now', 'Open terminal']],
+  ['over, and something still runs in it', { state: 'over', why: 'running', taps: ['now'] }, ['Resume now', 'Open terminal']],
+  ['its line typed and not sent', { state: 'over', why: 'unsent', taps: [] }, ['Open terminal']],
   ['over, by its agent', { state: 'over', by: 'agent', taps: ['now'] }, ['Resume now']],
 ] as [string, Partial<Continues>, string[]][])('the card offers what the hub offers: %s', async (_, of, names) => {
   await show(of)
@@ -112,6 +120,30 @@ it.each([
   )
   expect(screen.getByRole('status')).toHaveTextContent(says)
   expect(buttons()).toEqual(names)
+})
+
+it.each([
+  ['its time has passed', -60_000],
+  ['this clock is 10 s behind', 10_000],
+  ['this clock is 3 min behind', 180_000],
+])('Resume now while it is set, something still runs in it: said on a line of its own, above that tap (%s)', (_, ahead) => {
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  const at = new Date(NOW + ahead).toISOString()
+  const due = { ...ours, state: 'waits', at, taps: ['now', 'cancel'] } as Continues
+  const strip = (continues: Continues) => (
+    <Wrapper>
+      <LimitStrip daemonId={id} session={wholeSession({ id: 's1', name: 'writer', cwd: '/w', state: 'error', continues })} />
+    </Wrapper>
+  )
+  const { rerender } = render(strip({ ...due, why: 'running' }))
+  const said = screen.getByRole('status')
+  expect(said).toHaveTextContent('Usage limit. Continues soon. Something still runs in this session. Look, then resume.')
+  expect(said).toHaveClass('basis-full')
+  expect(said.compareDocumentPosition(screen.getByRole('button', { name: 'Resume now' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  rerender(strip(due))
+  expect(screen.getByRole('status')).not.toHaveClass('basis-full')
+  expect(screen.getByRole('status').textContent).toBe('Usage limit. Continues soon.')
 })
 
 it.each([

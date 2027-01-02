@@ -126,6 +126,26 @@ it.each([
   ['not_known', {}, '! api needs you 5m', 'The limit is over. It may have continued. Open the terminal to see.'],
   ['over', {}, '! api needs you 5m', `${blocked} It has not continued. Send a message to go on.`],
   ['over', { unseen: true }, '! api needs you 5m', `${blocked} Its computer is offline, so it may have continued or not.`],
+  ...[
+    ['blocked', ['now', 'cancel']],
+    ['offered', ['now']],
+    ['over', ['now']],
+  ].map(
+    ([state, taps]) =>
+      [state, { why: 'running', taps }, '! api needs you 5m', `${blocked} Something still runs in this session. Look, then resume.`] as [
+        string,
+        object,
+        string,
+        string,
+      ],
+  ),
+  ['over', { why: 'moon' }, '! api needs you 5m', `${blocked} It has not continued. Send a message to go on.`],
+  [
+    'over',
+    { why: 'unsent' },
+    '! api needs you 5m',
+    `${blocked} muxtower's line was typed in the terminal but not sent. Send or clear what is in the input box.`,
+  ],
   ['over', { why: 'late', unseen: true }, '! api needs you 5m', 'The limit was over long ago, so it did not continue by itself.'],
 ])('resumed by muxtower, %s %o: its row, and what it says', (state, more, row, says) => {
   expect(inGroup(ours(state, more))).toEqual([row])
@@ -148,6 +168,7 @@ it('nothing of it is cut: every row and header fits its width', () => {
     limited('api', 'waits', asks),
     limited('api', 'over', { updated_at: iso(16, 9, 0) }),
     ours('offered', { taps: ['at'] }),
+    ours('over', { why: 'unsent' }),
     ours('waits'),
   ]) {
     const rows = [...groupRows(appState([s]), 'box', now), ...homeRows(appState([s]), now)].map((r) => r.text)
@@ -167,6 +188,11 @@ it('once its time has passed muxtower’s line comes soon, and that time is not 
   expect([row(ours('waits'), due - 1), row(ours('waits'), due)]).toEqual(['api limit 15:45 1h', 'api limit soon 1h'])
   expect(line(ours('waits'), due - 1)).toContain('Usage limit. Continues at 15:45.')
   expect(line(ours('waits'), due)).toContain('Usage limit. Continues soon.')
+  const offered = ours('waits', { taps: ['now', 'cancel'] }) // by the hub's clock, which is ahead of this one
+  expect([row(offered, due - 180_000), line(offered, due - 180_000)]).toEqual([
+    'api limit soon 1h',
+    expect.stringContaining('Continues soon.'),
+  ])
   expect(line(limited('api', 'waits'), due)).toContain('Usage limit. Continues by itself at 15:45.')
   expect(row(limited('api', 'waits'), due)).toBe('api limit 15:45 1h')
 })
