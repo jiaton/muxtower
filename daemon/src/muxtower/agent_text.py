@@ -21,17 +21,26 @@ def tool_description(tool_input: Any) -> str | None:
 
 def describe_tool_input(tool_input: Any) -> str | None:
     """The one thing a human needs to judge a tool call: the command, the path, the URL…"""
+    return truncate(whole) if (whole := _whole(tool_input)) else None
+
+
+def left_out(tool_input: Any) -> int | None:
+    """How many characters `describe_tool_input` leaves out of it; None: none."""
+    return max(0, len(_whole(tool_input) or "") - DETAIL_LIMIT) or None
+
+
+def _whole(tool_input: Any) -> str | None:
     if not isinstance(tool_input, dict):
         return None
     for key in ("command", "cmd", "file_path", "path", "url", "pattern", "query", "prompt", "plan"):
         value = tool_input.get(key)
         if isinstance(value, str) and value:
-            return truncate(value)
+            return value
     questions = tool_input.get("questions")
     if isinstance(questions, list):
         texts = [q.get("question", "") for q in questions if isinstance(q, dict)]
-        return truncate("\n".join(t for t in texts if t)) or None
-    return truncate(json.dumps(tool_input, ensure_ascii=False, indent=1)) if tool_input else None
+        return "\n".join(t for t in texts if t) or None
+    return json.dumps(tool_input, ensure_ascii=False, indent=1) if tool_input else None
 
 
 def questions_of(tool_input: Any) -> list[PendingQuestion]:

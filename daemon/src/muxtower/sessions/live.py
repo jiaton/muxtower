@@ -53,6 +53,8 @@ class HookState:
     at: float  # monotonic
     tool_name: str | None = None
     detail: str | None = None
+    detail_left_out: int | None = None  # as `PendingAction.detail_left_out`
+    detail_is_notice: bool | None = None  # as `PendingAction.detail_is_notice`
     description: str | None = None  # what the agent says its tool call is for, drawn under `detail`; not stored
     last_message: str | None = None
     replied_at: float | None = None  # epoch seconds: when the turn that said `last_message` ended
@@ -72,6 +74,7 @@ class HookState:
         age = time.monotonic() - self.at
         data: dict[str, object]
         data = {"state": self.state.value, "age": age, "tool_name": self.tool_name, "detail": self.detail,
+                "detail_left_out": self.detail_left_out, "detail_is_notice": self.detail_is_notice,
                 "last_message": self.last_message, "replied_at": self.replied_at,
                 "questions": [q.model_dump() for q in self.questions],
                 "interrupted": self.interrupted, "options": [o.model_dump() for o in self.options],
@@ -90,6 +93,8 @@ class HookState:
             at=time.monotonic() - float(data.get("age", 0)),
             tool_name=data.get("tool_name"),
             detail=data.get("detail"),
+            detail_left_out=data.get("detail_left_out"),
+            detail_is_notice=data.get("detail_is_notice"),
             last_message=data.get("last_message"),
             replied_at=data.get("replied_at"),
             questions=[PendingQuestion.model_validate(q) for q in data.get("questions") or []],
@@ -468,11 +473,14 @@ def merge(
             shown = screen if screen is not None and screen_state in APPROVABLE_STATES else None
             # The hook's own prompt, read by the generic dialog rules (AskUserQuestion): it is what the hook says.
             kind = shown.classification.kind if shown and shown.classification.kind != DIALOG else None
+            # A dialog of its own kind says more than the hook's notice ("A message … needs your approval").
+            own = shown.classification.detail if shown and kind else None
             pending = PendingAction(
                 state=hook.state,
                 tool_name=hook.tool_name,
-                # A dialog of its own kind says more than the hook's notice ("A message … needs your approval").
-                detail=(shown.classification.detail or hook.detail) if shown and kind else hook.detail,
+                detail=own or hook.detail,
+                detail_left_out=None if own else hook.detail_left_out,
+                detail_is_notice=None if own else hook.detail_is_notice,
                 options=options if shown else [],
                 questions=hook.questions,
                 request_id=hook.request_id,
@@ -540,6 +548,8 @@ def _linked(hook: HookState | None) -> Effective:
             state=hook.state,
             tool_name=hook.tool_name,
             detail=hook.detail,
+            detail_left_out=hook.detail_left_out,
+            detail_is_notice=hook.detail_is_notice,
             questions=hook.questions,
             options=hook.options,
             request_id=hook.request_id,

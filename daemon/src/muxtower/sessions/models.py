@@ -170,6 +170,18 @@ class PendingAction(BaseModel):
     state: AgentState
     tool_name: str | None = None
     detail: str | None = None
+    detail_left_out: int | None = Field(
+        default=None,
+        description="how many characters of the request are left out at the end of `detail` (its first 4000 are there, "
+        "then `…`): the whole is on its screen. null: none, or not known (read off the screen, a linked agent's), or "
+        "from a node older than this field; a `detail` that ends in `…` may then be cut too",
+    )
+    detail_is_notice: bool | None = Field(
+        default=None,
+        description="true: `detail` is only the agent's notice that it waits (`Claude needs your permission`), no tool "
+        "call was heard: what it asks for is not known here, and is on its screen. null: it is what is asked, or from "
+        "a node older than this field",
+    )
     options: list[Option] = Field(default_factory=list)
     recommended: str | None = Field(default=None, description="option key approve picks when none is given")
     questions: list[PendingQuestion] = Field(

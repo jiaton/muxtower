@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from muxtower.agent_text import call_id, describe_tool_input, questions_id, questions_of, truncate
+from muxtower.agent_text import call_id, describe_tool_input, left_out, questions_id, questions_of, truncate
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
@@ -77,7 +77,13 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
     def asks(s: AgentState) -> HookState:
         asked = state(s, event.tool_name, describe_tool_input(event.tool_input))
         asked.request_id = call_id(event.tool_name, event.tool_input)
+        asked.detail_left_out = left_out(event.tool_input)
         return asked
+
+    def notice(s: AgentState) -> HookState:
+        told = state(s, detail=event.message)
+        told.detail_is_notice = True if event.message else None
+        return told
 
     if name == "SessionEnd":
         return None
@@ -103,11 +109,11 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         if kind == "permission_prompt":
             if previous is not None and previous.state in asking_already:
                 return previous  # keep what the tool call said (a question's questions, too)
-            return state(AgentState.NEEDS_PERMISSION, detail=event.message)
+            return notice(AgentState.NEEDS_PERMISSION)
         if kind in ("elicitation_dialog", "agent_needs_input"):
             if previous is not None and previous.state == AgentState.NEEDS_ANSWER:
                 return previous
-            return state(AgentState.NEEDS_ANSWER, detail=event.message)
+            return notice(AgentState.NEEDS_ANSWER)
         if kind == "idle_prompt":
             # Waiting for input for a while: news only after a prompt that went unreported. Already idle, it
             # keeps when it became so, or it would read as newer than a dialog shown since (`live.py`). A prompt
