@@ -29,7 +29,7 @@ const MENU_LABEL: Record<SessionAction['id'], (session: Session) => string> = {
   usage: () => 'Context & usage…',
   triggers: () => 'Triggers',
   fresh: () => 'Fresh start…',
-  restart: () => 'Restart',
+  restart: () => 'Restart…',
   continue: () => 'Continue in terminal…',
   hide: (s) => (s.hidden ? 'Show in the list' : 'Hide from the list'),
   archive: () => 'Archive',

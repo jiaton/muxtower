@@ -9,12 +9,19 @@ import {
 import type { NotifyLevel, Session } from '@/lib/api/types'
 import { useSessionAutoRead, useSessionNotify } from '../api/use-session-marks'
 import { ink } from '@/components/ui/intents'
+import { isAssistant } from '../model/facets'
 
 export const NOTIFY_LEVELS: { level: NotifyLevel; label: string; hint: string; icon: LucideIcon }[] = [
   { level: 'all', label: 'All', hint: 'Prompts and every finished turn', icon: Bell },
   { level: 'needs', label: 'Only when it needs me', hint: 'Prompts, approvals and questions only', icon: BellDot },
   { level: 'off', label: 'Off', hint: 'Nothing from this session', icon: BellOff },
 ]
+
+/** What a level sends of the Concierge: never its replies (they are the conversation itself), and it asks for no approvals. */
+const OF_THE_CONCIERGE: Partial<Record<NotifyLevel, string>> = {
+  all: 'When it needs you, and its finished timers',
+  needs: 'When it cannot go on without you',
+}
 
 /** "Mark read automatically": its finished turns never make it unread. Also the row's hint. */
 export const AUTO_READ = { label: 'Mark read automatically', hint: 'Finished turns never show as unread', icon: CheckCheck }
@@ -40,7 +47,7 @@ export function NotifyItems({ daemonId, session }: { daemonId: string; session: 
             <Icon />
             <span className="flex flex-col">
               {label}
-              <span className={ink.meta}>{hint}</span>
+              <span className={ink.meta}>{(isAssistant(session) && OF_THE_CONCIERGE[level]) || hint}</span>
             </span>
           </DropdownMenuRadioItem>
         ))}

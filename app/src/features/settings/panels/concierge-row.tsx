@@ -52,7 +52,7 @@ export function ConciergeRow({
     <>
       {children(asked)}
       {isOn && places && session ? (
-        <SettingRow id="concierge.restart" label="Restart" help={RESTART_HELP} size={size}>
+        <SettingRow id="concierge.restart" label="Restart…" help={RESTART_HELP} size={size}>
           <Button variant="outline" size={size} onClick={() => setAsking({ restart: session.id })}>
             Restart
           </Button>

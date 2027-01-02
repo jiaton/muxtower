@@ -81,7 +81,7 @@ export const ACTION_KEYS: Partial<Record<SessionAction['id'], string>> = MENU_KE
 
 /** What the owner can do to a session from anywhere it is shown (a list row's swipe tray or menu, the
  *  session's own menu): mark read or unread, pin or unpin, rename, move (say where it runs), continue in a terminal
- *  (a session only in the Claude app), start fresh (where its runtime can), restart (the Concierge), hide or show, interrupt,
+ *  (a session only in the Claude app), start fresh (where its runtime can) or restart (the Concierge), hide or show, interrupt,
  *  archive (the one way to end it: the agent ends, its history is kept); rename, move and archive only where
  *  its capabilities allow. An archived session can only be deleted from the archive;
  *  one a restart interrupted can be started again or archived. Renders
@@ -109,7 +109,7 @@ export function SessionActions({
   const startHere = useNewSessionRequest((s) => s.start)
   const here = presetForSession(daemonId, session, useNodeNames(daemonId)) // null: not where one can start
   const triggers = useTriggerCount(daemonId, session.id)
-  const canRestart = useCanRestartConcierge(daemonId)
+  const restarts = useCanRestartConcierge(daemonId) && isAssistant(session)
   const hubDown = useFallback((f) => daemonId in f.down)
   const [dialog, setDialog] = useState<
     'rename' | 'place' | 'team' | 'usage' | 'triggers' | 'fresh' | 'restart' | 'continue' | 'archive' | 'delete' | 'resume' | null
@@ -167,10 +167,14 @@ export function SessionActions({
       session.unread
         ? { id: 'read', label: 'Read', icon: MailOpen, tone: 'accent', run: () => markRead.mutate({ ...ids, read: true }) }
         : { id: 'read', label: 'Unread', icon: Mail, tone: 'accent', run: leaving(() => markRead.mutate({ ...ids, read: false })) },
-      session.pinned
-        ? { id: 'pin', label: 'Unpin', icon: PinOff, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: false }) }
-        : { id: 'pin', label: 'Pin', icon: Pin, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: true }) },
     ]
+    // The Concierge has a place of its own above the pinned ones, and no tab: a pin would change nothing.
+    if (!isAssistant(session))
+      live.push(
+        session.pinned
+          ? { id: 'pin', label: 'Unpin', icon: PinOff, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: false }) }
+          : { id: 'pin', label: 'Pin', icon: Pin, tone: 'neutral', run: () => pin.mutate({ ...ids, pinned: true }) },
+      )
     // Another session where this one is: its machine and folder (and its team), only typing left.
     if (here)
       live.push({
@@ -198,7 +202,7 @@ export function SessionActions({
         menuOnly: true,
       })
     // Its conversation cleared and its role told again (asks first, with the words): where its runtime can.
-    if (session.capabilities.fresh_start)
+    if (session.capabilities.fresh_start && !restarts)
       live.push({
         id: 'fresh',
         label: 'Fresh start',
@@ -208,8 +212,9 @@ export function SessionActions({
         run: () => setDialog('fresh'),
         disabled: session.fresh_start ? 'Starting fresh now' : undefined,
       })
-    // The Concierge is never archived, only restarted: a new one in its place (asks first).
-    if (isAssistant(session) && canRestart)
+    // The Concierge is never archived, only restarted: a new one in its place (asks first). In place of a fresh start,
+    // which would do almost the same; a hub too old for it has that one alone.
+    if (restarts)
       live.push({
         id: 'restart',
         label: 'Restart',

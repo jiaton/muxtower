@@ -3,7 +3,7 @@ import { useAttachmentDrafts } from '@/lib/attachment-drafts'
 import { useRestartConcierge } from '../api/use-restart-concierge'
 
 /** What a restart does, in a line: under its entry in the session's menu and its row in Settings. */
-export const RESTART_HELP = 'A new conversation; its timers and the sessions it watches are kept.'
+export const RESTART_HELP = 'New conversation; timers and watched sessions kept'
 
 const ASKED =
   'A new conversation starts; the old one stays under Archived. Its timers and the sessions it watches are kept. What it is working on now is cut off.'

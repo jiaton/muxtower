@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { setAllTriggers } from '@/features/triggers/api/session-index'
 import { wholeSession } from '@/fixtures/session'
 import type { SessionUsage } from '@/lib/api/types'
 import { addDaemon, wrapper } from '@/test/render'
@@ -102,6 +103,7 @@ function show(shown = session) {
       <UsageBody daemonId={daemon.id} session={shown} now={NOW} />
     </Wrapper>,
   )
+  return daemon
 }
 
 beforeEach(() => targets('PM'))
@@ -313,5 +315,21 @@ describe('the prompt cache', () => {
     show(wholeSession({ ...session, fresh_start: 'clearing' }))
     const cache = await screen.findByRole('region', { name: 'Prompt cache' })
     expect(within(cache).queryByRole('button', { name: 'Fresh start' })).toBeNull()
+  })
+
+  it.each([
+    ['offers the Concierge none where its hub can restart it', true, 0],
+    ['offers it on a hub too old for that', false, 1],
+  ])('%s', async (_, places, buttons) => {
+    withCache(-180)
+    answer()
+    const daemon = show(wholeSession({ ...session, role: 'concierge' }))
+    act(() => {
+      const hubs = [{ daemon, timers: true, places, isPending: false, error: null }]
+      setAllTriggers({ shown: true, known: true, hubs, entries: [], index: new Map() })
+    })
+    const cache = await screen.findByRole('region', { name: 'Prompt cache' })
+    expect(within(cache).queryAllByRole('button', { name: 'Fresh start' })).toHaveLength(buttons)
+    act(() => setAllTriggers(null))
   })
 })

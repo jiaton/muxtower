@@ -18,7 +18,8 @@ beforeEach(() => {
   forgetAttachments(() => true)
 })
 
-const CONCIERGE = wholeSession({ id: 'helper', name: 'Concierge', cwd: '/srv/helper', state: 'idle', role: 'concierge' })
+const plain = wholeSession({ id: 'helper', name: 'Concierge', cwd: '/srv/helper', state: 'idle', role: 'concierge' })
+const CONCIERGE = { ...plain, capabilities: { ...plain.capabilities, fresh_start: true, archive: false } }
 
 /** The session's row, or the "⋯" of its page, on a hub whose concierge can be restarted (`places`). */
 async function show(where: 'row' | 'page', { session = CONCIERGE, places = true }: { session?: Session; places?: boolean } = {}) {
@@ -68,12 +69,17 @@ const WAYS = {
     byKeyboard(screen.getByRole('button', { name: 'More actions' }))
   },
 }
-const entry = () => screen.queryByRole('menuitem', { name: /^Restart/ })
+const entry = () => screen.queryByRole('menuitem', { name: /^Restart…/ })
+const item = (name: RegExp) => screen.queryByRole('menuitem', { name })
 
 describe.each(Object.entries(WAYS))('%s', (_, open) => {
   it('offers Restart for the Concierge, and asks first, on Cancel', async () => {
     await open()
     await screen.findByRole('menu')
+    expect(entry()).toHaveTextContent('New conversation; timers and watched sessions kept')
+    // What it takes the place of, and what would change nothing for it.
+    expect(item(/^Fresh start/)).toBeNull()
+    expect(item(/^(Pin|Unpin)/)).toBeNull()
     fireEvent.click(entry()!)
     const ask = await screen.findByRole('alertdialog', { name: 'Restart the Concierge?' })
     await waitFor(() => expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus())
@@ -83,7 +89,31 @@ describe.each(Object.entries(WAYS))('%s', (_, open) => {
     await open({ ...CONCIERGE, role: null })
     await screen.findByRole('menu')
     expect(entry()).toBeNull()
+    expect(item(/^Fresh start/)).toBeInTheDocument()
+    expect(item(/^Pin to the top/)).toBeInTheDocument()
   })
+})
+
+const levels = () => screen.getAllByRole('menuitemradio').map((level) => level.textContent)
+
+it('its notifications say what is pushed of it', async () => {
+  await WAYS['the ⋯ of its page']()
+  await screen.findByRole('menu')
+  expect(levels()).toEqual([
+    'AllWhen it needs you, and its finished timers',
+    'Only when it needs meWhen it cannot go on without you',
+    'OffNothing from this session',
+  ])
+})
+
+it('another session’s notifications say what they always did', async () => {
+  await WAYS['the ⋯ of its page']({ ...CONCIERGE, role: null })
+  await screen.findByRole('menu')
+  expect(levels()).toEqual([
+    'AllPrompts and every finished turn',
+    'Only when it needs mePrompts, approvals and questions only',
+    'OffNothing from this session',
+  ])
 })
 
 it('not once it is archived', async () => {
@@ -93,11 +123,12 @@ it('not once it is archived', async () => {
   expect(entry()).toBeNull()
 })
 
-it('not on a hub whose Settings do not offer it', async () => {
+it('not on a hub too old for it: Fresh start is still there', async () => {
   await show('page', { places: false })
   byKeyboard(screen.getByRole('button', { name: 'More actions' }))
   await screen.findByRole('menu')
   expect(entry()).toBeNull()
+  expect(item(/^Fresh start/)).toBeInTheDocument()
 })
 
 it('its hub does not answer: shown, not offered', async () => {
@@ -107,6 +138,7 @@ it('its hub does not answer: shown, not offered', async () => {
   await screen.findByRole('menu')
   expect(entry()).toHaveAttribute('aria-disabled', 'true')
   expect(entry()).toHaveTextContent('Its hub does not answer now')
+  expect(item(/^Fresh start/)).toBeNull()
 })
 
 it('sends the session that was seen; refused, the hub’s words stand in the question', async () => {

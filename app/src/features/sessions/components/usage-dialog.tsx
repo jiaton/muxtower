@@ -6,9 +6,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { ink, look } from '@/components/ui/intents'
 import { Loading, Skeleton } from '@/components/ui/skeleton'
+import { useCanRestartConcierge } from '@/features/triggers/api/session-index'
 import type { Session, SessionUsage } from '@/lib/api/types'
 import { useHandNote, useHandoffTargets } from '@/lib/handoff'
 import { usageProblem, useSessionUsage } from '../api/use-session-usage'
+import { isAssistant } from '../model/facets'
 import { askText, deviceZone } from '../model/usage'
 import { useNow } from '@/lib/use-now'
 import { FreshStartDialog } from './fresh-start-dialog'
@@ -29,6 +31,7 @@ export function UsageDialog({ daemonId, session, onClose }: { daemonId: string; 
 export function UsageBody({ daemonId, session, now: fixed }: { daemonId: string; session: Session; now?: number }) {
   const [zone] = useState(deviceZone)
   const [fresh, setFresh] = useState(false)
+  const restarts = useCanRestartConcierge(daemonId) && isAssistant(session) // its menu's Restart, in place of this
   const query = useSessionUsage(daemonId, session.id, zone)
   const now = fixed ?? query.dataUpdatedAt
   const ticking = useNow(30_000) // the cache's countdown: by this device's clock
@@ -64,7 +67,7 @@ export function UsageBody({ daemonId, session, now: fixed }: { daemonId: string;
       <PromptCache
         usage={usage}
         now={clock}
-        onFreshStart={session.capabilities.fresh_start && !session.fresh_start ? () => setFresh(true) : undefined}
+        onFreshStart={session.capabilities.fresh_start && !session.fresh_start && !restarts ? () => setFresh(true) : undefined}
       />
       {fresh ? <FreshStartDialog daemonId={daemonId} session={session} onClose={() => setFresh(false)} /> : null}
       <LastDays usage={usage} now={now} />

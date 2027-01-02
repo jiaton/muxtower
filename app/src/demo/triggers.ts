@@ -242,6 +242,14 @@ function store(world: object): Store {
   return found
 }
 
+/** What goes to one session goes to another from now on (the concierge started again), its own timers among it. */
+export function reaim(world: World, from: string, to: string) {
+  for (const t of store(world).triggers) {
+    if (t.action.kind === 'deliver' && t.action.to === from) Object.assign(t, { action: { ...t.action, to }, session_id: to })
+    if (t.origin?.session_id === from) t.origin = { ...t.origin, session_id: to }
+  }
+}
+
 /** A trigger's last firing, on its row. */
 function note(s: Store, id: string) {
   const last = s.firings.filter((f) => f.trigger_id === id).at(-1)

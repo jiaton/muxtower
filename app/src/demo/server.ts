@@ -2,14 +2,14 @@ import { playbook, save, versions } from './playbook'
 import type { components } from '@/lib/api/schema'
 import { APP_VERSION } from '@/lib/app-update'
 import type { SideChatMessage, MachineUsage, NodeInfo, RuntimeInfo, Session, TeamTask, UpdateState } from '@/lib/api/types'
-import { WITH_CONCIERGE } from './scenes/concierge'
+import { WITH_CONCIERGE, restartConcierge } from './scenes/concierge'
 import { DEMO_DAEMON, HOME, NODE } from './scenes/session'
 import { countsOf } from '@/features/daemons/model/machine-sessions'
 import { foldersThere, missingFolder, startedScene } from './scenes/started'
 import { plain } from './scenes/terminal'
 import { DemoSettings } from './settings'
 import { dictionary, saveDictionary } from './dictionary'
-import { triggers } from './triggers'
+import { reaim, triggers } from './triggers'
 import { inboxRoute } from './inbox'
 import { hubConnection } from './connection'
 import { securityRoute } from './security'
@@ -507,10 +507,14 @@ const ROUTES: Record<string, (world: World, body: Record<string, unknown>, url: 
   'GET /v1/asr/dictionary': () => json(dictionary()),
   'PUT /v1/asr/dictionary': (_, body) => json(saveDictionary(body)),
   'GET /v1/recovery': (world) => json({ mode: 'ask', sessions: world.sessions().filter((s) => s.interrupted_at) }),
-  'POST /v1/concierge/restart': (world, body) =>
-    world.session(String(body.session_id))
-      ? json({ session_id: body.session_id }) // nothing really runs: it stays the one it was
-      : refuse(409, 'no concierge runs'),
+  'POST /v1/concierge/restart': (world, body) => {
+    const runs = world.sessions().find((s) => s.role === 'concierge')
+    if (!runs) return refuse(409, 'no concierge runs')
+    if (runs.id !== body.session_id) return json({ session_id: runs.id }) // another has its place by now
+    const to = restartConcierge(world, runs)
+    reaim(world, runs.id, to)
+    return json({ session_id: to })
+  },
   'POST /v1/recovery': (world, body) =>
     json(world.recover(Array.isArray(body.session_ids) ? body.session_ids.filter((id) => typeof id === 'string') : [])),
 }
