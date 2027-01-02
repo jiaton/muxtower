@@ -247,8 +247,9 @@ export type FormProblems = ReturnType<typeof problems> & Partial<Record<'when' |
 
 const YEAR = 366 * 86_400
 
-/** What is wrong with it, said for the field it is about. `zone`: whose clock its times are by. */
-export function formProblems(d: FormDraft, now: number, zone: string, was?: Opened): FormProblems {
+/** What is wrong with it, said for the field it is about. `zone`: whose clock its times are by. `gone`: the sessions it
+ *  names that are gone (`goneOf`): no mistake beside one that is there; with none, it does not start. */
+export function formProblems(d: FormDraft, now: number, zone: string, was?: Opened, gone?: ReadonlyMap<string, string>): FormProblems {
   const found = problems(d)
   const out: FormProblems = d.when === 'outside' ? found : { name: found.name, to: found.to, instruction: found.instruction }
   if (found.to) out.to = 'Choose a session.'
@@ -264,6 +265,9 @@ export function formProblems(d: FormDraft, now: number, zone: string, was?: Open
     } else {
       if (d.when === 'session') {
         Object.assign(out, watchProblems(d.watched))
+        const named = d.watched.project === null ? picked(d.watched) : []
+        if (named.length && named.every((id) => gone?.has(id)) && (!was || was.trigger.plan?.ended))
+          out.watched = 'Choose a session that is there.'
         if (d.kind === 'deliver' && d.watched.project === null && picked(d.watched).includes(d.to.trim()))
           out.watched = 'It cannot wait for the session it goes to.'
       } else if (d.unit === 'days') {

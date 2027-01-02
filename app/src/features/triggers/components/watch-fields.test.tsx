@@ -2,17 +2,19 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { expect, it } from 'vitest'
 import { session } from '../test/hub'
-import { NOTHING_WATCHED, watchProblems, type Watched } from '../model/watched'
+import { goneOf, NOTHING_WATCHED, watchProblems, type Watched } from '../model/watched'
 import { WatchFields } from './watch-fields'
 
 const SESSIONS = [session('builder'), session('writer'), session('buyer', { project: 'acme/deals' })]
+
+const FIRST = [{ session_id: 's-old', name: 'keeper', gone: true }]
 
 function open(start: Watched = NOTHING_WATCHED) {
   const now = { value: start }
   function Form() {
     const [value, set] = useState(start)
     now.value = value
-    return <WatchFields value={value} set={set} errors={watchProblems(value)} sessions={SESSIONS} />
+    return <WatchFields value={value} set={set} errors={watchProblems(value)} sessions={SESSIONS} gone={goneOf(value, SESSIONS, FIRST)} />
   }
   render(<Form />)
   return now
@@ -54,7 +56,19 @@ it('what happens: several at once, and none is said', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Pick what happens.')
 })
 
-it('what is not there now stays what it is set to', () => {
-  open({ ...NOTHING_WATCHED, sessions: ['gone'] })
-  expect(screen.getByRole('combobox', { name: 'Watched session' })).toHaveValue('gone')
+it('one that is gone stays, marked by its name; it can be taken out, and is not offered again', () => {
+  const now = open({ ...NOTHING_WATCHED, sessions: ['s-old', 'writer', 'builder'] })
+  const chosen = () => screen.getAllByRole<HTMLSelectElement>('combobox').map((c) => c.selectedOptions[0]!.text)
+  expect(chosen()).toEqual(['keeper · gone', 'writer · shop', 'builder · shop'])
+  expect(options('Watched session 2')).not.toContain('keeper · gone')
+  press('Another session') // one is there still, though as many are named as there are
+  press('Remove watched session 4')
+  press('Remove watched session 1')
+  expect(now.value.sessions).toEqual(['writer', 'builder'])
+  expect(options('Watched session')).not.toContain('keeper · gone')
+})
+
+it('one that is gone and nobody can name', () => {
+  open({ ...NOTHING_WATCHED, sessions: ['s-older'] })
+  expect(options('Watched session')[0]).toBe('A session · gone')
 })

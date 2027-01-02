@@ -29,6 +29,7 @@ export function WhenFields({
   errors,
   kinds,
   sessions,
+  gone,
   today,
   city,
   mine,
@@ -38,6 +39,8 @@ export function WhenFields({
   errors: FormProblems
   kinds: readonly FormDraft['when'][]
   sessions: readonly Session[]
+  /** those it names that are gone (`goneOf`) */
+  gone: ReadonlyMap<string, string>
   today: string
   city: string | null
   mine: string
@@ -129,7 +132,7 @@ export function WhenFields({
           ) : null}
         </>
       ) : d.when === 'session' ? (
-        <WatchFields value={d.watched} set={(watched) => set({ watched })} errors={errors} sessions={sessions} />
+        <WatchFields value={d.watched} set={(watched) => set({ watched })} errors={errors} sessions={sessions} gone={gone} />
       ) : (
         <p className={ink.hint}>A webhook, or a script.{kinds.length > 1 ? ' Its address and secret show once it is created.' : ''}</p>
       )}

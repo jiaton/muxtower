@@ -18,14 +18,18 @@ export function WatchFields({
   set,
   errors,
   sessions,
+  gone,
 }: {
   value: Watched
   set: (next: Watched) => void
   errors: ReturnType<typeof watchProblems>
   sessions: readonly Session[]
+  /** those named that are gone, by their last names (`goneOf`) */
+  gone: ReadonlyMap<string, string>
 }) {
   const groups = useMemo(() => watchable(sessions), [sessions])
-  const known = new Set(groups.flatMap((g) => g.sessions.map((s) => s.id)))
+  const there = groups.flatMap((g) => g.sessions.map((s) => s.id))
+  const known = new Set(there)
   const rows = w.project === null ? w.sessions : [ANY + w.project]
   const pick = (at: number, value: string) =>
     set(
@@ -45,8 +49,10 @@ export function WatchFields({
             onChange={(e) => pick(at, e.target.value)}
           >
             {id ? null : <option value="">Choose a session</option>}
-            {/* one that is gone, or a project with nobody in it now, stays what it is set to */}
-            {id && !id.startsWith(ANY) && !known.has(id) ? <option value={id}>{id}</option> : null}
+            {/* one that is gone, or a project with nobody in it now, stays what it is set to, and is offered nowhere else */}
+            {id && !id.startsWith(ANY) && !known.has(id) ? (
+              <option value={id}>{gone.has(id) ? `${gone.get(id) || 'A session'} · gone` : id}</option>
+            ) : null}
             {id.startsWith(ANY) && !projects.some((g) => ANY + g.project === id) ? (
               <option value={id}>Any session of {short(id.slice(ANY.length))}</option>
             ) : null}
@@ -75,7 +81,7 @@ export function WatchFields({
           ) : null}
         </div>
       ))}
-      {w.project === null && rows.every(Boolean) && rows.length < Math.min(known.size, MOST_WATCHED) ? (
+      {w.project === null && rows.every(Boolean) && rows.length < MOST_WATCHED && there.some((id) => !rows.includes(id)) ? (
         <Button variant="ghost" size="sm" className="self-start" onClick={() => set({ ...w, sessions: [...rows, ''] })}>
           <Plus /> Another session
         </Button>

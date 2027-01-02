@@ -1,6 +1,6 @@
 /** "A session…" in the form: whose turns set a trigger off, and by what. */
 import { listingOf } from '@/lib/api/listing'
-import type { Session, SessionEvent } from '@/lib/api/types'
+import type { Session, SessionEvent, Trigger } from '@/lib/api/types'
 
 export const HAPPENS: readonly SessionEvent[] = ['finished', 'needs_owner', 'failed']
 
@@ -36,6 +36,25 @@ export const toggled = (on: readonly SessionEvent[], one: SessionEvent): Session
 
 /** The sessions picked, without the rows still empty. */
 export const picked = (w: Watched) => w.sessions.filter(Boolean)
+
+/** Of those named, the ones archived or not there any more, by id, with the name each had last ('' where nobody says it).
+ *  A plan keeps them: what the owner approved does not become another by itself. `first`: what the hub said of them. While
+ *  its sessions are not known (`sessions` is empty), only what the hub said counts. */
+export function goneOf(
+  w: Watched,
+  sessions: readonly Session[],
+  first: NonNullable<Trigger['watched']>['first'] = [],
+): Map<string, string> {
+  const gone = new Map<string, string>()
+  if (w.project !== null) return gone
+  for (const id of picked(w)) {
+    const there = sessions.find((s) => s.id === id)
+    const said = first.find((s) => s.session_id === id)
+    if (there ? listingOf(there) === 'archived' : sessions.length ? !said || said.gone : !!said?.gone)
+      gone.set(id, there?.name ?? said?.name ?? '')
+  }
+  return gone
+}
 
 /** So many sessions can be named one by one; more are a project's. */
 export const MOST_WATCHED = 50

@@ -96,6 +96,48 @@ it('from a session’s sheet: an example by what it does watches it, and asks wh
   expect(screen.getByRole('combobox', { name: 'Session' })).toHaveValue('builder')
 })
 
+const KEEPER_GONE = { count: 2, first: [{ session_id: 's-old', name: 'keeper', gone: true }, { session_id: 'writer', name: 'writer', gone: false }] } // prettier-ignore
+const events = (...sessions: string[]) => ({ events: { sessions, project: null, on: ['finished' as const] } })
+
+it('saved while one it names is gone: that one stays in its plan, until it is taken out', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  form(hub, byEvents('tell-me', { watched: KEEPER_GONE }, events('s-old', 'writer')))
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  expect(screen.getByRole('option', { name: 'keeper · gone' })).toBeInTheDocument()
+  fireEvent.change(screen.getByRole('textbox', { name: 'What' }), { target: { value: 'Read it again.' } })
+  press('Save')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub)).toMatchObject({ instruction: 'Read it again.', plan: { events: { sessions: ['s-old', 'writer'] } } })
+  press('Remove watched session 1')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+  press('Save')
+  await waitFor(() => expect(hub.sent).toHaveLength(2))
+  expect(hub.sent[1]![1]).toMatchObject({ plan: { events: { sessions: ['writer'] } } })
+})
+
+it('ended as all it names are gone: it starts again only with one that is there', async () => {
+  const hub = fakeHub('box', { level: 3, sessions: SESSIONS })
+  const over = { ended: { at: at(13).toISOString(), why: 'archived' as const } }
+  form(
+    hub,
+    byEvents(
+      'tell-me',
+      { instruction: 'Read it.', watched: { count: 1, first: KEEPER_GONE.first.slice(0, 1) } },
+      { ...events('s-old'), ...over },
+    ),
+  )
+  await screen.findAllByRole('option', { name: 'writer · shop' })
+  press('Save and start')
+  expect(screen.getByText('Choose a session that is there.')).toBeInTheDocument()
+  expect(hub.sent).toEqual([])
+  press('Another session') // beside it, or in its place
+  pick('Watched session 2', 'writer')
+  expect(screen.queryByText('Choose a session that is there.')).toBeNull()
+  press('Save and start')
+  await waitFor(() => expect(hub.sent).toHaveLength(1))
+  expect(sent(hub)).toMatchObject({ enabled: true, plan: { events: { sessions: ['s-old', 'writer'] } } })
+})
+
 it('renamed, it still goes by the same: its events are sent as they were, and nothing else is switched', async () => {
   const hub = fakeHub('box', { level: 3, sessions: SESSIONS, triggers: [byEvents('tell-me')] })
   form(hub, hub.triggers[0])
