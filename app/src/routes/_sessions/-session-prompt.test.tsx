@@ -749,6 +749,18 @@ describe('a usage limit muxtower resumes', () => {
     expect(within(card()).queryByRole('button', { name: 'Open terminal' })).toBeNull()
   })
 
+  it('its line typed and not sent, with a terminal alone: the card says so over it, the keys a tap away', async () => {
+    const { ask } = open('limit unsent bare', { bare: true })
+    await screen.findByRole('heading', { name: 'Tidy the tests' })
+    await ask(failed, null, { continues: { ...ours, state: 'over', why: 'unsent', taps: [], failed_since: null } })
+    expect(card()).toHaveTextContent('typed in the terminal but not sent. Send or clear what is in the input box.')
+    expect(within(card()).queryByRole('button')).toBeNull() // its terminal is in front, and nothing can be tapped yet
+    fireEvent.click(screen.getByRole('button', { name: /^Show keys/ }))
+    expect(screen.getByRole('button', { name: 'Control U' })).toBeEnabled()
+    await ask(failed, null, { continues: { ...ours, state: 'over', why: null, taps: ['now'] } })
+    expect(within(card()).getByRole('button', { name: 'Resume now' })).toBeEnabled()
+  })
+
   it('with a terminal alone, all can be tapped there', async () => {
     const { ask } = open('limit bare', { bare: true })
     await screen.findByRole('heading', { name: 'Tidy the tests' })

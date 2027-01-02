@@ -122,7 +122,7 @@ const UNSENT: Reason = {
   row: 'muxtower’s line was not sent',
   short: 'line not sent',
 }
-const isUnsent = ({ state, why }: Continues) => state === 'over' && why === 'unsent'
+export const isUnsent = ({ state, why }: Continues) => state === 'over' && why === 'unsent'
 
 /** The limit has not reset yet, as the hub offers it. */
 const isAhead = (c: Continues) => tapsOf(c).includes('at')

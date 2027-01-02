@@ -42,6 +42,7 @@ it('each row as the hub lists it: whom it needs, and a failure to send back only
   for (const row of ['set', 'due', 'running_due', 'typing', 'agent'] as const) expect(needs(row)).toEqual([true, false])
   for (const row of ['away', 'late_away'] as const) expect(needs(row)).toEqual([false, true])
   expect(tapsOf(continuesOf(at('set').now())!)).toEqual(['cancel']) // not before its reset
+  expect(tapsOf(continuesOf(at('running').now())!)).toEqual(['now', 'cancel']) // the tap counts for what still runs
   expect(at('typing').now().continues?.failed_since).toBeNull()
   expect([...limitsKnob(new URLSearchParams('limits=a:set,b:nothing'))]).toEqual([['a', 'set']])
 })
