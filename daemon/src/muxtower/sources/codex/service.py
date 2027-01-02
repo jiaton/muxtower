@@ -20,6 +20,7 @@ from muxtower.infra.bus import EventBus
 from muxtower.runtimes.errors import Errors
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import Conversation, ConversationNews, Session
+from muxtower.sessions.request_ids import check_expected
 from muxtower.sessions.thoughts import Thinking
 from muxtower.sources.codex.ports import AppServerPort, Message, PictureStore
 from muxtower.sources.codex.requests import QUESTIONS, answer, refusal
@@ -202,15 +203,22 @@ class CodexSource:
             self.store.save(list(self.threads))
             return to_session(thread, self.shared, self.errors)
 
-    def _request(self, session_id: str, option: str | None) -> tuple[AgentState, str]:
+    def _request(
+        self, session_id: str, option: str | None, expected: str | None, *, no: bool = False
+    ) -> tuple[AgentState, str]:
+        """Answers the newest request, the one shown, with `option`, or its own no; only if it is `expected`, where the
+        owner named one: looked at in the lock that takes it."""
         with self._lock:
             thread = self._thread(session_id)
+            check_expected(thread.pending(), expected)
             if not thread.requests:
                 if waiting_flag(thread) in (AgentState.NEEDS_PERMISSION, AgentState.NEEDS_ANSWER):
                     raise Conflict("it asked before muxtower joined Codex: answer it where it runs")
                 raise Conflict("nothing is waiting for an answer")
             request_id, request = list(thread.requests.items())[-1]
             pending = thread.pending()
+            if no:
+                option = None if request.method in QUESTIONS else refusal(request)
             picked = option if option is not None else (pending.recommended if pending else None)
             if picked is None and request.method in QUESTIONS:
                 raise Conflict("a question needs an option")
@@ -230,14 +238,10 @@ class CodexSource:
             raise Invalid("this session's questions take only the answers they offer")
         if answers is not None:
             raise Invalid("pick an option: a Codex question is answered one at a time")
-        return self._request(session_id, option)
+        return self._request(session_id, option, expected)
 
     def deny(self, session_id: str, expected: str | None = None) -> AgentState:
-        with self._lock:
-            request = list(self._thread(session_id).requests.values())[-1:] or None
-        if request is None:
-            raise Conflict("nothing is waiting for an answer")
-        state, _ = self._request(session_id, None if request[0].method in QUESTIONS else refusal(request[0]))
+        state, _ = self._request(session_id, None, expected, no=True)
         return state
 
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:

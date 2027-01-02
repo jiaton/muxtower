@@ -9,6 +9,7 @@ from muxtower.claude_conversation import PendingRequest
 from muxtower.errors import Conflict, Invalid, NotFound
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.models import ConversationItem, Session
+from muxtower.sessions.request_ids import RequestChanged
 from muxtower.sources.remote_control import prompts
 from muxtower.sources.remote_control.folder import WorkingFolder
 from muxtower.sources.remote_control.ports import RemoteControlPort
@@ -39,12 +40,16 @@ class RcActions:
     def _active(self) -> list[dict[str, Any]]:
         raise NotImplementedError
 
-    def _answerable(self, session_id: str) -> tuple[PendingRequest, Session]:
-        """The prompt to answer, from a fresh read of the log: it may be answered or withdrawn by now."""
+    def _answerable(self, session_id: str, expected: str | None) -> tuple[PendingRequest, Session]:
+        """The prompt to answer, from a fresh read of the log: it may be answered or withdrawn by now, or be another
+        than the owner named (`expected`)."""
         self._refresh(session_id)
         with self._lock:
             rc = self._session(session_id)
             request = rc.builder.pending
+            waits = request is not None and rc.waiting
+            if expected is not None and (request is None or not waits or request.request_id != expected):
+                raise RequestChanged()
             if request is None or not rc.waiting or rc.view is None:
                 raise Conflict("nothing to answer: the session is not waiting on a prompt")
             return request, rc.view
@@ -55,11 +60,11 @@ class RcActions:
     ) -> tuple[AgentState, str]:  # fmt: skip
         if typed is not None:
             raise Invalid("this session's questions take only the answers they offer")
-        request, view = self._answerable(session_id)
+        request, view = self._answerable(session_id, expected)
         return prompts.approve(self.port, session_id, request, view, option, answers)
 
     def deny(self, session_id: str, expected: str | None = None) -> AgentState:
-        request, view = self._answerable(session_id)
+        request, view = self._answerable(session_id, expected)
         return prompts.deny(self.port, session_id, request, view)
 
     def send_text(self, session_id: str, text: str, images: list[ImageInput] | None = None) -> None:

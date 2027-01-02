@@ -4,6 +4,7 @@ permissions; questions), as a pending action with choices, and the answer to sen
 from collections.abc import Callable
 from typing import Any
 
+from muxtower.agent_text import call_id
 from muxtower.runtimes.models import AgentState, Option
 from muxtower.sessions.models import ItemStatus, PendingAction
 from muxtower.sources.codex.ports import Message
@@ -21,6 +22,11 @@ QUESTIONS = {"item/tool/requestUserInput", "mcpServer/elicitation/request"}
 DECISIONS = {"accept": "Yes", "acceptForSession": "Yes, for this session", "decline": "No", "cancel": "No, and stop"}
 NO = ("decline", "cancel")
 LEGACY = {"accept": "approved", "acceptForSession": "approved_for_session", "decline": "denied", "cancel": "abort"}
+
+
+def id_of(request: Message) -> str:
+    """The request's id for an answer to name: the server's own number, which starts over with it, and what it asks."""
+    return call_id(f"{request.method} {request.id}", request.params)
 
 
 def pending_action(
@@ -43,6 +49,7 @@ def pending_action(
             state=AgentState.NEEDS_ANSWER,
             tool_name="request_user_input",
             detail=detail,
+            request_id=id_of(request),
             options=[Option(key=str(i), label=label) for i, label in enumerate(labels, 1)],
         )
     offered = params.get("availableDecisions") or ["accept", "acceptForSession", "decline"]
@@ -57,6 +64,7 @@ def pending_action(
     return PendingAction(
         state=AgentState.NEEDS_PERMISSION,
         tool_name=APPROVALS[request.method],
+        request_id=id_of(request),
         detail=" ".join(what) if isinstance(what, list) else (str(what) if what else None),
         options=[Option(key=d, label=DECISIONS[d]) for d in decisions],
         recommended="accept",

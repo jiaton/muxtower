@@ -83,6 +83,7 @@ def pending_action(rc: RcSession) -> PendingAction | None:
         return PendingAction(
             state=AgentState.NEEDS_ANSWER,
             tool_name=request.tool_name,
+            request_id=request.request_id,
             detail=str(request.question.get("question") or "") or None,
             options=[Option(key=str(i), label=label) for i, label in enumerate(labels, 1)],
             questions=questions_of(request.tool_input),
@@ -92,6 +93,7 @@ def pending_action(rc: RcSession) -> PendingAction | None:
     return PendingAction(
         state=state,
         tool_name=request.tool_name,
+        request_id=request.request_id,
         detail=item.text if item else None,
         options=[Option(key="allow", label="Yes"), Option(key="deny", label="No")],
         recommended="allow",
