@@ -65,6 +65,7 @@ from muxtower.sessions.models import CreateSession, Session, UpdateSession
 from muxtower.sessions.names import MUXTOWER, SessionNames
 from muxtower.sessions.owner_words import OwnerWords
 from muxtower.sessions.ports import EndingAgent, SessionRecord, SessionRepository, SessionSource
+from muxtower.sessions.request_ids import remember, with_id
 from muxtower.sessions.start_folder import StartFolder
 from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.transcript_formats import TRANSCRIPT_FORMATS, agent_id_of
@@ -228,6 +229,11 @@ class SessionService:
         return live.effective
 
     def _merge(self, record: SessionRecord, live: LiveSession) -> Effective:
+        said = with_id(live, self._merged(record, live), None if live.shared else live.screen)
+        remember(live, said)
+        return said
+
+    def _merged(self, record: SessionRecord, live: LiveSession) -> Effective:
         if live.conflict:
             return merge(None, None, time.monotonic())
         if live.multiple_threads:

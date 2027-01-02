@@ -54,6 +54,13 @@ def questions_of(tool_input: Any) -> list[PendingQuestion]:
     return found
 
 
+def call_id(tool: str | None, tool_input: Any) -> str:
+    """An id for a tool call that waits for the owner: the tool and its whole input, more than `detail` says of it, so
+    two edits of one file are two requests. The same call asked twice has one id, as `questions_id`."""
+    call = json.dumps([tool, tool_input], sort_keys=True, default=str)
+    return "c-" + hashlib.sha256(call.encode()).hexdigest()[:16]
+
+
 def questions_id(questions: list[PendingQuestion]) -> str | None:
     """An id for a prompt whose agent gives none: its questions' own words, so the hooks that tell of one prompt
     (PreToolUse, then PermissionRequest) agree, and an answer never goes to a prompt with other questions.

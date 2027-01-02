@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 from urllib.parse import urlsplit
 
-from muxtower.errors import Conflict, NotFound, NotSent, Unavailable
+from muxtower.errors import Conflict, ConflictCode, NotFound, NotSent, Unavailable
 from muxtower.hooks.linked import LinkedEvent, LinkedKind
 from muxtower.infra.listeners import owns, wait_for_listener
 from muxtower.sessions.models import Conversation, ConversationNews
@@ -264,7 +264,7 @@ class Linker:
         with linked.lock:
             request = linked.tracker.shown_request()
         if request is None or (expected is not None and request != expected):
-            raise Conflict(ANSWERED_ELSEWHERE)
+            raise Conflict(ANSWERED_ELSEWHERE, code=ConflictCode.REQUEST_CHANGED)
         return linked, request
 
     def approve(

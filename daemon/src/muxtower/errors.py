@@ -26,6 +26,7 @@ class ConflictCode(StrEnum):
     NOTHING_TO_CLEAR = "nothing_to_clear"  # a fresh start of a session nobody has used yet: it is as fresh as can be
     MODE_GONE = "mode_gone"  # the permission mode asked for: the agent installed there no longer has it
     FILES_ELSEWHERE = "files_elsewhere"  # on the disk of another machine than this one
+    REQUEST_CHANGED = "request_changed"  # an answer that names a request which is not the one waiting (any more)
 
 
 class LoginConflict(BaseModel):

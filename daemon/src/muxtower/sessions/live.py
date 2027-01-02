@@ -41,6 +41,7 @@ from muxtower.sessions.naming import AgentName
 
 if TYPE_CHECKING:
     from muxtower.hooks.events import HookEvent
+    from muxtower.sessions.request_ids import Named
 
 STALE_HOOK_SECONDS = 10.0
 REDRAW_SECONDS = 2.0  # how long an answered dialog may stay on screen after the hook that says work goes on
@@ -57,7 +58,7 @@ class HookState:
     replied_at: float | None = None  # epoch seconds: when the turn that said `last_message` ended
     questions: list[PendingQuestion] = field(default_factory=list)  # a multiple-choice prompt's
     options: list[Option] = field(default_factory=list)  # a linked server's ways to answer its request
-    request_id: str | None = None  # a linked server's id of the request it waits on
+    request_id: str | None = None  # of the request it waits on: a linked server's own, or made of the call it told
     interrupted: bool = False  # idle because the owner stopped the turn (a linked server said so): no "finished"
 
     main_thread: str | None = None
@@ -149,6 +150,7 @@ class LiveSession:
     told: Classification | None = None
     told_at: float = 0.0  # monotonic time that dialog was last read
     told_width: int | None = None  # the pane's columns in that reading
+    named: "Named | None" = None  # the dialog its screen shows, and the id it goes by (`request_ids.py`)
     told_by_hook: HookState | None = None  # the hook that told them last, while its dialog was not read on screen
     failure: FailedTurn | None = None  # the turn that failed last, while nothing came after it
     kept_failure: FailedTurn | None = None  # as last stored
@@ -228,6 +230,16 @@ def same_dialog(a: Classification, b: Classification) -> bool:
     if a.asks and b.asks and a.asks[1] != b.asks[1]:
         return False
     return (a.rule, a.tool_name, a.detail, a.options) == (b.rule, b.tool_name, b.detail, b.options)
+
+
+def same_at_any_width(a: Classification, its_width: int | None, b: Classification, width: int | None) -> bool:
+    """`same_dialog` of two readings, perhaps in panes of two widths, where an agent may word the question otherwise
+    (Claude Code adds "This tool: …" in a narrow one): what is asked about is enough there."""
+    if same_dialog(a, b):
+        return True
+    other = None not in (its_width, width) and its_width != width
+    x, y = a.asks, b.asks
+    return other and a.state == b.state and x is not None and y is not None and x[0] == y[0] != ""
 
 
 def _shows_the_same(a: Classification, b: Classification) -> bool:
@@ -321,13 +333,8 @@ def _tell(live: LiveSession, dialog: Classification, screen: ScreenState) -> Non
 
 
 def _told_of(live: LiveSession, told: Classification, screen: ScreenState, shown: Classification) -> bool:
-    """Whether `shown` is the dialog the owner was told of. In a pane of another width an agent may word the question
-    otherwise (Claude Code adds "This tool: …" in a narrow one): what is asked about is enough there."""
-    if same_dialog(told, shown):
-        return True
-    wider = None not in (live.told_width, screen.width) and live.told_width != screen.width
-    a, b = told.asks, shown.asks
-    return wider and told.state == shown.state and a is not None and b is not None and a[0] == b[0] != ""
+    """Whether `shown` is the dialog the owner was told of."""
+    return same_at_any_width(told, live.told_width, shown, screen.width)
 
 
 def _asked_for(hook: HookState, shown: Classification) -> bool:

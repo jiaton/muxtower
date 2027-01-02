@@ -17,6 +17,7 @@ from muxtower.sessions.models import StateSource
 from muxtower.sessions.owner_prompt import check_pane, check_prompt, effective_now
 from muxtower.sessions.pane_threads import note_of
 from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.request_ids import RequestChanged, check_expected
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.skipping import JUST_ANSWERED, JUST_ANSWERED_SECONDS, OTHER_PROMPT, skippable
 from muxtower.terminal.as_sent import PASTE_SECONDS, is_pasted
@@ -90,17 +91,17 @@ class ApprovalService:
             raise Conflict("pane is gone")
         return captured
 
-    def _fresh(self, record: SessionRecord, runtime: Runtime) -> tuple[AgentState, ScreenState, StateSource]:
-        return self._judged(record, runtime, self._capture(record))
-
     def _judged(
         self,
         record: SessionRecord,
         runtime: Runtime,
         captured: tuple[str, int | None, bool | None],
         restricted: bool = False,
+        expected: str | None = None,
     ) -> tuple[AgentState, ScreenState, StateSource]:
+        """`expected`: the request the answer is for, compared with the one on this very capture (`RequestChanged`)."""
         effective, screen = self._effective(record, runtime, captured)
+        check_expected(effective.pending, expected)
         if restricted:
             check_prompt(record, runtime, screen, effective)
         return effective.state, screen, effective.source
@@ -111,7 +112,7 @@ class ApprovalService:
         """What the session waits on, by the screen just captured and what its hooks say now."""
         text, width, cursor = captured
         now = time.monotonic()
-        screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now)
+        screen = ScreenState(runtime.classify(text, width=width, cursor=cursor), text, since=now, width=width)
         if screen.classification.unsure:
             raise Conflict(UNSURE)
         return effective_now(runtime, screen, self.sessions.live_of(record.id)), screen
@@ -129,9 +130,11 @@ class ApprovalService:
         captured: tuple[str, int | None, bool | None],
         strict: bool,
         restricted: bool = False,
+        expected: str | None = None,
     ) -> tuple[AgentState, ScreenState]:
         """The dialog on the screen just captured, one to pick a choice on."""
-        state, screen = self._checked(record, runtime, self._judged(record, runtime, captured, restricted), strict)
+        fresh = self._judged(record, runtime, captured, restricted, expected)
+        state, screen = self._checked(record, runtime, fresh, strict)
         if screen.classification.cut:  # no choice is picked on a dialog of which it is not known what it offers
             raise Conflict(NOT_ALL_SHOWN)
         return state, screen
@@ -276,11 +279,13 @@ class ApprovalService:
         expected: str | None = None,
         restricted: bool = False,
     ) -> ApprovalResult:
-        """`team_folder`: team trust answers (`teamtrust/`), only the workspace dialog naming that folder;
-        `team_wide`: what it compared covers the whole repository (else only a dialog about the folder alone)."""
+        """`expected`: the request the owner saw (`PendingAction.request_id`): `RequestChanged`, and no key, when the
+        screen just read asks another, or nothing. `team_folder`: team trust answers (`teamtrust/`), only the workspace
+        dialog naming that folder; `team_wide`: what it compared covers the whole repository (else only a dialog about
+        the folder alone)."""
         record = self.sessions.record(session_id)
         runtime = self._runtime(record)
-        state, screen = self._check(record, runtime, self._capture(record), strict, restricted)
+        state, screen = self._check(record, runtime, self._capture(record), strict, restricted, expected)
         if team_folder is not None:
             option = self._team_folder(record, runtime, screen, team_folder, team_wide)
         if screen.classification.takes_text:
@@ -291,8 +296,8 @@ class ApprovalService:
             if typed is not None:
                 if expected is None:
                     raise Invalid("a typed answer needs the request it is for (`expected`)")
-                if hook is None or hook.request_id != expected:  # looked at again here, under the input lock
-                    raise Conflict("another prompt waits now: look at it again")
+                if hook is None or hook.request_id != expected:  # the one whose questions these are
+                    raise RequestChanged()
                 typed = check_typed(questions, typed)
             picked = check_answers(questions, answers or [[] for _ in questions], typed)
 
@@ -349,11 +354,12 @@ class ApprovalService:
         self._pick(record, runtime, screen, menu, chosen, restricted)
         return ApprovalResult(session_id=session_id, state=state, option=chosen)
 
-    def deny(self, session_id: str) -> ApprovalResult:
-        """Deny the prompt on screen; or close the agent's own panel the owner opened (`PANEL`), read live too."""
+    def deny(self, session_id: str, expected: str | None = None) -> ApprovalResult:
+        """Deny the prompt on screen (`expected`: as `approve`'s); or close the agent's own panel the owner opened
+        (`PANEL`), read live too."""
         record = self.sessions.record(session_id)
         runtime = self._runtime(record)
-        fresh = self._fresh(record, runtime)  # one capture, for both
+        fresh = self._judged(record, runtime, self._capture(record), expected=expected)  # one capture, for both
         if fresh[1].classification.kind == PANEL:
             self._send(record, runtime.panel_close)
             return ApprovalResult(session_id=session_id, state=fresh[0], option=None)

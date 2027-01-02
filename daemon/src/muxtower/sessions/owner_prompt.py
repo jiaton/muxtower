@@ -7,6 +7,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import ANSI, Runtime
 from muxtower.sessions.live import Effective, LiveSession, ScreenState, merge
 from muxtower.sessions.ports import SessionRecord
+from muxtower.sessions.request_ids import with_id
 from muxtower.sessions.service import SessionService
 
 TRUST_PROMPT = "a trust prompt is the owner's to answer"
@@ -29,7 +30,7 @@ def check_prompt(record: SessionRecord, runtime: Runtime, screen: ScreenState, e
 
 def effective_now(runtime: Runtime, screen: ScreenState, live: LiveSession) -> Effective:
     c = runtime.config
-    return merge(
+    found = merge(
         live.hook,
         screen,
         screen.since,
@@ -38,6 +39,7 @@ def effective_now(runtime: Runtime, screen: ScreenState, live: LiveSession) -> E
         failure=live.failure,
         turn_runs=live.turn_runs,
     )
+    return with_id(live, found, screen)
 
 
 def check_pane(sessions: SessionService, record: SessionRecord, runtime: Runtime | None) -> None:

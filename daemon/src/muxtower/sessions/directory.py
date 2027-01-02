@@ -91,6 +91,7 @@ from muxtower.sessions.ports import (
     TurnEndSource,
 )
 from muxtower.sessions.queued import NO_QUEUE, send_queued
+from muxtower.sessions.request_ids import check_expected
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.shell_prefix import refuse, refuse_slash, session_prefixes
 from muxtower.sessions.skipping import NOT_FOR_SKIPPING, SKIPPED
@@ -101,7 +102,6 @@ from muxtower.sessions.turn_end import after_turn_end
 from muxtower.sessions.unseen import Unseen
 from muxtower.shared.directory import Sharing
 from muxtower.slash.service import parse as parse_slash
-from muxtower.sources.opencode.actions import ANSWERED_ELSEWHERE
 from muxtower.summaries.service import SummaryService
 from muxtower.teams.ports import Checkout, TeamRecord
 from muxtower.terminal.as_sent import as_sent
@@ -1925,13 +1925,12 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
         return linker is None or linker.takes_message(session_id)
 
     def _expecting(self, session_id: str, expected: str | None) -> None:
-        """Conflict when the owner answered a request (`expected`, `PendingAction.request_id`) that is no longer
-        the one waiting; one with no id to compare is answered as before."""
-        if expected is None:
-            return
+        """The early look, by what is known now: RequestChanged when the owner answered a request (`expected`,
+        `PendingAction.request_id`) that is not the one waiting. Of a pane here the one that counts is made on the
+        screen read for the key (`ApprovalService`), also of whether anything waits at all."""
         pending = self.get(session_id).pending
-        if pending is not None and pending.request_id is not None and pending.request_id != expected:
-            raise Conflict(ANSWERED_ELSEWHERE)
+        if pending is not None or self.source_of(session_id) is not None:
+            check_expected(pending, expected)
 
     def approve(
         self, session_id: str, option: str | None, answers: Answers | None = None, expected: str | None = None,
@@ -1966,7 +1965,6 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             with self._input_lock(session_id):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
-                self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
                 return self.approvals.approve(
                     session_id, option, answers=answers, typed=typed, expected=expected, restricted=restricted
                 )
@@ -2115,8 +2113,7 @@ class SessionDirectory(OwnerMarks, Sharing, MediaReading, LinkedReading, LimitRe
             with self._input_lock(session_id):
                 if self.held(session_id):
                     self._observe_held_login(session_id)
-                self._expecting(session_id, expected)  # again: another prompt may have come up meanwhile
-                return self.approvals.deny(session_id)
+                return self.approvals.deny(session_id, expected)
         state = self._source_denies(source, session_id, expected, by_owner)
         return ApprovalResult(session_id=session_id, state=state, option=None)
 

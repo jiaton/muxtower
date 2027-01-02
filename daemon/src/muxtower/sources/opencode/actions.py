@@ -9,7 +9,7 @@ OpenCode's routes, from its `/doc` (1.18.30): `POST /permission/{id}/reply {repl
 from typing import Any
 
 from muxtower.approval.answers import check_typed
-from muxtower.errors import Conflict, Invalid, NotFound
+from muxtower.errors import Conflict, ConflictCode, Invalid, NotFound
 from muxtower.runtimes.models import Option, PendingQuestion
 from muxtower.sources.opencode.ports import ServerPort
 from muxtower.terminal.models import ImageInput
@@ -34,7 +34,7 @@ class OpenCodeActions:
             for found in client.request("GET", path) or []:
                 if isinstance(found, dict) and found.get("id") == request_id:
                     return kind, found
-        raise Conflict(ANSWERED_ELSEWHERE)
+        raise Conflict(ANSWERED_ELSEWHERE, code=ConflictCode.REQUEST_CHANGED)
 
     def approve(
         self, client: ServerPort, request_id: str, option: str | None, answers: list[list[str]] | None,
@@ -85,7 +85,7 @@ class OpenCodeActions:
         try:
             client.request("POST", path, body)
         except NotFound:
-            raise Conflict(gone) from None
+            raise Conflict(gone, code=ConflictCode.REQUEST_CHANGED if gone == ANSWERED_ELSEWHERE else None) from None
 
 
 def _with_typed(request: dict[str, Any], answers: list[list[str]] | None, typed: list[str | None]) -> list[list[str]]:

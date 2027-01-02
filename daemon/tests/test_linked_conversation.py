@@ -243,12 +243,12 @@ def test_approve_and_deny_answer_only_the_request_the_owner_saw(
     assert server.posts()[-1] == ("/permission/per_3/reply", {"reply": "reject"})
 
 
-def test_expected_on_a_screen_prompt_without_an_id_changes_nothing(
+def test_with_nothing_known_to_wait_the_early_look_leaves_it_to_the_screen(
     make_app: Callable[..., FastAPI], tmux: FakeTmux
 ) -> None:
     app = make_app()
     sid, _ = _pane(app, tmux, "")
-    app.state.directory._expecting(sid, "per_9")  # no request id to compare: answered as before (no Conflict)
+    app.state.directory._expecting(sid, "per_9")  # the screen read for the key says (`test_request_ids.py`)
 
 
 def test_stop_goes_through_the_route_to_the_server_s_abort(

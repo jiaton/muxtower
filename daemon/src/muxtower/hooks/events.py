@@ -11,7 +11,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from muxtower.agent_text import describe_tool_input, questions_id, questions_of, truncate
+from muxtower.agent_text import call_id, describe_tool_input, questions_id, questions_of, truncate
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.live import HookState
 
@@ -74,24 +74,29 @@ def apply_event(previous: HookState | None, event: HookEvent, asking: AskingTool
         return HookState(state=s, at=now, tool_name=tool, detail=detail, last_message=last_message,
                          replied_at=replied_at)  # fmt: skip
 
+    def asks(s: AgentState) -> HookState:
+        asked = state(s, event.tool_name, describe_tool_input(event.tool_input))
+        asked.request_id = call_id(event.tool_name, event.tool_input)
+        return asked
+
     if name == "SessionEnd":
         return None
     # Asking the owner is a tool call too: in a permission mode that asks first, its PermissionRequest
     # follows the PreToolUse, and is still the question (or the plan), not a permission.
     if name in ("PreToolUse", "PermissionRequest") and event.tool_name in asking.questions:
-        asked = state(AgentState.NEEDS_ANSWER, event.tool_name, describe_tool_input(event.tool_input))
+        asked = asks(AgentState.NEEDS_ANSWER)
         asked.questions = questions_of(event.tool_input)
-        asked.request_id = questions_id(asked.questions)
+        asked.request_id = questions_id(asked.questions) or asked.request_id
         return asked
     if name == "PermissionRequest" and event.tool_name in asking.plans:
-        return state(AgentState.PLAN_REVIEW, event.tool_name, describe_tool_input(event.tool_input))
+        return asks(AgentState.PLAN_REVIEW)
     if name == "PermissionRequest":
-        asked = state(AgentState.NEEDS_PERMISSION, event.tool_name, describe_tool_input(event.tool_input))
+        asked = asks(AgentState.NEEDS_PERMISSION)
         said = event.tool_input.get("description") if isinstance(event.tool_input, dict) else None
         asked.description = said if isinstance(said, str) else None
         return asked
     if name == "PreToolUse" and event.tool_name in asking.plans:
-        return state(AgentState.PLAN_REVIEW, event.tool_name, describe_tool_input(event.tool_input))
+        return asks(AgentState.PLAN_REVIEW)
     if name == "Notification":
         kind = event.notification_type
         asking_already = (AgentState.NEEDS_PERMISSION, AgentState.NEEDS_ANSWER, AgentState.PLAN_REVIEW)

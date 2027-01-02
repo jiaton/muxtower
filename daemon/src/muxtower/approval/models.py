@@ -18,13 +18,17 @@ class Approve(BaseModel):
         "`expected`, which it needs. One line, never a label: a label goes in `answers`",
     )
     expected: str | None = Field(
-        default=None, description="the request the owner saw (`PendingAction.request_id`): 409 when another waits now"
+        default=None,
+        description="the request the owner saw (`PendingAction.request_id`): 409 "
+        "`request_changed` when another waits now, or none",
     )
 
 
 class Deny(BaseModel):
     expected: str | None = Field(
-        default=None, description="the request the owner saw (`PendingAction.request_id`): 409 when another waits now"
+        default=None,
+        description="the request the owner saw (`PendingAction.request_id`): 409 "
+        "`request_changed` when another waits now, or none",
     )
 
 

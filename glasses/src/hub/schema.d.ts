@@ -3049,7 +3049,7 @@ export interface components {
             answers?: string[][] | null;
             /**
              * Expected
-             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             * @description the request the owner saw (`PendingAction.request_id`): 409 `request_changed` when another waits now, or none
              */
             expected?: string | null;
             /**
@@ -3533,7 +3533,7 @@ export interface components {
          * ConflictCode
          * @enum {string}
          */
-        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "owner_wrote" | "limit_changed" | "nothing_to_clear" | "mode_gone" | "files_elsewhere";
+        ConflictCode: "agent_login_missing" | "agent_login_expired" | "agent_login_unreadable" | "account_unavailable" | "account_mismatch" | "recovery_incomplete" | "input_box_taken" | "input_disabled" | "input_box_not_known" | "input_box_shell" | "directory_missing" | "terminal_server_missing" | "owner_wrote" | "limit_changed" | "nothing_to_clear" | "mode_gone" | "files_elsewhere" | "request_changed";
         /** ConflictDetail */
         ConflictDetail: {
             code?: components["schemas"]["ConflictCode"] | null;
@@ -3958,7 +3958,7 @@ export interface components {
         Deny: {
             /**
              * Expected
-             * @description the request the owner saw (`PendingAction.request_id`): 409 when another waits now
+             * @description the request the owner saw (`PendingAction.request_id`): 409 `request_changed` when another waits now, or none
              */
             expected?: string | null;
         };
@@ -5716,7 +5716,7 @@ export interface components {
             recommended?: string | null;
             /**
              * Request Id
-             * @description the id of this request, where it has one (a linked server's own, or one made of a prompt's questions): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)
+             * @description the id of this request (its agent's server's own, or made of what it asks: the same call asked twice has one): send it back as `expected` with approve or deny, which then answer it only if it is still the one waiting (else 409 `request_changed`, and nothing was pressed). null: nothing waits for an answer
              */
             request_id?: string | null;
             /**

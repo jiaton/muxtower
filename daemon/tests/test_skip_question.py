@@ -142,15 +142,15 @@ def test_another_question_than_the_one_seen_is_not_skipped(s: Asking) -> None:
     assert s.pane.sent == [] and s.held() == [("also do X", "owner")]
 
 
-def test_a_question_with_no_id_is_not_skipped(app: FastAPI, tmux: FakeTmux) -> None:
-    """In a pane muxtower did not start no hook tells of it: nothing says which question it is."""
+def test_a_question_no_hook_told_of_is_not_skipped(app: FastAPI, tmux: FakeTmux) -> None:
+    """In a pane muxtower did not start: its id is made of what the screen shows, not of the question itself."""
     from tests.test_send_held import Held
 
     held = Held(app, tmux, "claude", screens.QUESTION)
     pending = held.client.get(held.url, headers=held.auth).json()["pending"]
-    assert pending["request_id"] is None and pending["can_skip"] is None
+    assert pending["request_id"] and pending["can_skip"] is None
     key = held.held()[0]["id"]
-    for asked in ("", "None", "q-0"):
+    for asked in ("", "None", "q-0", pending["request_id"]):
         said = held.client.post(
             f"{held.url}/held-inputs/{key}/send", params={"skip_question": asked}, headers=held.auth
         )

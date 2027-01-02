@@ -219,9 +219,9 @@ class PendingAction(BaseModel):
     )
     request_id: str | None = Field(
         default=None,
-        description="the id of this request, where it has one (a linked server's own, or one made of a "
-        "prompt's questions): send it back as "
-        "`expected` with approve or deny, which then answer it only if it is still the one waiting (else 409)",
+        description="the id of this request (its agent's server's own, or made of what it asks: the same call asked "
+        "twice has one): send it back as `expected` with approve or deny, which then answer it only if it is still the "
+        "one waiting (else 409 `request_changed`, and nothing was pressed). null: nothing waits for an answer",
     )
 
     @model_validator(mode="after")
