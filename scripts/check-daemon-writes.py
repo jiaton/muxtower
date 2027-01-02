@@ -2,8 +2,8 @@
 """Every prompt the daemon types into a session, or starts one with, says whose words it is: everything the owner
 did not write opens with muxtower's own head (`teams/heads.py`), and the conversation folds it as team traffic.
 
-Finds each call in daemon/src that hands an agent text (`SendInput(text=…)` or `SendInput.model_construct(text=…)`) or a first prompt (a `prompt=`
-keyword) and fails unless its file and enclosing function are in daemon-writes-allowed.txt, either with the head
+Finds each call in daemon/src that hands an agent text (`SendInput(text=…)` or `SendInput.model_construct(text=…)`, or of a class
+made from it: `inputs`) or a first prompt (a `prompt=` keyword) and fails unless its file and enclosing function are in daemon-writes-allowed.txt, either with the head
 function it goes through (`head: <name>`, which must appear in that file) or with why it has none (`none: <why>`:
 the owner's route, a slash command, a node forwarding what its hub wrote). An entry that no longer matches fails
 too. `--self-test` checks the check."""
@@ -22,8 +22,17 @@ def _name(f: ast.expr) -> str:
     return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
 
 
-def findings(source: str) -> list[tuple[int, str]]:
-    """Each write: its line and the function it is in (`Class.method`, or `<module>`)."""
+def inputs(sources: list[str]) -> set[str]:
+    """What hands an agent text: SendInput, and every class in these sources made from one of them."""
+    classes = [n for source in sources for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ClassDef)]
+    found = {"SendInput"}
+    while more := {c.name for c in classes if any(_name(b) in found for b in c.bases)} - found:
+        found |= more
+    return found
+
+
+def findings(source: str, texts: set[str]) -> list[tuple[int, str]]:
+    """Each write, by the names in `texts` (`inputs`): its line and the function it is in (`Class.method`, or `<module>`)."""
     found: list[tuple[int, str]] = []
 
     def visit(node: ast.AST, scope: list[str]) -> None:
@@ -36,7 +45,7 @@ def findings(source: str) -> list[tuple[int, str]]:
                 callee = child.func
                 if isinstance(callee, ast.Attribute) and callee.attr == "model_construct":
                     callee = callee.value
-                if (_name(callee) == "SendInput" and "text" in words) or "prompt" in words:
+                if (_name(callee) in texts and "text" in words) or "prompt" in words:
                     found.append((child.lineno, ".".join(scope) or "<module>"))
             visit(child, inner)
 
@@ -71,8 +80,15 @@ class Starter:
         return Fit(words_in_prompt=3)
 SendInput(text="top")
 SendInput.model_construct(text="handover", enter=True)
+HeadedInput(text="headed", enter=True)
+HeadedInput(key="Enter")
+LaterInput.model_construct(text="made from that one")
 """
-    assert findings(source) == [(3, "tell"), (7, "Starter.start"), (10, "<module>"), (11, "<module>")], findings(source)
+    models = ["class LaterInput(models.HeadedInput): ...", "class HeadedInput(SendInput): ...\nclass Other(Base): ..."]
+    texts = inputs(models)
+    assert texts == {"SendInput", "HeadedInput", "LaterInput"}, texts
+    found = [(3, "tell"), (7, "Starter.start"), (10, "<module>"), (11, "<module>"), (12, "<module>"), (14, "<module>")]
+    assert findings(source, texts) == found, findings(source, texts)
     assert {"tell", "SendInput", "words"} <= names_in(source)
 
 
@@ -89,12 +105,11 @@ def main() -> int:
             allowed[(path, function)] = why
     failed = False
     used = set()
-    for path in sorted(DAEMON.rglob("*.py")):
-        rel = path.relative_to(ROOT).as_posix()
-        if any(s in rel for s in SKIP):
-            continue
-        source = path.read_text(encoding="utf-8")
-        for number, function in findings(source):
+    sources = {path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8") for path in sorted(DAEMON.rglob("*.py"))}
+    sources = {rel: source for rel, source in sources.items() if not any(s in rel for s in SKIP)}
+    texts = inputs(list(sources.values()))
+    for rel, source in sources.items():
+        for number, function in findings(source, texts):
             why = allowed.get((rel, function))
             if why is None:
                 print(f"{rel}:{number}: text typed into a session or a first prompt, in {function}: head it through "
