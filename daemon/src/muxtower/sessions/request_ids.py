@@ -67,7 +67,7 @@ def contradicts(hook: HookState, shown: Classification) -> bool:
         return False
     one_word = len(hook.detail.split()) == 1
     asked = _letters(hook.detail.rsplit("/", 1)[-1] if one_word else hook.detail)
-    return bool(asked) and asked not in _letters(shown.asks[0])
+    return asked not in _letters(shown.asks[0])
 
 
 def with_id(live: LiveSession, effective: Effective, screen: ScreenState | None) -> Effective:

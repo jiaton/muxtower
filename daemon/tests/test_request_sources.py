@@ -14,6 +14,7 @@ from muxtower.nodes.source import NodeSource
 from muxtower.runtimes.models import AgentState, Option
 from muxtower.sessions.models import PendingAction
 from muxtower.sources.codex.ports import Message
+from muxtower.sources.codex.requests import id_of
 from muxtower.sources.remote_control.service import RemoteControlSource
 from tests.rc_fakes import FakeRemoteControl, permission, session
 from tests.test_codex_source import THREAD, FakeAppServer, _client
@@ -60,6 +61,14 @@ def test_codex_answers_only_the_request_named(tmp_path: Path) -> None:
     assert gone.value.response.code == ConflictCode.REQUEST_CHANGED
 
 
+def test_codex_ids_tell_a_request_by_its_number_and_by_what_it_asks() -> None:
+    def told(number: int, command: str) -> str:
+        return id_of(Message("item/commandExecution/requestApproval", {"itemId": "e1", "command": command}, number))
+
+    assert told(1, "make build") == told(1, "make build")
+    assert len({told(1, "make build"), told(2, "make build"), told(1, "make test")}) == 3  # numbers start over
+
+
 def test_remote_control_answers_only_the_request_named() -> None:
     port = FakeRemoteControl()
     source = RemoteControlSource(port, {})
@@ -77,6 +86,11 @@ def test_remote_control_answers_only_the_request_named() -> None:
     source.approve("cse_1", "allow", None, "r2")
     source.deny("cse_1")
     assert [c[2:4] for c in port.calls if c[0] == "permission"] == [("r2", True), ("r2", False)]
+    port.sessions = [session("cse_1", worker_status="running")]  # at work again, its log not yet saying why
+    source.tick()
+    with pytest.raises(Conflict) as gone:
+        source.approve("cse_1", "allow", None, "r2")
+    assert gone.value.response.code == ConflictCode.REQUEST_CHANGED
 
 
 class OldNode:
@@ -157,6 +171,7 @@ def test_a_refusal_an_older_node_words_its_own_way_is_told_as_one(old: OldNode, 
     old.tells("make build")
     old.fails = Conflict(why)
     assert old.answer(path, old.id) == (409, ConflictCode.REQUEST_CHANGED)
+    assert old.answer(path, None) == (409, None)  # it named none: the node's own words
     old.fails = Conflict("the dialog is not on screen yet")
     assert old.answer(path, old.id) == (409, None)
     old.fails = Invalid("no option '9' on screen")

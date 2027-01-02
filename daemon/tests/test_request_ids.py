@@ -1,16 +1,21 @@
 """Every prompt has an id, and an answer that names one goes to that one alone: else 409, and no key. The other
 side too: the same prompt keeps its id, so an answer meant for it is taken."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from muxtower.agent_text import call_id
 from muxtower.errors import Conflict, ConflictCode
 from muxtower.nodes.api import NodeApi
 from muxtower.runtimes.models import AgentState
-from muxtower.sessions.live import HookState
+from muxtower.runtimes.spec import Classification
+from muxtower.sessions.live import Effective, HookState, LiveSession
+from muxtower.sessions.models import PendingAction, StateSource
+from muxtower.sessions.request_ids import contradicts, with_id
 from tests import dialog_captures, screens
 from tests.fakes import FakeTmux, drawn_width
 from tests.test_approval import OTHER, Clocked
@@ -309,3 +314,42 @@ def test_two_asked_at_once_and_drawn_the_other_way_round(s: Waiting, path: str) 
     s.pane.sent.clear()
     s.shows(drawn("Bash", "npm test", "Run the tests"))
     assert s.pending["detail"] == "npm test" and s.answer(path, s.id) == 200
+
+
+def whole(detail: str, state: AgentState = AgentState.NEEDS_PERMISSION, **other: Any) -> Classification:
+    asks = ("".join(detail.split()), "Doyouwanttoproceed?")
+    told: dict[str, Any] = {"rule": "permission", "tool_name": "Bash", "detail": detail, "asks": asks, **other}
+    return Classification(state, **told)
+
+
+@pytest.mark.parametrize(
+    ("detail", "shown", "another"),
+    [
+        ("make build", whole("make release"), True),
+        ("make build", whole("make build"), False),
+        ("make build", whole("make release", tool_name="Edit"), False),  # of another tool: its name may be drawn so
+        ("make build", whole("make release", AgentState.PLAN_REVIEW), False),
+        ("make build", whole("make release", part=True), False),
+        ("make build", whole("make release", cut=True), False),
+        ('{"path": "notes"}', whole("make release"), False),  # an input with nothing of its own to say
+        ("&&", whole("make release"), False),
+    ],
+)
+def test_only_a_clear_difference_is_another_request(detail: str, shown: Classification, another: bool) -> None:
+    hook = HookState(AgentState.NEEDS_PERMISSION, datetime.now(UTC), tool_name="Bash", detail=detail)
+    assert contradicts(hook, shown) is another
+
+
+def test_one_call_has_one_id_however_its_input_is_ordered() -> None:
+    assert call_id("Edit", {"a": 1, "b": 2}) == call_id("Edit", {"b": 2, "a": 1}) != call_id("Write", {"a": 1, "b": 2})
+
+
+def test_a_question_that_cannot_be_read_has_an_id_too(s: Waiting) -> None:
+    s.asks({"questions": []}, "AskUserQuestion", "PreToolUse")
+    assert s.id.startswith("c-")
+
+
+def test_what_a_linked_server_tells_is_named_by_it_alone() -> None:
+    asked = PendingAction(state=AgentState.NEEDS_PERMISSION, tool_name="Bash", detail="make build")
+    told = Effective(AgentState.NEEDS_PERMISSION, StateSource.REMOTE, None, asked)
+    assert with_id(LiveSession(), told, None) is told
