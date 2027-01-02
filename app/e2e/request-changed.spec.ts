@@ -7,7 +7,7 @@ import { openDemo, test } from './demo'
 
 declare global {
   interface Window {
-    muxtowerChange: (to?: null) => void
+    muxtowerChange: (to?: { detail: string; request_id: string } | null) => void
   }
 }
 
@@ -71,14 +71,21 @@ for (const width of [412, 832] as const)
         return { page, row, yes }
       }
 
-      test('in the list, its row as tall as ever', async ({ browser }) => {
+      // As tall as its text needs (`request-cut.spec.ts`), and no taller or shorter for what its buttons do.
+      test('in the list, its row as tall as ever while its buttons wait', async ({ browser }) => {
         const { page, row, yes } = await inList(browser)
         const before = (await row.boundingBox())!
-        await page.evaluate(() => window.muxtowerChange())
+        const detail = (await row.locator('[data-row-request]').textContent())!
+        await page.evaluate((detail) => window.muxtowerChange({ detail, request_id: 'the-same-words' }), detail)
         await expect(yes).toBeDisabled()
         expect((await row.boundingBox())!).toEqual(before)
+        await expect(yes).toBeEnabled()
+        await page.evaluate(() => window.muxtowerChange()) // with other words
+        await expect(yes).toBeDisabled()
+        const waiting = (await row.boundingBox())!
         await shot(row, 'row-not-ready')
         await expect(yes).toBeEnabled()
+        expect((await row.boundingBox())!).toEqual(waiting)
       })
 
       test('in the list, an answer too late', async ({ browser }) => {

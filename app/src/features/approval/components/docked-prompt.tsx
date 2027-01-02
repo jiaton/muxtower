@@ -26,6 +26,10 @@ export function promptTitle(pending: PendingAction, agent?: string, continues?: 
   return pending.tool_name ? `Allow ${pending.tool_name}?` : 'A choice to make'
 }
 
+/** The same for the session's row in a list, where what is asked stands under it. */
+export const rowTitle = (pending: PendingAction, agent?: string) =>
+  pending.state === 'plan_review' ? STATE_LABEL.plan_review : promptTitle(pending, agent)
+
 /** What the line of a prompt put aside says: which it is (a dialog of the agent's own by its title), and how many
  *  options it has, where they are known. */
 export function asideWords(pending: PendingAction, agent?: string): { title: string; count: string | null } {

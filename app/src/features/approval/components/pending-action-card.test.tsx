@@ -7,6 +7,9 @@ import { DAEMON_URL, server } from '@/test/server'
 import { PendingActionCard } from './pending-action-card'
 import { QuickApproval } from './quick-approval'
 import { promptArmed } from '@/test/prompt-armed'
+import { drawRowRequests, routed } from '@/test/row-requests'
+
+afterEach(() => vi.restoreAllMocks())
 
 it.each([
   ['1', 'Yes, and use auto mode'],
@@ -23,7 +26,7 @@ it.each([
   const plan: PendingAction = {
     state: 'plan_review',
     tool_name: null,
-    detail: null,
+    detail: 'Move the payments client to its own module.',
     recommended: key,
     questions: [],
     options: [
@@ -43,12 +46,9 @@ it.each([
   expect(choices).toHaveLength(3)
   expect(choices.filter((b) => b.className.includes('bg-success')).map((b) => b.textContent)).toEqual([expect.stringContaining(label)])
   card.unmount()
-  render(
-    <Wrapper>
-      <QuickApproval daemonId={id} sessionId="s1" pending={plan} />
-    </Wrapper>,
-  )
-  fireEvent.click(screen.getByRole('button', { name: label }))
+  drawRowRequests()
+  render(<Wrapper>{routed(() => <QuickApproval daemonId={id} sessionId="s1" pending={plan} />).page}</Wrapper>)
+  fireEvent.click(await screen.findByRole('button', { name: label }))
   await waitFor(() => expect(picked).toEqual([expect.objectContaining({ option: key })]))
 })
 
@@ -164,9 +164,13 @@ describe('a list of choices that goes on in the terminal', () => {
     render(
       <Wrapper>
         <PendingActionCard daemonId={id} sessionId="s1" pending={pending} />
-        <div data-testid="row">
-          <QuickApproval daemonId={id} sessionId="s1" pending={pending} />
-        </div>
+        {
+          routed(() => (
+            <div data-testid="row">
+              <QuickApproval daemonId={id} sessionId="s1" pending={pending} />
+            </div>
+          )).page
+        }
       </Wrapper>,
     )
   }
@@ -187,9 +191,9 @@ describe('a list of choices that goes on in the terminal', () => {
     await waitFor(() => expect(picked).toEqual([{ option: '5', expected: null }]))
   })
 
-  it('is never approved from the list row, whatever is recommended', () => {
+  it('is never approved from the list row, whatever is recommended', async () => {
     show({ ...part, recommended: '4' })
-    expect(screen.getByTestId('row')).toBeEmptyDOMElement()
+    expect(await screen.findByTestId('row')).toBeEmptyDOMElement()
   })
 
   it('with none it could read, sends the owner to the screen instead of waiting for them', () => {
@@ -201,10 +205,10 @@ describe('a list of choices that goes on in the terminal', () => {
   it.each([
     ['null', null],
     ['no such field', undefined],
-  ])('says nothing for an older daemon (%s)', (_, more_choices) => {
+  ])('says nothing for an older daemon (%s)', async (_, more_choices) => {
     show({ ...part, recommended: '4', more_choices })
     expect(screen.queryByText(LINE)).toBeNull()
-    expect(screen.getByTestId('row')).not.toBeEmptyDOMElement()
+    expect(await screen.findByTestId('row')).not.toBeEmptyDOMElement()
   })
 })
 
@@ -476,3 +480,32 @@ it.each([
     expect(screen.getAllByRole('button', { name: /Deny|Cancel/ }).length).toBeGreaterThan(0)
   },
 )
+
+it('a request that is not all there says so under its text, and where the rest is; not beside the terminal that shows it', () => {
+  const { id } = addDaemon()
+  const Wrapper = wrapper()
+  const pending: PendingAction = {
+    state: 'needs_permission',
+    tool_name: 'Bash',
+    detail: 'make build && cd ..…',
+    detail_left_out: 1234,
+    recommended: '1',
+    questions: [],
+    options: [
+      { key: '1', label: 'Yes' },
+      { key: '2', label: 'No' },
+    ],
+  }
+  const card = (more: { drawn?: boolean; onTerminal?: () => void }) => (
+    <Wrapper>
+      <PendingActionCard daemonId={id} sessionId="s1" pending={pending} {...more} />
+    </Wrapper>
+  )
+  const { container, rerender } = render(card({ onTerminal: () => undefined }))
+  expect(container.querySelector('pre')?.textContent).toBe('make build && cd… 1,234 characters not shown') // where it was cut
+  expect(screen.getByText('1,234 characters are not shown. Read them in the terminal.')).toBeInTheDocument()
+  rerender(card({}))
+  expect(screen.getByText('1,234 characters are not shown.')).toBeInTheDocument()
+  rerender(card({ drawn: true }))
+  expect(container.textContent).not.toMatch(/not shown/)
+})

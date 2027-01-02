@@ -11,6 +11,7 @@ import { useDaemonsStore } from '@/lib/daemons/store'
 import { daemonKey } from '@/lib/query'
 import { SIDEBAR_QUERY, SPLIT_QUERY } from '@/lib/use-media-query'
 import { addDaemon, preloadRoute } from '@/test/render'
+import { drawRowRequests } from '@/test/row-requests'
 import { DAEMON_URL, server } from '@/test/server'
 import { Route as Layout } from '../_sessions'
 import { Route } from './d.$daemonId.s.$sessionId'
@@ -48,6 +49,7 @@ const GONE = 'Already answered. Nothing was sent.'
 /** The session open, or beside its list (`list`), with FIRST asked; the daemon answers only what waits there. */
 async function open(name: string, { terminal = false, list = false } = {}) {
   if (list) {
+    drawRowRequests()
     const wide = [SPLIT_QUERY, SIDEBAR_QUERY]
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: wide.includes(query),

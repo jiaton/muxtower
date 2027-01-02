@@ -11,6 +11,7 @@ import { asksForTerminal, canTryAgain, cardOf } from '@/lib/continues'
 import { clockAt, timeLeft } from '@/lib/time'
 import { useNow } from '@/lib/use-now'
 import { useAnswer, useAnswerState, useApprove, useDeny, useRetry } from '../api/use-approval'
+import { cutShort, leftOutMark, leftOutWords } from '../model/request-cut'
 import { usePickByNumber } from '../hooks/use-pick-by-number'
 import { LimitTaps } from './limit-taps'
 import { needsForm, QuestionForm } from './question-form'
@@ -64,10 +65,11 @@ export function PendingActionCard({
   const { under, isUnder, error } = useAnswerState(daemonId, sessionId, pending) // from the other view, or before a redraw, too
   const busy = under || !ready
   const options = pending.options ?? []
+  const missing = drawn ? null : leftOutWords(pending, !!onTerminal)
   const choosing = !pending.takes_text && !pending.questions?.length && pending.kind !== 'peer_message'
   const pick = (key: string) => !isUnder() && approve.mutate(key)
   usePickByNumber(options.length, (n) => !busy && pick(options[n]!.key), byNumber && choosing)
-  if (pending.kind === 'peer_message') return <PeerMessage pending={pending} busy={busy} error={error} pick={pick} />
+  if (pending.kind === 'peer_message') return <PeerMessage pending={pending} missing={missing} busy={busy} error={error} pick={pick} />
   if (pending.state === 'error')
     return (
       <FailedTurn
@@ -115,16 +117,23 @@ export function PendingActionCard({
       ) : dialog ? (
         <div className="flex flex-col gap-1">
           {headed ? null : <p className={ink.eyebrow}>{dialogReason(agent)}</p>}
-          {pending.detail ? <p className={ink.body}>{pending.detail}</p> : null}
+          {pending.detail ? (
+            <p className={ink.body}>
+              <RequestText pending={pending} />
+            </p>
+          ) : null}
         </div>
       ) : (pending.tool_name && !headed) || pending.detail ? (
         <div className="flex flex-col gap-1">
           {pending.tool_name && !headed ? <p className={ink.eyebrow}>{pending.tool_name}</p> : null}
           {pending.detail ? (
-            <pre className={`${look.panel} ${ink.codeBody} max-h-40 overflow-auto px-3 py-2 whitespace-pre-wrap`}>{pending.detail}</pre>
+            <pre className={`${look.panel} ${ink.codeBody} max-h-40 overflow-auto px-3 py-2 whitespace-pre-wrap`}>
+              <RequestText pending={pending} />
+            </pre>
           ) : null}
         </div>
       ) : null}
+      {missing ? <p className={ink.hint}>{missing}</p> : null}
       {pending.state === 'needs_trust' && !pending.detail && folder ? (
         <p className={`${ink.hint} break-all`}>This session's folder: {folder}</p>
       ) : null}
@@ -181,6 +190,17 @@ export function PendingActionCard({
       )}
       {error ? <Banner tone="error">{error.message}</Banner> : null}
     </div>
+  )
+}
+
+/** What is asked, and where a part of it is missing, how much. */
+function RequestText({ pending }: { pending: PendingAction }) {
+  const mark = leftOutMark(pending)
+  if (!mark || !pending.detail) return pending.detail
+  return (
+    <>
+      {cutShort(pending.detail.trimEnd())} <span className={ink.hint}>{mark}</span>
+    </>
   )
 }
 
@@ -255,11 +275,13 @@ function FailedTurn({
  *  and its own two choices, Deliver and Deny. Neither is a default: nothing delivers it by accident. */
 function PeerMessage({
   pending,
+  missing,
   busy,
   error,
   pick,
 }: {
   pending: PendingAction
+  missing: string | null
   busy: boolean
   error: Error | null
   pick: (key: string) => void
@@ -273,9 +295,12 @@ function PeerMessage({
         <p className={ink.eyebrow}>Message from {pending.sender ?? 'another session'}</p>
         {pending.detail ? (
           <div className={`${look.panel} ${ink.body} px-3 py-2 whitespace-pre-wrap`}>
-            <Clamp>{pending.detail}</Clamp>
+            <Clamp>
+              <RequestText pending={pending} />
+            </Clamp>
           </div>
         ) : null}
+        {missing ? <p className={ink.hint}>{missing}</p> : null}
       </div>
       {deliver && deny ? (
         <div className="flex flex-wrap gap-2">

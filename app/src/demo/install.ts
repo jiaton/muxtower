@@ -1,4 +1,4 @@
-import type { ConversationItem, Session, TeamTask } from '@/lib/api/types'
+import type { ConversationItem, PendingAction, Session, TeamTask } from '@/lib/api/types'
 import { draftBox } from '@/features/terminal/draft-box'
 import { useLive } from '@/features/voice/live/engine'
 import { publishLevel } from '@/features/voice/live/level'
@@ -159,7 +159,11 @@ export function installDemo() {
 
   if (asked && query.has('changes')) {
     const none: Partial<Session> = { state: 'idle', needs_attention: false, needs_you: false, pending: null }
-    const change = (to?: null) => world.mark(asked.id, to === null ? none : { ...asked.fields, pending: CHANGED_PROMPT })
+    const change = (to: Partial<PendingAction> | null = {}) =>
+      world.mark(
+        asked.id,
+        to === null ? none : { ...asked.fields, state: to.state ?? CHANGED_PROMPT.state, pending: { ...CHANGED_PROMPT, ...to } },
+      )
     Object.assign(window, { muxtowerChange: change })
   }
 

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Drawer, DrawerContent } from '@/components/ui/drawer'
 import { EmptyState } from '@/components/ui/empty-state'
 import { Pane, PaneBody, PaneHeader } from '@/components/ui/pane'
+import { rowTitle } from '@/features/approval/components/docked-prompt'
 import { RowAnswer } from '@/features/approval/components/row-answer'
+import { offersApprove } from '@/features/approval/model/request-cut'
 import { Onboarding } from './-onboarding'
 import { DaemonAlerts } from '@/features/sessions/components/daemon-alerts'
 import { FirstVisitPrompt } from '@/features/settings/components/first-visit-prompt'
@@ -33,6 +35,7 @@ import { useOpenedHere } from '@/features/sessions/hooks/use-opened-here'
 import { useChipSwitch } from '@/features/sessions/hooks/use-chip-switch'
 import { useScrollMemory } from '@/features/sessions/hooks/use-scroll-memory'
 import { useSessionEntries } from '@/features/sessions/hooks/use-session-entries'
+import { runtimeLabel } from '@/lib/agent-state'
 import { promptOf } from '@/lib/continues'
 import { useSettling } from '@/features/sessions/hooks/use-settling'
 import { tabKey, tabKeyOf, tabsOf, type Tabs } from '@/features/sessions/model/tabs'
@@ -301,9 +304,11 @@ function SessionsLayout() {
                       folders: folderSplitsOf(entries, places),
                       replace: asDrawer, // picked in the drawer: in place of the page it opened on (Back closed it)
                     }}
-                    extra={({ daemon, session }, refused) => {
+                    extra={({ daemon, session }, { replace }, refused) => {
                       const prompt = promptOf(session)
-                      return prompt || refused ? <RowAnswer daemonId={daemon.id} sessionId={session.id} pending={prompt} /> : null
+                      if (!prompt && !refused) return null
+                      const block = <RowAnswer daemonId={daemon.id} sessionId={session.id} pending={prompt} replace={replace} />
+                      return { title: prompt && offersApprove(prompt) ? rowTitle(prompt, runtimeLabel(session)) : null, block }
                     }}
                   />
                 ) : loading ? (

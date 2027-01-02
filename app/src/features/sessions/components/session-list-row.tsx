@@ -9,7 +9,7 @@ import type { SessionEntry } from '../model/facets'
 import { SessionActions, type SessionAction } from './session-actions'
 import { SessionActionItems, SessionEndItems } from './session-actions-menu'
 import { NotifyItems } from './notify-items'
-import { SessionRow, type RowContext } from './session-row'
+import { SessionRow, type RowAsks, type RowContext } from './session-row'
 
 const AT_NAME = { x: 40, y: 28 } // a menu opened from the keyboard: under the row's name
 
@@ -21,11 +21,13 @@ export function SessionListRow({
   entry,
   selected,
   context,
+  asks,
   children,
 }: {
   entry: SessionEntry
   selected?: boolean
   context?: RowContext
+  asks?: RowAsks
   children?: ReactNode
 }) {
   const { daemon, session } = entry
@@ -73,7 +75,7 @@ export function SessionListRow({
           }
         }}
       >
-        <SessionRow entry={entry} selected={selected} context={context}>
+        <SessionRow entry={entry} selected={selected} context={context} asks={asks}>
           {children}
         </SessionRow>
         {pointed ? (

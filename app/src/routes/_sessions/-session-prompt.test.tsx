@@ -8,8 +8,10 @@ import { useSessionViews } from '@/features/sessions/store'
 import { useLive } from '@/features/voice/live/engine'
 import type { PendingAction, Session } from '@/lib/api/types'
 import { daemonKey } from '@/lib/query'
+import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { promptArmed } from '@/test/prompt-armed'
 import { addDaemon, preloadRoute } from '@/test/render'
+import { drawRowRequests, routed } from '@/test/row-requests'
 import { DAEMON_URL, server } from '@/test/server'
 import { QuickApproval } from '@/features/approval/components/quick-approval'
 import { SIDEBAR_QUERY, SPLIT_QUERY } from '@/lib/use-media-query'
@@ -103,10 +105,10 @@ function open(name: string, { bare = false, side = false, terminal = false, list
   const laggingRow = (pending: PendingAction) =>
     render(
       <QueryClientProvider client={client}>
-        <QuickApproval daemonId={daemon.id} sessionId={id} pending={pending} />
+        {routed(() => <QuickApproval daemonId={daemon.id} sessionId={id} pending={pending} />).page}
       </QueryClientProvider>,
     )
-  return { ask, approve, typed, laggingRow, client }
+  return { ask, approve, typed, laggingRow, client, router }
 }
 
 const box = () => screen.getByRole('textbox', { name: 'Message the agent' })
@@ -122,6 +124,42 @@ it('unused, the box gives way: the prompt docks in its place, and a digit answer
   promptArmed()
   fireEvent.keyDown(document.body, { key: '1' })
   await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1))
+})
+
+describe('opened from the list to review a request', () => {
+  const words = 'I have '
+  async function aside(name: string) {
+    const page = open(name)
+    const field = await screen.findByRole('textbox', { name: 'Message the agent' }, { timeout: 10_000 })
+    act(() => field.focus())
+    fireEvent.change(field, { target: { value: words } })
+    await page.ask()
+    expect(docked()).toBeNull()
+    const review = (prompt: string, at: number) =>
+      act(() => page.router.navigate({ to: '.', replace: true, state: { review: { prompt, at } } } as never))
+    return { ...page, review }
+  }
+
+  it('it is in front, the draft kept, and nothing has the focus; put aside again, it stays so until the next tap', async () => {
+    const { review, approve } = await aside('review')
+    await review(promptIdOf(permission), 1)
+    expect(docked()).toBeInTheDocument()
+    expect(box()).toHaveValue(words)
+    expect(within(docked()!).queryAllByRole('button')).not.toContain(document.activeElement)
+    fireEvent.click(within(docked()!).getByRole('button', { name: /Reply/ }))
+    expect(docked()).toBeNull()
+    await review(promptIdOf(permission), 2)
+    expect(docked()).toBeInTheDocument()
+    expect(approve).not.toHaveBeenCalled()
+  })
+
+  it('another one waits by then: the session as it was left', async () => {
+    const { review, ask } = await aside('review-gone')
+    await review(promptIdOf({ ...permission, request_id: 'r0' }), 1)
+    expect(docked()).toBeNull()
+    await ask({ ...permission, request_id: 'r2' })
+    expect(docked()).toBeNull() // nor is the next one brought to the front by it
+  })
 })
 
 it('a prompt that comes while the box has the focus and a draft starts aside: the focus stays, a digit stays text', async () => {
@@ -506,6 +544,7 @@ describe('while an answer is on its way, wherever it was pressed', () => {
       http.get(DAEMON_URL + '/v1/chip-groups', () => HttpResponse.json({ groups: [] })),
       http.get(DAEMON_URL + '/v1/usage', () => HttpResponse.json([])),
     )
+    drawRowRequests()
     const page = open('list-page', { terminal: true, list: true })
     server.use(
       http.post(DAEMON_URL + '/v1/sessions/list-page/approve', () => HttpResponse.json({ detail: 'made-up refusal' }, { status: 409 })),

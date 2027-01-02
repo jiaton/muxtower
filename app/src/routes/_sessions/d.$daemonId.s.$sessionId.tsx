@@ -29,6 +29,7 @@ import { useDraftHeld } from '@/features/terminal/hooks/use-draft-held'
 import { useAnswerState } from '@/features/approval/api/use-approval'
 import { RefusalNote } from '@/features/approval/components/refusal-note'
 import { usePromptReady } from '@/features/approval/hooks/use-prompt-ready'
+import { useReview } from '@/features/approval/hooks/use-review'
 import { refusalKey } from '@/features/approval/model/refusal'
 import { promptIdOf } from '@/features/approval/model/prompt-id'
 import { LimitStrip } from '@/features/approval/components/limit-strip'
@@ -363,7 +364,17 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
   const draftHeld = useDraftHeld(daemonId, session.id)
   const [boxKeptFor, setBoxKeptFor] = useState<string | null>(null)
   const [promptSeen, setPromptSeen] = useState<string | null>(null)
-  if (promptId !== promptSeen) {
+  // Opened from the list to review a request ("Open to review"): that one is in front, whatever the box holds, its text from
+  // the top; for each such tap once. Gone or another one by now: a session opened as any other.
+  const review = useReview()
+  const [reviewSeen, setReviewSeen] = useState<number | null>(null)
+  const reviewed = !!review && review.prompt === promptId
+  if (reviewed && review.at !== reviewSeen) {
+    setReviewSeen(review.at)
+    setPromptSeen(promptId)
+    setLateFor(null)
+    setAsideFor(null)
+  } else if (promptId !== promptSeen) {
     setPromptSeen(promptId)
     setLateFor(null)
     if (promptId && !keepsComposer(prompt!) && writable) {
@@ -595,7 +606,7 @@ function SessionView({ daemonId, session }: { daemonId: string; session: Session
       {(docked && !aside) || barred ? null : <RefusalNote daemonId={daemonId} sessionId={session.id} pending={prompt} place="footer" />}
       {docked && !aside ? (
         <DockedPrompt
-          key={promptId} // each prompt its own: its digits armed anew
+          key={`${promptId} ${reviewed ? review.at : ''}`} // each prompt its own: its digits armed anew
           daemonId={daemonId}
           session={session}
           pending={prompt}

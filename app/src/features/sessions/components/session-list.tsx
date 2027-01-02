@@ -280,8 +280,8 @@ function placed(node: GroupNode | SectionNode | RowNode, where: string): [string
 /** Sessions in groups with sticky headers; a device group lists its folders as sections (`model/list.ts`).
  *  A header folds what is under it, remembered per `foldScope` (the grouping); while `unfolded` (a
  *  search) everything shows. Rows leave out what their group already says, and slide to their new place
- *  when they change groups (a session that finished, one kept at the end once opened). `extra` renders a
- *  slot under a row (quick actions); `held` is what each row holds: side chats folded under it, forks
+ *  when they change groups (a session that finished, one kept at the end once opened). `extra` says what a
+ *  row's session asks, shown under it (quick approval); `held` is what each row holds: side chats folded under it, forks
  *  listed under it. */
 export function SessionList({
   groups,

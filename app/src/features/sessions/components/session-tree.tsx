@@ -1,5 +1,5 @@
 import { GitFork } from 'lucide-react'
-import { memo, type ReactNode } from 'react'
+import { memo } from 'react'
 import { Fold } from '@/components/ui/fold'
 
 import type { SessionEntry } from '../model/facets'
@@ -8,14 +8,15 @@ import { useListPrefs } from '../store'
 import { SessionListRow } from './session-list-row'
 import { SideChats } from './side-chats'
 import { refusalKey, useRefusals } from '@/features/approval/model/refusal'
-import type { RowContext } from './session-row'
+import type { RowAsks, RowContext } from './session-row'
 import { TREE_INDENT_REM, TreeLines } from '@/components/ui/tree-lines'
 import { RowToggle } from '@/components/ui/row-toggle'
 import { listItemPlace } from '@/components/ui/intents'
 
-/** A slot under a row (quick actions). What it shows must depend on the entry alone, and on whether its last answer was
- *  refused (`useRefusals`): a row is drawn again only when one of them changed, not when this function did. */
-export type Extra = (entry: SessionEntry, refused: boolean) => ReactNode
+/** What a row's session asks, where the row shows it (quick approval). It must depend on the entry, the row's context and
+ *  whether its last answer was refused (`useRefusals`) alone: a row is drawn again only when one of them changed, not when
+ *  this function did. */
+export type Extra = (entry: SessionEntry, context: RowContext, refused: boolean) => RowAsks | null
 
 interface RowProps {
   node: RowNode
@@ -31,7 +32,7 @@ export const RowView = memo(function RowView({ node, selectedKey, context, extra
   const toggle = useListPrefs((s) => s.toggleCollapsed)
   const { entry, depth } = node
   const refused = useRefusals((s) => !!s.of[refusalKey(entry.daemon.id, entry.session.id)])
-  const under = extra?.(entry, refused)
+  const asks = extra?.(entry, context, refused) ?? undefined
   return (
     <>
       <div
@@ -39,10 +40,14 @@ export const RowView = memo(function RowView({ node, selectedKey, context, extra
         className={listItemPlace({ selected: entry.key === selectedKey })}
         style={depth ? { paddingLeft: `${depth * TREE_INDENT_REM}rem` } : undefined}
       >
-        <SessionListRow entry={entry} selected={entry.key === selectedKey} context={depth ? { ...context, nested: true } : context}>
-          {under || node.sideChats || node.forkCount ? (
+        <SessionListRow
+          entry={entry}
+          selected={entry.key === selectedKey}
+          context={depth ? { ...context, nested: true } : context}
+          asks={asks}
+        >
+          {node.sideChats || node.forkCount ? (
             <>
-              {under}
               {node.sideChats ? <SideChats entries={node.sideChats} selectedKey={selectedKey} /> : null}
               {node.forkCount ? (
                 <RowToggle

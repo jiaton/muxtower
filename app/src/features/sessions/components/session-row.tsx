@@ -28,7 +28,7 @@ import { AvatarTile, isAvatarPress } from '@/components/ui/avatar-tile'
 import { CutHead, FitLine, type FitRank } from '@/components/ui/fit-line'
 import { IconChip, IconTag, MarkCardItem, MarkStrip, type MarkItem } from '@/components/ui/icon-chip'
 import type { Continues, Session, SessionContext } from '@/lib/api/types'
-import { listRow, listRowBelow } from '@/components/ui/list-row'
+import { listRow, listRowBelow, listRowWide } from '@/components/ui/list-row'
 import { ink, listItem, look } from '@/components/ui/intents'
 import { useHasActiveTimer } from '@/features/triggers/api/session-index'
 import { needsYou } from '@/lib/needs-you'
@@ -53,6 +53,13 @@ export interface RowContext {
   places?: Belongings
   /** Each session's folder name against its siblings' (`folderSplitsOf`): the part they share gives way first. */
   folders?: (entry: SessionEntry) => FolderSplit | null
+}
+
+/** What a session asks: its title ("Allow Bash?") for the row's third line, and the block under, which shows it as it came.
+ *  Without a title nothing can be answered here: the third line says what is asked, as any row's, with some room under it. */
+export interface RowAsks {
+  title: string | null
+  block: ReactNode
 }
 
 /** One line of Markdown as plain text: no emphasis marks, code ticks or heading hashes. */
@@ -103,16 +110,19 @@ function LimitLine({ continues, asking }: { continues: Continues; asking: boolea
 /** One session in a list: an avatar (its agent's mark, its state on the corner, how full its context is
  *  along the bottom), then three lines: its name with its marks, the device it runs on and its source;
  *  its role and folder; and what it says or asks, with when. The marks are icons that open into their words
- *  (`IconChip`). `children` is a slot under it (e.g. quick approval buttons). */
+ *  (`IconChip`). `children` is a slot under it (its side chats and forks). `asks`: what it asks stands in a block of its own
+ *  under it, as wide as the row, before those; the third line then says only what it is. */
 export function SessionRow({
   entry,
   selected,
   context = {},
+  asks,
   children,
 }: {
   entry: SessionEntry
   selected?: boolean
   context?: RowContext
+  asks?: RowAsks
   children?: ReactNode
 }) {
   const { daemon, session } = entry
@@ -120,7 +130,7 @@ export function SessionRow({
   const place = context.hideFolder || !folder ? null : (context.folders?.(entry) ?? wholeName(folderName(folder)))
   const continues = continuesOf(session)
   const loud = !!continues && !isQuiet(continues)
-  const line = loud ? null : lineOf(entry)
+  const line = loud ? null : asks?.title ? { text: asks.title, asking: true } : lineOf(entry)
   const limit = line?.asking ? null : continues // what it asks (a trigger's approval) comes before when it goes on
   const role = session.team_role?.trim()
   // Near where its agent compacts: a bar along the avatar, which then opens the session's usage rather
@@ -238,7 +248,13 @@ export function SessionRow({
           </div>
         </div>
       </Link>
-      {children ? <div className={listRowBelow}>{children}</div> : null}
+      {asks?.title ? <div className={listRowWide}>{asks.block}</div> : null}
+      {children || (asks && !asks.title) ? (
+        <div className={listRowBelow}>
+          {asks?.title ? null : asks?.block}
+          {children}
+        </div>
+      ) : null}
       {usage ? <UsageDialog daemonId={daemon.id} session={session} onClose={() => setUsage(false)} /> : null}
     </div>
   )

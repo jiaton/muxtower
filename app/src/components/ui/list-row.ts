@@ -10,6 +10,9 @@ export const listRow = cva(
  *  row's avatar (40 px and the row's gap). */
 export const listRowBelow = 'px-3 pb-3 pl-16 sm:px-4 sm:pl-[4.25rem]'
 
+/** What it holds as wide as the row itself (what its session asks, whole lines of it), before those. */
+export const listRowWide = 'px-3 pb-3 sm:px-4'
+
 /** A tab of a small set (`role="tab"`): the selected one raised on its own ground. */
 export const tab = cva(
   'flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-fg-muted aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-card [&_svg]:size-4',
