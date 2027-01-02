@@ -1,7 +1,6 @@
 """Every prompt has an id, and an answer that names one goes to that one alone: else 409, and no key. The other
 side too: the same prompt keeps its id, so an answer meant for it is taken."""
 
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -61,7 +60,7 @@ class Waiting(Clocked):
         said = self.client.post(f"{self.url}/{path}", json=body, headers=self.auth)
         if said.status_code == 409:
             self.code = said.json().get("code")
-        return said.status_code
+        return int(said.status_code)
 
 
 @pytest.fixture
@@ -336,7 +335,7 @@ def whole(detail: str, state: AgentState = AgentState.NEEDS_PERMISSION, **other:
     ],
 )
 def test_only_a_clear_difference_is_another_request(detail: str, shown: Classification, another: bool) -> None:
-    hook = HookState(AgentState.NEEDS_PERMISSION, datetime.now(UTC), tool_name="Bash", detail=detail)
+    hook = HookState(AgentState.NEEDS_PERMISSION, 0.0, tool_name="Bash", detail=detail)
     assert contradicts(hook, shown) is another
 
 

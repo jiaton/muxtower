@@ -47,10 +47,9 @@ def test_codex_answers_only_the_request_named(tmp_path: Path) -> None:
     for path, body in (("approve", {"option": "accept"}), ("deny", {})):
         said = client.post(f"{url}/{path}", headers=auth, json={**body, "expected": first})
         assert (said.status_code, said.json()["code"]) == (409, ConflictCode.REQUEST_CHANGED)
-        for answer in (source.approve, source.deny):  # past the early look: another came up since
-            with pytest.raises(Conflict) as refused:
-                answer(*([THREAD, "accept", None] if answer == source.approve else [THREAD]), expected=first)  # type: ignore[operator]
-            assert refused.value.response.code == ConflictCode.REQUEST_CHANGED
+        with pytest.raises(Conflict) as refused:  # past the early look: another came up since
+            source.approve(THREAD, "accept", expected=first) if path == "approve" else source.deny(THREAD, first)
+        assert refused.value.response.code == ConflictCode.REQUEST_CHANGED
     assert server.responses == []
     second = seen()
     assert client.post(f"{url}/deny", headers=auth, json={"expected": second}).status_code == 200
@@ -70,7 +69,7 @@ def test_codex_ids_tell_a_request_by_its_number_and_by_what_it_asks() -> None:
 
 
 def test_remote_control_answers_only_the_request_named() -> None:
-    port = FakeRemoteControl()
+    port: Any = FakeRemoteControl()
     source = RemoteControlSource(port, {})
     port.sessions = [session("cse_1", worker_status="requires_action")]
     port.events["cse_1"] = [permission(1, "r1", "Bash", BUILD)]
