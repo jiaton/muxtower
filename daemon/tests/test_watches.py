@@ -11,11 +11,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from muxtower.errors import Conflict, Invalid, NotFound, Unavailable
+from muxtower.infra.db import Database
 from muxtower.mcp.caller import CALLER, Caller
 from muxtower.mcp.reach import reaching
 from muxtower.mcp.service import MessageArgs
 from muxtower.sessions.models import CreateSession
 from muxtower.sessions.shell_prefix import shell_line
+from muxtower.sessions.watch_store import WatchStore
 from muxtower.sessions.watches import HOLD_SECONDS, SessionWatches, Told, Watcher
 from tests import screens
 from tests.fakes import FakeTmux
@@ -141,7 +143,9 @@ def test_a_working_hook_dropped_as_stale_tells_the_watcher_nothing(
     assert app.state.watches.recorded(research.id, 0) == []
 
 
-def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after() -> None:
+def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_before_it_not_after(
+    tmp_path: Path,
+) -> None:
     """Never so (a session's words are quoted on one line), but checked: those after the refused one go."""
     typed: list[str] = []
 
@@ -151,12 +155,14 @@ def test_a_watch_event_that_would_run_a_shell_command_is_dropped_with_those_befo
 
     directory: Any = SimpleNamespace(
         find=lambda sid: SimpleNamespace(
-            id=sid, archived_at=None, on_prompt=False, state="idle", remote_id=None, source=None
+            id=sid, archived_at=None, on_prompt=False, state="idle", remote_id=None, source=None, offline=False
         ),
         refuse_unowned_text=refuse,
         send_if_no_dialog=lambda sid, body: typed.append(body.text) is None,
     )
-    watches = SessionWatches(directory)
+    db = Database(tmp_path / "watches.db")
+    db.migrate()
+    watches = SessionWatches(directory, WatchStore(db))
     watcher = Watcher()
     watcher.events.extend([Told(1, "[e #1] one"), Told(2, "[e #2] two\n!id"), Told(3, "[e #3] three")])
     watches._watchers["w1"] = watcher

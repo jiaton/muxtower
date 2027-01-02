@@ -25,6 +25,7 @@ from muxtower.runtimes.models import AgentState
 from muxtower.runtimes.spec import Runtime
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.finished import Mark, Told, Turns
+from muxtower.sessions.missing import Missing
 from muxtower.sessions.models import Session
 from muxtower.sessions.service import SessionService
 from muxtower.sessions.watches import HOLD_SECONDS, send_event
@@ -72,6 +73,7 @@ class ConciergeService:
         self.store = store
         self.events = events
         self.turns = Turns(directory)
+        self.missing = Missing()
         self.releases: Releases | None = None  # when it is told after its last turn failed (set by the app)
         self._looked: dict[str, Mark] = {}  # each watched session's mark, for what of it is not kept on disk
         self.state = store.load()
@@ -182,6 +184,7 @@ class ConciergeService:
         self.state.cursors.pop(session_id, None)
         self.state.told.pop(session_id, None)
         self._looked.pop(session_id, None)
+        self.missing.drop(session_id)
         self.store.save(self.state)
 
     def _mark(self, session_id: str) -> Mark | None:
@@ -230,10 +233,12 @@ class ConciergeService:
         changed = False
         for session_id in list(self.state.watched):
             session = self.directory.find(session_id)
-            if session is None:
+            if self.missing.gone(session_id, session):
                 name = self.state.names.get(session_id, session_id)
                 lines.append(self._record(self._event(session_id, name, "ended")))
                 self.unwatch(session_id)
+                continue
+            if session is None:
                 continue
             mark = self._mark(session_id)
             if mark is None:
@@ -323,7 +328,7 @@ class ConciergeService:
                 await asyncio.wait_for(queue.get(), timeout=ENSURE_SECONDS)
             except TimeoutError:
                 try:  # events held for a busy concierge, or left from before a restart; a reply with no turn yet
-                    if any(mark.held for mark in self._looked.values()):
+                    if self.missing.waits or any(mark.held for mark in self._looked.values()):
                         await asyncio.to_thread(self.updates)
                     await asyncio.to_thread(self.deliver)
                 except Exception:

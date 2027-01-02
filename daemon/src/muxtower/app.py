@@ -159,6 +159,7 @@ from muxtower.sessions.stopping import StopEscalation
 from muxtower.sessions.titles import Titles
 from muxtower.sessions.transcripts import Transcripts
 from muxtower.sessions.turns import TurnWatcher
+from muxtower.sessions.watch_store import WatchStore
 from muxtower.sessions.watches import SessionWatches
 from muxtower.settings.service import SettingsService
 from muxtower.shared.store import SharedStore
@@ -462,7 +463,8 @@ def create_app(
     names = SessionNames(db)  # every name a session went by: the rename dialog's suggestions
     sessions.names = directory.name_store = names
     teams.taken_over = names.inherit
-    watches = SessionWatches(directory)  # sessions watching sessions (MCP watch_session)
+    watches = SessionWatches(directory, WatchStore(db))  # sessions watching sessions (MCP watch_session)
+    watches.missing.away = concierge.missing.away = node_sessions.away
 
     def gone(session_id: str) -> None:
         directory.input_ended(session_id)  # interrupted: its held messages stay for the owner

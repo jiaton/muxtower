@@ -172,6 +172,12 @@ class NodeSource(PaneInputSource):
     def owns(self, session_id: str) -> bool:
         return self._resolve(session_id) is not None
 
+    def away(self, session_id: str) -> bool:
+        """Whether it is of a computer whose link is down, or whose list has not come over it yet: that it is not listed
+        says nothing then."""
+        name, _, its_own = session_id.partition(SEPARATOR)
+        return bool(its_own) and not self.nodes.reporting().get(name, True)
+
     def views(self) -> list[Session]:
         nodes = list(self.nodes.all().values())
         out = []

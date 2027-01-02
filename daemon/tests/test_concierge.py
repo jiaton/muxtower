@@ -20,6 +20,7 @@ from muxtower.mcp.service import EventsArgs
 from muxtower.runtimes.models import AgentState
 from muxtower.sessions.directory import SessionDirectory
 from muxtower.sessions.live import HookState
+from muxtower.sessions.missing import MISSING_SECONDS
 from muxtower.sessions.models import Conversation, CreateSession, Session, UpdateSession
 from tests import screens
 from tests.fakes import FakePane, FakeTmux, is_concierge, mcp_bearer, mcp_config
@@ -241,7 +242,12 @@ def test_an_ended_session_is_told_by_the_name_it_was_watched_as(
     worker = app.state.sessions.create(CreateSession(runtime="claude", cwd=str(tmp_path), name="notes-app"))
     concierge.watch(worker.id)
     app.state.sessions.terminate(worker.id)
+    clock = [0.0]
+    concierge.missing.clock = lambda: clock[0]
+    assert concierge.updates() == [] and concierge.missing.waits  # not listed: waited for a while (`missing.py`)
+    clock[0] = MISSING_SECONDS
     [line] = concierge.updates()
+    assert not concierge.missing.waits
     assert line.endswith(f'session_id="{worker.id}" name="notes-app" ended; no longer watched.')
     assert concierge.state.watched == [] and concierge.state.names == {}
 
